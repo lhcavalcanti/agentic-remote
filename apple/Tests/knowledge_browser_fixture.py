@@ -1,0 +1,144 @@
+"""Synthetic Knowledge navigator checks. No credentials, real hubs or persisted user data."""
+from fixture import Handler, ThreadingHTTPServer, base, machine, session
+from urllib.parse import parse_qs, urlparse
+import json
+import subprocess
+import sys
+import threading
+import time
+
+
+def entry(path, kind="markdown"):
+    return dict(name=path.split("/")[-1], path=path, kind=kind)
+
+
+class Browser(Handler):
+    root = dict(id="r", name="Library", computerId="forge", computerName="Forge",
+                path="/library", lifecycleGeneration="gen-1")
+    saved = dict(root, id="saved", name="canonical", path="/library/canonical")
+
+    def do_GET(self):
+        self.common()
+        s = self.server
+        url = urlparse(self.path)
+        args = parse_qs(url.query)
+        if s.mode == "offline" and url.path == "/api/sessions":
+            return self.reply(dict(sessions=[session], answeredComputerIds=[] if s.snapshots == 2 else ["forge"],
+                                   pairingGenerations={"forge":"gen-1"}))
+        generation = "gen-2" if s.mode == "pairing" and s.snapshots > 1 else "gen-1"
+        if s.mode == "pairing" and url.path == "/api/computers":
+            s.snapshots += 1
+            return self.reply(dict(computers=[dict(machine, lifecycleGeneration=f"gen-{s.snapshots}")]))
+        if s.mode in ("replacement", "pairing") and url.path == "/api/sessions":
+            rows = [session]
+            if s.snapshots > 1 and s.mode == "replacement":
+                rows = [dict(session, id="s-2", replacedSessionIds=["s-1"])]
+            return self.reply(dict(sessions=rows, answeredComputerIds=["forge"],
+                                   pairingGenerations={"forge": generation}))
+        if url.path.endswith("/knowledge-root"):
+            if s.mode == "legacy":
+                return self.reply({}, 404)
+            sid = url.path.split("/")[-2]
+            root = dict(self.root, lifecycleGeneration=generation)
+            binding = dict(sessionId=sid, computerId="forge", available=True, rootId="r", root=root,
+                           revision=1, rootPath="docs", knowledgeBasePath="/library/docs")
+            if s.mode == "binding" and s.snapshots > 1:
+                binding.update(revision=2, rootPath="other", knowledgeBasePath="/library/other")
+            if s.mode == "unavailable":
+                binding.update(available=False)
+            if ((s.mode == "root" and s.writes == ["POST", "PUT"]) or
+                    (s.mode == "partial" and s.writes == ["POST", "PUT", "PUT"])):
+                binding.update(revision=2, rootId="saved", root=self.saved, rootPath=".",
+                               knowledgeBasePath="/library/canonical")
+            return self.reply(dict(binding=binding))
+        if url.path == "/api/knowledge/roots":
+            return self.reply(dict(roots=[self.root]))
+        if url.path == "/api/computers/forge/directories":
+            self.check(args == {"path": ["/outside/home"], "scope": ["all"]}, "wrong picker scope")
+            return self.reply(dict(path="/outside/home", parent="/outside",
+                                   directories=[dict(path="/outside/home/notes", name="notes")]))
+        if url.path == "/api/knowledge/roots/r/entries" and args == {"path": ["alias"]}:
+            return self.reply(dict(path="canonical", entries=[]))
+        if url.path.startswith("/api/knowledge/roots/r/") or "/workspace" in url.path:
+            path = args["path"][0]
+            workspace = "/workspace" in url.path
+            if not workspace:
+                # The delayed file request belongs to revision 1 even if it arrives after /computers.
+                expected = "other" if s.mode == "binding" and s.snapshots > 1 and path != "slow.md" else "docs"
+                self.check(args.get("basePath") == [expected], "nested scope missing or stale")
+            if url.path.endswith("/file"):
+                if path == "slow.md":
+                    time.sleep(.25)
+                if path == "missing.md":
+                    return self.reply({}, 404)
+                s.files.append(path)
+                return self.reply(dict(entry(path), content=f"preview-private-{len(s.files)}"))
+            if url.path.endswith("/search"):
+                self.check(path == "docs2" and args["query"] == ["a & b"], "unscoped search")
+                return self.reply(dict(results=[dict(entry("docs2/note.md"), line=2,
+                                                     snippet="snippet-private")], truncated=True))
+            s.folders.append(path)
+            if s.mode == "tree" and path == "docs2" and s.folders.count(path) == 2:
+                return self.reply({}, 502)
+            if s.mode == "invalid":
+                return self.reply(dict(path=path, entries=[entry("docs2", "directory")]))
+            entries = {
+                ".": [entry("ref10.md"), entry("docs10", "directory"), entry("ref2.md"),
+                      entry("docs2", "directory")],
+                "docs2": [entry("docs2/note.md"), entry("docs2/sub", "directory")],
+                "docs2/sub": [entry("docs2/sub/book.md")],
+            }.get(path, [])
+            return self.reply(dict(path=path, entries=entries))
+        super().do_GET()
+
+    def refuse(self):
+        self.server.errors.append("unrequested mutation " + self.path)
+        self.reply({}, 405)
+
+    def do_POST(self):
+        if self.server.mode not in ("root", "partial"):
+            return self.refuse()
+        self.common()
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "catalog generation")
+        self.check(self.path == "/api/knowledge/roots" and not self.server.writes and
+                   payload == dict(computerId="forge", path="/library/canonical"), "wrong root add")
+        self.server.writes.append("POST")
+        self.reply(dict(root=self.saved), 201)
+
+    def do_PUT(self):
+        if self.server.mode not in ("root", "partial"):
+            return self.refuse()
+        self.common()
+        payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.check(self.path == base + "/s-1/knowledge-root" and self.server.writes in (["POST"], ["POST", "PUT"]) and
+                   payload == dict(rootId="saved", expectedRevision=1), "wrong nested binding")
+        self.server.writes.append("PUT")
+        if self.server.mode == "partial" and len(self.server.writes) == 2:
+            return self.reply(dict(uncertainDelivery=False), 409)
+        self.reply(dict(binding=dict(computerId="forge", sessionId="s-1", revision=2, rootId="saved",
+                                    root=self.saved, rootPath=".", available=True)))
+
+    do_PATCH = do_DELETE = refuse
+
+
+for mode in sys.argv[2:] or ["invalid", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
+                             "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor"]:
+    with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
+        s.origin = f"http://127.0.0.1:{s.server_port}"
+        s.mode, s.errors, s.writes, s.snapshots = mode, [], [], 0
+        s.folders, s.files = [], []
+        threading.Thread(target=s.serve_forever, args=(.02,), daemon=True).start()
+        try:
+            result = subprocess.run([sys.argv[1], s.origin, "knowledge-browser-" + mode], timeout=20)
+        finally:
+            s.shutdown()
+        if mode == "tree" and s.folders != [".", "docs2", "docs2", "docs2"]:
+            s.errors.append(("non-lazy or redundant requests", s.folders))
+        if mode == "partial" and s.writes != ["POST", "PUT", "PUT"]:
+            s.errors.append("duplicate root creation or missing link")
+        if mode == "localAnchor" and len(s.files) != 1:
+            s.errors.append("same-file navigation reloaded the document")
+        if result.returncode or s.errors:
+            raise RuntimeError((mode, result.returncode, s.errors))
+        print("PASS knowledge-browser", mode, flush=True)

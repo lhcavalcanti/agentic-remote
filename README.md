@@ -209,6 +209,10 @@ The browser and installed Progressive Web App (PWA) are the only supported
 clients. Open the hub URL in a current browser on either a phone or desktop.
 The installed PWA uses the same web app and stays current with the hub.
 
+For developers, [native Mac and iPhone client sources](apple/README.md)
+are also available for local builds. They are not part of the web release
+or a binary distribution.
+
 - **iPhone or iPad:** open the HTTPS hub URL in Safari, choose **Share → Add to
   Home Screen**, then launch Agentic Remote from the Home Screen.
 - **Desktop:** open the HTTPS hub URL in a current browser. Use its install-app

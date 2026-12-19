@@ -1,0 +1,101 @@
+import AgenticKit
+import Foundation
+import LoginKit
+import HubWeb
+
+@main
+struct LoginChecks {
+    @MainActor static func main() async throws {
+        let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
+        guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
+        let login = Data(#"{"status":"Logged in","provider":"GitHub"}"#.utf8)
+        let signedIn = try TunnelProvider.read(login)
+        let signedOut = try TunnelProvider.read(Data(#"{"status":"Not logged in"}"#.utf8))
+        precondition(signedIn == .github && signedOut == nil)
+        precondition((try? TunnelProvider.read(Data(#"{"status":"Logged in","provider":"other"}"#.utf8))) == nil)
+        let metadata = Data(#"{"tunnel":{"tunnelId":"test-work.usw2","ports":[{"portNumber":4317,"protocol":"http"}]}}"#.utf8)
+        try PortCheck.verify(metadata, tunnel: tunnel)
+        for bad in ["test-work.euw", "other.usw2", "test-work"] {
+            let data = Data(String(decoding: metadata, as: UTF8.self).replacingOccurrences(of: "test-work.usw2", with: bad).utf8)
+            do {
+                try PortCheck.verify(data, tunnel: tunnel)
+                preconditionFailure("response accepted for another tunnel")
+            } catch LoginIssue.ports {}
+        }
+        let fixture = Data(#"{"token":"synthetic.fixture.only","scope":"connect"}"#.utf8)
+        let data = try PortCheck.connectGrant(fixture)
+        var call = URLRequest(url: origin.url.appending(path: "api/computers"))
+        let grant = try TunnelGrant(tunnel, data: data)
+        var events = URLRequest(url: URL(string: "wss://test-work-4317.usw2.devtunnels.ms/api/events?patches=1&window=1&tasks=changes&keepalive=1")!)
+        try grant.authorizeEvents(&events)
+        precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
+        for raw in ["ws://test-work-4317.usw2.devtunnels.ms/api/events", "wss://other-4317.usw2.devtunnels.ms/api/events",
+                    "wss://test-work-4317.usw2.devtunnels.ms/api/events?unexpected=1",
+                    "wss://test-work-4317.usw2.devtunnels.ms/api/events/other"] {
+            var wrong = URLRequest(url: URL(string: raw)!)
+            do { try grant.authorizeEvents(&wrong); preconditionFailure("invalid socket received authorization") }
+            catch HubError.access {}
+        }
+        try grant.authorize(&call)
+        precondition(call.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
+        for url in ["https://test-work-4317.euw.devtunnels.ms/api/computers",
+                    "https://test-work-4317.usw2.devtunnels.ms:444/api/session-order",
+                    "https://test-work-4317.usw2.devtunnels.ms/",
+                    "https://test-work-4317.usw2.devtunnels.ms.untrusted.example/api/"] {
+            var wrong = URLRequest(url: URL(string: url)!)
+            do {
+                try grant.authorize(&wrong)
+                preconditionFailure("forwarded grant off origin")
+            } catch HubError.access {}
+        }
+        for malformed in [#"{"token":"abc\r\nHeader: test"}"#, #"{"token":"fake","scope":"host"}"#, #"{"status":"ok"}"#] {
+            do {
+                _ = try PortCheck.connectGrant(Data(malformed.utf8))
+                preconditionFailure("invalid scope or unsafe value")
+            } catch LoginIssue.grant {}
+        }
+        for invalid in [
+            #"{"ports":[]}"#, #"{"ports":[{"portNumber":4318}]}"#,
+            #"{"ports":[{"portNumber":4317},{"portNumber":4318}]}"#,
+            #"{"ports":[{"portNumber":4317,"protocol":"ssh"}]}"#,
+            #"{"ports":[{"portNumber":4317,"protocol":"http","tunnelId":"other"}]}"#,
+            #"{"ports":[{"portNumber":4317,"protocol":"http","clusterId":"euw"}]}"#
+        ] {
+            do {
+                let parsed = invalid.replacingOccurrences(of: "{\"ports\":", with: "{\"tunnelId\":\"test-work.usw2\",\"ports\":")
+                try PortCheck.verify(Data("{\"tunnel\":\(parsed)}".utf8), tunnel: tunnel)
+                preconditionFailure("accepted wrong tunnel or port")
+            } catch LoginIssue.ports {}
+        }
+        print("PASS provider and exact single-port validation")
+        let model = ProfileSession(defaults: nil)
+        var item = model.active
+        item.origin = origin
+        for mode in Profile.Mode.allCases {
+            item.mode = mode
+            try model.apply(.save(item, connect: true), from: model.ticket)
+            precondition(model.guide == tunnel && model.space.address == nil && model.web == nil)
+            try model.apply(.disconnect, from: model.ticket)
+        }
+        try model.apply(.connect, from: model.ticket)
+        let stale = model.ticket
+        try model.apply(.pick(model.items[1].id), from: stale)
+        do {
+            try model.finishTunnel(grant, from: stale)
+            preconditionFailure("late login crossed a profile boundary")
+        } catch ProfileError.stale {}
+        precondition(model.space.address == nil && model.web == nil)
+        var current = model.active
+        current.origin = try Origin("https://other-4317.usw2.devtunnels.ms")
+        try model.apply(.save(current, connect: true), from: model.ticket)
+        do {
+            try model.finishTunnel(grant, from: model.ticket)
+            preconditionFailure("different tunnel grant accepted")
+        } catch ProfileError.stale {}
+        let client = Hub(grant: grant)
+        precondition(client.authenticatedTunnel)
+        client.close()
+        precondition(!client.authenticatedTunnel)
+        print("PASS all profile modes, rejected stale grant and explicit disconnect")
+    }
+}

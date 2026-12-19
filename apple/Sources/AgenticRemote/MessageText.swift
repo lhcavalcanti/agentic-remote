@@ -1,0 +1,163 @@
+import SwiftUI
+import AgenticKit
+
+struct MessageText: View {
+    let text: String
+    let markdown: Bool
+    var oracle = false
+    var mode: ReadingDocument.Mode = .document
+    var collapsible = false
+    var onBlocks: ((ReadingDocument) -> Void)?
+    @Environment(\.v2Scheme) private var scheme
+    @Environment(\.v2Density) private var density
+    @LocalState private var expanded = false
+    @LocalState private var parsed: (source: Source, document: ReadingDocument)?
+
+    private struct Source: Equatable {
+        let text: String
+        let mode: ReadingDocument.Mode
+    }
+
+    var body: some View {
+        let limit = oracle ? 600 : 2_000
+        let long = (!markdown || collapsible) && (text.prefix(limit + 1).count > limit ||
+            text.prefix(limit).count(where: \.isNewline) >= (oracle ? 12 : 30))
+        VStack(alignment: .leading, spacing: density.spacing(4)) {
+            if mode == .conversation, !long || expanded, let kind = LocalDocument.wholeMessage(text) {
+                LocalDocumentPreview(source: text, kind: kind, sourceFirst: !markdown || kind == .html)
+            } else if markdown && (!long || expanded) {
+                richText
+            } else {
+                Text(verbatim: text).textSelection(.enabled)
+                    .lineLimit(long && !expanded ? (oracle ? 8 : 12) : nil)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if long {
+                Button { expanded.toggle() } label: {
+                    Text(expanded ? "Show less" : "Show all").frame(minHeight: max(32, density.spacing(32)))
+                }
+                .buttonStyle(.link).font(.system(size: density.size(13), weight: .semibold))
+            }
+        }
+        .font(.system(size: density.size(14))).lineHeight(.multiple(factor: 1.55))
+        .foregroundStyle(Palette(scheme).text).tint(Palette(scheme).green)
+    }
+
+    private var richText: some View {
+        let source = Source(text: text, mode: mode)
+        return Group {
+            if let parsed, parsed.source == source {
+                ReadingBlocks(document: parsed.document)
+            } else {
+                Text(verbatim: String(text.prefix(4_096))).textSelection(.enabled)
+                    .lineLimit(onBlocks == nil ? nil : 4)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }.task(id: source) {
+            guard parsed?.source != source else { return }
+            let document = await ReadingDocument.parse(source.text, mode: source.mode)
+            guard !Task.isCancelled else { return }
+            if let onBlocks, document.blocks.count > 1 { onBlocks(document) }
+            else { parsed = (source, document) }
+        }
+    }
+}
+
+struct ActivityFold: View {
+    let row: ReadingRow
+    let space: Workspace?
+    let owner: Target?
+    @LocalState private var expanded = false
+    @Environment(\.v2Scheme) private var scheme
+    @Environment(\.v2Density) private var density
+
+    var body: some View {
+        let p = Palette(scheme)
+        VStack(alignment: .leading, spacing: density.spacing(3)) {
+            if let parent = row.parent { ActivityRow(message: parent, space: space, owner: owner) }
+            DisclosureGroup(isExpanded: $expanded) {
+                ForEach(row.calls) { call in
+                    ActivityRow(message: call, space: space, owner: owner)
+                }
+            } label: {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 8) {
+                        if row.running != nil { ProgressView().controlSize(.mini).tint(p.green) }
+                        else { Image(systemName: "terminal").accessibilityHidden(true) }
+                        Text(verbatim: row.summary).lineLimit(1).help(row.summary)
+                            .foregroundStyle(row.failed > 0 ? p.danger : p.strongText)
+                        Spacer(minLength: 0)
+                        if let duration = row.duration {
+                            Text("\(duration, specifier: "%.1f") s").monospacedDigit().font(.caption)
+                        }
+                    }
+                    if let running = row.running {
+                        Text(verbatim: running.content).font(.caption).foregroundStyle(p.strongText).lineLimit(1)
+                    }
+                }
+                .frame(minHeight: max(32, density.spacing(32))).contentShape(Rectangle())
+                .accessibilityElement(children: .combine)
+            }
+            .font(.system(size: density.size(12.5))).foregroundStyle(p.muted)
+            .padding(.horizontal, 6)
+            .padding(.leading, row.parent == nil ? 0 : 16)
+        }
+    }
+}
+
+struct ActivityRow: View {
+    let message: Message
+    let space: Workspace?
+    let owner: Target?
+    @LocalState private var expanded = false
+    @LocalState private var result: Activity?
+    @Environment(\.v2Scheme) private var scheme
+    @Environment(\.v2Density) private var density
+
+    var body: some View {
+        let p = Palette(scheme)
+        DisclosureGroup(isExpanded: $expanded) {
+            VStack(alignment: .leading, spacing: 8) {
+                if let text = message.activityResult, result?.result == nil {
+                    ReadingCode(text: text, language: "Result")
+                }
+                if let result {
+                    Text(verbatim: result.toolName).font(.headline)
+                    part("Arguments", result.arguments)
+                    part("Output", result.result)
+                    part("Error", result.error)
+                } else if let space, let owner, message.id.hasPrefix("tool:"),
+                          let row = space.detail, space.data.capability(row)?.supportsActivityDetails == true {
+                    Button("Load tool details") {
+                        Task { result = await space.activity(owner, id: message.id) }
+                    }.disabled(space.busy || !space.ready)
+                } else if message.activityResult == nil {
+                    ReadingCode(text: message.content, language: message.role.capitalized)
+                }
+            }.frame(maxWidth: .infinity, alignment: .leading)
+        } label: {
+            HStack(spacing: 8) {
+                Image(systemName: message.role == "notice" ? "info.circle" : "terminal")
+                    .accessibilityHidden(true)
+                Text(verbatim: message.content).lineLimit(2).help(message.content)
+                Spacer(minLength: 0)
+                if let status = message.activityStatus {
+                    Text(verbatim: status.capitalized).font(.caption.weight(.semibold)).lineLimit(1)
+                        .foregroundStyle(status == "failed" ? p.danger : status == "running" ? p.green : p.strongText)
+                }
+                if let duration = message.activityDurationMs, duration >= 0 {
+                    Text("\(duration / 1000, specifier: "%.1f") s").font(.caption).monospacedDigit().lineLimit(1)
+                }
+            }
+            .frame(minHeight: max(32, density.spacing(32))).contentShape(Rectangle())
+        }.font(.system(size: density.size(12.5))).foregroundStyle(p.strongText)
+            .padding(.horizontal, 6)
+    }
+
+    @ViewBuilder private func part(_ title: String, _ part: Activity.Part?) -> some View {
+        if let part {
+            ReadingCode(text: part.text, language: title)
+            if part.truncated == true { Text("Truncated by the hub") }
+        }
+    }
+}

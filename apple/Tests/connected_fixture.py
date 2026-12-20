@@ -287,8 +287,9 @@ class Connected(Handler):
                 for turn in turns:
                     turn["createdAt"] = "2026-09-04T16:20:00.000Z"
                 if 1 <= s.step <= 5:
-                    addition = "+lower line\n" if s.step >= 3 else ""
-                    turns[1]["content"] += "\n\n```diff\n-river old\n+river new\n" + addition + "```"
+                    patch = "-river old\n crossing\n+river new\n" if s.step < 3 else (
+                        "-river old bank\n crossing open\n+river new bank\n+lower line\n")
+                    turns[1]["content"] += "\n\n```diff\n" + patch + "```"
                     turns[-1]["content"] += "\n\nField update." * 24
                 if 1 <= s.step <= 6:
                     turns[1]["content"] += "\n\nNew streamed detail."

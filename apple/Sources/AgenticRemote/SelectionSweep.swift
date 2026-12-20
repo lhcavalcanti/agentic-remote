@@ -166,7 +166,7 @@ extension ConnectedSweep {
         func showReplies() async {
             window.setContentSize(.init(width: 1440, height: 2500))
             await waitFor("replies did not remount") {
-                responder.views.allObjects.contains { $0.window === window && $0.string == "-river old" }
+                responder.views.allObjects.contains { $0.window === window && $0.string.hasPrefix("-river old") }
             }
             await settle()
         }
@@ -177,15 +177,25 @@ extension ConnectedSweep {
             await desk.space.refresh(automatic: true)
         }
         await showReplies()
-        drag(locate("-river", 1), locate("+river", 6))
-        require(copy("diff before append") == "river old\n+river", "wrong initial diff selection")
+        let reverse = desk.scheme == .light
+        let lower = locate("-river", 1), upper = locate("+river", 6)
+        drag(reverse ? upper : lower, reverse ? lower : upper)
+        require(copy("diff before append") == "river old\n crossing\n+river", "wrong initial diff selection")
         await changeOffscreen()
         require(desk.space.detail?.messages[1].content.contains("+lower line") == true, "diff did not grow")
         board.clearContents()
         responder.copy(nil)
         await settle()
-        require(board.string(forType: .string) == "river old\n+river", "appending diff lines lost an unchanged excerpt")
+        let offscreen = board.string(forType: .string)
+        require(offscreen == "river old bank\n crossing open\n+river",
+                "diff selection must include growing interior lines but stop at the partial endpoint")
         await showReplies()
+        let highlighted = ["-river old bank", " crossing open", "+river new bank"].compactMap { line -> String? in
+            guard let view = responder.views.allObjects.first(where: { $0.window === window && $0.string == line }) else { return nil }
+            return (view.string as NSString).substring(with: view.selectedRange())
+        }.joined(separator: "\n")
+        log("DIFF reverse=\(reverse) remounted=\(highlighted.debugDescription) offscreen=\(String(describing: offscreen))")
+        require(highlighted == offscreen && copy("remounted diff") == highlighted, "offscreen copy differs from rendered selection")
         drag(locate("New streamed", 0), locate("The northern", 33))
         require(copy("two replies").hasSuffix("The northern trail is open. Watch"), "second reply not selected")
         await changeOffscreen()

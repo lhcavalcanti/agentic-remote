@@ -193,31 +193,35 @@ final class TranscriptSelection: NSView {
     // lazy diff endpoints has no partial range, but is still selected text.
     private struct Excerpt {
         let key: TranscriptKey
+        let separator: String
         let text: String
         let range: NSRange?
         let line: Int?
+        let patchEnd: Bool
 
-        func matches(_ document: ReadingDocument, patches: inout [Int: [Substring]]) -> Bool {
+        func resolved(_ document: ReadingDocument, throughEnd: Bool, patches: inout [Int: [Substring]]) -> String? {
             let index = key.block.block
-            guard document.blocks.indices.contains(index) else { return false }
+            guard document.blocks.indices.contains(index) else { return nil }
             let block = document.blocks[index]
-            guard !block.divider, block.preview == nil else { return false }
+            guard !block.divider, block.preview == nil else { return nil }
             let value: String
             if let line {
-                guard block.language != nil else { return false }
+                guard block.language != nil else { return nil }
                 if patches[index] == nil {
                     patches[index] = String(block.text.characters).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
                 }
-                guard let lines = patches[index], lines.indices.contains(line) else { return false }
-                value = String(lines[line])
+                guard let lines = patches[index], lines.indices.contains(line) else { return nil }
+                value = throughEnd && patchEnd ? lines[line...].joined(separator: "\n") : String(lines[line])
             } else if key.path.count == 3 {
                 let row = key.path[1], column = key.path[2]
-                guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return false }
+                guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return nil }
                 value = String(block.table[row][column].characters)
             } else { value = String(block.text.characters) }
-            guard let range else { return value.utf8.elementsEqual(text.utf8) }
-            guard let selected = Range(range, in: value) else { return false }
-            return value[selected].utf8.elementsEqual(text.utf8)
+            let original = range ?? NSRange(location: 0, length: text.utf16.count)
+            guard let selected = Range(original, in: value), value[selected].utf8.elementsEqual(text.utf8) else { return nil }
+            // As in select(_:from:to:), only the upper endpoint has a fixed
+            // end. Every intervening line is selected through its current end.
+            return throughEnd ? String(value[selected.lowerBound...]) : text
         }
     }
     private var anchor: Endpoint?
@@ -400,17 +404,19 @@ final class TranscriptSelection: NSView {
         let live = selectedMessages(session)
         guard live.count == selectedIDs.count else { return }
         var changed = Set<String>()
-        var excerpts = [String: [Excerpt]]()
-        var text = ""
+        var excerpts = [Excerpt]()
+        var positions = [String: [Int]]()
         let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
             guard let slice = slices[key] else { continue }
             let id = key.block.message
-            if let source = slice.source, let field = key.path.dropFirst().first, field >= 0 {
-                if live[id]?.content != source { changed.insert(id) }
-                if slice.patch == nil {
-                    excerpts[id, default: []].append(Excerpt(key: key, text: slice.text, range: slice.range, line: nil))
+            func append(_ text: String, range: NSRange?, line: Int? = nil) {
+                if let source = slice.source, let field = key.path.dropFirst().first, field >= 0 {
+                    if live[id]?.content != source { changed.insert(id) }
+                    positions[id, default: []].append(excerpts.count)
                 }
+                excerpts.append(Excerpt(key: key, separator: slice.separator, text: text, range: range,
+                                        line: line, patchEnd: line != nil && line == slice.patch?.last?.id))
             }
             // A diff uses a nested lazy stack. Its selected interior is the
             // patch, not just the lines mounted in the 16-line viewport.
@@ -421,39 +427,44 @@ final class TranscriptSelection: NSView {
                     other?.block == key.block && other?.path.dropLast() == key.path.dropLast()
                 }
                 let lower = prior == nil ? line : samePatch(prior) ? (prior?.path.last ?? -1) + 1 : 0
-                func appendLine(_ row: ReadingPatch.Line) {
-                    text += "\n" + row.text
-                    excerpts[id, default: []].append(Excerpt(key: key, text: row.text, range: nil, line: row.id))
-                }
                 if lower < line {
-                    for row in patch[lower..<line] { appendLine(row) }
+                    for row in patch[lower..<line] { append(row.text, range: nil, line: row.id) }
                 }
-                if index > 0 { text += "\n" }
-                text += slice.text
-                excerpts[id, default: []].append(Excerpt(key: key, text: slice.text, range: slice.range, line: line))
+                append(slice.text, range: slice.range, line: line)
                 if next != nil, !samePatch(next) {
-                    for row in patch.dropFirst(line + 1) { appendLine(row) }
+                    for row in patch.dropFirst(line + 1) { append(row.text, range: nil, line: row.id) }
                 }
-                continue
-            }
-            if index > 0 {
-                text += text.hasSuffix("\n") && slice.separator.hasPrefix("\n") ?
-                    String(slice.separator.dropFirst()) : slice.separator
-            }
-            text += slice.text
+            } else { append(slice.text, range: slice.range) }
         }
-        guard !changed.isEmpty else { TranscriptClipboard.copy(text); return }
+        func joined(_ replacements: [Int: String]) -> String {
+            var text = ""
+            for (index, excerpt) in excerpts.enumerated() {
+                if index > 0 {
+                    let separator = excerpt.separator
+                    text += excerpt.line == nil && text.hasSuffix("\n") && separator.hasPrefix("\n") ?
+                        String(separator.dropFirst()) : separator
+                }
+                text += replacements[index] ?? excerpt.text
+            }
+            return text
+        }
+        guard !changed.isEmpty else { TranscriptClipboard.copy(joined([:])); return }
         // A different selected reply may change while the parser is suspended.
         // Publish only when every range agrees with one live session snapshot.
         publish { [weak self] in
             var snapshot = live
             var pending = changed
+            var replacements = [Int: String]()
             while !Task.isCancelled {
                 for id in pending {
-                    guard let message = snapshot[id], message.role == "assistant", let ranges = excerpts[id] else { return nil }
+                    guard let message = snapshot[id], message.role == "assistant", let indices = positions[id] else { return nil }
                     let document = await parse(message.content)
                     var patches = [Int: [Substring]]()
-                    guard !Task.isCancelled, ranges.allSatisfy({ $0.matches(document, patches: &patches) }) else { return nil }
+                    for index in indices {
+                        guard !Task.isCancelled, let value = excerpts[index].resolved(document,
+                            throughEnd: index + 1 < excerpts.count, patches: &patches) else { return nil }
+                        replacements[index] = value
+                    }
                 }
                 guard let current = self?.session else { return nil }
                 let latest = selectedMessages(current)
@@ -462,7 +473,7 @@ final class TranscriptSelection: NSView {
                     latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content ||
                         latest[id]?.activityResult != snapshot[id]?.activityResult
                 }
-                if pending.isEmpty { return text }
+                if pending.isEmpty { return joined(replacements) }
                 snapshot = latest
             }
             return nil

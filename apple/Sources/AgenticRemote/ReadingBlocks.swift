@@ -219,7 +219,8 @@ struct ReadingDiff: View {
                         Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 36, alignment: .trailing)
                         if let fragment {
                             TranscriptText(fragment: fragment, text: AttributedString(line.text), size: density.size(12.5),
-                                           path: [part, line.id], separator: "\n", mono: true, height: density.size(18)).fixedSize()
+                                           path: [part, line.id], separator: "\n", mono: true, height: density.size(18),
+                                           patch: lines).fixedSize()
                         } else {
                             Text(verbatim: line.text).fixedSize().textSelection(.enabled)
                         }

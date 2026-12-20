@@ -214,6 +214,7 @@ struct MainWindow: View {
         .onChange(of: chat && !desk.showSettings && !desk.showTasks && !desk.newSession && !desk.showPrevious, initial: true) { _, shown in
             space.chatCovered = !shown
             if !shown {
+                if focus == .transcript { focus = nil }
                 if focus == .session || focus == .side { restoreFocus = .session; focus = nil }
                 if space.voice?.target.key != nil { space.voice?.leave() }
             } else if shown, restoreFocus == .session, desk.focus == nil, focus != .oracle {

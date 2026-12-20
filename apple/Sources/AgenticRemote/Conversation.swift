@@ -192,11 +192,12 @@ struct Transcript: View {
 
     // A single reply can be many screens tall. Give its parsed blocks their own
     // scroll targets in the same lazy stack as the messages, not a nested scroller.
+    struct BlockID: Hashable {
+        let message: String
+        let block: Int
+    }
     private struct Item: Identifiable {
-        struct ID: Hashable {
-            let message: String
-            let block: Int
-        }
+        typealias ID = BlockID
         let row: ReadingRow
         var document: ReadingDocument?
         var index = 0
@@ -253,10 +254,10 @@ struct Transcript: View {
                     Button("Load earlier messages · \(older) remaining") { Task { await space.earlier(target) } }
                         .buttonStyle(.link).disabled(space.busy || !space.ready).padding(.bottom, gap)
                 }
-                ForEach(rows.enumerated(), id: \.element.id) { index, item in
+                ForEach(rows) { item in
                     entry(item)
                         .environment(\.transcriptFragment, !oracle && target != nil ?
-                            TranscriptFragment(selection: selection, row: index, id: item.row.id) : nil)
+                            TranscriptFragment(selection: selection, block: item.id) : nil)
                         .padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {
@@ -275,7 +276,13 @@ struct Transcript: View {
         }
         .background {
             if !oracle, let space, let target, let focus {
-                TranscriptResponder(selection: selection, space: space, target: target, messages: messages, focus: focus)
+                TranscriptResponder(selection: selection, space: space, target: target, messages: messages,
+                                    blocks: rows.compactMap { item in
+                                        if let block = item.document?.blocks[item.index], block.divider || block.preview != nil {
+                                            return nil
+                                        }
+                                        return item.id
+                                    }, focus: focus)
                     .focused(focus, equals: .transcript)
             }
         }

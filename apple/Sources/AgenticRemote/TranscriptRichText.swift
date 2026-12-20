@@ -14,6 +14,7 @@ struct TranscriptText: NSViewRepresentable {
     var lines = 0
     var alignment: NSTextAlignment = .natural
     var tap: (() -> Void)?
+    var patch: [ReadingPatch.Line]?
     @Environment(\.openURL) private var openURL
     @Environment(\.v2Scheme) private var scheme
 
@@ -37,8 +38,8 @@ struct TranscriptText: NSViewRepresentable {
             view.selection = group
             group.views.add(view)
         }
-        view.order = [fragment.row, fragment.call] + path
-        view.messageID = fragment.id
+        view.key = TranscriptKey(block: fragment.block, path: [fragment.call] + path)
+        view.patch = patch
         view.separator = separator
         view.tap = tap
         view.open = { [openURL] url in openURL(url) }

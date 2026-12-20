@@ -3,8 +3,7 @@ import SwiftUI
 
 struct TranscriptFragment {
     let selection: TranscriptSelection
-    let row: Int
-    let id: String
+    let block: Transcript.BlockID
     var call = 0
 
     func nested(_ index: Int) -> Self {
@@ -12,6 +11,11 @@ struct TranscriptFragment {
         result.call = index
         return result
     }
+}
+
+struct TranscriptKey: Hashable {
+    let block: Transcript.BlockID
+    let path: [Int]
 }
 
 private enum FragmentKey: EnvironmentKey {
@@ -102,6 +106,7 @@ struct TranscriptResponder: NSViewRepresentable {
     let space: Workspace
     let target: Target
     let messages: [Message]
+    let blocks: [Transcript.BlockID]
     let focus: FocusState<Focus?>.Binding
 
     func makeNSView(context: Context) -> TranscriptSelection { selection }
@@ -109,6 +114,7 @@ struct TranscriptResponder: NSViewRepresentable {
         view.space = space
         view.owner = target
         view.messages = messages
+        view.updateOrder(blocks)
         view.focus = focus
     }
     static func dismantleNSView(_ view: TranscriptSelection, coordinator: Void) {
@@ -125,24 +131,35 @@ final class TranscriptSelection: NSView {
     var owner: Target?
     var messages = [Message]()
     var focus: FocusState<Focus?>.Binding?
-    private var selectedAll: [Message]?
+    private var selectedAll = false
     private var export: Task<Void, Never>?
     let views = NSHashTable<TranscriptTextView>.weakObjects()
-    // Keys follow visual order: lazy block, folded call, then field/row/column.
-    // The message ID and selected bytes validate a remounted view before repaint.
+    // IDs survive earlier pages and lazy Markdown parsing. Only the ordering
+    // changes when another message expands from one row to many blocks.
+    private var order = [Transcript.BlockID: Int]()
+    private var blocks = [Transcript.BlockID]()
+    func updateOrder(_ next: [Transcript.BlockID]) {
+        guard next != blocks else { return }
+        blocks = next
+        order = Dictionary(next.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
+    }
+    private func before(_ a: TranscriptKey, _ b: TranscriptKey) -> Bool {
+        if a.block == b.block { return a.path.lexicographicallyPrecedes(b.path) }
+        return (order[a.block] ?? -1) < (order[b.block] ?? -1)
+    }
     private struct Endpoint {
-        let order: [Int]
+        let key: TranscriptKey
         let offset: Int
     }
     private struct Slice {
-        let id: String
         let range: NSRange
         let text, separator: String
+        let patch: [ReadingPatch.Line]?
     }
     private var anchor: Endpoint?
-    private var slices = [[Int]: Slice]()
+    private var slices = [TranscriptKey: Slice]()
     private var session: Session? {
-        guard let owner, let space, space.selection == owner, space.detail?.key == owner.key,
+        guard let owner, let space, !space.chatCovered, space.selection == owner, space.detail?.key == owner.key,
               space.stillPresent(owner) else { return nil }
         return space.detail
     }
@@ -155,18 +172,18 @@ final class TranscriptSelection: NSView {
     }
     fileprivate func clear() {
         export?.cancel()
-        selectedAll = nil
+        selectedAll = false
         anchor = nil
         slices.removeAll()
         for view in views.allObjects { view.highlight(nil) }
     }
 
     func restore(_ view: TranscriptTextView) {
-        if selectedAll != nil {
+        if selectedAll {
             view.highlight(NSRange(location: 0, length: view.visibleLength))
             return
         }
-        guard let slice = slices[view.order], slice.id == view.messageID,
+        guard let slice = slices[view.key],
               NSMaxRange(slice.range) <= view.string.utf16.count,
               (view.string as NSString).substring(with: slice.range) == slice.text else {
             view.highlight(nil)
@@ -180,7 +197,7 @@ final class TranscriptSelection: NSView {
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
         if extending, anchor != nil {
-            extend(to: Endpoint(order: view.order, offset: offset))
+            extend(to: Endpoint(key: view.key, offset: offset))
             return
         }
         clear()
@@ -188,8 +205,8 @@ final class TranscriptSelection: NSView {
         if clicks >= 2 {
             range = view.selectionRange(forProposedRange: range, granularity: clicks == 2 ? .selectByWord : .selectByParagraph)
         }
-        anchor = Endpoint(order: view.order, offset: range.location)
-        if range.length > 0 { extend(to: Endpoint(order: view.order, offset: NSMaxRange(range))) }
+        anchor = Endpoint(key: view.key, offset: range.location)
+        if range.length > 0 { extend(to: Endpoint(key: view.key, offset: NSMaxRange(range))) }
     }
 
     func drag(_ event: NSEvent) {
@@ -208,41 +225,69 @@ final class TranscriptSelection: NSView {
             if score < distance { nearest = view; distance = score }
         }
         if let nearest {
-            extend(to: Endpoint(order: nearest.order, offset: nearest.offset(point)))
+            extend(to: Endpoint(key: nearest.key, offset: nearest.offset(point)))
         }
     }
 
     private func extend(to end: Endpoint) {
         guard let anchor else { return }
-        let forward = anchor.order == end.order ? anchor.offset <= end.offset : anchor.order.lexicographicallyPrecedes(end.order)
+        let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
         let (first, last) = forward ? (anchor, end) : (end, anchor)
-        func includes(_ key: [Int]) -> Bool {
-            !key.lexicographicallyPrecedes(first.order) && !last.order.lexicographicallyPrecedes(key)
+        guard let start = order[first.key.block], let finish = order[last.key.block] else { return }
+        let mounted = views.allObjects.filter { $0.window === window }
+        if start != finish {
+            // Never silently skip a lazy gap (for example Shift-click after a
+            // distant scroll). Keep the previous range until the gap is covered.
+            let known = Set(mounted.map(\.key.block)).union(slices.keys.map(\.block))
+            guard blocks[start...finish].allSatisfy(known.contains) else { return }
+        }
+        func includes(_ key: TranscriptKey) -> Bool {
+            !before(key, first.key) && !before(last.key, key)
         }
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
         slices = slices.filter { includes($0.key) }
-        for view in views.allObjects where view.window === window {
-            let key = view.order
+        for view in mounted {
+            let key = view.key
             guard includes(key) else { view.highlight(nil); continue }
             let length = view.visibleLength
-            let lower = key == first.order ? min(length, first.offset) : 0
-            let upper = key == last.order ? min(length, last.offset) : length
+            let lower = key == first.key ? min(length, first.offset) : 0
+            let upper = key == last.key ? min(length, last.offset) : length
             let range = NSRange(location: lower, length: max(0, upper - lower))
             view.highlight(range)
-            if let old = slices[key], old.id == view.messageID && old.range == range { continue }
+            if let old = slices[key], old.range == range { continue }
             let part = (view.string as NSString).substring(with: range)
-            slices[key] = Slice(id: view.messageID, range: range, text: part, separator: view.separator)
+            slices[key] = Slice(range: range, text: part, separator: view.separator, patch: view.patch)
         }
     }
 
     @objc func copy(_ sender: Any?) {
         guard session != nil else { return }
-        if let selectedAll { copySource(selectedAll); return }
-        guard !slices.isEmpty else { return }
+        if selectedAll { copySource(messages); return }
+        guard !slices.isEmpty, slices.keys.allSatisfy({ order[$0.block] != nil }) else { return }
         var text = ""
-        for key in slices.keys.sorted(by: { $0.lexicographicallyPrecedes($1) }) {
+        let keys = slices.keys.sorted { before($0, $1) }
+        for (index, key) in keys.enumerated() {
             guard let slice = slices[key] else { continue }
+            // A diff uses a nested lazy stack. Its selected interior is the
+            // patch, not just the lines mounted in the 16-line viewport.
+            if let patch = slice.patch, let line = key.path.last {
+                let prior = index > 0 ? keys[index - 1] : nil
+                let next = index + 1 < keys.count ? keys[index + 1] : nil
+                func samePatch(_ other: TranscriptKey?) -> Bool {
+                    other?.block == key.block && other?.path.dropLast() == key.path.dropLast()
+                }
+                let lower = prior == nil ? line : samePatch(prior) ? (prior?.path.last ?? -1) + 1 : 0
+                if lower < line {
+                    for row in patch[lower..<line] { text += "\n" + row.text }
+                }
+                if !text.isEmpty { text += "\n" }
+                text += slice.text
+                if next != nil, !samePatch(next) {
+                    for row in patch.dropFirst(line + 1) { text += "\n" + row.text }
+                }
+                continue
+            }
             if !text.isEmpty {
                 text += text.hasSuffix("\n") && slice.separator.hasPrefix("\n") ?
                     String(slice.separator.dropFirst()) : slice.separator
@@ -255,7 +300,7 @@ final class TranscriptSelection: NSView {
     override func selectAll(_ sender: Any?) {
         guard session != nil else { return }
         clear()
-        selectedAll = messages
+        selectedAll = true
         for view in views.allObjects { restore(view) }
     }
 
@@ -329,13 +374,16 @@ final class TranscriptSelection: NSView {
 
 final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
-    var order = [Int]()
-    var messageID = ""
+    var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
+    var patch: [ReadingPatch.Line]?
     var separator = "\n"
     var tap: (() -> Void)?
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
+    private var scrolling: Task<Void, Never>?
+
+    override var acceptsFirstResponder: Bool { false }
 
     var visibleLength: Int {
         guard let container = textContainer, container.maximumNumberOfLines > 0,
@@ -362,22 +410,55 @@ final class TranscriptTextView: NSTextView {
         }
     }
     override func mouseDown(with event: NSEvent) {
+        scrolling?.cancel()
         origin = event.locationInWindow
-        selection?.begin(self, offset: offset(event.locationInWindow), clicks: event.clickCount,
-                         extending: event.modifierFlags.contains(.shift))
+        let extend = event.modifierFlags.contains(.shift)
+        if event.clickCount > 1 || extend {
+            origin = nil
+            selection?.begin(self, offset: offset(event.locationInWindow), clicks: event.clickCount, extending: extend)
+        }
     }
     override func mouseDragged(with event: NSEvent) {
-        origin = nil
-        autoscroll(with: event)
+        if let origin {
+            let point = event.locationInWindow
+            guard hypot(point.x - origin.x, point.y - origin.y) >= 3 else { return }
+            selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
+            self.origin = nil
+        }
         selection?.drag(event)
+        scrolling?.cancel()
+        guard let scroll = enclosingScrollView,
+              !scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return }
+        scrolling = Task { [weak self, weak scroll] in
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
+                guard let self, let window, let selection, window.firstResponder === selection else { return }
+                var parent = scroll
+                while let current = parent, !current.contentView.autoscroll(with: event) {
+                    parent = current.superview?.enclosingScrollView
+                }
+                guard parent != nil else { return }
+                selection.drag(event)
+            }
+        }
     }
     override func mouseUp(with event: NSEvent) {
+        scrolling?.cancel()
         defer { origin = nil }
         guard let origin, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
-        let index = offset(origin)
-        if index < string.utf16.count, let url = textStorage?.attribute(.link, at: index, effectiveRange: nil) as? URL {
-            open?(url)
-        } else { tap?() }
+        if let tap { tap(); return }
+        if let layoutManager, let textContainer, !string.isEmpty {
+            let point = convert(origin, from: nil)
+            let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
+            if glyph < layoutManager.numberOfGlyphs,
+               layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point),
+               let url = textStorage?.attribute(.link, at: layoutManager.characterIndexForGlyph(at: glyph),
+                                                effectiveRange: nil) as? URL {
+                open?(url)
+                return
+            }
+        }
+        selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
     }
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let selection else { return nil }
@@ -385,6 +466,6 @@ final class TranscriptTextView: NSTextView {
         if highlightRange.map({ NSLocationInRange(index, $0) }) != true {
             selection.begin(self, offset: index, clicks: 2, extending: false)
         }
-        return selection.contextMenu(for: messageID)
+        return selection.contextMenu(for: key.block.message)
     }
 }

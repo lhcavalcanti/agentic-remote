@@ -102,8 +102,13 @@ extension ConnectedSweep {
                 require(board.string(forType: .string) == value, "wrong full \(name)")
             }
         } else { require(false, "missing session copy values") }
-        drag(locate("Read ·", 3))
+        desk.reveal(.session)
+        await waitFor("tool click from editor") { window.firstResponder is NSTextView }
+        let beforeClick = window.firstResponder
+        let tool = locate("Read ·", 3)
+        drag(tool, NSPoint(x: tool.x + 1, y: tool.y))
         await settle()
+        require(window.firstResponder === beforeClick, "tool click stole composer focus")
         drag(locate("Check the Cedar", 6), locate("The northern", 33))
         let turns = copy("messages")
         require(turns.hasPrefix("the Cedar Loop route before departure.") && turns.contains("Read · Route notes") &&
@@ -140,8 +145,16 @@ extension ConnectedSweep {
         choose("Load earlier messages", linkMenu)
         await settle()
         require(desk.space.detail?.messagesStart == 0, "earlier page not loaded")
-        window.setContentSize(.init(width: 1440, height: 1650))
+        window.setContentSize(.init(width: 1440, height: 2100))
         await settle()
+        if let remounted = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("Bring") }) {
+            require(remounted.selectedRange().location == 2 && remounted.selectedRange().length == 20,
+                    "loading history moved selection")
+        } else { require(false, "missing selection after history load") }
+        drag(locate("-old", 1), locate("Check the Cedar", 5))
+        let throughPatch = copy("long diff")
+        require(throughPatch.hasPrefix("old\n+new\n+extra 0") && throughPatch.contains("+extra 99") &&
+                throughPatch.hasSuffix("Check"), "unmounted patch lines missing")
         let prompt = menu(at: locate("**First", 3))
         if let view = responder.views.allObjects.first(where: { $0.string.hasPrefix("**First") }) {
             require(view.visibleLength < 200, "truncated prompt exposes hidden text to a drag")
@@ -151,6 +164,13 @@ extension ConnectedSweep {
         require(board.string(forType: .string) == earlier, "collapsed message lost content")
         drag(locate("-old", 1), locate("+new", 3))
         require(copy("diff") == "old\n+ne", "diff range included line numbers")
+        desk.space.chatCovered = true
+        let covered = board.changeCount
+        responder.copy(nil)
+        require(board.changeCount == covered, "hidden chat copied text")
+        desk.space.chatCovered = false
+        desk.reveal(.search)
+        await waitFor("search focus from transcript") { ResizeSweep.focus == .search && window.firstResponder !== responder }
         window.setContentSize(.init(width: 1440, height: 450))
         await settle()
         choose("Copy conversation", prompt)
@@ -163,8 +183,6 @@ extension ConnectedSweep {
         desk.reveal(.session)
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")
-        desk.reveal(.search)
-        await waitFor("search focus") { ResizeSweep.focus == .search && window.firstResponder !== responder }
         require(desk.space.draft(target) == "Draft stays here.", "selection changed the draft")
         let snapshot = board.changeCount
         desk.space.edit("", for: target)

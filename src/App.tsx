@@ -3056,6 +3056,16 @@ function knowledgeTreeVisible(node: HTMLElement): boolean {
     (!panel || getComputedStyle(panel).display !== 'none')
 }
 
+/**
+ * Whether focus is still where following a link leaves it: in the reader, or
+ * on the panel or page around it, not on a control the user has moved to.
+ */
+function focusLeftWithReader(content: HTMLElement | null): boolean {
+  const reader = content?.closest('.knowledge-reader')
+  const active = document.activeElement
+  return !reader || !active || reader.contains(active) || active.contains(reader)
+}
+
 function KnowledgeReader({
   file,
   fragment,
@@ -3130,29 +3140,25 @@ function KnowledgeReader({
   // section waits for the drawn Preview, through a switch to Source and back,
   // so one further down is never reported missing. A reader who scrolls the
   // Preview before then keeps their place. A hidden reader has nothing to
-  // scroll, so its navigation waits to be shown, and then leaves focus where
-  // the reader put it meanwhile.
-  const navigation = useRef<{ handled: boolean; fragment?: string; hidden?: boolean }>({ handled: true })
+  // scroll, so its navigation waits to be shown. The section's heading takes
+  // focus only if focus is still where the link left it.
+  const navigation = useRef<{ handled: boolean; fragment?: string }>({ handled: true })
   // Taken before the browser handles more input, so a reader's first scroll counts.
   useLayoutEffect(() => {
     navigation.current = { handled: false, fragment }
   }, [file?.path, fragment])
   useEffect(() => {
     const pending = navigation.current
-    if (pending.handled) return undefined
-    if (mode === 'hidden') {
-      pending.hidden = true
-      return undefined
-    }
-    if (pending.fragment !== undefined && !previewReady) return undefined
+    if (pending.handled || mode === 'hidden' || (pending.fragment !== undefined && !previewReady)) return undefined
     const frame = requestAnimationFrame(() => {
       pending.handled = true
+      const content = contentRef.current
       if (pending.fragment !== undefined) {
-        if (!scrollToDocumentFragment(contentRef.current, pending.fragment, !pending.hidden)) {
+        if (!scrollToDocumentFragment(content, pending.fragment, focusLeftWithReader(content))) {
           setLinkError(missingDocumentFragment(pending.fragment))
         }
-      } else if (contentRef.current) {
-        contentRef.current.scrollTop = 0
+      } else if (content) {
+        content.scrollTop = 0
       }
     })
     return () => cancelAnimationFrame(frame)

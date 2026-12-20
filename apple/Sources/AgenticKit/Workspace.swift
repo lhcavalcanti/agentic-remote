@@ -615,7 +615,9 @@ package final class Workspace {
                 }
                 self.error = error.localizedDescription
                 if (error as? HubError) == .changed {
-                    discardSideThreads()
+                    // A mismatched roster cannot identify which pairing changed.
+                    // Stop outstanding reads; reconcile drafts on the next coherent snapshot.
+                    pauseSideQuestions()
                     selection = nil
                     data = Snapshot()
                     clearDetail()
@@ -782,7 +784,7 @@ package final class Workspace {
         #endif
     }
 
-    private func applyWindow(_ next: Session, tail: Bool) -> Bool {
+    func applyWindow(_ next: Session, tail: Bool) -> Bool {
         if let current = detail, let start = current.messagesStart, let nextStart = next.messagesStart,
            start >= 0, start < nextStart, nextStart - start < current.messages.count,
            current.messages[nextStart - start].id == next.messages.first?.id {
@@ -1072,7 +1074,9 @@ package final class Workspace {
         changedDraft(immediate: text.isEmpty)
     }
     package func hasDraft(_ key: Key) -> Bool {
-        drafts.contains { $0.key.key == key && $0.key.generation == data.generation(key.computer) && !$0.value.isEmpty }
+        let target = Target(epoch: epoch, key: key, generation: data.generation(key.computer))
+        let side = sideThreads[target]
+        return drafts[target]?.isEmpty == false || side?.draft.isEmpty == false || side?.pending == true
     }
     package func sending(_ target: Target) -> Bool { pending.contains(target) }
     package func failure(_ target: Target) -> String? { failures[target] }
@@ -1184,10 +1188,10 @@ package final class Workspace {
             return "This provider can’t target a specific turn."
         }
         guard data.computers.first(where: { $0.id == detail.computerId })?.supportsSteerRoute == true else {
-            return "Update the hub to steer a specific turn, or use Queue."
+            return "This hub doesn’t support targeted steering. Use Queue instead."
         }
         guard let steeringTurnId, Hub.validID(steeringTurnId) else {
-            return "This computer hasn’t confirmed a turn to steer. Refresh or use Queue."
+            return "This Copilot SDK can’t target a specific turn. Use Queue instead."
         }
         return nil
     }
@@ -1282,7 +1286,7 @@ package final class Workspace {
             if expectedForegroundTurnId != nil {
                 switch error as? HubError {
                 case .response(409): failures[target] = "The selected turn is no longer available. Review your draft before sending."
-                case .response(404), .response(405): failures[target] = "Update the hub and this computer to steer, or use Queue."
+                case .response(404), .response(405): failures[target] = "Targeted steering is unavailable. Use Queue instead."
                 default: break
                 }
             }

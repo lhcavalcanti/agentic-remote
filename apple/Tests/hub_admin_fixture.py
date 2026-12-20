@@ -87,6 +87,7 @@ for mode in ("deleteUnknown", "deleteConflict"):
     expected[mode] = expected["delete"]
 expected.update(badAck=expected["revoke"], badCreate=expected["create"], badUpdate=expected["update"])
 expected["resumeAlias"] = expected["resume"]
+expected["stopTimeout"] = expected["stop"]
 expected["muteOldHub"] = expected["muteReplaced"] = expected["mute"]
 cases = list(expected) + [
     "muteChanged", "sessionChanged", "repaired", "deviceChanged", "newHub", "noticeChanged",

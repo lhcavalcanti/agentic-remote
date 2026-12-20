@@ -70,6 +70,11 @@ struct HubAdminScheduleEditor: View {
                 }.controlSize(.small).disabled(!available)
             }
         }.preference(key: SettingsEdits.self, value: editable && changed)
+        #if DEBUG
+        .background {
+            if ConnectedSweep.background { ConnectedSweep.ScheduleDraftProbe(form: $form) }
+        }
+        #endif
     }
 
     private var editable: Bool {

@@ -196,6 +196,17 @@ class Connected(Handler):
                     return self.reply(dict(supported=True, tasks=[], runningCount=0))
         if s.workspace and path == base + "/s-3":
             return self.reply(dict(session=rows[2]))
+        if s.workspace:
+            if path == "/api/schedules":
+                return self.reply(dict(schedules=[]))
+            # The settings probe brackets one failed refresh with explicit catalog reads.
+            if path == "/api/closed-sessions":
+                s.step = 1
+                return self.reply(dict(sessions=[]))
+            if path == "/api/computers" and s.step in (1, 2):
+                s.step += 1
+            if path == "/api/sessions" and s.step in (1, 2):
+                return self.reply({}, 503)
         if s.follow:
             # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
             if path == "/api/closed-sessions":
@@ -241,6 +252,7 @@ class Connected(Handler):
             return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], order={})))
         if path == "/api/settings":
             return self.reply(dict(settings=dict(profileId="synthetic", revision=14, values=dict(
+                previewFeatures=dict(schedulerView=True) if s.workspace else None,
                 appearance="graphite", accent="violet", notificationScope="all", sessionSort="custom", oracleResponseStyle="balanced",
                 newSessionFolders=dict(forge=project), newSessionRuntimes=dict(copilot=dict(
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
@@ -441,6 +453,8 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
             required = "PASS inactive panels and side questions" if background else "PASS docked tabs and inline side questions"
             if background:
                 expected = [dict(question=prior["question"]), followup, followup]
+                if s.step != 3 or "PASS hub and Oracle draft retention" not in lines:
+                    raise RuntimeError(("draft retention", s.step))
             if s.errors or required not in lines or s.writes != expected:
                 raise RuntimeError((s.errors, s.writes))
             print("PASS exact /ask requests, no message, command, Queue or Oracle writes")

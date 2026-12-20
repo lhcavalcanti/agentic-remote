@@ -187,9 +187,10 @@ package final class Hub {
         let deleteUpload = method == "DELETE" && path.hasPrefix("manager/files/") && Value.self == NoContent.self
         let delivery = write && !preference && !deleteUpload
         if write {
-            // Remote startup and delivery can each consume a 90-second readiness budget.
-            let manualRun = path.hasPrefix("schedules/") && path.hasSuffix("/run") && method == "POST"
-            request.timeoutInterval = preference && !manualRun ? 12 : 240
+            // Both starting and stopping a run wait for the remote owner.
+            let ownerControl = method == "POST" && path.hasPrefix("schedules/") &&
+                (path.hasSuffix("/run") || (path.hasPrefix("schedules/runs/") && path.hasSuffix("/stop")))
+            request.timeoutInterval = preference && !ownerControl ? 12 : 240
             request.httpMethod = method ?? "POST"
             request.httpBody = body
             if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }

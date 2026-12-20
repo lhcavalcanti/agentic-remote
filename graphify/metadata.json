@@ -1905,7 +1905,7 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "d09312a5d1e9aff097ceae69afed5ab76d70c1cd474bc98e7a03d7149bacd4c2",
+    "server/phone-login-issuer.test.ts": "b06410241c93333db70f66e738f75cca0ad898f2883819202a12a36f1ea94d49",
     "server/phone-login-issuer.ts": "683c8e8513c552380fc5e3929f6ab095fd61afb3a81928827061a0aca0e514ff",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
     "server/phone-login.test.ts": "1ce3d9eee775848ec94d7de2462bad88191534fff8a0b5bb6bc3763f8c330a3b",
@@ -2941,13 +2941,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a3a5d4327d0578d37306bda96f3444b7091e1bcfc814d59259941ca98fb080b7",
+    "GRAPH_REPORT.md": "ca4b343303d2337c808078f021b24f6fe9c8b43ffd1844e48e1e03c6263dc6bd",
     "communities.json": "03ecc4fcdbe27dc1242ed2ca621955090729ec23328e073189bbc3fa144333e5",
-    "graph.html": "fa5015b2d8f63f1e462c0e6b2c895472a24740e6f31ebf886dc589caad5a259f",
-    "graph.json": "5189e287103bc4a42ccd4fb5c1509b54c187ef23034ee97e439f4e88ca8e237b"
+    "graph.html": "7fadfce46883145139cfc0f84bf85e9c74467eccc152f8701ffaccaead9517ab",
+    "graph.json": "6c0316cb026ee8777127293eca138576914c21e5527c5bea6ea3dde46eb0c479"
   },
   "schema_version": 1,
-  "source_commit": "8199b946bc1a206d159a2db34dbb44fa500eac36",
-  "source_fingerprint": "004cb5d2967a82b51c4b8912090362181dd1d66995b8f2288bad2f6c100e7711",
+  "source_commit": "fc0f8651567dda38e548954699311e55b5f315e4",
+  "source_fingerprint": "1182523f1be164cd0aa03e15dd1f7864386c12e7dbed16abd2ab4fe9d9fa9d44",
   "working_tree_changes": []
 }

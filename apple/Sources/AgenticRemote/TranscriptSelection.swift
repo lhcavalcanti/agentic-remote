@@ -18,6 +18,10 @@ struct TranscriptFragment {
 struct TranscriptKey: Hashable {
     let block: Transcript.BlockID
     let path: [Int]
+
+    func samePatch(as other: Self?) -> Bool {
+        other?.block == block && other?.path.dropLast() == path.dropLast()
+    }
 }
 
 private enum FragmentKey: EnvironmentKey {
@@ -197,9 +201,8 @@ final class TranscriptSelection: NSView {
         let text: String
         let range: NSRange?
         let line: Int?
-        let patchEnd: Bool
 
-        func resolved(_ document: ReadingDocument, throughEnd: Bool, patches: inout [Int: [Substring]]) -> String? {
+        func resolved(_ document: ReadingDocument, next: Excerpt?, patches: inout [Int: [Substring]]) -> String? {
             let index = key.block.block
             guard document.blocks.indices.contains(index) else { return nil }
             let block = document.blocks[index]
@@ -211,7 +214,11 @@ final class TranscriptSelection: NSView {
                     patches[index] = String(block.text.characters).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
                 }
                 guard let lines = patches[index], lines.indices.contains(line) else { return nil }
-                value = throughEnd && patchEnd ? lines[line...].joined(separator: "\n") : String(lines[line])
+                // A cached row may have been the tail of an earlier version.
+                // Only extend once, where the ordered selection leaves the diff.
+                if let next, !key.samePatch(as: next.key) {
+                    value = lines[line...].joined(separator: "\n")
+                } else { value = String(lines[line]) }
             } else if key.path.count == 3 {
                 let row = key.path[1], column = key.path[2]
                 guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return nil }
@@ -221,7 +228,7 @@ final class TranscriptSelection: NSView {
             guard let selected = Range(original, in: value), value[selected].utf8.elementsEqual(text.utf8) else { return nil }
             // As in select(_:from:to:), only the upper endpoint has a fixed
             // end. Every intervening line is selected through its current end.
-            return throughEnd ? String(value[selected.lowerBound...]) : text
+            return next == nil ? text : String(value[selected.lowerBound...])
         }
     }
     private var anchor: Endpoint?
@@ -415,23 +422,19 @@ final class TranscriptSelection: NSView {
                     if live[id]?.content != source { changed.insert(id) }
                     positions[id, default: []].append(excerpts.count)
                 }
-                excerpts.append(Excerpt(key: key, separator: slice.separator, text: text, range: range,
-                                        line: line, patchEnd: line != nil && line == slice.patch?.last?.id))
+                excerpts.append(Excerpt(key: key, separator: slice.separator, text: text, range: range, line: line))
             }
             // A diff uses a nested lazy stack. Its selected interior is the
             // patch, not just the lines mounted in the 16-line viewport.
             if let patch = slice.patch, let line = key.path.last {
                 let prior = index > 0 ? keys[index - 1] : nil
                 let next = index + 1 < keys.count ? keys[index + 1] : nil
-                func samePatch(_ other: TranscriptKey?) -> Bool {
-                    other?.block == key.block && other?.path.dropLast() == key.path.dropLast()
-                }
-                let lower = prior == nil ? line : samePatch(prior) ? (prior?.path.last ?? -1) + 1 : 0
+                let lower = prior == nil ? line : key.samePatch(as: prior) ? (prior?.path.last ?? -1) + 1 : 0
                 if lower < line {
                     for row in patch[lower..<line] { append(row.text, range: nil, line: row.id) }
                 }
                 append(slice.text, range: slice.range, line: line)
-                if next != nil, !samePatch(next) {
+                if next != nil, !key.samePatch(as: next) {
                     for row in patch.dropFirst(line + 1) { append(row.text, range: nil, line: row.id) }
                 }
             } else { append(slice.text, range: slice.range) }
@@ -461,8 +464,9 @@ final class TranscriptSelection: NSView {
                     let document = await parse(message.content)
                     var patches = [Int: [Substring]]()
                     for index in indices {
-                        guard !Task.isCancelled, let value = excerpts[index].resolved(document,
-                            throughEnd: index + 1 < excerpts.count, patches: &patches) else { return nil }
+                        let next = index + 1 < excerpts.count ? excerpts[index + 1] : nil
+                        guard !Task.isCancelled,
+                              let value = excerpts[index].resolved(document, next: next, patches: &patches) else { return nil }
                         replacements[index] = value
                     }
                 }

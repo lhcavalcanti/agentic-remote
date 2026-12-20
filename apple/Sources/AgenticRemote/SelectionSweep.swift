@@ -196,6 +196,30 @@ extension ConnectedSweep {
         }.joined(separator: "\n")
         log("DIFF reverse=\(reverse) remounted=\(highlighted.debugDescription) offscreen=\(String(describing: offscreen))")
         require(highlighted == offscreen && copy("remounted diff") == highlighted, "offscreen copy differs from rendered selection")
+        func revealTail(_ last: String) async {
+            guard let scroll = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("-river") })?.enclosingScrollView,
+                  let document = scroll.documentView else { require(false, "missing streaming diff"); return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await waitFor("missing diff tail \(last)") {
+                responder.views.allObjects.contains { $0.window === window && $0.string == last }
+            }
+        }
+        drag(locate("-river", 1), locate("New streamed", 3))
+        await revealTail("+bridge 27")
+        await changeOffscreen()
+        await showReplies()
+        await revealTail("+bridge 91")
+        require(!responder.views.allObjects.contains { $0.window === window && $0.string == "+bridge 27" },
+                "former diff tail still mounted")
+        board.clearContents()
+        responder.copy(nil)
+        await settle()
+        let extended = board.string(forType: .string) ?? ""
+        let expectedLines = (0..<92).map { "+bridge \($0)" }
+        let copiedLines = extended.components(separatedBy: "\n").filter { $0.hasPrefix("+bridge ") }
+        log("PATCH expected=\(expectedLines.count) copied=\(copiedLines.count)")
+        require(copiedLines == expectedLines && extended.hasSuffix("New"), "growing diff duplicated or dropped a selected line")
         drag(locate("New streamed", 0), locate("The northern", 33))
         require(copy("two replies").hasSuffix("The northern trail is open. Watch"), "second reply not selected")
         await changeOffscreen()

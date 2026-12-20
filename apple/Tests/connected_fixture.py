@@ -286,22 +286,24 @@ class Connected(Handler):
                     dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
                 for turn in turns:
                     turn["createdAt"] = "2026-09-04T16:20:00.000Z"
-                if 1 <= s.step <= 5:
+                if 1 <= s.step <= 6:
                     patch = "-river old\n crossing\n+river new\n" if s.step < 3 else (
                         "-river old bank\n crossing open\n+river new bank\n+lower line\n")
+                    if s.step >= 3:
+                        patch += "".join(f"+bridge {i}\n" for i in range(28 if s.step == 3 else 92))
                     turns[1]["content"] += "\n\n```diff\n" + patch + "```"
                     turns[-1]["content"] += "\n\nField update." * 24
-                if 1 <= s.step <= 6:
+                if 1 <= s.step <= 7:
                     turns[1]["content"] += "\n\nNew streamed detail."
                     turns[1]["streaming"] = True
-                if 2 <= s.step <= 5:
+                if 2 <= s.step <= 6:
                     turns[1]["content"] = turns[1]["content"].replace("Pack a rain shell.", "Pack a jacket.")
                     turns[1]["content"] = turns[1]["content"].replace("map offline.", "map offline. Check the date.")
-                if s.step in (4, 5):
+                if s.step in (5, 6):
                     turns[1]["content"] = turns[1]["content"].replace("Trail briefing", "Route briefing")
-                if s.step == 5:
+                if s.step == 6:
                     turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
-                if s.step >= 6:
+                if s.step >= 7:
                     turns[1]["content"] = turns[1]["content"].replace("water", "juice")
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,

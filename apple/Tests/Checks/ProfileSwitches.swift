@@ -141,6 +141,24 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let old = try space.selection.unwrap()
+    if scenario == "profileReadLater" || scenario == "profilePanel" {
+        let key = Key(computer: "forge", session: "s-2")
+        space.readerVisible = true
+        let opening = Task { await space.open(key) }
+        if scenario == "profileReadLater" {
+            for _ in 0..<100 where space.selection?.key != key { try await Task.sleep(for: .milliseconds(5)) }
+            let target = try space.selection.unwrap()
+            try check(target.key == key && space.detail == nil, "transcript finished before Read Later")
+            try check(await space.markUnread(target), "Read Later was rejected")
+            await opening.value
+            try check(space.selection == nil && space.data.unread.contains(key.orderID), "opening undid Read Later")
+        } else {
+            await opening.value
+            try check(space.detail?.key == key && space.knowledge != nil && space.background != nil &&
+                      space.actionError == nil, "inspector did not load independently of the read receipt")
+        }
+        return
+    }
     if scenario == "profilePolling" {
         let key = Key(computer: "forge", session: "s-2")
         space.readerVisible = true

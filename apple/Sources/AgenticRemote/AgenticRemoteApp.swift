@@ -226,7 +226,7 @@ final class Desk {
     func markUnread() {
         guard let target = space.selection, !space.recordingRead else { return }
         let ticket = session.ticket
-        Task { [space] in
+        Task.immediate { [space] in
             if ticket == session.ticket, await space.markUnread(target), ticket == session.ticket {
                 search = ""
                 filter = .all

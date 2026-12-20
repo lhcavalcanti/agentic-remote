@@ -97,7 +97,7 @@ package final class Workspace {
         readUntil = readerVisible && !chatCovered && explicitlyOpened != nil ? .now + .seconds(15) : nil
     }
 
-    private func resetReading() {
+    func resetReading() {
         if readingVisit != nil { readingVisit = UUID() }
         explicitlyOpened = nil
         pendingOpen = false
@@ -834,10 +834,12 @@ package final class Workspace {
         // displays this selection consumes the visit's explicit reading intent.
         if pendingOpen {
             pendingOpen = false
+            async let panel: Void = reloadSessionPanel(ifReading: token)
             await recordReading(selection, opening: true)
-            guard self.hub === hub, reading == token else { return }
+            await panel
+        } else {
+            await reloadSessionPanel()
         }
-        await reloadSessionPanel()
     }
 
     package func showPanel(_ value: InspectorScope) async {
@@ -853,8 +855,8 @@ package final class Workspace {
         }
     }
 
-    private func reloadSessionPanel(force: InspectorScope = .none) async {
-        guard let hub, let key = selection?.key else { return }
+    private func reloadSessionPanel(force: InspectorScope = .none, ifReading expected: UUID? = nil) async {
+        guard expected == nil || expected == reading, let hub, let key = selection?.key else { return }
         let token = reading
         if inspector.contains(.knowledge) && (force.contains(.knowledge) || knowledge == nil || refreshing) {
           do {

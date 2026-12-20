@@ -17,7 +17,8 @@ session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="c
 message = dict(id="m-1", role="assistant", content="Ready.", createdAt=session["updatedAt"])
 base = "/api/computers/forge/sessions"
 overlap = {"archiveEarly", "archiveEarlyMoved", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
-profile_opens = dict(profileReopen=1, profilePolling=1, profileAutoOpen=2, profileRepeatOpen=2)
+profile_opens = dict(profileReopen=1, profilePolling=1, profileAutoOpen=2, profileRepeatOpen=2,
+                     profileReadLater=0, profilePanel=1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -94,7 +95,7 @@ class Handler(BaseHTTPRequestHandler):
         if path == "/api/session-order":
             if mode in ("profileAutoOpen", "profileRepeatOpen") and not self.server.writes:
                 return self.reply(dict(sessionOrder=dict(revision=1, unread=[], order={})))
-            if mode == "profileReading":
+            if mode in ("profileReading", "profileReadLater"):
                 return self.reply(dict(sessionOrder=dict(revision=1, unread=["forge:s-2"], order={})))
             if mode == "hiddenStart": return self.reply(dict(sessionOrder=dict(revision=1,hidden=["forge:s-1"],order={})))
             return self.reply(dict(sessionOrder=dict(revision=1, bootstrapped=True, unread=["forge:s-1"], order={})))
@@ -132,6 +133,8 @@ class Handler(BaseHTTPRequestHandler):
                     return self.reply(dict(session=dict(session, id=sid, messages=[dict(message, content="newest")])))
             if mode == "profileReading" and sid == "s-2":
                 time.sleep(0.35)
+            if mode == "profileReadLater" and sid == "s-2":
+                self.check(self.server.posted.wait(2), "no pending Read Later")
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
                 time.sleep(0.35)
             if mode in overlap and self.server.snapshots == 2:
@@ -144,6 +147,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(binding=dict(computerId="forge", sessionId="s-2", rootId=None,
                                                 revision=0, available=False)))
         if path == base + "/s-2/tasks":
+            if mode in ("profilePanel", "profileReadLater"):
+                self.server.polled.set()
             return self.reply(dict(supported=False, runningCount=0, tasks=[]))
         if path == base + "/s-1/knowledge-root":
             return self.reply(dict(binding=dict(computerId="forge", sessionId="s-1", rootId="r",
@@ -160,9 +165,16 @@ class Handler(BaseHTTPRequestHandler):
             self.common()
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.writes.append(self.path)
+            if self.server.mode == "profileReadLater" and self.path == "/api/session-order/forge/s-2":
+                self.check(body == {"unread": True}, "session opening reversed Read Later")
+                self.server.posted.set()
+                self.check(self.server.polled.wait(2), "inspector blocked on Read Later")
+                return self.reply(dict(sessionOrder=dict(revision=2, unread=["forge:s-2"], order={})))
             if self.path == "/api/last-opened-session":
-                sid = "s-2" if self.server.mode == "profilePolling" else "s-1"
+                sid = "s-2" if self.server.mode in ("profilePolling", "profilePanel") else "s-1"
                 self.check(body == dict(computerId="forge", sessionId=sid), "wrong last-opened session")
+                if self.server.mode == "profilePanel":
+                    self.check(self.server.polled.wait(0.8), "reading position blocked the inspector")
                 if self.server.mode == "profileRepeatOpen" and len(self.server.writes) == 1:
                     time.sleep(0.35)
                 return self.reply(dict(lastOpened=body))
@@ -251,7 +263,8 @@ cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
-             privateLAN=0, profileReading=0, profileReopen=3, profilePolling=1, profileAutoOpen=3, profileRepeatOpen=2)
+             privateLAN=0, profileReading=0, profileReopen=3, profilePolling=1, profileAutoOpen=3, profileRepeatOpen=2,
+             profileReadLater=1, profilePanel=1)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

@@ -19,6 +19,9 @@ jobs:
     if: github.event.pull_request.draft == false
     runs-on: macos-26
     timeout-minutes: 30
+    env:
+      # Xcode 26.6 (Swift 6.3.3) crashes in IR generation for PhoneUI.
+      DEVELOPER_DIR: /Applications/Xcode_26.3.app/Contents/Developer
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,6 +34,7 @@ jobs:
       - name: Identify Apple SDKs
         run: |
           xcodebuild -version
+          swift --version
           xcodebuild -showsdks
       - run: npm install --global "$(node -p 'require("./package.json").packageManager')"
       - run: pnpm install --frozen-lockfile

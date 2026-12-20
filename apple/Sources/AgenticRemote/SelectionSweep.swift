@@ -125,10 +125,7 @@ extension ConnectedSweep {
         choose("Copy", menu(at: NSPoint(x: trailing.x - 1, y: trailing.y)))
         require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "trailing half of glyph lost excerpt")
         drag(locate("Bring", 2), locate("Keep the", 8))
-        let order = desk.space.detail?.messages.map { Transcript.BlockID(message: $0.id, block: 0) } ?? []
-        // A lazy reply offscreen is temporarily represented by just its first block.
-        responder.updateOrder(order)
-        require(copy("unmounted") == "ing water and a map.\n\nKeep the", "unmounted block lost selection")
+        window.setContentSize(.init(width: 1440, height: 2100))
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
         await waitFor("streaming update") { desk.space.detail?.messages[1].streaming == true }
@@ -155,6 +152,19 @@ extension ConnectedSweep {
         choose("Copy loaded messages", linkMenu)
         await settle()
         require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
+        window.setContentSize(.init(width: 1440, height: 450))
+        await waitFor("selection did not leave the lazy stack") { WindowProbe.find("prose.1", in: body) == nil }
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("sibling paragraph not updated") { desk.space.detail?.messages[1].content.contains("Pack a jacket.") == true }
+        require(!responder.views.allObjects.contains { $0.window === window && $0.string.hasPrefix("Bring") },
+                "selection was mounted during sibling rewrite")
+        board.clearContents()
+        responder.copy(nil)
+        await settle()
+        require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "lost unchanged offscreen excerpt")
+        window.setContentSize(.init(width: 1440, height: 2100))
+        await settle()
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
         await waitFor("changed streaming text") {
@@ -172,6 +182,7 @@ extension ConnectedSweep {
         }
         let beforeRemoval = board.changeCount
         responder.copy(nil)
+        await settle()
         require(board.changeCount == beforeRemoval, "copied a paragraph deleted during reparse")
         drag(locate("Bring", 2), locate("Keep the", 8))
         choose("Load earlier messages", linkMenu)

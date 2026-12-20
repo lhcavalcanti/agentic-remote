@@ -186,6 +186,22 @@ final class TranscriptSelection: NSView {
         let text, separator: String
         let patch: [ReadingPatch.Line]?
         let source: String?
+        let range: NSRange
+
+        func matches(_ block: ReadingDocument.Block, path: [Int]) -> Bool {
+            guard !block.divider, block.preview == nil else { return false }
+            if let patch {
+                return block.language != nil && String(block.text.characters) == patch.map(\.text).joined(separator: "\n")
+            }
+            let value: String
+            if path.count == 3 {
+                let row = path[1], column = path[2]
+                guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return false }
+                value = String(block.table[row][column].characters)
+            } else { value = String(block.text.characters) }
+            guard let selected = Range(range, in: value) else { return false }
+            return value[selected].utf8.elementsEqual(text.utf8)
+        }
     }
     private var anchor: Endpoint?
     private var span: (first: Endpoint, last: Endpoint)?
@@ -233,7 +249,8 @@ final class TranscriptSelection: NSView {
         let range = NSRange(location: lower, length: max(0, upper - lower))
         view.highlight(range)
         let part = (view.string as NSString).substring(with: range)
-        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch, source: view.source)
+        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch,
+                            source: view.source, range: range)
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
@@ -352,19 +369,16 @@ final class TranscriptSelection: NSView {
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if selectedAll { copySource(messages); return }
         guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
-        // A missing lazy block is safe to retain across an append, not a
-        // rewrite. Remounted views replace their slices with the new source.
-        let live = Dictionary(session.messages.map { ($0.id, $0.content) }, uniquingKeysWith: { _, last in last })
-        for (key, slice) in slices {
-            if let source = slice.source, live[key.block.message]?.hasPrefix(source) != true {
-                clear()
-                return
-            }
-        }
+        let live = Dictionary(session.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+        var changed = [String: [TranscriptKey: Slice]]()
         var text = ""
         let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
             guard let slice = slices[key] else { continue }
+            if let source = slice.source, let field = key.path.dropFirst().first, field >= 0,
+               live[key.block.message]?.content != source {
+                changed[key.block.message, default: [:]][key] = slice
+            }
             // A diff uses a nested lazy stack. Its selected interior is the
             // patch, not just the lines mounted in the 16-line viewport.
             if let patch = slice.patch, let line = key.path.last {
@@ -390,7 +404,27 @@ final class TranscriptSelection: NSView {
             }
             text += slice.text
         }
-        TranscriptClipboard.copy(text)
+        guard !changed.isEmpty else { TranscriptClipboard.copy(text); return }
+        // Lazy rows may be absent during refresh. Reparse just the affected
+        // replies: a sibling edit is harmless, a deleted selection is not.
+        publish { [weak self] in
+            for (id, excerpts) in changed {
+                guard let message = live[id], message.role == "assistant" else { return nil }
+                let document = await ReadingDocument.parse(message.content, mode: .conversation)
+                guard !Task.isCancelled else { return nil }
+                var checkedPatches = Set<Int>()
+                for (key, slice) in excerpts {
+                    let index = key.block.block
+                    if slice.patch != nil && !checkedPatches.insert(index).inserted { continue }
+                    guard document.blocks.indices.contains(index),
+                          slice.matches(document.blocks[index], path: key.path) else { return nil }
+                }
+            }
+            guard let latest = self?.session, changed.keys.allSatisfy({ id in
+                latest.messages.first { $0.id == id }?.content == live[id]?.content
+            }) else { return nil }
+            return text
+        }
     }
 
     override func selectAll(_ sender: Any?) {
@@ -402,12 +436,15 @@ final class TranscriptSelection: NSView {
     }
 
     private func copySource(_ rows: [Message]) {
+        publish { await TranscriptClipboard.source(rows) }
+    }
+
+    private func publish(_ prepare: @escaping @MainActor () async -> String?) {
         guard let visit, visit.current else { return }
         export?.cancel()
         let revision = TranscriptClipboard.board.changeCount
         export = Task { [weak self] in
-            let text = await TranscriptClipboard.source(rows)
-            guard !Task.isCancelled, visit.current, self?.session != nil,
+            guard let text = await prepare(), !Task.isCancelled, visit.current, self?.session != nil,
                   TranscriptClipboard.board.changeCount == revision else { return }
             TranscriptClipboard.copy(text)
         }

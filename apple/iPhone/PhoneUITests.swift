@@ -357,8 +357,11 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(login.waitForExistence(timeout: 5))
         XCTAssertTrue(app.buttons["Open web"].exists)
         app.buttons["Settings"].tap()
+        let browserOnly = "https://sample-4317.usw2.devtunnels.ms:8443"
         address.tap()
-        address.typeText(":8443")
+        address.typeKey("a", modifierFlags: .command)
+        address.typeText(browserOnly)
+        XCTAssertEqual(address.value as? String, browserOnly)
         XCTAssertTrue(login.waitForNonExistence(timeout: 5))
         XCTAssertFalse(pairing.exists)
         XCTAssertTrue(app.buttons["Open web"].exists)
@@ -371,6 +374,9 @@ final class PhoneUITests: XCTestCase {
         let forget = app.buttons["Forget saved address"]
         if !forget.isHittable { app.swipeUp() }
         forget.tap()
+        if app.alerts["Forget this tunnel and its pairing?"].waitForExistence(timeout: 1) {
+            app.alerts.buttons["Forget"].tap()
+        }
         XCTAssertTrue(forget.waitForNonExistence(timeout: 5))
     }
 

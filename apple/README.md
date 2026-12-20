@@ -48,7 +48,8 @@ in the current sidebar order, respecting filters and collapsed groups.
 
 Use the matching hub for pairing-checked session actions and revision-checked
 **Run Now**. On older hubs these actions fail rather than retrying without
-the confirmation. Deleting a closed session requires the owner to verify
+the confirmation. **Mute** and **Unmute** require a hub that enforces the
+selected pairing at write time. Deleting a closed session requires the owner to verify
 it is still closed. **Send Now** checks the original queued text before
 dispatching your edit. **Steer** needs a running Copilot SDK turn identified by
 the owning computer. When it is unavailable, use **Queue** if supported.

@@ -138,8 +138,8 @@ extension Workspace {
                     (current.updatedAt == row.updatedAt && (row.revision == nil || row.revision == current.revision)),
                   try hub.authorize(row.computerId) == mute.generation else { throw HubError.changed }
             let change = Change(computerId: row.computerId, sessionId: row.id, muted: !mute.muted)
-            let reply: PushSettings = try await hub.request("push/session-mute", body: JSONEncoder().encode(change),
-                                                            generation: mute.generation, method: "PUT")
+            let reply: PushSettings = try await hub.request("push/session-mute/confirmed", body: JSONEncoder().encode(change),
+                                                            generation: mute.generation, method: "PUT", conflictIsRefusal: true)
             guard reply.mutedSessions.contains(row.key.orderID) == change.muted else { throw HubError.uncertain }
             return true
         } == true

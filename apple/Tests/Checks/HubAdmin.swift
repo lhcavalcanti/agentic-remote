@@ -10,12 +10,18 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
     let report = try await space.dashboard().unwrap()
     let access = try HubAdminAccess(report, epoch: epoch).unwrap()
     switch mode {
-    case "mute", "unmute", "muteChanged", "sessionChanged", "repaired":
+    case "mute", "unmute", "muteChanged", "sessionChanged", "repaired", "muteOldHub", "muteReplaced":
         let row = try space.data.sessions.first.unwrap()
         let before = try await space.sessionMute(row, epoch: epoch).unwrap()
         try check(before.muted == (mode == "unmute"), "wrong session or computer in mute key")
         let applied = await space.changeSessionMute(before)
         try check(applied == ["mute", "unmute"].contains(mode), "changed stale mute state")
+        if mode == "muteOldHub" || mode == "muteReplaced" {
+            try check(!space.actionUncertain && space.actionError != nil, "missing definite mute refusal")
+            if mode == "muteOldHub" {
+                try check(space.actionError?.contains("Update") == true, "old hub mute did not explain the required update")
+            }
+        }
         if applied {
             let allowed = await space.allowsSessionNotification([row.key], epoch: epoch)
             try check(allowed == before.muted, "local alert ignored hub mute")

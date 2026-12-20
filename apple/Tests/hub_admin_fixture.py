@@ -54,8 +54,8 @@ def saved(mode):
 
 
 expected = {
-    "mute": ("PUT", "/api/push/session-mute", dict(computerId="forge", sessionId="s-1", muted=True)),
-    "unmute": ("PUT", "/api/push/session-mute", dict(computerId="forge", sessionId="s-1", muted=False)),
+    "mute": ("PUT", "/api/push/session-mute/confirmed", dict(computerId="forge", sessionId="s-1", muted=True)),
+    "unmute": ("PUT", "/api/push/session-mute/confirmed", dict(computerId="forge", sessionId="s-1", muted=False)),
     "rename": ("PATCH", device_path, dict(label="Study")),
     "generic": ("PATCH", device_path, dict(generic=True)),
     "revoke": ("DELETE", device_path, None),
@@ -87,6 +87,7 @@ for mode in ("deleteUnknown", "deleteConflict"):
     expected[mode] = expected["delete"]
 expected.update(badAck=expected["revoke"], badCreate=expected["create"], badUpdate=expected["update"])
 expected["resumeAlias"] = expected["resume"]
+expected["muteOldHub"] = expected["muteReplaced"] = expected["mute"]
 cases = list(expected) + [
     "muteChanged", "sessionChanged", "repaired", "deviceChanged", "newHub", "noticeChanged",
     "flagChanged", "profileChanged", "optOut", "disabled", "history", "unsupportedHost",
@@ -186,10 +187,17 @@ class Admin(Handler):
         s = self.server
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         s.writes.append((self.command, self.path, json.loads(body) if body else None))
-        if self.path == "/api/push/session-mute":
+        if self.path == "/api/push/session-mute/confirmed":
             self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
                        "mute omitted the confirmed pairing")
+            if s.mode == "muteOldHub":
+                return self.reply({}, 404)
+            if s.mode == "muteReplaced":
+                return self.reply(dict(uncertainDelivery=False), 409)
             return self.reply(dict(mutedSessions=["forge:s-1"] if s.mode == "mute" else []))
+        if self.path == "/api/push/session-mute":
+            self.check(False, "used a route that accepts a headerless mute on older hubs")
+            return self.reply(dict(mutedSessions=["forge:s-1"]))
         if self.path == device_path:
             if s.mode == "badAck":
                 return self.reply({})

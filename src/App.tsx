@@ -3110,19 +3110,26 @@ function KnowledgeReader({
   // Opening a file or a section is a navigation. The top is there at once. A
   // section waits for the drawn Preview, through a switch to Source and back,
   // so one further down is never reported missing. A reader who scrolls the
-  // Preview before then keeps their place.
-  const navigation = useRef<{ handled: boolean; fragment?: string }>({ handled: true })
+  // Preview before then keeps their place. A hidden reader has nothing to
+  // scroll, so its navigation waits to be shown, and then leaves focus where
+  // the reader put it meanwhile.
+  const navigation = useRef<{ handled: boolean; fragment?: string; hidden?: boolean }>({ handled: true })
   // Taken before the browser handles more input, so a reader's first scroll counts.
   useLayoutEffect(() => {
     navigation.current = { handled: false, fragment }
   }, [file?.path, fragment])
   useEffect(() => {
     const pending = navigation.current
-    if (pending.handled || (pending.fragment !== undefined && !previewReady)) return undefined
+    if (pending.handled) return undefined
+    if (mode === 'hidden') {
+      pending.hidden = true
+      return undefined
+    }
+    if (pending.fragment !== undefined && !previewReady) return undefined
     const frame = requestAnimationFrame(() => {
       pending.handled = true
       if (pending.fragment !== undefined) {
-        if (!scrollToDocumentFragment(contentRef.current, pending.fragment)) {
+        if (!scrollToDocumentFragment(contentRef.current, pending.fragment, !pending.hidden)) {
           setLinkError(missingDocumentFragment(pending.fragment))
         }
       } else if (contentRef.current) {
@@ -3130,7 +3137,7 @@ function KnowledgeReader({
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [file?.path, fragment, previewReady])
+  }, [file?.path, fragment, mode, previewReady])
   // A section of this document: shown now if it is drawn, else once it is.
   const showSection = (section: string) => {
     navigation.current.handled = true

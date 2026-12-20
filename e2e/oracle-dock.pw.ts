@@ -3,7 +3,8 @@ import type { DreamerSnapshot } from '../shared/dreamer'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { oracleLauncher } from './ui-scenes'
 import {
-  createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, KNOWLEDGE_DOCUMENT_TITLE, setupWorkspaceFixture,
+  createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, fixtureKnowledgeFiles, KNOWLEDGE_DOCUMENT_TITLE,
+  KNOWLEDGE_FILE_PATH, setupWorkspaceFixture,
 } from './workspace-fixtures'
 
 // Several windows tall, so only the transcript's own scroll can hold it.
@@ -325,6 +326,56 @@ test.describe('desktop v2 side panel', () => {
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
       await expect(title).toHaveText('agent-workspace.md')
       await expect(page.locator('#knowledge-panel [aria-current="page"][data-knowledge-path="handbook/release-checklist.md"]')).toHaveCount(0)
+    } finally {
+      release()
+      fixture.assertHealthy()
+    }
+  })
+
+  test('shows a linked section that finished loading on the Oracle tab once Knowledge returns', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+    const reader = page.locator('#knowledge-panel')
+    const title = reader.locator('.workspace-preview__header strong').first()
+    const checklistPath = 'handbook/release-checklist.md'
+    const file = (path: string) => (url: URL) => url.pathname.endsWith('/file') && url.searchParams.get('path') === path
+    const serve = (path: string, content: string) =>
+      ({ json: { ...fixtureKnowledgeFiles[path], content, size: Buffer.byteLength(content) } })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let held = false
+    try {
+      await page.route(file(KNOWLEDGE_FILE_PATH), (route) => route.fulfill(serve(KNOWLEDGE_FILE_PATH,
+        fixtureKnowledgeFiles[KNOWLEDGE_FILE_PATH].content!.replace('(release-checklist.md)', '(release-checklist.md#recovery)'))))
+      // Long enough that the section starts well below the reader's first screen.
+      await page.route(file(checklistPath), async (route) => {
+        if (!held) {
+          held = true
+          await gate
+        }
+        await route.fulfill(serve(checklistPath, fixtureKnowledgeFiles[checklistPath].content!
+          .replace('## Recovery', `${'Rehearse each step before sharing it.\n\n'.repeat(40)}## Recovery`)))
+      })
+      await knowledge.click()
+      await expect(title).toHaveText('agent-workspace.md')
+      const response = page.waitForResponse((res) => file(checklistPath)(new URL(res.url())))
+      await Promise.all([
+        page.waitForRequest((req) => file(checklistPath)(new URL(req.url()))),
+        reader.getByRole('link', { name: 'release checklist' }).click(),
+      ])
+      await page.getByRole('tab', { name: 'Oracle' }).click()
+      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+      await editor.fill('Keep this focus')
+      release()
+      await (await response).finished()
+      // The document is drawn while Knowledge is hidden, and given frames to settle.
+      await expect(title).toHaveText('release-checklist.md')
+      await expect(reader.getByRole('link', { name: 'workspace field guide', includeHidden: true })).toBeAttached()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(editor).toBeFocused()
+      await knowledge.click()
+      await expect(reader.getByRole('heading', { name: 'Recovery' })).toBeInViewport()
+      await expect(knowledge).toBeFocused()
     } finally {
       release()
       fixture.assertHealthy()

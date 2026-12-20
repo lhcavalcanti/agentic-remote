@@ -354,6 +354,7 @@ export function isReaderScroll(event: {
 export function scrollToDocumentFragment(
   container: HTMLElement | null,
   fragment: string,
+  focus = true,
 ): boolean {
   if (!container) {
     return false
@@ -368,7 +369,7 @@ export function scrollToDocumentFragment(
   if (!heading) {
     return false
   }
-  heading.focus({ preventScroll: true })
+  if (focus) heading.focus({ preventScroll: true })
   heading.scrollIntoView({ block: 'start' })
   return true
 }

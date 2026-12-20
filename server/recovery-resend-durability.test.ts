@@ -1668,11 +1668,11 @@ describe('PR162 final root integration', () => {
 
 describe('Review 5125727881 runtime boundaries', () => {
   type PublicSessionValue = SessionDetail | SessionDetail[] | RemovedQueuedPrompt | undefined
-  type SessionMethod = {
+  type SessionMethod = Exclude<{
     [Key in keyof SessionService]-?: NonNullable<SessionService[Key]> extends (...args: never[]) => infer Result
       ? Awaited<Result> extends PublicSessionValue ? Key : never
       : never
-  }[keyof SessionService]
+  }[keyof SessionService], 'steerMessage'>
   const projections: Record<SessionMethod, (
     context: Awaited<ReturnType<typeof fixture>>, snapshot: SessionDetail,
   ) => Promise<PublicSessionValue>> = {
@@ -1748,15 +1748,6 @@ describe('Review 5125727881 runtime boundaries', () => {
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot
       return service.sendMessage(sessionId, 'Independent text')
-    },
-    steerMessage: async ({ service }, snapshot) => {
-      const input = { content: 'Guide this response', expectedForegroundTurnId: 'current-turn' }
-      await expect(service.steerMessage(sessionId, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
-      // This fixture is a terminal. Simulate a guarded SDK admission to also
-      // exercise the successful public projection without another dispatch.
-      service['steeringTurnId'] = () => input.expectedForegroundTurnId
-      service['sendAdmittedMessage'] = async () => snapshot
-      return service.steerMessage(sessionId, input)
     },
     executeCommand: async ({ service }, snapshot) => {
       service['executeAdmittedCommand'] = async () => snapshot

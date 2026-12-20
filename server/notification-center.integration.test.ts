@@ -206,6 +206,32 @@ describe('hub notification center', () => {
     expect(await list('?unread=true')).toHaveLength(0)
   })
 
+  it.each([
+    ['before an', 'selected-generation'], ['during an', 'selected-generation'], ['during a headerless', undefined],
+  ] as const)('leaves notifications unread when pairing changes %s explicit passive open', async (when, selectedGeneration) => {
+    const { runtime, emit, list } = await hub('on')
+    const row = session('selected')
+    emit({ type: 'session.upserted', session: row })
+    emit({ type: 'session.upserted', session: { ...row, status: 'idle' } })
+    expect(await list('?unread=true')).toHaveLength(1)
+    const changedBefore = when === 'before an'
+    let generation = changedBefore ? 'replacement' : 'selected-generation'
+    vi.spyOn(runtime.manager!, 'listComputers').mockImplementation(() => [{
+      id: row.computerId, name: row.computerName, online: true, isLocal: false, lifecycleGeneration: generation,
+    }])
+    const read = vi.spyOn(runtime.manager!, 'readSession').mockImplementation(async () => {
+      generation = 'replacement'
+      return row
+    })
+    const response = await runtime.app.inject({
+      url: '/api/computers/computer/sessions/selected?passive=1&opened=1',
+      headers: { ...trusted, ...(selectedGeneration && { 'x-agentic-remote-pairing-generation': selectedGeneration }) },
+    })
+    expect(response.statusCode).toBe(409)
+    expect(read).toHaveBeenCalledTimes(changedBefore ? 0 : 1)
+    expect(await list('?unread=true')).toHaveLength(1)
+  })
+
   it('still publishes core hub and Oracle events once when notification admission fails', async () => {
     const { runtime, emit, oracle } = await hub('on')
     await runtime.app.ready()

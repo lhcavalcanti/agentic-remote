@@ -58,6 +58,22 @@ it('forks on the paired node and rejects a child with a different parent', async
   }
 })
 
+it('refuses deletion on a legacy node without falling back to unguarded DELETE', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  const node = client('http://127.0.0.1:4317')
+  try {
+    await expect(node.deleteSession('retained session')).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('Nothing was deleted.'),
+    })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:4317/node-api/sessions/retained%20session/closed',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  } finally {
+    node.stop()
+  }
+})
+
 it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
   const url = await listen((_request, response) => response.writeHead(500).end())
   const sockets = new WebSocketServer({ server: servers.at(-1)! })

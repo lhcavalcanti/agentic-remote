@@ -207,13 +207,6 @@ import {
 interface ActivePrompt {
   assistantMessageId: string
   /** Revoked as soon as completion is observed, before asynchronous cleanup. */
-  steeringOwner?: CopilotSessionLike
-}
-
-function steerRefused() {
-  return Object.assign(queueConflict('The selected foreground turn ended or changed. Nothing was sent.'), {
-    uncertainDelivery: false,
-  })
 }
 
 interface PendingSdkFollowUp {
@@ -254,7 +247,6 @@ type TerminalRecoveryResult = 'created' | 'existing' | 'skipped' | 'deferred'
 interface DeliveryBoundary {
   accepted: boolean
   ordered?: () => void
-  expectedForegroundTurnId?: string
 }
 
 interface RecoveryResendClaim extends DeliveryBoundary {
@@ -5205,33 +5197,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private steeringTurnId(sessionId: string): string | undefined {
-    const active = this.activePrompts.get(sessionId)
-    if (!active?.steeringOwner?.send || active.steeringOwner !== this.sessions.get(sessionId) ||
-        this.stopped || this.deletingSessions.has(sessionId) || this.admissions.launchBlocked(sessionId) ||
-        this.movingSdkToTerminal.has(sessionId) || this.externalSessionIds.has(sessionId)) return
-    return this.store.inspect(sessionId, (row) =>
-      row.backend !== 'terminal' && row.status === 'running' && !row.launchStopping &&
-      !row.closedAt && !row.interruption && !row.archivedAt && !row.queuedDispatch &&
-      !row.pendingPermission && !row.pendingUserInput && !row.failedPrompt
-        ? active.assistantMessageId : undefined)
-  }
-
-  private endSteering(sessionId: string): void {
-    const active = this.activePrompts.get(sessionId)
-    if (active) active.steeringOwner = undefined
-  }
-
-  async steerMessage(sessionId: string, { content, expectedForegroundTurnId }: SteerMessageInput): Promise<SessionDetail> {
-    if (!expectedForegroundTurnId || this.steeringTurnId(sessionId) !== expectedForegroundTurnId) {
-      throw steerRefused()
-    }
-    try {
-      return await this.admissions.run(sessionId, async () =>
-        this.publicSession(await this.sendAdmittedMessage(sessionId, { content, expectedForegroundTurnId }, false)))
-    } finally {
-      this.wakeDeferredQueue(sessionId)
-    }
+  async steerMessage(_sessionId: string, _input: SteerMessageInput): Promise<SessionDetail> {
+    // Immediate can start a turn when idle; clientTurnId labels delivery, it cannot guard it.
+    throw Object.assign(queueConflict('This Copilot SDK cannot steer only the selected turn. Nothing was sent.'), {
+      uncertainDelivery: false,
+    })
   }
 
   async sendMessage(
@@ -5280,14 +5250,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async sendAdmittedMessage(
     sessionId: string,
-    rawContent: string | SteerMessageInput,
+    rawContent: string,
     enqueue: boolean,
     acknowledgedFailure?: string,
     replaceTerminalDraft = false,
     answerDelivery?: TerminalAnswerDelivery,
     releaseTerminalImmediate?: () => void,
   ): Promise<SessionDetail> {
-    const content = (typeof rawContent === 'string' ? rawContent : rawContent.content).trim()
+    const content = rawContent.trim()
     if (this.stopped) throw queueConflict('The session service is stopping.')
     if (this.store.get(sessionId)?.queuedDispatch && (!enqueue || acknowledgedFailure)) {
       this.queuedDispatches.assertAvailable(sessionId)
@@ -5336,9 +5306,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         statusCode: 409,
       })
     }
-    const claim = typeof rawContent === 'string' ? await this.claimFailure(sessionId, content, acknowledgedFailure) : undefined
+    const claim = await this.claimFailure(sessionId, content, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
-    if (typeof rawContent !== 'string') delivery.expectedForegroundTurnId = rawContent.expectedForegroundTurnId
     delivery.ordered = releaseTerminalImmediate
     let sent: SessionDetail
     try {
@@ -5708,12 +5677,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (this.admissionClosed.has(sessionId)) {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409, uncertainDelivery: false })
-    }
-    if (delivery?.expectedForegroundTurnId !== undefined) {
-      // Guarded steering must never enter terminal typing, queueing or startMessage.
-      this.queuedDispatches.assertAvailable(sessionId)
-      if (await this.terminalController.has(sessionId)) throw steerRefused()
-      return this.sendSdkFollowUp(sessionId, content, answers, delivery)
     }
     if (
       this.terminalController.ownsStartupPrompt?.(sessionId) ||
@@ -6184,10 +6147,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     answers?: string,
     delivery?: DeliveryBoundary,
   ): Promise<SessionDetail> {
-    const expected = delivery?.expectedForegroundTurnId
-    const current = () => expected === undefined || this.steeringTurnId(sessionId) === expected
-    const sdkSession = expected === undefined ? await this.ensureLoaded(sessionId) : this.sessions.get(sessionId)
-    if (!current()) throw steerRefused()
+    const sdkSession = await this.ensureLoaded(sessionId)
     if (!sdkSession?.send) {
       throw Object.assign(
         new Error(
@@ -6198,7 +6158,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const active = this.activePrompts.get(sessionId)
     if (!active) {
-      if (expected !== undefined) throw steerRefused()
       return this.startMessage(
         sessionId,
         content,
@@ -6247,7 +6206,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         assistantId,
         active.assistantMessageId,
         () =>
-          current() &&
           this.pendingSdkFollowUps.get(sessionId) === pending &&
           this.activePrompts.get(sessionId)?.assistantMessageId ===
             active.assistantMessageId,
@@ -6259,9 +6217,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.publish(prepared)
     const tracker = this.trackSdkFollowUp(sdkSession, assistantId)
     try {
-      // Persisting the provisional rows can outlive the turn. Refusal here
-      // uses the same rollback as a definitive provider rejection.
-      if (!current()) throw steerRefused()
       const messageId = await sdkSession.send({
         prompt: content,
         mode: 'immediate',
@@ -6273,7 +6228,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (delivery) delivery.accepted = true
       this.activePrompts.set(sessionId, {
         assistantMessageId: assistantId,
-        steeringOwner: active.steeringOwner,
       })
       if (pending.previousCompleted || !this.sdkTurnsAwaited.has(sessionId)) {
         tracker.activate()
@@ -6950,7 +6904,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : 'The session changed before provider dispatch; the prompt was retained'),
       { statusCode: this.stopped ? 503 : 409 })
     }
-    this.activePrompts.set(sessionId, { assistantMessageId, steeringOwner: sdkSession })
+    this.activePrompts.set(sessionId, { assistantMessageId })
     const admission = this.pendingSdkQueueAdmissions.get(sessionId)
     if (admission?.assistantId === assistantMessageId) admission.started = true
     this.publish(updated)
@@ -8048,7 +8002,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // recorded on the admission it will be built from.
     const pendingFollowUp = this.pendingSdkFollowUps.get(sessionId)
     if (pendingFollowUp) pendingFollowUp.stopped = true
-    this.endSteering(sessionId)
     this.sdkFollowUpTrackers.get(sessionId)?.settleWhenIdle()
     await session.abort()
   }
@@ -12001,7 +11954,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private handleSessionEvent(sessionId: string, event: SessionEvent): void {
-    if (isForegroundCompletionEvent(event)) this.endSteering(sessionId)
     if (event.type === 'exit_plan_mode.completed') {
       if (!eventAgentId(event)) void this.planApprovals.cancel(sessionId, event.data.requestId)
       return
@@ -12240,7 +12192,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             }
           })
         : await sdkSession.sendAndWait(content, 60 * 60 * 1000)
-      if (this.sdkTurnsAwaited.get(sessionId) === assistantMessageId) this.endSteering(sessionId)
       if (response?.timestamp) {
         this.liveTranscriptWatermarks.set(sessionId, response.timestamp)
       }
@@ -12309,7 +12260,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (updated) this.publish(updated)
     } catch (error) {
       receipt?.reject(error)
-      if (this.sdkTurnsAwaited.get(sessionId) === assistantMessageId) this.endSteering(sessionId)
       if (error instanceof QueuedSubmissionDeferredError ||
         (delivery && !delivery.accepted &&
           (!delivery.submitted || delivery.refused || explicitlyRefused(error)))) {
@@ -13725,10 +13675,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     session = this.queuedDispatches.view(session)
     if (session.executionMode !== 'tmux' && !this.externalSessionIds.has(session.id)) {
       const foregroundTurnActive = session.status === 'running' && this.activePrompts.has(session.id)
-      session = {
-        ...session, foregroundTurnActive,
-        foregroundTurnId: foregroundTurnActive ? this.steeringTurnId(session.id) : undefined,
-      }
+      session = { ...session, foregroundTurnActive, foregroundTurnId: undefined }
     } else if (session.foregroundTurnActive !== undefined && session.status !== 'running') {
       session = { ...session, foregroundTurnActive: false }
     }

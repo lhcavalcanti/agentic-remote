@@ -40,7 +40,7 @@ import {
   supportsSessionFile,
 } from './file-upload-routes.js'
 import { NodeIdentityStore } from './node-identity.js'
-import type { SessionService } from './session-service.js'
+import { deleteRetainedSession, type SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import { pageWholeSession, windowSession } from '../shared/transcript-window.js'
@@ -1092,15 +1092,14 @@ export async function registerNodeRoutes(
           ),
       )
 
-      node.delete<{ Params: { sessionId: string } }>(
-        '/sessions/:sessionId',
-        async (request) => {
-          await service.deleteSession(request.params.sessionId)
+      for (const route of ['/sessions/:sessionId', '/sessions/:sessionId/closed']) {
+        node.delete<{ Params: { sessionId: string } }>(route, async (request) => {
+          await deleteRetainedSession(service, request.params.sessionId)
           return { ok: true }
-        },
-      )
+        })
+      }
 
-      // Close keeps the session to reopen; DELETE above stays permanent.
+      // Close keeps the session to reopen; DELETE removes it only while closed.
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/close',
         async (request) => {

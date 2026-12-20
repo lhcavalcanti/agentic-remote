@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "d173296624216d1347364bcb51e3988b77e019d9",
+  "built_at_commit": "6ec56a097e1614eb8156865542f84cd5a44bfa73",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -113467,7 +113467,7 @@
       "relation": "contains",
       "source": "apple_tests_checks_checks",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L233",
+      "source_location": "L242",
       "target": "apple_tests_checks_checks_optional",
       "weight": 1.0
     },
@@ -113705,7 +113705,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L191",
+      "source_location": "L200",
       "target": "apple_sources_agentickit_workspace_workspace_filtered",
       "weight": 1.0
     },
@@ -113717,7 +113717,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L205",
+      "source_location": "L214",
       "target": "apple_sources_agentickit_workspace_workspace_loadselection",
       "weight": 1.0
     },
@@ -113741,7 +113741,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L141",
+      "source_location": "L146",
       "target": "apple_sources_agentickit_workspace_workspace_poll",
       "weight": 1.0
     },
@@ -113765,7 +113765,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L216",
+      "source_location": "L225",
       "target": "apple_sources_agentickit_workspace_workspace_select",
       "weight": 1.0
     },
@@ -113777,7 +113777,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L145",
+      "source_location": "L149",
       "target": "apple_sources_agentickit_workspace_workspace_sending",
       "weight": 1.0
     },
@@ -113801,7 +113801,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L210",
+      "source_location": "L219",
       "target": "apple_sources_agentickit_workspace_workspace_usesample",
       "weight": 1.0
     },
@@ -113849,7 +113849,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_checks_main",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L228",
+      "source_location": "L237",
       "target": "apple_tests_checks_checks_failure",
       "weight": 1.0
     },
@@ -114087,7 +114087,7 @@
       "relation": "method",
       "source": "apple_tests_checks_checks_optional",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L234",
+      "source_location": "L243",
       "target": "apple_tests_checks_checks_optional_unwrap",
       "weight": 1.0
     },
@@ -114099,7 +114099,7 @@
       "relation": "calls",
       "source": "apple_tests_checks_checks_optional_unwrap",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L235",
+      "source_location": "L244",
       "target": "apple_tests_checks_checks_failure",
       "weight": 1.0
     },
@@ -114114,7 +114114,7 @@
       "relation": "references",
       "source": "apple_tests_checks_checks_optional_unwrap",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L234",
+      "source_location": "L243",
       "target": "wrapped",
       "weight": 1.0
     },
@@ -121436,7 +121436,7 @@
       "relation": "contains",
       "source": "apple_tests_fixture",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L188",
+      "source_location": "L192",
       "target": "apple_tests_fixture_run",
       "weight": 1.0
     },
@@ -121480,7 +121480,7 @@
       "relation": "method",
       "source": "apple_tests_fixture_handler",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L142",
+      "source_location": "L144",
       "target": "apple_tests_fixture_handler_do_post",
       "weight": 1.0
     },
@@ -121537,7 +121537,7 @@
       "relation": "calls",
       "source": "apple_tests_fixture_handler_do_get",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L80",
+      "source_location": "L82",
       "target": "apple_tests_fixture_handler_check",
       "weight": 1.0
     },
@@ -121573,7 +121573,7 @@
       "relation": "calls",
       "source": "apple_tests_fixture_handler_do_post",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L147",
+      "source_location": "L149",
       "target": "apple_tests_fixture_handler_check",
       "weight": 1.0
     },
@@ -121585,7 +121585,7 @@
       "relation": "calls",
       "source": "apple_tests_fixture_handler_do_post",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L143",
+      "source_location": "L145",
       "target": "apple_tests_fixture_handler_common",
       "weight": 1.0
     },
@@ -121597,7 +121597,7 @@
       "relation": "calls",
       "source": "apple_tests_fixture_handler_do_post",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L148",
+      "source_location": "L150",
       "target": "apple_tests_fixture_handler_reply",
       "weight": 1.0
     },
@@ -566727,7 +566727,7 @@
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L142",
+            "line": "L147",
             "receiver_type": "Task"
           }
         ]
@@ -566760,7 +566760,7 @@
       "label": "Optional",
       "norm_label": "optional",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L233"
+      "source_location": "L242"
     },
     {
       "_callable": true,
@@ -566772,7 +566772,7 @@
       "label": ".unwrap()",
       "norm_label": ".unwrap()",
       "source_file": "apple/Tests/Checks/Checks.swift",
-      "source_location": "L234"
+      "source_location": "L243"
     },
     {
       "_callable": true,
@@ -568769,7 +568769,7 @@
       "label": ".do_POST()",
       "norm_label": ".do_post()",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L142"
+      "source_location": "L144"
     },
     {
       "_callable": true,
@@ -568827,7 +568827,7 @@
       "label": "run()",
       "norm_label": "run()",
       "source_file": "apple/Tests/fixture.py",
-      "source_location": "L188"
+      "source_location": "L192"
     },
     {
       "_origin": "ast",

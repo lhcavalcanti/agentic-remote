@@ -2946,9 +2946,13 @@ people sharing a hub share its profile. See
   never the same label on another message after a reorder or removal.
   If Sessions collapses while its controls have focus, focus moves to the
   Sessions rail button. A focused side-panel divider stays focused while visible.
+  A file focused in the phone drawer's tree stays focused in the side panel's
+  tree when the window widens.
 - Switching to Oracle MUST let a pending Knowledge file selection finish
   without changing focus. Closing the panel, changing session or root, or
-  navigating elsewhere in Knowledge MUST invalidate that pending read.
+  navigating elsewhere in Knowledge, including expanding another branch,
+  MUST invalidate that pending read. A section link that finishes loading
+  while Knowledge is hidden scrolls to its heading once Knowledge shows.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full

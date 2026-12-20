@@ -3,7 +3,7 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
-import { dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
 import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -1273,6 +1273,7 @@ export async function registerHubRoutes(
 
   app.post<{ Params: SessionParams & { promptId: string } }>(
     '/api/computers/:computerId/sessions/:sessionId/queue/:promptId/dispatch/confirmed',
+    { bodyLimit: CONFIRMED_QUEUE_BODY_LIMIT },
     async (request) => {
       const input = dispatchConfirmedQueuedPromptSchema.parse(request.body)
       return manager.dispatchConfirmedQueuedPrompt(

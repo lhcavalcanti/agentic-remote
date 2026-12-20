@@ -1,6 +1,10 @@
 import { z } from 'zod'
 
-const promptContent = z.string().max(200_000)
+const MAX_PROMPT_LENGTH = 200_000
+const promptContent = z.string().max(MAX_PROMPT_LENGTH)
+
+// Two bounded strings, up to six JSON bytes per UTF-16 unit, plus the envelope.
+export const CONFIRMED_QUEUE_BODY_LIMIT = 2 * MAX_PROMPT_LENGTH * 6 + 1024
 
 export const updateQueuedPromptSchema = z.object({
   content: promptContent.refine((content) => content.trim().length > 0, 'Message cannot be blank'),

@@ -10,7 +10,7 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema, steerOnOwner } from './steering.js'
-import { dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
 import { registerHostTelemetryRoutes } from './host-telemetry/routes.js'
@@ -935,6 +935,7 @@ export async function registerNodeRoutes(
 
       node.post<{ Params: { sessionId: string; promptId: string } }>(
         '/sessions/:sessionId/queue/:promptId/dispatch/confirmed',
+        { bodyLimit: CONFIRMED_QUEUE_BODY_LIMIT },
         async (request) => {
           const input = dispatchConfirmedQueuedPromptSchema.parse(request.body)
           return dispatchConfirmedQueuedPromptOnOwner(service, request.params.sessionId, request.params.promptId, input)

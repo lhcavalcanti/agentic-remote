@@ -4382,11 +4382,11 @@ describe('queued dispatch routing', () => {
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
   })
 
-  async function routingFixture(capability = true) {
+  async function routingFixture(capability = true, middleContent = '  original middle\n') {
     const queued = {
       ...session('queued-session', 'Queued'),
       queuedPrompts: ['first', 'middle/id', 'last'].map((id) => ({
-        id, content: id === 'middle/id' ? '  original middle\n' : `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
+        id, content: id === 'middle/id' ? middleContent : `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
       })),
       queuedCount: 3,
     }
@@ -4500,6 +4500,26 @@ describe('queued dispatch routing', () => {
         expect(nodeResponse.statusCode).toBe(400)
       }
       expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await close()
+    }
+  })
+
+  it('accepts a maximum-length multibyte rewrite and original through both confirmed dispatch routes', async () => {
+    const expectedContent = '原'.repeat(200_000)
+    const content = '新'.repeat(200_000)
+    const { hub, remoteService, remoteComputerId, close } = await routingFixture(true, expectedContent)
+    const dispatch = vi.spyOn(remoteService, 'dispatchQueuedPrompt')
+    try {
+      const response = await hub.app.inject({
+        method: 'POST',
+        url: `/api/computers/${remoteComputerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`,
+        payload: { expectedContent, content },
+      })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ outcome: 'sent', promptId: 'middle/id' })
+      expect(dispatch).toHaveBeenCalledOnce()
+      expect(dispatch.mock.calls[0]?.[2] === content).toBe(true)
     } finally {
       await close()
     }

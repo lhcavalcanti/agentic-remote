@@ -48,9 +48,9 @@ class Handler(BaseHTTPRequestHandler):
         self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "credentials")
 
     def do_GET(self):
-        if self.server.mode == "pauseSend" and self.path == "/fixture/send-started":
+        if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/send-started":
             return self.reply({}, 200 if self.server.posted.wait(5) else 408)
-        if self.server.mode == "pauseSend" and self.path == "/fixture/release-send":
+        if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/release-send":
             self.server.polled.set()
             return self.reply({})
         self.common()
@@ -73,6 +73,8 @@ class Handler(BaseHTTPRequestHandler):
                     dict(id="copilot", available=True, supportsSideQuestions=True)])]))
             return self.reply(dict(computers=[machine]))
         if path == "/api/sessions":
+            if mode == "slowWrite" and self.server.posted.is_set() and not self.server.polled.is_set():
+                time.sleep(1.25)  # Simulate a delayed roster response while the send is outstanding.
             rows = [session, dict(session, id="s-2", title="Other", status="running")]
             if mode == "archiveLegacyTmux":
                 rows[0] = dict(session, executionMode="tmux", status="running")
@@ -175,7 +177,9 @@ class Handler(BaseHTTPRequestHandler):
             if self.server.mode in ("uncertain", "workspaceError", "htmlWrite", "profileWarning", "archiveUncertain", "archiveErased"):
                 return self.reply({}, 502, html=self.server.mode == "htmlWrite")
             if self.server.mode == "slowWrite":
-                time.sleep(13)
+                self.server.posted.set()
+                time.sleep(13)  # Keep the write outstanding beyond the ordinary 12-second request timeout.
+                self.check(self.server.polled.wait(6), "send released before the passive refresh completed")
             if self.server.mode == "refused":
                 return self.reply(dict(error="Pairing changed", uncertainDelivery=False), 409)
             if self.server.mode in ("slowSend", "profileBusy"):

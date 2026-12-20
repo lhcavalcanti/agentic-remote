@@ -9,6 +9,7 @@ import type {
   BackgroundTaskSnapshot,
   ConfigureRuntimeInput,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
   ProviderRuntimeOptions,
   RuntimeReasoningEffort,
   RemovedQueuedPrompt,
@@ -21,13 +22,15 @@ import type {
   SessionSkillsSnapshot,
   SessionMcpServersSnapshot,
   SlashCommand,
+  SteerMessageInput,
   UserInputReplyInput,
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
 } from '../shared/contracts.js'
-import type { SessionService } from './session-service.js'
+import { dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
+import { steerOnOwner } from './steering.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
 import {
@@ -337,6 +340,14 @@ export class ProviderSessionService
     return service.dispatchQueuedPrompt(sessionId, promptId, content)
   }
 
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return dispatchConfirmedQueuedPromptOnOwner(this.serviceFor(sessionId), sessionId, promptId, input)
+  }
+
   updateQueuedPrompt(
     sessionId: string,
     promptId: string,
@@ -354,6 +365,10 @@ export class ProviderSessionService
     order: string[],
   ): Promise<SessionDetail> {
     return this.serviceFor(sessionId).reorderQueuedPrompts(sessionId, order)
+  }
+
+  async steerMessage(sessionId: string, input: SteerMessageInput): Promise<SessionDetail> {
+    return steerOnOwner(this.serviceFor(sessionId), sessionId, input)
   }
 
   sendMessage(
@@ -501,6 +516,15 @@ export class ProviderSessionService
 
   deleteSession(sessionId: string): Promise<void> {
     return this.serviceFor(sessionId).deleteSession(sessionId)
+  }
+
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
+    for (const service of [this.copilot, this.claude]) {
+      if (owns(service, sessionId)) return await service.deleteRetainedSession?.(sessionId, closedAt) ?? false
+    }
+    // Neither provider has a live record; only its durable retirement can acknowledge a retry.
+    return await this.copilot.deleteRetainedSession?.(sessionId, closedAt) ||
+      await this.claude.deleteRetainedSession?.(sessionId, closedAt) || false
   }
 
   async closeSession(sessionId: string): Promise<SessionDetail> {

@@ -1668,11 +1668,11 @@ describe('PR162 final root integration', () => {
 
 describe('Review 5125727881 runtime boundaries', () => {
   type PublicSessionValue = SessionDetail | SessionDetail[] | RemovedQueuedPrompt | undefined
-  type SessionMethod = {
+  type SessionMethod = Exclude<{
     [Key in keyof SessionService]-?: NonNullable<SessionService[Key]> extends (...args: never[]) => infer Result
       ? Awaited<Result> extends PublicSessionValue ? Key : never
       : never
-  }[keyof SessionService]
+  }[keyof SessionService], 'steerMessage'>
   const projections: Record<SessionMethod, (
     context: Awaited<ReturnType<typeof fixture>>, snapshot: SessionDetail,
   ) => Promise<PublicSessionValue>> = {

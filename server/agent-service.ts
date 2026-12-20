@@ -45,6 +45,7 @@ import type {
   ChatMessage,
   AgentMode,
   ConfigureRuntimeInput,
+  DispatchConfirmedQueuedPromptInput,
   PendingPermission,
   PendingUserInput,
   ProviderRuntimeOptions,
@@ -67,6 +68,7 @@ import type {
   RuntimeReasoningEffort,
   SessionStatus,
   SlashCommand,
+  SteerMessageInput,
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
@@ -82,6 +84,7 @@ import {
   QueuedDelivery,
   QueuedSubmissionDeferredError,
   QueuedDispatches,
+  type QueuedDispatchTarget,
   terminalRefused,
 } from './queued-dispatch.js'
 import { queuedSdkPrompt } from './queued-sdk-prompt.js'
@@ -205,11 +208,13 @@ import {
 
 interface ActivePrompt {
   assistantMessageId: string
+  /** Revoked as soon as completion is observed, before asynchronous cleanup. */
 }
 
 interface PendingSdkFollowUp {
   settled: Promise<void>
   resolve: () => void
+  previousAssistantId: string
   previousCompleted: boolean
   /** Stopped while it was still being handed over, before it had a tracker. */
   stopped?: boolean
@@ -5194,6 +5199,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  async steerMessage(_sessionId: string, _input: SteerMessageInput): Promise<SessionDetail> {
+    // Immediate can start a turn when idle; clientTurnId labels delivery, it cannot guard it.
+    throw Object.assign(queueConflict('This Copilot SDK cannot steer only the selected turn. Nothing was sent.'), {
+      uncertainDelivery: false,
+    })
+  }
+
   async sendMessage(
     sessionId: string,
     rawContent: string,
@@ -6138,7 +6150,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary,
   ): Promise<SessionDetail> {
     const sdkSession = await this.ensureLoaded(sessionId)
-    if (!sdkSession.send) {
+    if (!sdkSession?.send) {
       throw Object.assign(
         new Error(
           'This SDK runtime does not support immediate follow-up prompts. Use Queue instead.',
@@ -6175,6 +6187,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         resolvePending = resolve
       }),
       resolve: () => resolvePending(),
+      previousAssistantId: active.assistantMessageId,
       previousCompleted: false,
     }
     this.pendingSdkFollowUps.set(sessionId, pending)
@@ -8243,6 +8256,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.serializeLifecycle(sessionId, () =>
       this.deleteSerialized(sessionId),
     )
+  }
+
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
+    return this.serializeLifecycle(sessionId, async () => {
+      const currentClosure = this.store.inspect(sessionId, (session) => session.closedAt)
+      if (!currentClosure || currentClosure !== closedAt) return this.store.wasSessionRemoved(sessionId)
+      await this.deleteSerialized(sessionId)
+      return true
+    })
   }
 
   /**
@@ -12203,10 +12225,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ) {
         return
       }
-      completionAssistantMessageId = pendingFollowUp
-        ? assistantMessageId
-        : this.activePrompts.get(sessionId)?.assistantMessageId ||
-          assistantMessageId
+      // A rejected steer restores its immediate predecessor, which may
+      // itself be a follow-up rather than the original sendAndWait row.
+      completionAssistantMessageId = pendingFollowUp?.previousAssistantId ??
+        this.activePrompts.get(sessionId)?.assistantMessageId ?? assistantMessageId
       if (response || delivery?.accepted) {
         void this.store.confirmPromptDelivery(sessionId, assistantMessageId)
           .then((session) => { if (session) this.publish(session) })
@@ -12275,10 +12297,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ) {
         return
       }
-      completionAssistantMessageId = pendingFollowUp
-        ? assistantMessageId
-        : this.activePrompts.get(sessionId)?.assistantMessageId ||
-          assistantMessageId
+      completionAssistantMessageId = pendingFollowUp?.previousAssistantId ??
+        this.activePrompts.get(sessionId)?.assistantMessageId ?? assistantMessageId
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (this.activePrompts.get(sessionId)?.assistantMessageId !== completionAssistantMessageId) return false
         for (const entry of session.messages) {
@@ -12502,10 +12522,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  async dispatchQueuedPrompt(
+  dispatchQueuedPrompt(
     sessionId: string,
     promptId: string,
     content: string,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { promptId, content })
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { ...input, promptId })
+  }
+
+  private async dispatchQueuedPromptTarget(
+    sessionId: string,
+    target: QueuedDispatchTarget,
   ): Promise<QueuedPromptDispatchResult> {
     if (this.admissions.launchBlocked(sessionId)) throw queueConflict('The launch is stopping; no queued work can dispatch.')
     if (this.stopped || this.deletingSessions.has(sessionId)) {
@@ -12521,6 +12556,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
+    // A refused confirmation must not start a new automatic drain.
+    let resumeQueue = target.expectedContent === undefined
     try {
       return await this.serializeQueue(sessionId, async () => {
         const stored = await this.store.readAfterWrites(sessionId)
@@ -12545,7 +12582,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         let commandRefusal: unknown
         const result = await this.queuedDispatches.run(
           sessionId,
-          { promptId, content },
+          target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
             return this.validateQueuedContent(queuedContent, command)
@@ -12578,6 +12615,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
+        resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
           throw commandRefusal
         }
@@ -12595,8 +12633,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           !this.store.recoverySeed(sessionId)) {
         if (this.store.backend(sessionId) === 'terminal' ||
             this.externalSessionIds.has(sessionId)) {
-          this.wakeTerminalQueue(sessionId)
-        } else {
+          if (resumeQueue || this.terminalDrainRequested.has(sessionId)) this.wakeTerminalQueue(sessionId)
+        } else if (resumeQueue || this.sdkDrainRequested.has(sessionId)) {
           this.wakeSdkQueue(sessionId)
         }
       }
@@ -13665,7 +13703,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private publicSession(session: SessionDetail): SessionDetail {
     session = this.queuedDispatches.view(session)
     if (session.executionMode !== 'tmux' && !this.externalSessionIds.has(session.id)) {
-      session = { ...session, foregroundTurnActive: session.status === 'running' && this.activePrompts.has(session.id) }
+      const foregroundTurnActive = session.status === 'running' && this.activePrompts.has(session.id)
+      session = { ...session, foregroundTurnActive, foregroundTurnId: undefined }
     } else if (session.foregroundTurnActive !== undefined && session.status !== 'running') {
       session = { ...session, foregroundTurnActive: false }
     }

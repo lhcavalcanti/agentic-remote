@@ -57,10 +57,11 @@ async function app(role: 'hub' | 'node' = 'hub', realRunner = false) {
 }
 
 describe('scheduler hub API', () => {
-  it('requires explicit same-origin confirmation to abandon an uncertain run and leaves its identity fenced after deletion', async () => {
+  it('requires explicit same-origin confirmation to abandon a missing owner’s uncertain run and keeps its identity fenced', async () => {
     const server = await app()
     const schedule = await runtime.scheduler!.store.create(input() as never)
     const run = (await runtime.scheduler!.store.admit(schedule.id, new Date().toISOString(), 'manual'))!
+    expect(runtime.manager!.listComputers().some(({ id }) => id === run.computerId)).toBe(false)
     expect((await server.inject({ method: 'POST', url: `/api/schedules/runs/${run.id}/abandon`, headers, payload: { confirm: true } })).statusCode).toBe(409)
     await runtime.scheduler!.store.changeRun(run.id, { status: 'launching', outcomeUnknown: true })
     const url = `/api/schedules/runs/${run.id}/abandon`
@@ -73,7 +74,10 @@ describe('scheduler hub API', () => {
     expect(runtime.scheduler!.store.getRun(run.id).status).toBe('launching')
     const result = await server.inject({ method: 'POST', url, headers, payload: { confirm: true } })
     expect(result.statusCode).toBe(200)
-    expect(result.json().run).toMatchObject({ status: 'interrupted', abandonedAt: expect.any(String), error: expect.stringMatching(/abandon/i) })
+    expect(result.json().run).toMatchObject({
+      id: run.id, launchId: run.launchId, status: 'interrupted', abandonedAt: expect.any(String), error: expect.stringMatching(/abandon/i),
+    })
+    expect(launcher.stop).not.toHaveBeenCalled()
     expect((await server.inject({ method: 'POST', url, headers, payload: { confirm: true } })).statusCode).toBe(200)
     const archived = await runtime.scheduler!.store.setArchived(schedule.id, schedule.revision, true)
     await runtime.scheduler!.store.delete(schedule.id, archived.revision)
@@ -321,6 +325,49 @@ describe('scheduler hub API', () => {
     expect(store.get(fromOracle.id).target.lifecycleGeneration).toBe(lifecycleGeneration)
   })
 
+  it('refuses Run now if the prompt, folder or permissions change after confirmation', async () => {
+    const server = await app()
+    const target = { ...input().target, computerId: runtime.identity.info.id, mode: 'interactive' }
+    const created = await server.inject({ method: 'POST', url: '/api/schedules', headers,
+      payload: { ...input(), enabled: false, target } })
+    const base = `/api/schedules/${created.json().schedule.id}`
+    const url = `${base}/confirmed/run`
+    for (const payload of [{}, { revision: 0 }, { revision: '1' }, { revision: 1, prompt: 'Substitute' }]) {
+      expect((await server.inject({ method: 'POST', url, headers, payload })).statusCode).toBe(400)
+    }
+    expect((await server.inject({ method: 'POST', url, headers: { ...headers, origin: 'https://evil.example' },
+      payload: { revision: 1 } })).statusCode).toBe(403)
+    for (const change of [{ prompt: 'Changed prompt' }, { folder: '/another' }, { permissionPolicy: 'allow-all' }]) {
+      const { revision, target }: Schedule = (await server.inject({ url: base, headers })).json().schedule
+      const patch = 'prompt' in change ? change : { target: { ...target, ...change } }
+      const updated = await server.inject({ method: 'PATCH', url: base, headers, payload: { revision, ...patch } })
+      expect(updated.statusCode).toBe(200)
+      expect((await server.inject({ method: 'POST', url, headers, payload: { revision } })).statusCode).toBe(409)
+    }
+    expect(runtime.scheduler!.store.allRuns()).toEqual([])
+    expect(launcher.launch).not.toHaveBeenCalled()
+  })
+
+  it('checks the confirmed revision inside admission even when an edit races the dispatcher', async () => {
+    const server = await app()
+    const store = runtime.scheduler!.store
+    const schedule: Schedule = (await server.inject({ method: 'POST', url: '/api/schedules', headers,
+      payload: { ...input(), enabled: false, target: { ...input().target, computerId: runtime.identity.info.id } } })).json().schedule
+    const url = `/api/schedules/${schedule.id}/confirmed/run`
+    const admit = store.admit.bind(store)
+    vi.spyOn(store, 'admit').mockImplementationOnce(async (...args) => {
+      await store.update(schedule.id, { revision: 1, prompt: 'Concurrent edit' })
+      return admit(...args)
+    })
+    expect((await server.inject({ method: 'POST', url, headers, payload: { revision: 1 } })).statusCode).toBe(409)
+    expect(store.allRuns()).toEqual([])
+    expect(launcher.launch).not.toHaveBeenCalled()
+    const accepted = await server.inject({ method: 'POST', url, headers, payload: { revision: 2 } })
+    expect(accepted.statusCode).toBe(202)
+    expect(accepted.json().run).toMatchObject({ scheduleId: schedule.id, trigger: 'manual' })
+    expect(store.scheduleForRun(accepted.json().run.id)).toMatchObject({ revision: 2, prompt: 'Concurrent edit' })
+  })
+
   it('accepts Run now while disabled, respects overlap, and pages/stops runs', async () => {
     const server = await app()
     const schedule: Schedule = (await server.inject({ method: 'POST', url: '/api/schedules', headers,
@@ -398,7 +445,7 @@ describe('scheduler hub API', () => {
     expect(runtime.scheduler).toBeUndefined()
     for (const [method, suffix] of [
       ['GET', ''], ['POST', ''], ['GET', '/id'], ['PATCH', '/id'], ['DELETE', '/id'],
-      ['POST', '/id/enabled'], ['POST', '/id/archived'], ['POST', '/id/run'],
+      ['POST', '/id/enabled'], ['POST', '/id/archived'], ['POST', '/id/run'], ['POST', '/id/confirmed/run'],
       ['GET', '/id/runs'], ['GET', '/runs'], ['GET', '/runs/id'], ['POST', '/runs/id/stop'],
       ['GET', '/proposals'], ['POST', '/proposals/id/approve'], ['POST', '/proposals/id/reject'],
     ] as const) expect((await server.inject({ method, url: `/api/schedules${suffix}`, headers })).statusCode).toBe(404)

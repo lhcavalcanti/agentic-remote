@@ -59,7 +59,7 @@ interface RegistrationGeneration {
 
 export interface SessionKnowledgeLifecycle {
   replacementCarrier(computerId: string): (previousSessionId: string, session: ManagedSession) => Promise<void>
-  deleteSession(computerId: string, sessionId: string): Promise<void>
+  deleteSession(computerId: string, sessionId: string, closedAt?: string): Promise<void>
   removedComputerCleanup(computerId: string): () => Promise<void>
   rootRemoved(rootId: string): Promise<void>
 }
@@ -619,21 +619,26 @@ export async function registerSessionKnowledgeRoutes(
       return (previousSessionId, session) => reconcileReplacement(computerId, generation, session.id,
         [...new Set([...(session.replacedSessionIds ?? []), previousSessionId])])
     },
-    async deleteSession(computerId, sessionId) {
+    async deleteSession(computerId, sessionId, closedAt) {
       const generation = generationFor(computerId)
       const validate = registrationGuard(computerId, generation)
-      const epoch = generation.epochs.get(sessionId) ?? 0
-      const lookup = await manager.lookupSessionMetadata(computerId, sessionId)
-      validate()
-      if ((generation.epochs.get(sessionId) ?? 0) !== epoch) {
-        throw new SessionKnowledgeReferenceError('Session changed while checking deletion. Reload and retry.', 409)
-      }
-      if (lookup.session) {
-        // Do not swallow provider/transport/deletion failures. A retry can skip
-        // DELETE only when both passive inventories positively prove absence.
-        await manager.deleteSession(computerId, sessionId)
-      } else if (!lookup.activeAuthoritative || !lookup.historyAuthoritative) {
-        throw new SessionKnowledgeReferenceError('Session absence could not be verified. Reconnect the owning computer and retry deletion.', 503)
+      if (closedAt !== undefined) {
+        validate()
+        // A reopen can move a row between passive inventories. The owner
+        // must confirm deletion or its durable retirement, not mere absence.
+        await manager.deleteRetainedSession(computerId, sessionId, closedAt)
+      } else {
+        const epoch = generation.epochs.get(sessionId) ?? 0
+        const lookup = await manager.lookupSessionMetadata(computerId, sessionId)
+        validate()
+        if ((generation.epochs.get(sessionId) ?? 0) !== epoch) {
+          throw new SessionKnowledgeReferenceError('Session changed while checking deletion. Reload and retry.', 409)
+        }
+        if (lookup.session) {
+          await manager.deleteSession(computerId, sessionId)
+        } else if (!lookup.activeAuthoritative || !lookup.historyAuthoritative) {
+          throw new SessionKnowledgeReferenceError('Session absence could not be verified. Reconnect the owning computer and retry deletion.', 503)
+        }
       }
       validate()
       markRemoved(generation, sessionId)

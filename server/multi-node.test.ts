@@ -234,6 +234,8 @@ class FakeSessionService extends EventEmitter implements SessionService {
       throw new Error('Session not found')
     }
     session.isOpen = true
+    session.closedAt = undefined
+    session.closedContext = undefined
     return structuredClone(session)
   }
 
@@ -518,6 +520,18 @@ class FakeSessionService extends EventEmitter implements SessionService {
     return { outcome: 'sent', promptId, attemptId: randomUUID(), session: structuredClone(session) }
   }
 
+  async dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: { expectedContent: string; content: string },
+  ): Promise<QueuedPromptDispatchResult> {
+    const prompt = this.sessions.get(sessionId)?.queuedPrompts?.find((entry) => entry.id === promptId)
+    if (prompt?.content !== input.expectedContent) {
+      throw Object.assign(new Error('Queued prompt changed'), { statusCode: 409 })
+    }
+    return this.dispatchQueuedPrompt(sessionId, promptId, input.content)
+  }
+
   async sendMessage(sessionId: string, content: string): Promise<SessionDetail> {
     const session = this.sessions.get(sessionId)
     if (!session) {
@@ -651,6 +665,13 @@ class FakeSessionService extends EventEmitter implements SessionService {
       throw new Error('Session not found')
     }
     this.emitEvent({ type: 'session.removed', sessionId })
+  }
+
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
+    const current = this.sessions.get(sessionId)?.closedAt
+    if (!current || current !== closedAt) return false
+    await this.deleteSession(sessionId)
+    return true
   }
 
   async closeSession(sessionId: string): Promise<SessionDetail> {
@@ -1602,7 +1623,7 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('closes sessions to reopen on their own computer while DELETE still deletes', async () => {
+  it('closes sessions to reopen on their own computer and permanently deletes only while retained', async () => {
     const localService = new FakeSessionService(session('local-session', 'Local'))
     const remoteService = new FakeSessionService(
       session('remote-session', 'Remote'),
@@ -1669,12 +1690,45 @@ describe('multi-node hub', () => {
       expect((await hub.app.inject({ method: 'GET', url: '/api/sessions' })).json().sessions
         .map((entry: { id: string }) => entry.id)).toEqual(['remote-kept'])
 
+      const route = `/api/computers/${remoteId}/sessions/remote-session`
+      const nodeRoute = '/node-api/sessions/remote-session'
+      const nodeHeaders = { authorization: `Bearer ${remote.identity.token}` }
+      const closedAt = closed.json<{ session: SessionDetail }>().session.closedAt!
+      const retainedPath = (path: string, timestamp: string) => `${path}/closed?closedAt=${encodeURIComponent(timestamp)}`
+      expect((await hub.app.inject({ method: 'DELETE', url: `${route}/closed` })).statusCode).toBe(400)
+      expect((await remote.app.inject({ method: 'DELETE', url: `${nodeRoute}/closed`, headers: nodeHeaders })).statusCode).toBe(400)
+      const reopen = await remote.app.inject({ method: 'POST', url: `${nodeRoute}/open`, headers: nodeHeaders })
+      expect(reopen.statusCode).toBe(200)
+      expect(reopen.json().session).toMatchObject({ isOpen: true })
+      const lookup = vi.spyOn(hub.manager!, 'lookupSessionMetadata').mockResolvedValueOnce({
+        activeAuthoritative: true, historyAuthoritative: true, relatedSessions: [],
+      })
+      expect((await hub.app.inject({ method: 'DELETE', url: retainedPath(route, closedAt) })).statusCode).toBe(409)
+      lookup.mockRestore()
+      expect((await remote.app.inject({ method: 'DELETE', url: retainedPath(nodeRoute, closedAt), headers: nodeHeaders })).statusCode).toBe(409)
+      expect(remoteService.getSession('remote-session')).toMatchObject({ isOpen: true })
+      expect((await hub.app.inject({ method: 'POST', url: `${route}/close` })).statusCode).toBe(200)
+      const reclosedAt = remoteService.getSession('remote-session')!.closedAt!
+      expect(reclosedAt).not.toBe(closedAt)
+      const stale = await hub.app.inject({ method: 'DELETE', url: retainedPath(route, closedAt) })
+      expect(stale.statusCode).toBe(409)
+      expect(stale.json()).toMatchObject({ uncertainDelivery: false })
       expect((await hub.app.inject({
-        method: 'DELETE', url: `/api/computers/${remoteId}/sessions/remote-session`,
+        method: 'DELETE', url: retainedPath(route, reclosedAt), headers: { 'x-agentic-remote-pairing-generation': 'retired-generation' },
+      })).statusCode).toBe(409)
+      expect(remoteService.getSession('remote-session')?.closedAt).toBe(reclosedAt)
+      expect((await hub.app.inject({
+        method: 'DELETE', url: retainedPath(route, reclosedAt),
       })).statusCode).toBe(204)
       expect(remoteService.getSession('remote-session')).toBeUndefined()
       expect((await hub.app.inject({ method: 'GET', url: '/api/closed-sessions' })).json().sessions
         .map((entry: { id: string }) => entry.id)).toEqual(['local-session'])
+      const localRoute = `/api/computers/${hubId}/sessions/local-session`
+      expect((await hub.app.inject({ method: 'POST', url: `${localRoute}/open` })).statusCode).toBe(200)
+      expect((await hub.app.inject({ method: 'DELETE', url: retainedPath(localRoute, closedAt) })).statusCode).toBe(409)
+      expect(localService.getSession('local-session')).toMatchObject({ isOpen: true })
+      expect((await hub.app.inject({ method: 'DELETE', url: localRoute })).statusCode).toBe(204)
+      expect(localService.getSession('local-session')).toBeUndefined()
     } finally {
       socket?.close()
       await Promise.all([hub.app.close(), remote.app.close()])
@@ -4338,11 +4392,11 @@ describe('queued dispatch routing', () => {
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
   })
 
-  async function routingFixture(capability = true) {
+  async function routingFixture(capability = true, middleContent = '  original middle\n') {
     const queued = {
       ...session('queued-session', 'Queued'),
       queuedPrompts: ['first', 'middle/id', 'last'].map((id) => ({
-        id, content: `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
+        id, content: id === 'middle/id' ? middleContent : `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
       })),
       queuedCount: 3,
     }
@@ -4395,6 +4449,91 @@ describe('queued dispatch routing', () => {
       throw error
     }
   }
+
+  it('routes exact confirmations through the hub to the local or paired queue owner', async () => {
+    const { hub, remote, remoteService, localService, remoteComputerId, original, close } = await routingFixture()
+    const expectedContent = '  original middle\n'
+    const content = '  exact rewrite\n    preserve indentation\n'
+    const nodeUrl = '/node-api/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed'
+    try {
+      const unauthorized = await remote.app.inject({
+        method: 'POST', url: nodeUrl, payload: { expectedContent, content },
+      })
+      expect(unauthorized.statusCode).toBe(401)
+      for (const [computerId, owner] of [
+        [hub.identity.info.id, localService],
+        [remoteComputerId, remoteService],
+      ] as const) {
+        const dispatch = vi.spyOn(owner, 'dispatchQueuedPrompt')
+        const url = `/api/computers/${computerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`
+        const stale = await hub.app.inject({
+          method: 'POST', url, payload: { expectedContent: 'original middle', content },
+        })
+        expect(stale.statusCode).toBe(409)
+        expect(owner.getSession('queued-session')?.queuedPrompts).toEqual(original.queuedPrompts)
+        expect(dispatch).not.toHaveBeenCalled()
+
+        const confirmed = await hub.app.inject({
+          method: 'POST', url, payload: { expectedContent, content },
+        })
+        expect(confirmed.statusCode).toBe(200)
+        expect(confirmed.json()).toMatchObject({
+          outcome: 'sent', promptId: 'middle/id',
+          session: { computerId, queuedPrompts: [original.queuedPrompts[0], original.queuedPrompts[2]] },
+        })
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith('queued-session', 'middle/id', content)
+      }
+    } finally {
+      await close()
+    }
+  })
+
+  it('rejects invalid confirmation payloads at the hub and the authenticated node', async () => {
+    const { hub, remote, remoteService, remoteComputerId, close } = await routingFixture()
+    const dispatch = vi.spyOn(remoteService, 'dispatchConfirmedQueuedPrompt')
+    try {
+      for (const payload of [
+        { content: 'rewrite' },
+        { expectedContent: 'a'.repeat(200_001), content: 'rewrite' },
+        { expectedContent: '  original middle\n', content: ' \t\n' },
+      ]) {
+        const hubResponse = await hub.app.inject({
+          method: 'POST',
+          url: `/api/computers/${remoteComputerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`,
+          payload,
+        })
+        expect(hubResponse.statusCode).toBe(400)
+        const nodeResponse = await remote.app.inject({
+          method: 'POST', url: '/node-api/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed',
+          headers: { authorization: `Bearer ${remote.identity.token}` }, payload,
+        })
+        expect(nodeResponse.statusCode).toBe(400)
+      }
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await close()
+    }
+  })
+
+  it('accepts a maximum-length multibyte rewrite and original through both confirmed dispatch routes', async () => {
+    const expectedContent = '原'.repeat(200_000)
+    const content = '新'.repeat(200_000)
+    const { hub, remoteService, remoteComputerId, close } = await routingFixture(true, expectedContent)
+    const dispatch = vi.spyOn(remoteService, 'dispatchQueuedPrompt')
+    try {
+      const response = await hub.app.inject({
+        method: 'POST',
+        url: `/api/computers/${remoteComputerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`,
+        payload: { expectedContent, content },
+      })
+      expect(response.statusCode).toBe(200)
+      expect(response.json()).toMatchObject({ outcome: 'sent', promptId: 'middle/id' })
+      expect(dispatch).toHaveBeenCalledOnce()
+      expect(dispatch.mock.calls[0]?.[2] === content).toBe(true)
+    } finally {
+      await close()
+    }
+  })
 
   it('routes typed outcomes and exact rewritten content through the authenticated hub-to-node chain', async () => {
     const { hub, remote, remoteService, localService, remoteComputerId, original, close } = await routingFixture()

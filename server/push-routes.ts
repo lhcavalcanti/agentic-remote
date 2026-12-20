@@ -1,5 +1,6 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
+import type { ComputerManager } from './computer-manager.js'
 import { PushNotificationService } from './push-notification-service.js'
 
 const subscriptionSchema = z.object({
@@ -64,6 +65,7 @@ const testNotificationSchema = z.object({
 export async function registerPushRoutes(
   app: FastifyInstance,
   push: PushNotificationService,
+  manager?: Pick<ComputerManager, 'computerPairingGeneration' | 'withComputerPairingExclusive'>,
 ): Promise<void> {
   app.get('/api/push/public-key', async () => ({
     publicKey: push.publicKey(),
@@ -119,10 +121,24 @@ export async function registerPushRoutes(
 
   app.get('/api/push/settings', async () => push.settings())
 
-  app.put('/api/push/session-mute', async (request) => {
-    const input = sessionMuteSchema.parse(request.body)
-    return push.setSessionMuted(input.computerId, input.sessionId, input.muted)
-  })
+  const sessionMute = async (request: FastifyRequest, requireGeneration: boolean) => {
+    const { computerId, sessionId, muted } = sessionMuteSchema.parse(request.body)
+    const generation = z.string().min(1).max(200).optional()
+      .parse(request.headers['x-agentic-remote-pairing-generation'])
+    if (!requireGeneration && generation === undefined) return push.setSessionMuted(computerId, sessionId, muted)
+    const changed = () => Object.assign(new Error('The computer pairing changed. Reload before changing notifications.'), {
+      statusCode: 409, uncertainDelivery: false,
+    })
+    if (generation === undefined || !manager) throw changed()
+    return manager.withComputerPairingExclusive(computerId, async () => {
+      if (manager.computerPairingGeneration(computerId) !== generation) throw changed()
+      return push.setSessionMuted(computerId, sessionId, muted)
+    })
+  }
+
+  app.put('/api/push/session-mute', request => sessionMute(request, false))
+  // A client requiring pairing enforcement must not hit a legacy hub that ignores the header.
+  app.put('/api/push/session-mute/confirmed', request => sessionMute(request, true))
 
   app.post('/api/push/test', async (request) => {
     testNotificationSchema.parse(request.body)

@@ -1,0 +1,29 @@
+Agentic Remote — on-device speech
+
+The bundled Apple silicon build statically links the unmodified sherpa-onnx
+2.0.4 macOS arm64 no-TTS SDK from https://github.com/k2-fsa/sherpa-onnx
+(Apache License 2.0) and Microsoft ONNX Runtime 1.28.2 (MIT). License texts
+and notices accompany this file in Contents/Resources/SpeechLicenses.
+
+SDK dependencies include Kaldi native fbank, native IO, decoder, hmm-gmm,
+kaldifst, OpenFst and simple-sentencepiece (Apache 2.0), utf8proc (MIT and
+Unicode notices), and Kiss FFT (Mark Borgerding, BSD 3-Clause). See also
+ONNX-ThirdPartyNotices.txt for ONNX Runtime dependencies.
+
+Models are not included with this software. On explicit request the app
+downloads selected model data from the sherpa-onnx asr-models release:
+https://github.com/k2-fsa/sherpa-onnx/releases/tag/asr-models
+The four recognizer files used from each archive are unmodified.
+
+Zipformer English 20M, 2023-02-17: Apache 2.0.
+https://huggingface.co/desh2608/icefall-asr-librispeech-pruned-transducer-stateless7-streaming-small
+
+NVIDIA Nemotron 3.5 ASR streaming 0.6B, 160ms int8, 2026-06-11:
+OpenMDW 1.1, https://openmdw.ai/license/1-1/
+https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b
+
+Parakeet Ultra: Moondream's post-training of NVIDIA Parakeet TDT 0.6B v3,
+converted to int8 ONNX by the upstream packager. CC BY 4.0:
+https://creativecommons.org/licenses/by/4.0/
+https://huggingface.co/moondream/parakeet-ultra
+https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3

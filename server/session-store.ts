@@ -1205,6 +1205,12 @@ export class SessionStore {
     return this.retiredIds(this.state).has(id)
   }
 
+  /** A removed identity cannot reopen. A replacement can still own its metadata. */
+  wasSessionRemoved(id: string): boolean {
+    return this.isRetiredSession(id) && !Object.hasOwn(this.state.sessions, id) &&
+      !Object.values(this.state.sessions).some((session) => session.replacedSessionIds?.includes(id))
+  }
+
   /** Closed through the app: kept to reopen, with nothing running for it. */
   isClosed(id: string): boolean {
     return Boolean(this.state.sessions[id]?.closedAt) && !this.isRetiredSession(id)

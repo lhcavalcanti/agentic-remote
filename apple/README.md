@@ -13,6 +13,10 @@ commands below from this directory. If the command line tools are selected,
 set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your
 shell. Do not commit local settings, signing identities or profiles.
 
+Use Xcode 27.3 for `PhoneUI`. Xcode 26.3 (Swift 6.2.4) hits a
+`SmallVector` overflow during IR generation, and Xcode 26.6 (Swift 6.3.3)
+aborts at the same stage. Apple check uses the `xcode-27` runner for this reason.
+
 ## Mac
 
 ```sh

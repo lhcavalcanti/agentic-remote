@@ -4,6 +4,7 @@ import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-id
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
 import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import { retainedDeleteQuerySchema } from './session-service.js'
 import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -1496,12 +1497,13 @@ export async function registerHubRoutes(
       `/api/computers/:computerId/sessions/:sessionId${retainedOnly ? '/closed' : ''}`,
       async (request, reply) => {
         const { computerId, sessionId } = request.params
+        const closedAt = retainedOnly ? retainedDeleteQuerySchema.parse(request.query).closedAt : undefined
         const deleteCurrent = async () => {
           pairedComputer(request)
           if (sessionKnowledgeLifecycle) {
-            await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId, retainedOnly)
-          } else if (retainedOnly) {
-            await manager.deleteRetainedSession(computerId, sessionId)
+            await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId, closedAt)
+          } else if (closedAt !== undefined) {
+            await manager.deleteRetainedSession(computerId, sessionId, closedAt)
           } else {
             await manager.deleteSession(computerId, sessionId)
           }

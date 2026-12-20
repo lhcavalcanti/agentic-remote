@@ -41,7 +41,7 @@ import {
   supportsSessionFile,
 } from './file-upload-routes.js'
 import { NodeIdentityStore } from './node-identity.js'
-import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
+import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import { pageWholeSession, windowSession } from '../shared/transcript-window.js'
@@ -1105,7 +1105,8 @@ export async function registerNodeRoutes(
       node.delete<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/closed',
         async (request) => {
-          await deleteRetainedSession(service, request.params.sessionId)
+          const { closedAt } = retainedDeleteQuerySchema.parse(request.query)
+          await deleteRetainedSession(service, request.params.sessionId, closedAt)
           return { ok: true }
         },
       )

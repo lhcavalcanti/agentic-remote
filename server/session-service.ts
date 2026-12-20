@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { DirectoryScope } from './directory-browser.js'
 import type {
   ActivityDetail,
@@ -35,9 +36,13 @@ import type { StartupPhases } from './startup-phases.js'
 import type { LaunchReconciliation, TerminationAcknowledgement } from '../shared/launch-identity.js'
 import type { SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 
-export async function deleteRetainedSession(service: SessionService, sessionId: string): Promise<void> {
-  if (!await service.deleteRetainedSession?.(sessionId)) {
-    throw Object.assign(new Error('The session is not retained as closed. Nothing was deleted.'), { statusCode: 409 })
+export const retainedDeleteQuerySchema = z.object({ closedAt: z.iso.datetime({ offset: true }) })
+
+export async function deleteRetainedSession(service: SessionService, sessionId: string, closedAt: string): Promise<void> {
+  if (!await service.deleteRetainedSession?.(sessionId, closedAt)) {
+    throw Object.assign(new Error('This session is no longer closed as confirmed. Reload and retry. Nothing was deleted.'), {
+      statusCode: 409, uncertainDelivery: false,
+    })
   }
 }
 
@@ -182,7 +187,7 @@ export interface SessionService {
   ): Promise<BackgroundTaskSnapshot>
   deleteSession(sessionId: string): Promise<void>
   /** Deletes only a still-closed session, or acknowledges its durable removal on retry. */
-  deleteRetainedSession?(sessionId: string): Promise<boolean>
+  deleteRetainedSession?(sessionId: string, closedAt: string): Promise<boolean>
   /** Stops a session but keeps it, with its provider data, to reopen. */
   closeSession?(sessionId: string): Promise<SessionDetail>
   /** Deletes a session still closed at or before `closedBefore`; false when it is not. */

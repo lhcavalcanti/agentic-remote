@@ -4,6 +4,7 @@ import subprocess
 import sys
 import threading
 import time
+from urllib.parse import quote
 from fixture import Handler, ThreadingHTTPServer, base, machine, session
 
 queue = [dict(id=f"item-{i}", content=f"original {i}", createdAt=session["updatedAt"]) for i in (1, 2)]
@@ -11,6 +12,9 @@ current = base + "/s-1"
 dispatch = ("POST", "/queue/item-2/dispatch/confirmed", {"content": "rewrite", "expectedContent": "original 2"})
 clear = ("POST", "/clear", {})
 delete = ("DELETE", "", None)
+closed_at = session["updatedAt"]
+reclosed_at = "2026-12-18T18:31:00Z"
+retained_delete = ("DELETE", "/closed?closedAt=" + quote(closed_at, safe=""), None)
 cases = {
     "restart": ("POST", "/restart", {}),
     "recover": ("POST", "/recover", {"reason": "manual"}),
@@ -29,10 +33,10 @@ cases = {
     "streamReplace": None, "changedQueue": None,
     "edit": ("PATCH", "/queue/item-2", {"content": "rewrite"}),
     "delete": delete, "wrongAck": delete,
-    "history": ("DELETE", "/closed", None), "historyClosed": ("DELETE", "/closed", None),
-    "historyReopened": ("DELETE", "/closed", None), "historyLegacy": ("DELETE", "/closed", None),
-    "historyUncertain": ("DELETE", "/closed", None),
-    "historyOldOwner": ("DELETE", "/closed", None), "historyArchived": None, "historyInterrupted": None,
+    "history": retained_delete, "historyClosed": retained_delete,
+    "historyReopened": retained_delete, "historyReclosed": retained_delete, "historyLegacy": retained_delete,
+    "historyUncertain": retained_delete,
+    "historyOldOwner": retained_delete, "historyArchived": None, "historyInterrupted": None,
     "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
     "wrongPrompt": dispatch, "gateway": dispatch, "dispatchChanged": dispatch, "dispatchLegacy": dispatch,
@@ -67,7 +71,7 @@ class Lifecycle(Handler):
                 previous.update(closedAt=None, interruption=dict(detectedAt=session["updatedAt"], previousStatus="running"))
             if mode == "historyChanged" and s.history > 1:
                 previous.update(isOpen=True, revision=2)
-            if mode == "historyReopened" and s.writes:
+            if mode in ("historyReopened", "historyReclosed") and s.writes:
                 return self.reply(dict(sessions=[]))
             return self.reply(dict(sessions=[previous]))
         if self.path == "/api/sessions":
@@ -147,6 +151,9 @@ class Lifecycle(Handler):
                 return self.reply(dict(uncertainDelivery=True), 409)
             if mode == "historyReopened":
                 return self.reply(dict(error="The session is not retained as closed."), 409)
+            if mode == "historyReclosed" and self.path != base + "/old/closed?closedAt=" + quote(reclosed_at, safe=""):
+                return self.reply(dict(error="This session was reopened after you confirmed. Reload and retry.",
+                                       uncertainDelivery=False), 409)
             if mode == "wrongAck":
                 return self.reply({})
             if mode == "delete":
@@ -219,7 +226,9 @@ def run(mode):
         server.started, server.superseded = threading.Event(), threading.Event()
         threading.Thread(target=server.serve_forever, args=(.01,), daemon=True).start()
         try:
-            subprocess.run([sys.argv[1], server.origin, "lifecycle-" + mode], timeout=12, check=True)
+            # Reuse the Swift assertions for definite refusal and refreshed history.
+            swift_mode = "historyReopened" if mode == "historyReclosed" else mode
+            subprocess.run([sys.argv[1], server.origin, "lifecycle-" + swift_mode], timeout=12, check=True)
         finally:
             server.shutdown()
         expected = []
@@ -227,7 +236,7 @@ def run(mode):
             method, suffix, body = cases[mode]
             path = base + "/old" if mode.startswith("history") else current
             expected.append((method, path + suffix, body))
-        if mode == "historyReopened":
+        if mode in ("historyReopened", "historyReclosed"):
             assert server.history >= 3, "a definite delete refusal did not refresh history"
         if mode in ("lateOpen", "pollOpen"):
             assert server.acks == server.opens == int(mode == "pollOpen"), "lost or duplicated read acknowledgment"

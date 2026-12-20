@@ -1095,10 +1095,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
-  async deleteRetainedSession(sessionId: string): Promise<void> {
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<void> {
     try {
       // Never send the old unguarded DELETE to a node during a rolling upgrade.
-      await this.request(`/node-api/sessions/${encodeURIComponent(sessionId)}/closed`, { method: 'DELETE' })
+      await this.request(`/node-api/sessions/${encodeURIComponent(sessionId)}/closed?closedAt=${encodeURIComponent(closedAt)}`, {
+        method: 'DELETE',
+      })
     } catch (error) {
       if (error instanceof RemoteNodeRequestError && error.statusCode === 404) {
         throw new RemoteNodeRequestError('This computer must be updated before deleting a retained session. Nothing was deleted.', 409)
@@ -1339,7 +1341,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (this.stopped || (checkIdentity && !this.identityVerified)) {
       throw this.verificationRefusal(new Error('The saved binding is not verified'))
     }
-    const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
+    const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path.split('?', 1)[0])
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
       // Stop intent remains authoritative even if the request/response was lost.
       // Only reads, metadata-only rename, and further teardown may cross it.

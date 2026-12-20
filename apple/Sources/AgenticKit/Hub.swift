@@ -213,10 +213,17 @@ package final class Hub {
             }
             guard (200...299).contains(http.statusCode) else {
                 if delivery {
-                    let explicit = (try? JSONDecoder().decode(Refusal.self, from: bytes))?.uncertainDelivery
+                    let refusal = try? JSONDecoder().decode(Refusal.self, from: bytes)
+                    let explicit = refusal?.uncertainDelivery
                     let refused = [400, 404, 405, 410, 413, 415, 422, 429].contains(http.statusCode) ||
                         (http.statusCode == 409 && conflictIsRefusal)
                     guard explicit == false || (explicit == nil && refused) else { throw HubError.uncertain }
+                    // Current hubs translate an older node's missing guarded route to 409.
+                    if conflictIsRefusal && ([404, 405].contains(http.statusCode) ||
+                        (http.statusCode == 409 && (refusal?.error?.hasPrefix("Update the owning runtime") == true ||
+                                                    refusal?.error?.hasPrefix("This computer must be updated") == true))) {
+                        throw HubError.guardedActionUnavailable
+                    }
                 }
                 throw HubError.response(http.statusCode)
             }
@@ -230,6 +237,7 @@ package final class Hub {
             return value
         } catch let error as HubError {
             if error.endsConnection { close(); throw error }
+            if error == .guardedActionUnavailable { throw error }
             if case .response = error { throw error }
             if delivery { throw HubError.uncertain }
             throw error

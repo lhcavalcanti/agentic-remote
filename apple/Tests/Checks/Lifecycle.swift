@@ -48,6 +48,9 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     if mode.hasPrefix("history") {
         let entry = try await space.previous(closed: mode != "history").first.unwrap()
         try check(!(await space.deletePrevious(entry, confirmed: false)), "deleted without confirmation")
+        if mode == "historyArchived" || mode == "historyInterrupted" {
+            try check(!space.canDeletePrevious(entry), "non-closed history offered a guarded delete")
+        }
         var refreshed: [PreviousSession]?
         let deleted = await space.deletePrevious(entry, confirmed: true) { refreshed = $0 }
         try check(deleted == (mode == "history" || mode == "historyClosed") && space.selection == owner,
@@ -56,7 +59,7 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
             try check(!space.actionUncertain && space.actionError != nil, "definite delete refusal became uncertain")
             try check(refreshed?.isEmpty == true && space.actionError?.contains("Nothing was deleted") == true,
                       "reopened session remained in history without a clear refusal")
-        } else if mode == "historyLegacy" {
+        } else if mode == "historyLegacy" || mode == "historyOldOwner" {
             try check(!space.actionUncertain && space.actionError?.contains("Update") == true,
                       "unavailable retained delete did not explain the required update")
         } else if mode == "historyUncertain" {
@@ -104,6 +107,9 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     }
     let result = await space.execute(operation, in: owner, expecting: row)
     switch mode {
+    case "dispatchOldOwner":
+        try check(result == nil && !space.actionUncertain && space.actionError?.contains("Update") == true,
+                  "the old owner was reported as an edited prompt")
     case "dispatchChanged", "dispatchLegacy":
         try check(result == nil && !space.actionUncertain && space.actionError != nil &&
                   space.detail?.queuedPrompts == row.queuedPrompts, "changed queue was dispatched or retried")

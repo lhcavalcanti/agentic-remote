@@ -169,8 +169,8 @@ extension Hub {
             guard confirmed, controls.canClear else { throw HubError.changed }
             suffix = "/clear"
         case .deletePermanently(let confirmed):
-            guard confirmed else { throw HubError.invalidInput }
-            try await deletePermanently(row.key, generation: generation, retainedOnly: row.retained)
+            guard confirmed, !row.retained else { throw HubError.invalidInput }
+            try await deletePermanently(row.key, generation: generation, retainedOnly: false)
             return ("", row.key)
         case .moveToTmux:
             guard controls.canMoveToTmux else { throw HubError.changed }

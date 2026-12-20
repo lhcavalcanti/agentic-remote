@@ -152,13 +152,8 @@ extension Hub {
             let session: Session?
         }
         let body = try JSONEncoder().encode(["content": content, "expectedContent": original.content])
-        let result: Outcome
-        do {
-            result = try await request(route + "/queue/\(Origin.encode(original.id))/dispatch/confirmed",
-                                       body: body, generation: generation, conflictIsRefusal: true)
-        } catch HubError.response(404), HubError.response(405) {
-            throw LifecycleError.unsupported
-        }
+        let result: Outcome = try await request(route + "/queue/\(Origin.encode(original.id))/dispatch/confirmed",
+                                                body: body, generation: generation, conflictIsRefusal: true)
         guard result.promptId == original.id, result.attemptId.map(Self.validID) == true,
               result.session == nil || result.session?.key == key else { throw HubError.uncertain }
         if result.outcome == "refused", result.restored == true { throw LifecycleError.refused }
@@ -178,12 +173,11 @@ extension Hub {
 }
 
 private enum LifecycleError: LocalizedError {
-    case refused, notRetained, unsupported
+    case refused, notRetained
     var errorDescription: String? {
         switch self {
         case .refused: "The provider refused this rewrite. The original message is still queued."
         case .notRetained: "This session reopened or is no longer retained as closed. Nothing was deleted."
-        case .unsupported: "This action is unavailable. Update the hub and owning computer, then refresh before trying again."
         }
     }
 }
@@ -228,7 +222,7 @@ extension Workspace {
     package func canDeletePrevious(_ entry: PreviousSession) -> Bool {
         let owner = entry.target
         return owner.epoch == epoch && owner.generation == data.generation(entry.id.computer) &&
-            data.current(entry.id.computer) && entry.row.retained && data.session(entry.id) == nil &&
+            data.current(entry.id.computer) && entry.row.closedAt?.isEmpty == false && data.session(entry.id) == nil &&
             !busy && !refreshing && !actionUncertain && !hasDraft(entry.id) && ready
     }
 
@@ -264,8 +258,6 @@ extension Workspace {
                   let generation = target.generation else { throw HubError.changed }
             do {
                 try await hub.deletePermanently(entry.id, generation: generation, retainedOnly: true)
-            } catch HubError.response(404), HubError.response(405) {
-                throw LifecycleError.unsupported
             } catch HubError.response(409) {
                 let snapshot = self.data
                 await self.refresh()

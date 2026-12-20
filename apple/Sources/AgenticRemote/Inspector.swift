@@ -59,6 +59,8 @@ struct Inspector: View {
                                          catalog: catalog, scope: scope) {
                                 layout.browsingFiles = false
                             }.id(target).sampleFrame("files")
+                        } else if desk.space.isSample && target == nil {
+                            ContentUnavailableView("Select a sample session", systemImage: "book")
                         } else if desk.space.ready || desk.space.refreshing {
                             ProgressView("Loading Knowledge…")
                         } else {

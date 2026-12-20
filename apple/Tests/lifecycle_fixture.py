@@ -32,9 +32,11 @@ cases = {
     "history": ("DELETE", "/closed", None), "historyClosed": ("DELETE", "/closed", None),
     "historyReopened": ("DELETE", "/closed", None), "historyLegacy": ("DELETE", "/closed", None),
     "historyUncertain": ("DELETE", "/closed", None),
+    "historyOldOwner": ("DELETE", "/closed", None), "historyArchived": None, "historyInterrupted": None,
     "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
     "wrongPrompt": dispatch, "gateway": dispatch, "dispatchChanged": dispatch, "dispatchLegacy": dispatch,
+    "dispatchOldOwner": dispatch,
     "explicitOpen": None, "oldNodeRead": None, "lateOpen": None, "pollOpen": None,
 }
 cases.update(dict.fromkeys("historyChanged draft repaired stale switched archived interrupted seed livePrompt claude queuedClear "
@@ -59,6 +61,10 @@ class Lifecycle(Handler):
         if self.path in ("/api/history", "/api/closed-sessions"):
             s.history += 1
             previous = dict(session, id="old", isOpen=False, closedAt=session["updatedAt"], revision=1)
+            if mode == "historyArchived":
+                previous.update(closedAt=None, archivedAt=session["updatedAt"])
+            if mode == "historyInterrupted":
+                previous.update(closedAt=None, interruption=dict(detectedAt=session["updatedAt"], previousStatus="running"))
             if mode == "historyChanged" and s.history > 1:
                 previous.update(isOpen=True, revision=2)
             if mode == "historyReopened" and s.writes:
@@ -133,6 +139,8 @@ class Lifecycle(Handler):
         body = json.loads(raw) if raw else None
         s.writes.append((self.command, self.path, body))
         if self.command == "DELETE":
+            if mode == "historyOldOwner":
+                return self.reply(dict(error="This computer must be updated before deleting a retained session. Nothing was deleted."), 409)
             if mode == "historyLegacy":
                 return self.reply({}, 404)
             if mode == "historyUncertain":
@@ -147,6 +155,8 @@ class Lifecycle(Handler):
             self.end_headers()
             return
         if self.path.endswith(("/dispatch", "/dispatch/confirmed")):
+            if mode == "dispatchOldOwner":
+                return self.reply(dict(error="Update the owning runtime to dispatch confirmed queued edits. Nothing was sent."), 409)
             if mode == "dispatchChanged":
                 return self.reply(dict(error="The queued prompt changed."), 409)
             if mode == "dispatchLegacy":

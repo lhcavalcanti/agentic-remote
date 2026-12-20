@@ -186,11 +186,9 @@ struct BrowserLink: View {
 // Safari owns the whole web session. No app script, redirect interception or cookie transfer.
 struct HubSafari: UIViewControllerRepresentable {
     let url: URL
-    @Environment(\.dismiss) private var dismiss
+    let done: () -> Void
 
-    init(url: URL) { self.url = url }
-
-    func makeCoordinator() -> Coordinator { Coordinator(dismiss: dismiss) }
+    func makeCoordinator() -> Coordinator { Coordinator(done: done) }
 
     func makeUIViewController(context: Context) -> SFSafariViewController {
         let controller = SFSafariViewController(url: url)
@@ -202,9 +200,9 @@ struct HubSafari: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: SFSafariViewController, context: Context) {}
 
     @MainActor final class Coordinator: NSObject, @MainActor SFSafariViewControllerDelegate {
-        let dismiss: DismissAction
-        init(dismiss: DismissAction) { self.dismiss = dismiss }
-        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { dismiss() }
+        let done: () -> Void
+        init(done: @escaping () -> Void) { self.done = done }
+        func safariViewControllerDidFinish(_ controller: SFSafariViewController) { done() }
     }
 }
 #endif

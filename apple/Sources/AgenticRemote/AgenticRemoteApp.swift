@@ -99,7 +99,12 @@ final class Desk {
     var showPrevious = false
     var search = ""
     var revealed: Key?
+    var scrollToSession: Key?
     var filter = Filter.all
+    var sidebarRows: SidebarRows {
+        SidebarRows(space.data, visible: space.filtered(filter, search), filtering: !search.isEmpty || filter != .all,
+                    selected: space.selection?.key, revealed: revealed)
+    }
     var focus: Focus?
     var messageField: Focus {
         space.selection.map { space.sideThread($0).open } == true ? .side : .session
@@ -321,6 +326,7 @@ final class Desk {
                     : "Saved text stays encrypted on this Mac unless you remove the profile. ") +
                     "Recording, pending warnings and private web sign-in will be cleared. Uploaded files remain on the hub."
                 if losesEdits { message += " Unsaved profile edits will also be lost." }
+                if space.hasUnfinishedSideQuestions { message += " Unsent side questions and pending answers will be lost." }
                 prompt(question, message, "Continue", answer: question, lan: nil)
                 return false
             }, approveLAN: { name, lan in
@@ -429,6 +435,7 @@ final class Desk {
         signInError = nil
         search = ""
         revealed = nil
+        scrollToSession = nil
         filter = .all
         newSession = false
         showPrevious = false
@@ -605,7 +612,7 @@ struct AgenticRemoteApp: App {
                     Button("Mark Unread and Return to List", action: desk.markUnread).keyboardShortcut("u", modifiers: [.shift, .command])
                         .disabled(desk.space.selection == nil || desk.space.busy || desk.space.recordingRead || !desk.space.ready)
                     Button("Search Sessions") { desk.reveal(.search) }.keyboardShortcut("f")
-                    Button("Needs You", action: desk.showNeeds).keyboardShortcut("1")
+                    Button("Needs You", action: desk.showNeeds)
                     Button("Focus Message") { desk.reveal(.session) }.keyboardShortcut("l")
                     Button("Refresh") { Task { await desk.space.refresh() } }.keyboardShortcut("r")
                         .disabled(desk.space.address == nil || desk.space.refreshing)

@@ -63,6 +63,7 @@ package final class Hub {
         return false
     }
     private(set) var verified = Snapshot()
+    private(set) var supportsPairedSessionWrites = false
     private var catalogDate: Date?
     private(set) var expiry: ContinuousClock.Instant?
     private var closed = false
@@ -75,8 +76,8 @@ package final class Hub {
         connection = .direct(Self.directSession())
     }
 
-    package convenience init(grant: TunnelGrant) {
-        self.init(grant.tunnel.origin)
+    package convenience init(grant: TunnelGrant, policy: Policy = .desktop) {
+        self.init(grant.tunnel.origin, policy: policy)
         self.grant = grant
     }
 
@@ -130,7 +131,7 @@ package final class Hub {
         }
     }
 
-    private struct Refusal: Decodable { let uncertainDelivery: Bool? }
+    private struct Refusal: Decodable { let uncertainDelivery: Bool?; let error: String? }
     struct NoContent: Decodable {}
 
     private func perform(_ call: HubCall) async throws -> (Data, HTTPURLResponse) {
@@ -196,6 +197,13 @@ package final class Hub {
             let (bytes, http) = try await perform(call)
             guard !closed, !Task.isCancelled else { throw HubError.stale }
             guard http.url == url else { throw HubError.malformed }
+            // A confined file read can be refused by the owning computer, not the login gateway.
+            if http.statusCode == 403, !write, http.mimeType == "application/json",
+               path.hasPrefix("knowledge/roots/") || path.contains("/workspace"),
+               let reason = (try? JSONDecoder().decode(Refusal.self, from: bytes))?.error,
+               reason.hasPrefix("Workspace ") || reason.hasPrefix("Knowledge ") {
+                throw HubError.response(403)
+            }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
                 close()
@@ -235,7 +243,10 @@ package final class Hub {
         try JSONDecoder().decode(type, from: data)
     }
 
-    private struct Computers: Decodable { let computers: [Computer] }
+    private struct Computers: Decodable {
+        let computers: [Computer]
+        let supportsPairedSessionWrites: Bool?
+    }
     private struct Listing: Decodable {
         let sessions: [Session]
         let answeredComputerIds: Set<String>?
@@ -245,6 +256,7 @@ package final class Hub {
 
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
+        supportsPairedSessionWrites = machines.supportsPairedSessionWrites == true
         return machines.computers
     }
 
@@ -321,12 +333,13 @@ package final class Hub {
         let session: Session
         let receipt: Receipt?
     }
-    package func detail(_ key: Key, tail: Bool = false) async throws -> Session {
+    package func detail(_ key: Key, tail: Bool = false, opening: Bool = false) async throws -> Session {
         // Earlier nodes ignore passive=1 and can resume the session on a GET.
         if policy != .desktop {
             guard fresh, verified.canReadPassively(key.computer) else { throw HubError.passiveUnavailable }
         }
-        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)")
+        let mark = opening && policy == .desktop && !tail ? "&opened=1" : ""
+        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)" + mark)
         guard response.session.key == key else { throw HubError.changed }
         return response.session
     }
@@ -387,22 +400,28 @@ package final class Hub {
         }
         let generation = try authorize(computer.id)
         guard generation == computer.lifecycleGeneration, computer.options.contains(provider),
+              let capability = verified.computers.first(where: { $0.id == computer.id })?.capability(provider),
               Self.valid(cwd, limit: 4096), cwd.rangeOfCharacter(from: .controlCharacters) == nil
         else { throw HubError.invalidInput }
         guard ["interactive", "plan"].contains(runtime.mode) ||
                 (runtime.mode == "autopilot" && autopilotConfirmed && !terminal),
-              !terminal || (provider == "copilot" && computer.capability(provider)?.terminalBacked == true)
+              !terminal || (provider == "copilot" && capability.terminalBacked == true)
         else { throw HubError.invalidInput }
-        let identified = policy != .phone || computer.capability(provider)?.supportsLaunchIdentity == true
+        let identified = capability.supportsLaunchIdentity == true
         let input = Create(cwd: cwd, provider: provider, mode: runtime.mode,
                            launchId: identified ? UUID().uuidString : nil, terminalBacked: terminal,
                            model: runtime.model, reasoningEffort: runtime.reasoningEffort,
                            contextTier: runtime.model == nil ? nil : runtime.contextTier)
         if policy == .phone, !verified.canReadPassively(computer.id) { throw HubError.passiveUnavailable }
+        let prior = verified.sessions
         let result: Envelope = try await exchange("computers/\(Origin.encode(computer.id))/sessions",
                                                   body: JSONEncoder().encode(input), generation: generation,
                                                   phoneAction: !terminal && runtime.mode == "interactive")
-        guard result.session.computerId == computer.id, Self.validID(result.session.id), verified.session(result.session.key) == nil,
+        let polled = verified.session(result.session.key)
+        guard result.session.computerId == computer.id, Self.validID(result.session.id),
+              !prior.contains(where: { $0.key == result.session.key }),
+              polled == nil || (input.launchId != nil && polled?.launchId == input.launchId &&
+                                result.session.launchId == input.launchId && verified.generation(computer.id) == generation),
               runtime.mode != "autopilot" || result.session.runtime?.mode == "autopilot",
               result.session.launchId == nil || result.session.launchId == input.launchId
         else { throw HubError.uncertain }
@@ -412,7 +431,8 @@ package final class Hub {
     @discardableResult
     package func send(_ key: Key, content: String, enqueue: Bool = false, delivery: UUID = UUID(),
                       detail: Session? = nil, background: Background? = nil,
-                      requiresForeground: Bool = false, bridgingTurn: () -> Bool = { false },
+                      requiresForeground: Bool = false, expectedForegroundTurnId: String? = nil,
+                      bridgingTurn: () -> Bool = { false },
                       stillSelected: () -> Bool = { false }) async throws -> Session {
         struct Send: Encodable {
             let content, command: String?
@@ -423,6 +443,7 @@ package final class Hub {
         let generation = try authorize(key.computer)
         guard let listing = verified.session(key), listing.writable, Self.valid(content, limit: 200_000)
         else { throw HubError.invalidInput }
+        guard expectedForegroundTurnId == nil || (requiresForeground && !enqueue) else { throw HubError.changed }
         if policy == .phone {
             guard enqueue, !requiresForeground else { throw HubError.readOnly }
             guard verified.supportsPhoneMessages(listing) else { throw HubError.changed }
@@ -458,17 +479,41 @@ package final class Hub {
         let trimmed = content.trimmingCharacters(in: .whitespacesAndNewlines)
         let command = trimmed.hasPrefix("/")
         guard !command || Self.validProviderInput(trimmed) else { throw HubError.invalidInput }
-        let queued = enqueue || (command && session.status == "running")
+        var queued = enqueue
+        if command, !enqueue, session.status == "running" {
+            queued = try await !allowsLiveCommand(trimmed, in: key)
+            guard stillSelected(), try authorize(key.computer) == generation else { throw HubError.changed }
+        }
         // A passive status recheck can outlast the accepted turn. Never reinterpret
         // an expired menu choice as an ordinary Return or explicit keyboard Queue.
         let bridging = bridgingTurn()
         let foreground = session.foreground(background)
         guard !requiresForeground || bridging || foreground else { throw HubError.changed }
-        guard queued || !foreground ||
+        if requiresForeground && !enqueue {
+            struct Steer: Encodable { let content, expectedForegroundTurnId: String }
+            guard let expectedForegroundTurnId, Self.validID(expectedForegroundTurnId), !command,
+                  session.provider == "copilot", session.executionMode == "sdk",
+                  verified.capability(session)?.supportsSteering == true,
+                  verified.computers.first(where: { $0.id == key.computer })?.supportsSteerRoute == true,
+                  bridging || (session.foregroundTurnActive == true && session.foregroundTurnId == expectedForegroundTurnId),
+                  stillSelected()
+            else { throw HubError.changed }
+            let input = Steer(content: content, expectedForegroundTurnId: expectedForegroundTurnId)
+            let result: Envelope = try await request(route(key) + "/steer", body: JSONEncoder().encode(input),
+                                                      generation: generation)
+            guard result.session.key == key else { throw HubError.uncertain }
+            return result.session
+        }
+        guard command || queued || !foreground ||
               (session.provider == "copilot" && verified.capability(session)?.supportsSteering == true)
         else { throw HubError.changed }
-        // Identified prompts always enter the hub FIFO and cannot replace terminal drafts.
-        let token = !command && queued ? delivery.uuidString : nil
+        // Legacy SDK enqueue is safe. A terminal without identified FIFO can
+        // instead deliver to the pane, so never fall back there.
+        let provider = verified.capability(session)
+        let identified = provider?.supportsLaunchIdentity == true
+        guard command || !queued || identified || (provider != nil && session.executionMode == "sdk")
+        else { throw HubError.changed }
+        let token = !command && queued && identified ? delivery.uuidString : nil
         let input = Send(content: command ? nil : content, command: command ? trimmed : nil, enqueue: queued,
                          deliveryId: token, replaceTerminalDraft: bridging ? nil : session.replaceTerminalDraft(enqueue: queued))
         let result: Envelope = try await request(route(key) + (command ? "/commands" : "/messages"), body: JSONEncoder().encode(input),
@@ -481,12 +526,15 @@ package final class Hub {
         return result.session
     }
 
-    func reply(_ decision: Decision, prompt: Prompt, latest: Session) async throws -> Session {
+    func reply(_ decision: Decision, prompt: Prompt, latest: Session, owner: Target) async throws -> Session {
+        guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         guard let id = prompt.requestId, latest.prompt == prompt else { throw HubError.changed }
         let kind = prompt.options == nil ? "user-input" : "permissions"
         let key = latest.key
+        guard owner.key == key, let generation = owner.generation, try authorize(key.computer) == generation
+        else { throw HubError.changed }
         let result: Envelope = try await exchange(route(key) + "/\(kind)/" + Origin.encode(id),
-            body: prompt.encode(decision), generation: authorize(key.computer),
+            body: prompt.encode(decision), generation: generation,
             phoneAction: latest.phoneQuestion == prompt && decision.isPhoneAnswer)
         guard result.session.key == key else { throw HubError.uncertain }
         return result.session

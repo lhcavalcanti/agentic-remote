@@ -74,6 +74,7 @@ import AgenticKit
     try check(other.geometry(1440).sidebar == 320, "forgotten widths restored")
 
     let space = Workspace()
+    try await sidebarChecks(space)
     let owner = try space.selection.unwrap()
     let scope = try ReadingScope(space, owner, knowledge: true).unwrap()
     let tree = try await scope.list(space, path: ".").unwrap()
@@ -110,4 +111,36 @@ import AgenticKit
         """, from: "field/start.md")
     try check(article.blocks.flatMap(\.pictures).map(\.path) == ["field/images/trail.png", "images/water.jpg"],
               "external, vector or out-of-root asset accepted")
+}
+
+@MainActor private func sidebarChecks(_ space: Workspace) async throws {
+    let rows = space.data.sessions
+    let keys = rows.map(\.key)
+    let handles = [4, 5, 1, 2, 3].map { keys[$0].orderID }
+    let category = try JSONSerialization.data(withJSONObject: [
+        "id": "walks", "name": "Walks", "collapsed": true, "sessions": handles
+    ])
+    var snapshot = space.data
+    snapshot.categories = [try JSONDecoder().decode(AgenticKit.Category.self, from: category)]
+    func shown(_ mode: String, filtering: Bool = false, revealing: Key? = nil) -> [Key] {
+        snapshot.collapsedShows = mode
+        return SidebarRows(snapshot, visible: rows, filtering: filtering, selected: keys[2],
+                           revealed: revealing).numbered.map(\.key)
+    }
+    try check(shown("none") == [keys[0]], "counts-only category stole a keyboard slot")
+    try check(shown("attention") == [keys[1],keys[2],keys[0]], "attention and selection were not kept")
+    try check(shown("attention-unread", revealing: keys[4]) == [4,5,1,2,3,0].map { keys[$0] },
+              "collapsed group priority changed custom order or lost a revealed row")
+    try check(shown("none", filtering: true) == [4,5,1,2,3,0].map { keys[$0] }, "filter did not expand members")
+    snapshot.settings = try JSONDecoder().decode(HubSettings.self, from: Data(
+        #"{"profileId":"work","revision":2,"values":{"sessionSort":"recent"}}"#.utf8))
+    try check(shown("none", filtering: true) == [1,2,3,4,5,0].map { keys[$0] },
+              "category overrode the non-manual session sort")
+    await space.visibility(keys[2], hidden: true)
+    await space.visibility(keys[1], hidden: true)
+    try check(!space.filtered(.all, "").contains { $0.key == keys[2] } &&
+              space.filtered(.needs, "").first?.key == keys[1], "hidden/attention visibility mismatch")
+    await space.showHidden(true)
+    try check(space.filtered(.working, "").contains { $0.key == keys[2] }, "show hidden lost a running session")
+    space.useSample()
 }

@@ -41,13 +41,30 @@ Protected Dev Tunnels login uses the separately installed Microsoft
 identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
 
+With multiple profiles, select a name above Sessions or press **Option-Command-1**
+through **Option-Command-9** in saved profile order. Switching profiles does
+not automatically connect. **Command-1** through **Command-9** open sessions
+in the current sidebar order, respecting filters and collapsed groups.
+
+Use the matching hub for pairing-checked session actions and revision-checked
+**Run Now**. On older hubs these actions fail rather than retrying without
+the confirmation. **Steer** needs a running Copilot SDK turn identified by
+the owning computer. When it is unavailable, use **Queue** if supported.
+Check delivery before discarding an unconfirmed Send Now attempt or
+resubmitting a failed prompt. Recovery does not replace the composer draft.
+
 For an optional offscreen UI check of Settings, Ask and the inspector, use
 the debug bundle and the nonactivating panel fixtures:
 
 ```sh
 bash scripts/bundle.sh debug
-SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py panels-dark panels-light
+SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
+  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light
 ```
+
+The spacing checks measure the transcript at three densities and two widths.
+Standard density places adjacent activity summaries 48 points apart and
+nested rows 32 points apart without shrinking the click targets.
 
 ## iPhone
 
@@ -63,11 +80,30 @@ the app. For Xcode, run `make phone-assets` first, then open
 `iPhone/AgenticRemote.xcodeproj` and select `AgenticPhone`. The project uses
 the parent Swift package directly; keep both together.
 
+For marked-text input, use the shared **AgenticPhoneComposition** scheme.
+Its simulator-only host and UI tests use `Tests/PhoneComposition` instead
+of the shipping app entry point. The Debug tests use the offline sample
+and synthetic dictation. After `make phone-assets`, compile without
+starting a simulator:
+
+```sh
+xcodebuild -project iPhone/AgenticRemote.xcodeproj -scheme AgenticPhoneComposition \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/composition-derived \
+  CODE_SIGNING_ALLOWED=NO build-for-testing
+```
+
+To run the tests in Xcode, select this scheme and an iPhone simulator
+with the software keyboard enabled, then choose **Product → Test**.
+
 Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
-access. For a protected hub, choose **Sign in with Safari** and use the web
-client there. Dev Tunnels use Safari directly. Safari sign-in does not
-authorize the native client or transfer cookies to it. Only Debug simulator
-tests can opt into the synthetic phone workspace.
+access. For a protected hub, choose **Sign in with Safari**. Closing Safari
+checks the original HTTPS hub once for native access. Safari sign-in does
+not authorize the native client or transfer cookies to it. For a private
+Microsoft Dev Tunnel, use the web client in Safari or **Connect native
+sessions** with a short-lived connect-only token for that tunnel. The app
+holds the grant in memory, not in the saved profile. Check outstanding
+deliveries after renewing access; the app does not replay writes.
+Only Debug simulator tests can opt into the synthetic phone workspace.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**
@@ -78,8 +114,8 @@ The native phone client supports passive session reading,
 interactive session creation, messages, ordinary questions, Oracle Ask,
 file and Knowledge previews and on-device dictation. It does not grant
 permissions or approve plans. Passive reads require current computers and
-remote nodes at 1.15.1 or later. The desktop's terminal steering and draft
-replacement behavior is not used for phone messages.
+remote nodes at 1.15.1 or later. Phone messages never steer an active turn
+or replace a terminal draft.
 
 ## Build inputs
 

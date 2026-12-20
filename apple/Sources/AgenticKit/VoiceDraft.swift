@@ -66,6 +66,7 @@ package final class VoiceDraft {
     @ObservationIgnored package private(set) var operation: Task<Void, Never>?
     private weak var space: (any VoiceWorkspace)?
     private let source: any LocalSpeechSource
+    private let recordingLimit: Duration
     private var transcript = ""
     private var insertion: NSRange?
     private var original = ""
@@ -75,10 +76,16 @@ package final class VoiceDraft {
     private var cancelled = false
     private var awaitingConsent = false
 
-    package init(target: Target, space: any VoiceWorkspace, source: any LocalSpeechSource) {
+    package init(target: Target, space: any VoiceWorkspace, source: any LocalSpeechSource,
+                 recordingLimit: Duration? = nil) {
         self.target = target
         self.space = space
         self.source = source
+        #if os(iOS)
+        self.recordingLimit = recordingLimit ?? .seconds(120)
+        #else
+        self.recordingLimit = recordingLimit ?? .seconds(900)
+        #endif
     }
 
     private func current() -> Bool {
@@ -210,14 +217,10 @@ package final class VoiceDraft {
                 guard current(), !Task.isCancelled else { source.cancel(); return }
                 started = .now
                 phase = .recording
-                #if os(iOS)
-                limit(120, "Two-minute limit reached.")
-                #else
-                timeout = Task { [weak self] in
-                    do { try await Task.sleep(for: .seconds(900)) } catch { return }
+                timeout = Task { [weak self, recordingLimit] in
+                    do { try await Task.sleep(for: recordingLimit) } catch { return }
                     self?.transcribe()
                 }
-                #endif
             } catch {
                 if cancelled { source.cancel() }
                 else { fail("Couldn’t start the microphone or local speech model. Check your input and try again.") }

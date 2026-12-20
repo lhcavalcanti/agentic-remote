@@ -64,6 +64,11 @@ struct ReadingBlocks: View {
                 if block.quote { Rectangle().fill(p.strongLine).frame(width: 2) }
             }
             .padding(.leading, CGFloat(min(8, max(0, block.depth - 1))) * density.spacing(22))
+            #if DEBUG
+            .background {
+                if ConnectedSweep.measuringSpacing && blockIndex != nil { WindowProbe(key: "prose.\(block.id)") }
+            }
+            #endif
             .padding(.top, density.spacing(gap(before: block)))
             .id(block.id)
         }

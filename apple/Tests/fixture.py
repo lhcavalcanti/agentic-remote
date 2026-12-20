@@ -10,7 +10,7 @@ import uuid
 from urllib.parse import urlparse, parse_qs
 
 machine = dict(id="forge", name="Forge", isLocal=False, online=True,
-               lifecycleGeneration="gen-1", providers=[dict(id="copilot", available=True)])
+               lifecycleGeneration="gen-1", providers=[dict(id="copilot", available=True, supportsLaunchIdentity=True)])
 session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="copilot",
                executionMode="sdk", computerId="forge", computerName="Forge",
                status="idle", updatedAt="2026-12-17T18:31:00Z", messages=[])
@@ -23,6 +23,8 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, value, status=200, html=False):
+        if self.path == "/api/computers" and "computers" in value and self.server.mode != "legacyPairing":
+            value = dict(value, supportsPairedSessionWrites=True)
         data = b"<html>Sign in</html>" if html else json.dumps(value).encode()
         self.send_response(status)
         self.send_header("Content-Type", "text/html" if html else "application/json; charset=utf-8")
@@ -57,9 +59,27 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({}, 502, html=True)
             if mode == "createOverlap" and self.server.snapshots == 2:
                 time.sleep(0.35)
+            if mode in ("archiveLegacy", "archiveLegacyTmux"):
+                return self.reply(dict(computers=[dict(machine, providers=[
+                    dict(id="copilot", available=True), dict(id="claude", available=True, supportsLaunchIdentity=True)])]))
+            if mode == "archiveSidePause":
+                return self.reply(dict(computers=[dict(machine, providers=[
+                    dict(id="copilot", available=True, supportsSideQuestions=True)])]))
             return self.reply(dict(computers=[machine]))
         if path == "/api/sessions":
             rows = [session, dict(session, id="s-2", title="Other", status="running")]
+            if mode == "archiveLegacyTmux":
+                rows[0] = dict(session, executionMode="tmux", status="running")
+            if mode in ("archiveEarly", "archiveConflict") and self.server.snapshots > 1:
+                self.check(self.server.posted.wait(5), "launch never started")
+                token = self.server.launch if mode == "archiveEarly" else "other-launch"
+                rows.append(dict(session, id="new", launchId=token))
+            if mode == "archiveLaunch" and self.server.snapshots == 2:
+                return self.reply({}, 502)
+            if mode in ("archiveLaunch", "archiveLegacy", "archiveDefaults") and base in self.server.writes:
+                rows.append(dict(session, id="new"))
+                if self.server.writes.count(base) == 2:
+                    rows.append(dict(session, id="next"))
             if mode == "archiveOrphan" and self.server.snapshots > 1: rows = rows[1:]
             if (mode == "createOverlap" and self.server.snapshots > 2) or (mode == "success" and base in self.server.writes):
                 rows.append(dict(session, id="new"))
@@ -70,7 +90,14 @@ class Handler(BaseHTTPRequestHandler):
             if mode == "hiddenStart": return self.reply(dict(sessionOrder=dict(revision=1,hidden=["forge:s-1"],order={})))
             return self.reply(dict(sessionOrder=dict(revision=1, bootstrapped=True, unread=["forge:s-1"], order={})))
         if path == "/api/settings":
+            if mode == "archiveDefaults":
+                runtime = dict(model="field-model", reasoningEffort="high", contextTier="long_context", mode="plan")
+                return self.reply(dict(settings=dict(profileId="lab", revision=1,
+                    values=dict(newSessionRuntimes=dict(copilot=runtime)))))
             return self.reply(dict(settings=dict(profileId="lab",revision=1,values={})))
+        if mode == "archiveDefaults" and path == "/api/computers/forge/providers/copilot/runtime":
+            return self.reply(dict(models=[dict(id="field-model", name="Field", reasoningEfforts=["high"],
+                                               contextTiers=["long_context"])]))
         if path == "/api/session-categories":
             return self.reply(dict(sessionCategories=dict(revision=1, categories=[])))
         if path == "/api/last-opened-session":
@@ -82,6 +109,10 @@ class Handler(BaseHTTPRequestHandler):
             sid = path.split("/")[-1]
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
                 time.sleep(0.35)
+            if mode in ("archiveEarly", "archiveConflict") and self.server.snapshots == 2:
+                self.server.polled.set()
+            if mode == "archiveLegacyTmux":
+                return self.reply(dict(session=dict(session, executionMode="tmux", status="running")))
             return self.reply(dict(session=dict(session, id="wrong" if mode == "mismatch" else sid,
                                                 messages=[dict(message, content=sid)])))
         if path == base + "/s-2/knowledge-root":
@@ -108,14 +139,28 @@ class Handler(BaseHTTPRequestHandler):
             return self.reply(dict(message=dict(message, role="user", answerOnly=True, content="Where?")), 202)
         self.check(self.headers.get("x-agentic-remote-pairing-generation") == "gen-1", "missing generation")
         if self.path == base:
-            launch = body.pop("launchId", "")
-            self.check(bool(re.fullmatch("[0-9a-fA-F-]{36}", launch)), "launch identity")
-            self.check(body == dict(cwd="/workspace", provider="copilot", mode="interactive",
-                                    allowAllPermissions=False, terminalBacked=False), "unsafe create")
-            return self.reply(dict(session=dict(session, id="new", launchId=launch)), 201)
+            launch = body.pop("launchId", None)
+            if self.server.mode == "archiveLegacy":
+                self.check(launch is None, "unsupported launch identity")
+            else:
+                self.check(bool(re.fullmatch("[0-9a-fA-F-]{36}", launch or "")), "launch identity")
+            if self.server.mode in ("archiveEarly", "archiveConflict"):
+                self.server.launch = launch
+                self.server.posted.set()
+                self.check(self.server.polled.wait(5), "launch response did not overlap a completed roster read")
+            expected = dict(cwd="/workspace", provider="copilot", mode="interactive",
+                            allowAllPermissions=False, terminalBacked=False)
+            if self.server.mode == "archiveDefaults":
+                expected.update(mode="plan", model="field-model", reasoningEffort="high", contextTier="long_context")
+            self.check(body == expected, "unsafe create or ignored saved runtime")
+            sid = "next" if self.server.writes.count(base) == 2 else "new"
+            return self.reply(dict(session=dict(session, id=sid, launchId=launch, runtime=dict(mode=expected["mode"]))), 201)
         if self.path == base + "/s-1/messages":
+            if self.server.mode == "archiveLegacy":
+                self.check(body == dict(content="Hello", enqueue=True), "unsupported delivery identity or unsafe fallback")
+                return self.reply(dict(session=session), 202)
             self.check(body == dict(content="Hello", enqueue=False), "unsafe message")
-            if self.server.mode in ("uncertain", "workspaceError", "htmlWrite", "profileWarning", "archiveUncertain"):
+            if self.server.mode in ("uncertain", "workspaceError", "htmlWrite", "profileWarning", "archiveUncertain", "archiveErased"):
                 return self.reply({}, 502, html=self.server.mode == "htmlWrite")
             if self.server.mode == "slowWrite":
                 time.sleep(13)
@@ -132,6 +177,7 @@ def run(mode, writes):
     with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.mode, server.errors, server.writes, server.snapshots = mode, [], [], 0
+        server.posted, server.polled = threading.Event(), threading.Event()
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         try:
@@ -146,6 +192,8 @@ def run(mode, writes):
 cases = {case: 0 for case in ["html", "401", "403", "307", "bad", "cached", "replaced",
                                "mismatch", "slow", "switchHub", "transient", "sampleCount"]}
 cases.update(archiveOnly=0,archiveDelivered=1,archiveUncertain=1,hiddenStart=0,archiveDamaged=0,archiveOrphan=0)
+cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveConflict=1, archiveLegacy=2, archiveDefaults=1,
+             archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
              privateLAN=0)

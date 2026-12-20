@@ -39,6 +39,58 @@ final class ProfileForm {
     }
 }
 
+struct ProfileStrip: View {
+    let desk: Desk
+    @Environment(\.v2Scheme) private var scheme
+
+    var body: some View {
+        let profiles = desk.session.items
+        let active = desk.profile.id
+        let ticket = desk.session.ticket
+        let p = Palette(scheme)
+        GeometryReader { bounds in
+            let share = (bounds.size.width - 4) / CGFloat(max(1, profiles.count)) - 4
+            let width = max(profiles.count > 2 ? 144 : 92, share)
+            ScrollViewReader { reader in
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(profiles.enumerated(), id: \.element.id) { index, item in
+                            let selected = item.id == active
+                            let keys = index < 9 ? "⌥⌘\(index + 1)" : ""
+                            Button {
+                                desk.chooseProfile(item.id, from: ticket)
+                            } label: {
+                                HStack(spacing: 5) {
+                                    if selected {
+                                        Image(systemName: "checkmark").font(.caption.weight(.bold)).foregroundStyle(p.green)
+                                    }
+                                    Text(verbatim: item.name).font(.system(size: 12.5, weight: selected ? .semibold : .medium))
+                                        .lineLimit(1).minimumScaleFactor(0.9).truncationMode(.middle)
+                                    if width >= 125 && !keys.isEmpty {
+                                        Text(keys).font(.caption2).foregroundStyle(p.muted).fixedSize()
+                                    }
+                                }.padding(.horizontal, 6).frame(width: width, height: 30)
+                                    .foregroundStyle(selected ? p.text : p.strongText)
+                                    .background(selected ? p.soft : .clear, in: RoundedRectangle(cornerRadius: 7))
+                                    .contentShape(Rectangle())
+                            }.buttonStyle(.plain).accessibilityLabel("Profile: \(item.name)")
+                                .accessibilityAddTraits(selected ? .isSelected : [])
+                                .help(keys.isEmpty ? item.name : "\(item.name) · \(keys)")
+                                .sampleFrame("profileSlot\(index + 1)").id(item.id)
+                        }
+                    }.padding(4)
+                }
+                .onChange(of: active, initial: true) { reader.scrollTo(active, anchor: .center) }
+                .onChange(of: bounds.size.width) { reader.scrollTo(active, anchor: .center) }
+            }
+        }.frame(height: 38)
+            .background(p.page, in: RoundedRectangle(cornerRadius: 10))
+            .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.line).allowsHitTesting(false))
+            .disabled(desk.space.busy || desk.session.storageError != nil)
+            .accessibilityElement(children: .contain).accessibilityLabel("Profiles")
+    }
+}
+
 struct ProfilePicker: View {
     let desk: Desk
     var compact = false

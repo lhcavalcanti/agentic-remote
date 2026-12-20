@@ -118,6 +118,14 @@ func readingChecks(_ endpoint: Origin, _ mode: String) async throws {
     let owner = try space.selection.unwrap()
     let scope = try ReadingScope(space, owner, knowledge: true).unwrap()
     switch mode {
+    case "resourceDenied":
+        space.edit("Preserve me", for: owner)
+        for knowledge in [false, true] {
+            try check(await space.file(owner, path: "outside.md", knowledge: knowledge) == nil, "refused file opened")
+            try check(space.ready && space.selection == owner && space.draft(owner) == "Preserve me",
+                      "file refusal invalidated the connection or draft")
+        }
+        try check(try await scope.read(space, path: "a & b.md").unwrap().content == "hello", "subsequent read failed")
     case "roots":
         let roots = try await space.knowledgeRoots(owner).unwrap()
         try check(roots.map(\.id) == ["r"], "reject saved root on an obsolete pairing")

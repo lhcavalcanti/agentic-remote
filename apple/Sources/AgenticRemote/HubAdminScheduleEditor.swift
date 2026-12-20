@@ -221,7 +221,7 @@ struct HubAdminScheduleEditor: View {
             \(item.target.computerId) · \(item.target.folder)
             Mode: \(item.target.mode) · Model: \(item.target.model ?? "default") · Effort: \(item.target.effort ?? "default") · Context: \(item.target.context ?? "default")
             Submit the saved prompt once to Copilot without changing the schedule. Permissions and trust: Ask. \(overlap)
-            The app rechecks revision \(item.revision), but the hub can’t lock it during launch.
+            The hub will only run revision \(item.revision). If the schedule changes first, review it again.
             """, button: "Run Now") {
                 if let run = await space.runScheduleNow(item, access: access) {
                     manual = run

@@ -29,7 +29,7 @@ cases = {
     "streamReplace": None, "changedQueue": None,
     "edit": ("PATCH", "/queue/item-2", {"content": "rewrite"}),
     "delete": delete, "wrongAck": delete, "history": delete, "historyClosed": delete,
-    "clear": clear, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
+    "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
     "wrongPrompt": dispatch, "gateway": dispatch,
 }
@@ -144,7 +144,7 @@ def run(mode):
         server.snapshots = server.reads = server.history = server.task_reads = 0
         server.row = row = dict(session, isOpen=True, revision=11, queuedPrompts=queue, queuedCount=2,
                                 retention=dict(pinned=False, idleDays=14))
-        if mode in ("clear", "wrongOwner", "wrongLineage", "sameID", "stale", "switched"):
+        if mode in ("clear", "legacyPairing", "wrongOwner", "wrongLineage", "sameID", "stale", "switched"):
             row.update(queuedPrompts=[], queuedCount=0)
         if mode in ("restart", "error", "stalePrompt"):
             row.update(status="error")

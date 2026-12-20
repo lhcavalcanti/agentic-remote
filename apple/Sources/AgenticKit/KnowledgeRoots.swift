@@ -86,9 +86,9 @@ package struct ReadingScope: Hashable, Sendable {
     @MainActor package func list(_ space: Workspace, path: String, query: String = "") async -> Directory? {
         guard current(space), validFolder(path), query.isEmpty || (!knowledge && Hub.valid(query, limit: 512)),
               let listing = await space.files(owner, path: path, knowledge: knowledge, query: query),
-              current(space), !Task.isCancelled, listing.path == path, listing.validEntries(search: !query.isEmpty)
+              current(space), !Task.isCancelled, listing.path == path
         else { return nil }
-        return listing
+        return listing.validated(search: !query.isEmpty)
     }
 
     @MainActor package func read(_ space: Workspace, path: String) async -> Preview? {
@@ -102,14 +102,30 @@ package struct ReadingScope: Hashable, Sendable {
 private func validFolder(_ path: String) -> Bool { path == "." || ReadingLink.valid(path) }
 
 extension Directory {
-    fileprivate func validEntries(search: Bool = false) -> Bool {
-        guard validFolder(path), parent.map(validFolder) ?? true else { return false }
+    fileprivate func validated(search: Bool = false) -> Directory? {
+        guard validFolder(path), parent.map(validFolder) ?? true else { return nil }
         let prefix = path == "." ? "" : path + "/"
-        var seen = Set<String>()
-        return entries.allSatisfy { item in
-            guard ReadingLink.valid(item.path), item.path.hasPrefix(prefix) else { return false }
-            return search || (!item.path.dropFirst(prefix.count).contains("/") && seen.insert(item.path).inserted)
+        if search {
+            return entries.allSatisfy { ReadingLink.valid($0.path) && $0.path.hasPrefix(prefix) } ? self : nil
         }
+        // The owner lists a symlink's name but its target's canonical path. Tree IDs
+        // must be unique direct children: omit cross-branch links and prefer the real entry.
+        var children = [Item]()
+        var indices = [String: Int]()
+        for item in entries {
+            guard ReadingLink.valid(item.name), !item.name.contains("/") else { return nil }
+            if item.directory && item.path == "." { continue }
+            guard ReadingLink.valid(item.path) else { return nil }
+            guard item.path.hasPrefix(prefix), !item.path.dropFirst(prefix.count).contains("/") else { continue }
+            if let index = indices[item.path] {
+                if item.path == prefix + item.name { children[index] = item }
+            } else {
+                indices[item.path] = children.count
+                children.append(item)
+            }
+        }
+        guard entries.isEmpty || !children.isEmpty else { return nil }
+        return Directory(path: path, parent: parent, entries: children, truncated: truncated)
     }
 }
 
@@ -133,8 +149,8 @@ extension Workspace {
             let route = "knowledge/roots/\(Origin.encode(root.id))/entries?path=\(Origin.encode(path))"
             let result: Directory = try await hub.request(route)
             _ = try self.knowledgeOwner(owner, hub: hub)
-            guard root.current(in: hub.verified), result.validEntries() else { throw HubError.changed }
-            return result
+            guard root.current(in: hub.verified), let listing = result.validated() else { throw HubError.changed }
+            return listing
         }
     }
 

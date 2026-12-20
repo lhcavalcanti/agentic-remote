@@ -25,7 +25,7 @@ struct NewSession: View {
     @LocalState private var optionsHeight: CGFloat = 96
 
     private enum Lookup: Equatable {
-        case folders(String, select: Bool), models
+        case folders(String, select: Bool), models, defaults(folder: String?)
     }
 
     private struct Launch {
@@ -56,7 +56,7 @@ struct NewSession: View {
             VStack(spacing: 0) {
                 header(gap)
                 if previous {
-                    PreviousSessionList(space: space, epoch: space.epoch)
+                    PreviousSessionList(desk: desk, epoch: space.epoch)
                         .padding(.horizontal, 20).padding(.top, gap)
                 } else {
                     setup(gap)
@@ -158,7 +158,7 @@ struct NewSession: View {
                              options: [nil] + space.choices.map { space.launchTarget($0) }, height: height) {
                     machine(for: $0)?.name ?? "Select a computer"
                 }.sampleFrame("launchComputer")
-                SessionField(title: "Agent provider", selection: Binding(get: { provider }, set: chooseProvider),
+                SessionField(title: "Agent provider", selection: Binding(get: { provider }, set: { chooseProvider($0) }),
                              options: computer?.options ?? [], height: height) {
                     $0 == "claude" ? "Claude" : $0 == "copilot" ? "Copilot" : "Select a computer first"
                 }.disabled(computer == nil).sampleFrame("launchProvider")
@@ -361,14 +361,13 @@ struct NewSession: View {
         target = owner
         directories = nil
         folderError = nil
-        chooseProvider(computer?.options.first ?? "")
-        guard let computer else { folder = ""; return }
+        guard let computer else { folder = ""; chooseProvider(""); return }
         folder = defaults?.values.newSessionFolders?[computer.id] ??
             (space.detail?.computerId == computer.id ? space.detail?.cwd ?? "" : "")
-        if !path.isEmpty { browse(path, select: false) }
+        chooseProvider(computer.options.first ?? "", browse: valid(path) ? path : nil)
     }
 
-    private func chooseProvider(_ value: String) {
+    private func chooseProvider(_ value: String, browse destination: String? = nil) {
         provider = value
         approval = nil
         pending = nil
@@ -378,7 +377,10 @@ struct NewSession: View {
         saved = false
         terminal = false
         models = []
-        runtime = RuntimeChoice()
+        runtime = defaults?.runtime(value, available: []) ?? RuntimeChoice()
+        if !space.isSample, defaults?.values.newSessionRuntimes?[value]?.model.isEmpty == false {
+            lookup = .defaults(folder: destination)
+        } else if let destination { browse(destination, select: false) }
     }
 
     private func showDefaults(_ open: Bool) {
@@ -414,6 +416,16 @@ struct NewSession: View {
             !Task.isCancelled && request == lookup && owner == target && machine(for: owner) != nil && agent == provider
         }
         switch request {
+        case .defaults(let destination):
+            let initial = await space.launchDefaults(computer, provider: agent)
+            guard current() else { return }
+            models = initial.models
+            runtime = initial.runtime
+            if runtime.model == nil {
+                runtimeError = "The saved model is unavailable on this computer. Using the provider default."
+                expanded = true
+            }
+            if let destination, path == destination { lookup = .folders(destination, select: false) }
         case .folders(let destination, let select):
             let result = await space.directories(computer, path: destination)
             guard current(), folder == original else { return }

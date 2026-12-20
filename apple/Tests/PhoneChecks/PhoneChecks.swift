@@ -16,6 +16,7 @@ struct PhoneChecks {
         if mode == "success" {
             await documents()
             previewTiming()
+            try await phoneSignIn()
         }
         let suite = "local.reader-checks." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
@@ -25,7 +26,13 @@ struct PhoneChecks {
         let client = Hub(origin, policy: mode == "reader" ? .reader : .phone)
         space.beginConnection(client: client)
         await space.refresh()
-        if ["401", "307", "html", "replaced"].contains(mode) {
+        if mode == "networkRecovery" {
+            precondition(!space.ready && space.origin == origin && space.error != nil)
+            await space.refresh(automatic: true)
+            precondition(space.ready && space.data.sessions.count == 2)
+            return
+        }
+        if ["401", "403", "307", "html", "replaced"].contains(mode) {
             precondition(space.error != nil && space.data.sessions.isEmpty && space.selection == nil)
             if mode != "replaced" { precondition(space.handoffOrigin == origin && space.origin == nil) }
             return
@@ -44,8 +51,8 @@ struct PhoneChecks {
         phone.show(key)
         precondition(phone.transcriptID == nil)
         await space.loadSelection()
-        if ["interactive", "uncertain", "question", "changed", "permission", "plan", "mcp", "queued",
-            "terminal", "legacy", "becameBusy", "waitingRace"].contains(mode) {
+        if ["interactive", "uncertain", "deniedSend", "question", "changed", "permission", "plan", "mcp", "queued",
+            "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace"].contains(mode) {
             try await exerciseActions(phone, client, mode)
             return
         }
@@ -57,6 +64,31 @@ struct PhoneChecks {
         precondition(phone.transcriptID == space.selection && phone.transcriptID != nil)
         guard let target = space.selection, let scope = ReadingScope(space, target, knowledge: true) else {
             fatalError("missing bound Knowledge")
+        }
+        if ["expired", "expiredSend", "expiredCreate"].contains(mode) {
+            let computer = space.choices[0]
+            space.edit("Keep this draft", for: target)
+            if mode == "expiredSend" {
+                await space.submit(target)
+            } else if mode == "expiredCreate" {
+                let ok = await space.create(computer, cwd: "/workspace", provider: "copilot", in: space.epoch)
+                precondition(!ok)
+            } else {
+                await space.refresh()
+            }
+            precondition(!space.ready && space.origin == nil && space.handoffOrigin == origin)
+            precondition(!space.canSend(target) && space.error != nil)
+            space.beginConnection(client: Hub(origin, policy: .phone))
+            await space.refresh()
+            precondition(space.ready && space.selection == target && space.draft(target) == "Keep this draft")
+            precondition(space.blocked(target) == (mode == "expiredSend"))
+            precondition(space.creationBlocked == (mode == "expiredCreate"))
+            if mode == "expiredSend" { await space.submit(target) }
+            if mode == "expiredCreate" {
+                let ok = await space.create(computer, cwd: "/workspace", provider: "copilot", in: space.epoch)
+                precondition(!ok)
+            }
+            return
         }
         let directory = await scope.list(space, path: ".")
         precondition(directory?.entries.first?.path == "route.md")
@@ -72,6 +104,71 @@ struct PhoneChecks {
         }
         space.disconnect()
         precondition(!scope.current(space) && space.oracle == nil && phone.transcriptID == nil)
+    }
+
+    @MainActor static func phoneSignIn() async throws {
+        let suite = "local.phone-sign-in." + UUID().uuidString
+        let store = UserDefaults(suiteName: suite)!
+        defer { store.removePersistentDomain(forName: suite) }
+        let phone = PhoneModel(store: store)
+        let space = phone.space
+        let personal = phone.profiles.items[1].id
+        let work = phone.profiles.active.id
+        phone.connect("https://work.example", inSafari: true)
+        guard let web = phone.safari else { preconditionFailure("missing web login") }
+        phone.finishSafari(web)
+        precondition(space.origin?.url == web.url && !space.ready && phone.safari == nil)
+        let attempt = space.epoch
+        phone.finishSafari(web)
+        precondition(space.epoch == attempt)
+        phone.connect("https://work.example", inSafari: true)
+        phone.finishSafari(phone.safari!)
+        precondition(space.epoch == attempt && space.origin?.url == web.url)
+        let url = "https://studio-4317.usw2.devtunnels.ms"
+        phone.connect(url)
+        let old = phone.safari!
+        phone.pick(personal)
+        phone.finishSafari(old)
+        precondition(space.address == nil && phone.safari == nil && phone.tunnelEntry == nil)
+        phone.pick(work)
+        phone.reconnect()
+        phone.finishSafari(phone.safari!)
+        precondition(space.address == nil && !space.ready && phone.safari == nil)
+        let entry = phone.tunnelEntry!
+        let marker = "synthetic.fixture.only"
+        let stored = store.data(forKey: "profiles")
+        phone.connectTunnel(entry, token: "not a grant\r\nHeader: example")
+        precondition(space.address == nil && phone.issue != nil)
+        phone.connectTunnel(entry, token: marker)
+        precondition(space.tunnelConnected && !space.ready && space.address?.absoluteString == url)
+        precondition(phone.tunnelEntry == nil && store.data(forKey: "profiles") == stored)
+        precondition(PhoneModel(store: store).space.address == nil)
+        phone.disconnect()
+        phone.connectTunnel(entry, token: marker)
+        precondition(!space.tunnelConnected && space.address == nil)
+        phone.pick(personal)
+        phone.connect(url)
+        phone.connectTunnel(entry, token: marker)
+        precondition(space.address == nil)
+        phone.connect("https://other-4317.usw2.devtunnels.ms")
+        phone.connectTunnel(entry, token: marker)
+        precondition(space.address == nil)
+        for bad in ["https://studio.usw2.devtunnels.ms", "https://studio-4317.usw2.devtunnels.ms:9900",
+                    "https://studio-4317.usw2.devtunnels.ms.example", "https://example.org"] {
+            phone.connect(bad, inSafari: true)
+            let parsed = try Origin(bad)
+            precondition(parsed.tunnel == nil)
+            phone.finishSafari(phone.safari!)
+            precondition(phone.tunnelEntry == nil)
+        }
+        let client = Hub(grant: try TunnelGrant(Origin(url).tunnel!, data: Data(marker.utf8)), policy: .phone)
+        precondition(client.authenticatedTunnel)
+        do {
+            _ = try await client.detail(Key(computer: "unverified", session: "unverified"))
+            preconditionFailure("unverified tunnel cannot read an active session")
+        } catch HubError.passiveUnavailable {}
+        client.close()
+        precondition(!client.authenticatedTunnel)
     }
 
     @MainActor static func deliveryReopen(_ origin: Origin, accepted: Bool) async throws {
@@ -138,6 +235,19 @@ struct PhoneChecks {
         }
         space.edit("Hello", for: target)
         await space.submit(target)
+        if mode == "deniedSend" {
+            precondition(!space.ready && phone.deliveryWarning != nil && phone.safari == nil,
+                         "sign-in must not cover an outstanding delivery warning")
+            return
+        }
+        if mode == "terminalRetry" {
+            precondition(space.blocked(target) && space.draft(target) == "Hello")
+            space.resolveDelivery(target, accepted: false)
+            await space.submit(target)
+            precondition(space.failure(target) != nil && space.canSend(target) && space.draft(target) == "Hello",
+                         "a refused preflight must leave the draft retryable")
+            await space.submit(target)
+        }
         if ["waitingRace", "legacy"].contains(mode) {
             precondition(space.draft(target) == "Hello" && !space.blocked(target))
             return

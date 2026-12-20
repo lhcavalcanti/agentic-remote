@@ -20,6 +20,9 @@ class Reading(Handler):
         s = self.server
         if self.path == session + "/knowledge-root":
             return self.reply(dict(binding=s.binding))
+        if s.mode == "resourceDenied" and self.path in (
+                session + "/workspace/file?path=outside.md", roots + "/r/file?path=outside.md&basePath=docs"):
+            return self.reply(dict(error="Workspace browsing is restricted to the session folder"), 403)
         if self.path == roots:
             return self.reply(dict(roots=[root, dict(root, id="old", lifecycleGeneration="gen-0")]))
         if self.path == roots + "/r/entries?path=.":
@@ -66,7 +69,7 @@ class Reading(Handler):
         self.reply(dict(binding=s.binding))
 
 
-cases = dict(document=0, roots=4, read=0, switch=0, scope=0, wrong=1, conflict=1)
+cases = dict(document=0, roots=4, read=0, resourceDenied=0, switch=0, scope=0, wrong=1, conflict=1)
 for mode in sys.argv[2:] or cases:
     with ThreadingHTTPServer(("127.0.0.1", 0), Reading) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"

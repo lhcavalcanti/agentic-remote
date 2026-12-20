@@ -22,7 +22,10 @@ run = dict(id="first", scheduleId="review", occurrenceAt=session["updatedAt"], t
 device_path = "/api/push/devices/" + device["managementId"]
 notice_path = "/api/notifications/" + notice["id"]
 schedule_path = "/api/schedules/review"
+confirmed_run_path = schedule_path + "/confirmed/run"
 run_path = "/api/schedules/runs/first"
+offline_owner = ("abandonOffline", "stopOffline")
+absent_owner = ("abandonAbsent", "abandonChanged", "abandonWrong")
 new_recurrences = {
     "once": dict(type="once", at="2099-05-01T15:00:00Z"),
     "weekly": dict(type="weekly", time="08:30", days=[0, 2, 6]),
@@ -66,7 +69,7 @@ expected = {
     "restore": ("POST", schedule_path + "/archived", dict(revision=4, archived=False)),
     "stop": ("POST", run_path + "/stop", {}),
     "abandon": ("POST", run_path + "/abandon", dict(confirm=True)),
-    "manual": ("POST", schedule_path + "/run", {}),
+    "manual": ("POST", confirmed_run_path, dict(revision=4)),
     "delete": ("DELETE", schedule_path, dict(revision=4)),
 }
 for mode, recurrence in new_recurrences.items():
@@ -76,8 +79,10 @@ for mode, recurrence in edits.items():
     expected[mode] = ("PATCH", schedule_path, dict(revision=4, recurrence=recurrence))
 for mode in ("pastOnce", "preserveWeekly", "preserveWindow"):
     expected[mode] = expected["update"]
-for mode in ("manualEnabled", "manualWrong", "manualLost"):
+for mode in ("manualEnabled", "manualWrong", "manualLost", "manualRace", "manualOlder"):
     expected[mode] = expected["manual"]
+for mode in ("abandonOffline", "abandonAbsent", "abandonWrong"):
+    expected[mode] = expected["abandon"]
 for mode in ("deleteUnknown", "deleteConflict"):
     expected[mode] = expected["delete"]
 expected.update(badAck=expected["revoke"], badCreate=expected["create"], badUpdate=expected["update"])
@@ -89,7 +94,7 @@ cases = list(expected) + [
     "changedOptIn", "unsafeResume", "runs", "changedRun", "wrongPage", "knownOutcome",
     "invalidRecurrences", "pastOnceZone", "manualStale", "manualUnsafe", "manualTrust", "manualClaude",
     "manualArchived", "manualOwner", "manualReplace", "manualExpired", "manualOptOut", "deleteActive", "deleteStale",
-    "pastOnceResume",
+    "pastOnceResume", "stopOffline", "abandonChanged",
 ]
 
 
@@ -101,9 +106,15 @@ class Admin(Handler):
         s.reads[path] += 1
         count = s.reads[path]
         if path == "/api/computers":
+            if mode in absent_owner:
+                return self.reply(dict(computers=[]))
             generation = "new" if count > 1 and mode in ("newPairing", "repaired", "manualOwner") else "gen-1"
             capability = dict(enabled=True, version=2 if mode == "unsupportedHost" else 1)
-            return self.reply(dict(computers=[dict(machine, lifecycleGeneration=generation, hostTelemetry=capability)]))
+            return self.reply(dict(computers=[dict(machine, online=mode not in offline_owner,
+                                                   lifecycleGeneration=generation, hostTelemetry=capability)]))
+        if path == "/api/sessions" and mode in offline_owner + absent_owner:
+            generations = {"forge": "gen-1"} if mode in offline_owner else {}
+            return self.reply(dict(sessions=[], answeredComputerIds=[], pairingGenerations=generations))
         if path.startswith(base + "/s-1?"):
             self.check("passive=1" in path, "active session read")
             changed = mode == "sessionChanged" and sum(v for k, v in s.reads.items() if k.startswith(base + "/s-1?")) > 1
@@ -155,9 +166,11 @@ class Admin(Handler):
             if mode in ("staleRevision", "manualStale", "deleteStale") and count > 1:
                 item["revision"] += 1
             return self.reply(dict(schedule=item) if path == schedule_path else dict(schedules=[item]))
-        current = dict(run, outcomeUnknown=mode == "abandon")
+        current = dict(run, outcomeUnknown=mode.startswith("abandon") or mode == "stopOffline")
         if path == run_path:
-            return self.reply(dict(run=dict(current, launchId="changed") if mode == "changedRun" else current))
+            if mode in ("changedRun", "abandonChanged"):
+                current["launchId"] = "changed"
+            return self.reply(dict(run=current))
         if path == schedule_path + "/runs?offset=0&limit=25":
             if mode == "wrongPage":
                 current["scheduleId"] = "other"
@@ -190,8 +203,13 @@ class Admin(Handler):
             if s.mode == "badCreate":
                 item["target"] = dict(target, folder="/elsewhere")
             return self.reply(dict(schedule=item), 201)
-        if self.path == schedule_path + "/run":
+        if self.path in (confirmed_run_path, schedule_path + "/run"):
             self.check(s.reads[schedule_path] >= 2 and s.reads["/api/computers"] > 1, "manual launch without preflight")
+            if self.path == confirmed_run_path:
+                if s.mode == "manualOlder":
+                    return self.reply({}, 404)
+                if s.mode == "manualRace":
+                    return self.reply(dict(error="Schedule revision conflict"), 409)
             if s.mode == "manualLost":
                 return self.reply({}, 502)
             item = dict(run, trigger="manual", status="missed", error="Skipped overlap",
@@ -217,8 +235,11 @@ class Admin(Handler):
             return self.reply(dict(schedule=item))
         if self.path.startswith(run_path):
             item = dict(run, status="stopping", outcomeUnknown=True)
-            if s.mode == "abandon":
+            if s.mode.startswith("abandon"):
+                self.check(s.reads[run_path] == 1, "abandonment without a fresh persisted run")
                 item.update(status="interrupted", abandonedAt=session["updatedAt"])
+                if s.mode == "abandonWrong":
+                    item["launchId"] = "changed"
             return self.reply(dict(run=item))
         return self.reply({}, 400)
 

@@ -328,7 +328,7 @@ private struct SessionSheet: View {
             TextField("/command", text: $text)
             if SideThread.command(text) != nil {
                 Text("Opens Side questions without sending a command to the session.")
-            } else if session.status == "running" { Text("The command will be queued behind the running turn.") }
+            } else if session.status == "running" { Text("Commands that can’t run during this turn will be queued.") }
         }
     }
 
@@ -394,14 +394,14 @@ private struct SessionSheet: View {
 }
 
 struct PreviousSessions: View {
-    let space: Workspace
+    let desk: Desk
     let epoch: UUID
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Open previous").font(.system(size: 17, weight: .semibold))
-            PreviousSessionList(space: space, epoch: epoch).id(epoch)
+            PreviousSessionList(desk: desk, epoch: epoch).id(epoch)
             Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
                 .frame(maxWidth: .infinity, alignment: .trailing)
         }.padding(18).fluidSheet(idealWidth: 650, idealHeight: 430)
@@ -409,7 +409,8 @@ struct PreviousSessions: View {
 }
 
 struct PreviousSessionList: View {
-    let space: Workspace
+    let desk: Desk
+    private var space: Workspace { desk.space }
     let epoch: UUID
     @Environment(\.dismiss) private var dismiss
     @Environment(\.v2Scheme) private var scheme
@@ -444,7 +445,10 @@ struct PreviousSessionList: View {
                         Task {
                             guard !unavailable else { return }
                             await space.reopen(entry)
-                            if epoch == space.epoch, space.selection?.key == row.key, space.actionError == nil { dismiss() }
+                            if epoch == space.epoch, space.selection == entry.target, space.actionError == nil {
+                                desk.showChat()
+                                dismiss()
+                            }
                         }
                     }.buttonStyle(V2ButtonStyle(.secondary)).disabled(unavailable)
                     if row.retained {

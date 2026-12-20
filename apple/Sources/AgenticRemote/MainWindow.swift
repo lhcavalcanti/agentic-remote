@@ -144,6 +144,7 @@ struct MainWindow: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
+        .background { WorkspaceNumberKeys(desk: desk, ticket: ticket) }
         .clipped()
         .disabled(desk.showTasks)
         .accessibilityHidden(desk.showTasks)
@@ -155,7 +156,7 @@ struct MainWindow: View {
         .navigationTitle("Agentic Remote")
         .tint(p.green)
         .sheet(isPresented: $desk.newSession) { NewSession(desk: desk).id(space.epoch) }
-        .sheet(isPresented: $desk.showPrevious) { PreviousSessions(space: space, epoch: space.epoch).id(space.epoch) }
+        .sheet(isPresented: $desk.showPrevious) { PreviousSessions(desk: desk, epoch: space.epoch).id(space.epoch) }
         .onChange(of: space.selection) {
             desk.showTasks = false
             desk.sessionTool = nil
@@ -407,23 +408,27 @@ struct Sidebar: View {
     @Environment(\.v2Scheme) private var scheme
     @LocalState private var mute: HubSessionMute?
     private var space: Workspace { desk.space }
-    private var rows: [Session] { space.filtered(desk.filter, desk.search) }
     private var filtering: Bool { !desk.search.isEmpty || desk.filter != .all }
 
     var body: some View {
         let p = Palette(scheme)
         let ticket = desk.session.ticket
-        let visible = rows
-        let grouped = Set(space.data.categories.flatMap(\.sessions))
-        let byKey = Dictionary(visible.map { ($0.key.orderID, $0) }, uniquingKeysWith: { first, _ in first })
+        let list = desk.sidebarRows
         VStack(spacing: 0) {
             if compact {
                 HStack(spacing: 8) {
-                    BrandTile(size: 28)
-                    ProfilePicker(desk: desk).frame(minWidth: 0)
+                    if desk.session.items.count > 1 {
+                        ProfilePicker(desk: desk, compact: true)
+                        ProfileStrip(desk: desk)
+                    } else {
+                        BrandTile(size: 28)
+                        ProfilePicker(desk: desk).frame(minWidth: 0)
+                    }
                     Button("Back to chat", systemImage: "xmark") { desk.showChat() }
                         .labelStyle(.iconOnly).buttonStyle(V2ButtonStyle(.icon)).help("Back to chat")
                 }.padding(.bottom, short ? 2 : 8)
+            } else if desk.session.items.count > 1 {
+                ProfileStrip(desk: desk).padding(.bottom, short ? 4 : 10)
             }
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
@@ -475,37 +480,38 @@ struct Sidebar: View {
             ScrollViewReader { reader in
               ScrollView {
                 LazyVStack(alignment: .leading, spacing: 4) {
-                    ForEach(space.data.categories) { category in
-                        let keys = Set(category.sessions)
-                        let members = space.data.manualOrder ? category.sessions.compactMap { byKey[$0] } :
-                            visible.filter { keys.contains($0.key.orderID) }
-                        if !members.isEmpty || !filtering { categorySection(category, members, p) }
+                    ForEach(list.groups) { section in
+                        categorySection(section, p, list)
                     }
-                    ForEach(space.data.computers) { computer in
-                        let items = visible.filter { $0.computerId == computer.id && !grouped.contains($0.key.orderID) }
-                        if !items.isEmpty || (desk.search.isEmpty && desk.filter == .all) {
-                            HStack(spacing: 5) {
-                                Circle().fill(p.tone(for: computer.id)).frame(width: 8, height: 8)
-                                Image(systemName: computer.isLocal ? "laptopcomputer" : "desktopcomputer")
-                                Text(computer.name).fontWeight(.semibold).foregroundStyle(p.text).lineLimit(1)
-                                Text(computer.isLocal ? "This hub" : "Paired").font(.caption).lineLimit(1).layoutPriority(-1)
-                                Spacer(minLength: 0)
-                                let available = space.data.current(computer.id)
-                                Text(available ? "Online" : "Offline").font(.caption.weight(.medium))
-                                    .foregroundStyle(available ? p.green : p.muted).fixedSize()
-                                Text("\(items.count)").font(.caption.monospacedDigit())
-                            }.foregroundStyle(p.muted).padding(.top, 12).padding(.bottom, 3).padding(.horizontal, 6)
-                            ForEach(items, id: \.key) { row in
-                                sessionButton(row, p).id(row.key)
-                            }
+                    ForEach(list.lanes) { lane in
+                        let computer = lane.computer
+                        let items = lane.rows
+                        HStack(spacing: 5) {
+                            Circle().fill(p.tone(for: computer.id)).frame(width: 8, height: 8)
+                            Image(systemName: computer.isLocal ? "laptopcomputer" : "desktopcomputer")
+                            Text(computer.name).fontWeight(.semibold).foregroundStyle(p.text).lineLimit(1)
+                            Text(computer.isLocal ? "This hub" : "Paired").font(.caption).lineLimit(1).layoutPriority(-1)
+                            Spacer(minLength: 0)
+                            let available = space.data.current(computer.id)
+                            Text(available ? "Online" : "Offline").font(.caption.weight(.medium))
+                                .foregroundStyle(available ? p.green : p.muted).fixedSize()
+                            Text("\(items.count)").font(.caption.monospacedDigit())
+                        }.foregroundStyle(p.muted).padding(.top, 12).padding(.bottom, 3).padding(.horizontal, 6)
+                        ForEach(items, id: \.key) { row in
+                            sessionButton(row, p, list).id(row.key)
                         }
                     }
-                    if visible.isEmpty && !space.data.sessions.isEmpty {
+                    if list.noMatches {
                         Text("No matching sessions").foregroundStyle(p.muted).padding(.top, 20)
                         Button("Clear filters") { desk.search = ""; desk.filter = .all }
                     }
                   }.onChange(of: desk.revealed, initial: true) {
                       if let key = desk.revealed { reader.scrollTo(key, anchor: .center) }
+                  }
+                  .onChange(of: desk.scrollToSession) {
+                      guard let key = desk.scrollToSession else { return }
+                      reader.scrollTo(key, anchor: .center)
+                      desk.scrollToSession = nil
                   }
                 }
             }
@@ -513,19 +519,15 @@ struct Sidebar: View {
             .sheet(item: $mute) { HubAdminMuteSheet(space: space, mute: $0) }
     }
 
-    @ViewBuilder private func categorySection(_ category: AgenticKit.Category, _ members: [Session], _ p: Palette) -> some View {
+    @ViewBuilder private func categorySection(_ section: SidebarRows.Group, _ p: Palette, _ list: SidebarRows) -> some View {
+        let category = section.category
+        let members = section.members
+        let shown = section.shown
         let ticket = desk.session.ticket
-        let collapsed = category.collapsed && !filtering
+        let collapsed = section.collapsed
         let countsOnly = space.data.collapsedShows == "none"
-        let attention = members.filter(\.needsYou)
-        let unread = members.filter { space.data.unread.contains($0.key.orderID) }
-        let priority = attention + (space.data.collapsedShows == "attention" ? [] : unread.filter { !$0.needsYou })
-        let kept = Set(priority.prefix(3).map(\.key))
         let selected = space.selection?.key
         let containsOpen = selected.map { category.sessions.contains($0.orderID) } == true
-        let shown = !collapsed ? members : countsOnly ? [] : members.filter {
-            kept.contains($0.key) || $0.key == selected || $0.key == desk.revealed
-        }
         let toggle = {
             Task { if ticket == desk.session.ticket { await space.collapse(category) } }
         }
@@ -535,29 +537,27 @@ struct Sidebar: View {
                 Text(category.name).fontWeight(.semibold).lineLimit(1)
                 Spacer()
                 if collapsed {
-                    if !attention.isEmpty { Text("◆ \(attention.count)").foregroundStyle(p.amber) }
-                    if !unread.isEmpty { Text("● \(unread.count)").foregroundStyle(p.blue) }
+                    if section.attention > 0 { Text("◆ \(section.attention)").foregroundStyle(p.amber) }
+                    if section.unread > 0 { Text("● \(section.unread)").foregroundStyle(p.blue) }
                     if members.contains(where: { $0.status == "running" }) { Image(systemName: "circle.dotted") }
                 }
                 if !collapsed || countsOnly { Text("\(members.count)").font(.caption) }
             }.foregroundStyle(containsOpen && collapsed ? p.green : p.muted).padding(.horizontal, 7).padding(.top, 15)
         }.buttonStyle(.plain).disabled(space.busy || filtering)
-            .accessibilityLabel("\(category.name), \(members.count) sessions, \(attention.count) need you, \(unread.count) unread\(containsOpen ? ", open session inside" : "")")
-        ForEach(shown, id: \.key) { row in sessionButton(row, p).id(row.key) }
+            .accessibilityLabel("\(category.name), \(members.count) sessions, \(section.attention) need you, \(section.unread) unread\(containsOpen ? ", open session inside" : "")")
+        ForEach(shown, id: \.key) { row in sessionButton(row, p, list).id(row.key) }
         if !countsOnly && shown.count < members.count {
             Button("\(members.count - shown.count) more") { _ = toggle() }.buttonStyle(.link).disabled(space.busy)
         }
     }
 
-    private func sessionButton(_ row: Session, _ p: Palette) -> some View {
+    private func sessionButton(_ row: Session, _ p: Palette, _ list: SidebarRows) -> some View {
         let selected = space.selection?.key == row.key
         let unread = space.data.unread.contains(row.key.orderID)
         let ticket = desk.session.ticket
+        let shortcut = list.numbered.firstIndex { $0.key == row.key }.map { " · ⌘\($0 + 1)" } ?? ""
         return Button {
-            guard ticket == desk.session.ticket else { return }
-            desk.revealed = nil
-            if compact { desk.layout.page = .chat }
-            Task { if ticket == desk.session.ticket { await space.open(row.key) } }
+            desk.openSidebarRow(row, from: ticket)
         } label: {
             SessionCard(row: row, space: space, selected: selected, unread: unread)
         }.buttonStyle(.plain).sampleFrame("sessionRow-\(row.id)")
@@ -603,6 +603,6 @@ struct Sidebar: View {
             .disabled(space.acting)
             .accessibilityLabel("\(row.title), \(row.stateName), \(row.cwd)\(unread ? ", unread" : "")")
             .accessibilityAddTraits(selected ? .isSelected : [])
-            .help("\(row.stateName) · \(row.engine) · \(row.cwd)")
+            .help("\(row.stateName) · \(row.engine) · \(row.cwd)\(shortcut)")
     }
 }

@@ -63,6 +63,30 @@ struct MessageText: View {
     }
 }
 
+// The system disclosure adds its own row insets and sibling spacing. In the
+// transcript the label owns the hit area and only the outer stack separates runs.
+private struct ActivityDisclosure: DisclosureGroupStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Button { configuration.isExpanded.toggle() } label: {
+                HStack(spacing: 4) {
+                    Image(systemName: configuration.isExpanded ? "chevron.down" : "chevron.right")
+                        .font(.system(size: 10, weight: .semibold)).frame(width: 12).accessibilityHidden(true)
+                    configuration.label
+                }.frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+            }.buttonStyle(.plain)
+                .accessibilityValue(configuration.isExpanded ? "Expanded" : "Collapsed")
+                .onKeyPress(keys: [.leftArrow, .rightArrow]) { key in
+                    configuration.isExpanded = key.key == .rightArrow
+                    return .handled
+                }
+            if configuration.isExpanded {
+                configuration.content.padding(.leading, 16)
+            }
+        }
+    }
+}
+
 struct ActivityFold: View {
     let row: ReadingRow
     let space: Workspace?
@@ -73,7 +97,7 @@ struct ActivityFold: View {
 
     var body: some View {
         let p = Palette(scheme)
-        VStack(alignment: .leading, spacing: density.spacing(3)) {
+        VStack(alignment: .leading, spacing: 0) {
             if let parent = row.parent { ActivityRow(message: parent, space: space, owner: owner) }
             DisclosureGroup(isExpanded: $expanded) {
                 ForEach(row.calls) { call in
@@ -84,7 +108,7 @@ struct ActivityFold: View {
                     HStack(spacing: 8) {
                         if row.running != nil { ProgressView().controlSize(.mini).tint(p.green) }
                         else { Image(systemName: "terminal").accessibilityHidden(true) }
-                        Text(verbatim: row.summary).lineLimit(1).help(row.summary)
+                        Text(verbatim: row.summary).lineLimit(1).truncationMode(row.failed > 0 ? .middle : .tail).help(row.summary)
                             .foregroundStyle(row.failed > 0 ? p.danger : p.strongText)
                         Spacer(minLength: 0)
                         if let duration = row.duration {
@@ -96,11 +120,24 @@ struct ActivityFold: View {
                     }
                 }
                 .frame(minHeight: max(32, density.spacing(32))).contentShape(Rectangle())
+                #if DEBUG
+                .background {
+                    if ConnectedSweep.measuringSpacing { WindowProbe(key: row.parent == nil ? row.id : "tool:nested") }
+                }
+                #endif
                 .accessibilityElement(children: .combine)
             }
             .font(.system(size: density.size(12.5))).foregroundStyle(p.muted)
+            .disclosureGroupStyle(ActivityDisclosure())
             .padding(.horizontal, 6)
             .padding(.leading, row.parent == nil ? 0 : 16)
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                if ConnectedSweep.measuringSpacing && row.parent?.id == "tool:g" && event.object as? String == "expandActivity" {
+                    expanded = true
+                }
+            }
+            #endif
         }
     }
 }
@@ -150,7 +187,13 @@ struct ActivityRow: View {
                 }
             }
             .frame(minHeight: max(32, density.spacing(32))).contentShape(Rectangle())
+            #if DEBUG
+            .background {
+                if ConnectedSweep.measuringSpacing { WindowProbe(key: message.id) }
+            }
+            #endif
         }.font(.system(size: density.size(12.5))).foregroundStyle(p.strongText)
+            .disclosureGroupStyle(ActivityDisclosure())
             .padding(.horizontal, 6)
     }
 

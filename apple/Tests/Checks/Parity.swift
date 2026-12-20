@@ -41,6 +41,7 @@ import AgenticKit
 
 @MainActor
 func parity(_ endpoint: Origin, _ mode: String) async throws {
+    if mode == "profileUnread" { try await suspendedProfileRead(endpoint); return }
     let clock = HeldHandoffClock()
     let space = ["handoffDeadline", "handoffForeground"].contains(mode) ? Workspace(handoffClock: clock) : Workspace()
     await space.connect(endpoint)
@@ -52,9 +53,14 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
     }
     try check(space.selection?.key == key && space.data.sessions.first?.id == "s-2", "lost hub order or explicit last open")
     let target = try space.selection.unwrap()
+    if mode.hasPrefix("recovery") || mode == "legacyPairing" {
+        try await queueRecoveryChecks(space, target, mode)
+        return
+    }
     var operations: [String: SessionAction] = [
         "stop": .stop, "edit": .edit("a","revised"), "remove": .remove("b"), "order": .reorder(["b","a"]),
-        "command": .command("/help"), "ask": .ask("What changed?"), "rename": .rename("Renamed"),
+        "command": .command("/help"), "commandLive": .command("/usage"),
+        "ask": .ask("What changed?"), "rename": .rename("Renamed"),
         "close": .close, "fork": .fork(title: "Fork", worktree: true),
         "runtime": .runtime(RuntimeChoice(model: "test", reasoningEffort: "high", mode: "plan"))
     ]
@@ -65,6 +71,10 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
         return
     }
     switch mode {
+    case "composerLive", "composerQueue":
+        space.edit("/cost", for: target)
+        await space.submit(target, enqueue: mode == "composerQueue")
+        try check(space.draft(target).isEmpty && space.failure(target) == nil, "command failed")
     case "alertRead":
         _ = await space.execute(.command("/clear"), in: target)
         let previous = try space.actionError.unwrap()
@@ -524,8 +534,34 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
         await send.value
         try check(space.draft(target) == "Next" && space.failure(target) != nil && !space.blocked(target),
                   "switching away and back during status reconciliation did not stop the write")
-    case "steer", "rosterLag", "noSteer", "blockedDispatch", "backgroundOnly", "queueIdle", "queueRun",
-         "tmuxDirect", "tmuxCommand", "tmuxQueue", "tmuxSteer", "steerUnknown", "queueMissingReceipt", "queueWrongReceipt":
+    case "steer", "steerMenuChanged", "steerStale", "steerLegacy", "steerOldHub", "steerLegacyHub", "steerUnknown",
+         "steerBridge", "steerBridgeMissing", "tmuxSteer":
+        if mode.hasPrefix("steerBridge") {
+            space.edit("Next", for: target)
+            await space.submit(target)
+            try check(space.foregroundTurn && space.detail?.status == "idle", "missing lagging handoff")
+        }
+        let selected = space.steeringTurnId
+        if ["steerLegacy", "steerOldHub", "tmuxSteer", "steerBridgeMissing"].contains(mode) {
+            try check(space.steeringIssue != nil, "offered unsafe steering without explaining why")
+        } else {
+            try check(selected == "active-turn" && space.steeringIssue == nil, "did not capture the owner’s turn")
+        }
+        if mode == "steerMenuChanged" {
+            await space.refresh()
+            try check(space.steeringTurnId == "successor-turn", "test did not replace the turn while the menu was open")
+        }
+        space.edit("Next", for: target)
+        await space.submit(target, requiresForeground: true, expectedForegroundTurnId: selected)
+        if mode == "steer" || mode == "steerBridge" {
+            try check(space.draft(target).isEmpty, "guarded steering failed")
+        } else {
+            try check(space.draft(target) == "Next" && space.failure(target) != nil &&
+                      space.blocked(target) == (mode == "steerUnknown"), "unsafe steering or incorrect recovery")
+            if mode == "steerUnknown" { await space.submit(target) }
+        }
+    case "rosterLag", "noSteer", "blockedDispatch", "backgroundOnly", "queueIdle", "queueRun",
+         "tmuxDirect", "tmuxCommand", "tmuxQueue", "queueMissingReceipt", "queueWrongReceipt":
         space.edit(mode == "tmuxCommand" ? "/help" : "Next", for: target)
         let enqueue = mode.hasPrefix("queue") || mode == "tmuxQueue"
         await space.submit(target, enqueue: enqueue)
@@ -533,7 +569,7 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
             try check(space.draft(target) == "Next" && space.failure(target) != nil, "lost or silently queued a refused message")
             space.edit("Revised", for: target)
             try check(space.failure(target) == nil, "stale rejection after editing")
-        } else if ["steerUnknown", "queueMissingReceipt", "queueWrongReceipt"].contains(mode) {
+        } else if ["queueMissingReceipt", "queueWrongReceipt"].contains(mode) {
             await space.submit(target)
             try check(space.blocked(target) && space.draft(target) == "Next", "replayed uncertain steering")
         } else { try check(space.draft(target).isEmpty, "delivery failed") }

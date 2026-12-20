@@ -166,7 +166,7 @@ extension Workspace {
             let latest = try await hub.detail(key)
             guard latest.prompt == prompt, self.selection == target, self.detail?.prompt == prompt,
                   self.data.generation(key.computer) == target.generation else { throw HubError.changed }
-            return try await hub.reply(decision, prompt: prompt, latest: latest)
+            return try await hub.reply(decision, prompt: prompt, latest: latest, owner: target)
         }
         guard let result, selection == target else { return false }
         detail = result

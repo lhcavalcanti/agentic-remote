@@ -34,6 +34,9 @@ class Protected(Handler):
             if self.server.mode == "wrongRole":
                 return self.reply({"ok": True, "role": "node"})
             return self.reply({"ok": True, "role": "hub"})
+        if self.server.mode == "resourceDenied" and self.path == base + "/s-1/workspace/file?path=outside.md":
+            self.common()
+            return self.reply(dict(error="Workspace browsing is restricted to the session folder"), 403)
         if self.path == "/api/computers":
             if self.server.mode == "deadline" and self.server.snapshots:
                 time.sleep(20)
@@ -82,5 +85,5 @@ def run(mode, expected_writes):
 
 
 for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "navigate", "expire", "redirect", "deadline",
-                            "forbidden", "expiredHTML", "badShape", "html502", "uncertain", "postRedirect"):
+                            "forbidden", "resourceDenied", "expiredHTML", "badShape", "html502", "uncertain", "postRedirect"):
     run(case, {"success": 3, "uncertain": 1, "postRedirect": 1}.get(case, 0))

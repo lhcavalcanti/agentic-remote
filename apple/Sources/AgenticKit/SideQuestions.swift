@@ -150,6 +150,17 @@ extension Workspace {
         sideThreads.removeValue(forKey: target)?.request?.cancel()
     }
 
+    func pauseSideQuestions() {
+        for (target, var thread) in sideThreads where thread.pending {
+            thread.request?.cancel()
+            thread.request = nil
+            if let index = thread.entries.firstIndex(where: { $0.answer == nil && $0.error == nil }) {
+                thread.entries[index].error = "Connection paused before an answer arrived."
+            }
+            sideThreads[target] = thread
+        }
+    }
+
     func discardSideThreads() {
         for thread in sideThreads.values { thread.request?.cancel() }
         sideThreads.removeAll()

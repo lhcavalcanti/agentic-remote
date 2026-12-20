@@ -14,6 +14,7 @@ struct Composer: View {
     @LocalState private var caret = ComposerCaret()
     @LocalState private var marked = false
     @LocalState private var choices = false
+    @LocalState private var menuTurnId: String?
     @LocalState private var more = false
     @LocalState private var sending = false
     @LocalState private var issue: String?
@@ -78,6 +79,8 @@ struct Composer: View {
                 }
             } else if text.utf16.count > (oracle ? 100_000 : 200_000) {
                 ChatNotice(text: "This draft exceeds the hub’s message length limit.")
+            } else if row?.offersQueue(space.background) == true, let reason = space.queueIssue {
+                ChatNotice(text: reason)
             }
             VStack(alignment: .leading, spacing: compact ? 4 : 9) {
                 if let voice, active == nil { DictationBar(voice: voice, space: space) }
@@ -198,12 +201,12 @@ struct Composer: View {
             }
             Spacer(minLength: 0)
             if queued && (width > 315 || active != nil) {
-                icon("Queue for later (⌘↩)", "text.badge.plus") { submit(true) }.disabled(!enabled)
+                icon("Queue for later (⌘↩)", "text.badge.plus") { submit(true) }.disabled(!enabled || space.queueIssue != nil)
                     .background(p.raised, in: RoundedRectangle(cornerRadius: 8))
             }
             send
             if foreground && !tight && active == nil {
-                icon("Send options", "chevron.down") { choices = foreground }.disabled(!enabled)
+                icon("Send options", "chevron.down") { chooseDelivery() }.disabled(!enabled)
             }
             if let row, active == nil {
                 TurnStopButton(space: space, target: target, row: row)
@@ -239,7 +242,7 @@ struct Composer: View {
                         Button("Queue for later", systemImage: "text.badge.plus") {
                             more = false
                             submit(true)
-                        }.disabled(!enabled).help("Queue for later (⌘↩)").sampleFrame("overflowQueue")
+                        }.disabled(!enabled || space.queueIssue != nil).help("Queue for later (⌘↩)").sampleFrame("overflowQueue")
                     }
                     Button("Find in conversation", systemImage: "magnifyingglass") { more = false; find?(false) }
                     if !space.isSample {
@@ -253,9 +256,20 @@ struct Composer: View {
             }
     }
 
+    private func chooseDelivery() {
+        guard foreground else { return }
+        if !choices { menuTurnId = space.steeringTurnId }
+        choices.toggle()
+    }
+
+    private var steeringReason: String? {
+        if let reason = space.steeringIssue { return reason }
+        return menuTurnId == space.steeringTurnId ? nil : "The turn changed. Reopen Send options to steer it."
+    }
+
     private var send: some View {
         Button {
-            if foreground { choices.toggle() }
+            if foreground { chooseDelivery() }
             else { submit(false) }
         } label: {
             Group {
@@ -270,12 +284,13 @@ struct Composer: View {
                     Button("Steer · Guide the active turn", systemImage: "arrow.turn.up.right") {
                         choices = false
                         submit(false, requiresForeground: true)
-                    }.disabled(!foreground || space.steeringIssue != nil)
-                    if let reason = space.steeringIssue { Text(reason).font(.callout).foregroundStyle(p.muted) }
+                    }.disabled(!foreground || steeringReason != nil)
+                    if let reason = steeringReason { Text(reason).font(.callout).foregroundStyle(p.muted) }
                     Button("Queue · After this turn", systemImage: "text.badge.plus") {
                         choices = false
                         submit(true, requiresForeground: true)
-                    }.disabled(!foreground).sampleFrame("queueAfterTurn")
+                    }.disabled(!foreground || space.queueIssue != nil).sampleFrame("queueAfterTurn")
+                    if let reason = space.queueIssue { Text(reason).font(.callout).foregroundStyle(p.muted) }
                 }.buttonStyle(V2ButtonStyle(.quiet)).padding(10).frame(width: 275).v2Surface()
             }
     }
@@ -301,6 +316,8 @@ struct Composer: View {
 
     private func submit(_ enqueue: Bool, requiresForeground: Bool = false) {
         guard visible, !marked, !sending, !choices, !more, !requiresForeground || foreground else { return }
+        if enqueue, !oracle, let reason = space.queueIssue { issue = reason; return }
+        let selectedTurn = requiresForeground && !enqueue ? menuTurnId : nil
         let presentation = desk.oraclePresentation
         let files = space.oracleFiles
         let delegation = delegate
@@ -315,12 +332,16 @@ struct Composer: View {
                     issue = "Oracle changed during dictation. Review your draft before sending."
                     return
                 }
-                deliver(enqueue, delegate: delegation, dictated: true, requiresForeground: requiresForeground)
+                deliver(enqueue, delegate: delegation, dictated: true, requiresForeground: requiresForeground,
+                        selectedTurn: selectedTurn)
             }
-        } else { deliver(enqueue, delegate: delegation, dictated: false, requiresForeground: requiresForeground) }
+        } else {
+            deliver(enqueue, delegate: delegation, dictated: false, requiresForeground: requiresForeground,
+                    selectedTurn: selectedTurn)
+        }
     }
 
-    private func deliver(_ enqueue: Bool, delegate: Bool, dictated: Bool, requiresForeground: Bool) {
+    private func deliver(_ enqueue: Bool, delegate: Bool, dictated: Bool, requiresForeground: Bool, selectedTurn: String?) {
         if sideCommand && !dictated {
             guard space.openSide(target, question: text) else {
                 issue = "Finish your unsent side question first. Both drafts were kept."
@@ -350,7 +371,8 @@ struct Composer: View {
                 return
             }
             if !requiresForeground || foreground { onLocalSend?() }
-            await space.submit(target, enqueue: !oracle && enqueue, delegate: delegate, requiresForeground: requiresForeground)
+            await space.submit(target, enqueue: !oracle && enqueue, delegate: delegate, requiresForeground: requiresForeground,
+                               expectedForegroundTurnId: selectedTurn)
             if wasPreview && text.isEmpty && target == space.selection {
                 recalling = nil
                 space.edit(saved, for: target)

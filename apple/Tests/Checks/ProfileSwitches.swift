@@ -2,6 +2,47 @@ import Foundation
 import AgenticKit
 import HubWeb
 
+@MainActor private final class HeldDetail: SignedChannel {
+    let origin: Origin
+    private let session = URLSession(configuration: .ephemeral)
+    var response: CheckedContinuation<Void, Never>?
+
+    init(_ origin: Origin) { self.origin = origin }
+    func close() { session.invalidateAndCancel() }
+
+    func perform(_ call: HubCall) async throws -> (Data, HTTPURLResponse) {
+        guard let url = call.request.url, url.host == "127.0.0.1", call.request.httpMethod == "GET"
+        else { throw HubError.invalidOrigin }
+        let (data, reply) = try await session.data(for: call.request)
+        if url.path.hasSuffix("/sessions/s-1") {
+            await withCheckedContinuation { response = $0 }
+        }
+        guard let http = reply as? HTTPURLResponse else { throw HubError.malformed }
+        return (data, http)
+    }
+}
+
+@MainActor func suspendedProfileRead(_ endpoint: Origin) async throws {
+    let space = Workspace(sample: false)
+    let old = HeldDetail(endpoint)
+    space.inspector = .none
+    space.beginConnection(client: Hub(signedIn: old))
+    let refresh = Task { await space.refresh() }
+    defer { old.response?.resume(); space.disconnect() }
+    for _ in 0..<500 where old.response == nil { try await Task.sleep(for: .milliseconds(10)) }
+    guard let response = old.response else { throw Failure(description: "initial read did not suspend") }
+    await space.connect(endpoint)
+    guard let key = space.selection?.key else { throw Failure(description: "no selection after profile switch") }
+    await space.open(key)
+    await space.refresh(automatic: true)
+    try check(space.data.unread.contains(key.orderID), "missing unread mark from another device")
+    space.readerVisible = true
+    old.response = nil
+    response.resume()
+    await refresh.value
+    try check(space.data.unread.contains(key.orderID), "previous profile cleared the new hub’s unread mark")
+}
+
 @MainActor
 func privateNetworkChecks() throws {
     let offered = try ProfileOffer.parse(["--offer-hub=Field,https://field.example.com",

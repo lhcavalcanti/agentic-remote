@@ -73,6 +73,7 @@ import Foundation
 @MainActor
 func checkLocalSpeech() async throws {
     try await checkInterruptedStart()
+    try await checkRecordingLimit()
     let space = Drafts()
     let target = try space.selection.unwrap()
     let input = Input()
@@ -241,6 +242,27 @@ func checkLocalSpeech() async throws {
     try check(conversation.speaking, "old playback completion released the microphone")
     conversation.reset()
     try check(!conversation.enabled && !conversation.speaking && output.text == nil, "playback survived reset")
+}
+
+@MainActor private func checkRecordingLimit() async throws {
+    let space = Drafts()
+    let target = try space.selection.unwrap()
+    space.edit("Keep this", for: target)
+    let input = Input()
+    input.final = "last phrase"
+    let voice = VoiceDraft(target: target, space: space, source: input, recordingLimit: .zero)
+    space.voice = voice
+    voice.prepare()
+    await voice.operation?.value
+    voice.start()
+    await voice.operation?.value
+    let deadline = ContinuousClock.now + .seconds(1)
+    while voice.phase == .recording && ContinuousClock.now < deadline {
+        try await Task.sleep(for: .milliseconds(1))
+    }
+    await voice.operation?.value
+    try check(space.voice == nil && !input.active && voice.issue.isEmpty &&
+              space.draft(target) == "Keep this last phrase", "recording limit did not finish the draft like Stop")
 }
 
 @MainActor private func checkInterruptedStart() async throws {

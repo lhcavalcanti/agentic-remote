@@ -4,10 +4,12 @@ package enum HubError: LocalizedError, Equatable {
     case invalidOrigin, access, malformed, changed, stale, offline, invalidInput, uncertain, response(Int), lanAccess, lanOffline
     case unsupportedTunnel, invalidAttachment, settingsConflict
     case readOnly, passiveUnavailable
+    case pairingGuardUnavailable
 
     package var errorDescription: String? {
         switch self {
         case .readOnly: "This connection is read-only."
+        case .pairingGuardUnavailable: "Update the hub to confirm this action against the selected computer pairing."
         case .passiveUnavailable: "This computer must be online, current and support passive reading. Update remote nodes to 1.15.1 or later."
         case .settingsConflict: "Hub settings changed. Review the latest defaults before applying your edit again."
         case .invalidAttachment: "Choose a supported non-empty file up to 25 MiB. Dev Tunnels allows 16 MB including upload framing."

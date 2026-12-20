@@ -198,10 +198,11 @@ extension Workspace {
         guard item.canLaunch else { return nil }
         return await adminAction(access, .scheduler) { hub in
             try await hub.verifyTarget(HubScheduleForm(item))
-            // Run accepts only {}. Check the captured revision and definition immediately before admission.
             guard try await hub.schedule(item.id) == item,
                   try hub.authorize(item.target.computerId) == item.target.lifecycleGeneration else { throw HubError.changed }
-            let reply: RunReply = try await hub.scheduleWrite("schedules/\(Origin.encode(item.id))/run", [String: Bool]())
+            // Never fall back to /run: older hubs cannot bind admission to the confirmed definition.
+            let reply: RunReply = try await hub.scheduleWrite("schedules/\(Origin.encode(item.id))/confirmed/run",
+                                                             ["revision": item.revision])
             let run = reply.run
             guard run.trigger == "manual", run.scheduleId == item.id, run.computerId == item.target.computerId,
                   run.lifecycleGeneration == item.target.lifecycleGeneration, Hub.validID(run.id), Hub.validID(run.launchId),
@@ -230,11 +231,15 @@ extension Workspace {
         guard Hub.validID(run.id), control == .stop ? run.canStop : run.canAbandon else { return false }
         return await adminAction(access, .scheduler) { hub in
             let path = "schedules/runs/" + Origin.encode(run.id)
-            _ = try await hub.currentMachine(run.computerId, generation: run.lifecycleGeneration)
+            // Only Stop contacts the owner. Abandon releases the exact persisted run on the hub.
+            if control == .stop {
+                _ = try await hub.currentMachine(run.computerId, generation: run.lifecycleGeneration)
+            }
             let current: RunReply = try await hub.request(path)
-            guard current.run == run, try hub.authorize(run.computerId) == run.lifecycleGeneration else { throw HubError.changed }
+            guard current.run == run else { throw HubError.changed }
             let result: RunReply
             if control == .stop {
+                guard try hub.authorize(run.computerId) == run.lifecycleGeneration else { throw HubError.changed }
                 result = try await hub.scheduleWrite(path + "/stop", [String: Bool]())
                 guard ["stopping", "stopped", "interrupted"].contains(result.run.status) else { throw HubError.uncertain }
             } else {

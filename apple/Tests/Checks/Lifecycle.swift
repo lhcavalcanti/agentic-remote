@@ -23,7 +23,7 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
         try check(await space.execute(.deletePermanently(confirmed: false), in: owner) == nil, "delete without confirmation")
         if mode == "draft" { space.edit("keep", for: owner) }
         operation = .deletePermanently(confirmed: true)
-    case "clear", "queuedClear", "wrongOwner", "wrongLineage", "sameID", "stale", "switched":
+    case "clear", "legacyPairing", "queuedClear", "wrongOwner", "wrongLineage", "sameID", "stale", "switched":
         try check(await space.execute(.clear(confirmed: false), in: owner) == nil, "clear without confirmation")
         space.edit("keep", for: owner)
         operation = .clear(confirmed: true)
@@ -56,6 +56,9 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     }
     let result = await space.execute(operation, in: owner, expecting: row)
     switch mode {
+    case "legacyPairing":
+        try check(result == nil && !space.actionUncertain && space.actionError?.contains("Update") == true &&
+                  space.draft(owner) == "keep", "legacy hub accepted an unbound clear")
     case "recover", "error", "stalePrompt", "clear":
         let next = try space.selection.unwrap()
         try check(result != nil && next.key?.session == "new" && space.detail?.queuedPrompts == row.queuedPrompts,

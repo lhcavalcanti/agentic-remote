@@ -59,6 +59,9 @@ class Browser(Handler):
                                    directories=[dict(path="/outside/home/notes", name="notes")]))
         if url.path == "/api/knowledge/roots/r/entries" and args == {"path": ["alias"]}:
             return self.reply(dict(path="canonical", entries=[]))
+        if s.mode == "aliases" and url.path == "/api/knowledge/roots/r/entries" and args == {"path": ["."]}:
+            return self.reply(dict(path=".", entries=[dict(entry("docs", "directory"), name="alias"),
+                                                      entry("docs", "directory"), entry("docs/sub", "directory")]))
         if url.path.startswith("/api/knowledge/roots/r/") or "/workspace" in url.path:
             path = args["path"][0]
             workspace = "/workspace" in url.path
@@ -82,6 +85,17 @@ class Browser(Handler):
                 return self.reply({}, 502)
             if s.mode == "invalid":
                 return self.reply(dict(path=path, entries=[entry("docs2", "directory")]))
+            if s.mode == "aliases":
+                entries = {
+                    ".": [entry("docs", "directory"), dict(entry(".", "directory"), name="loop")],
+                    "docs": [dict(entry("docs/note.md"), name="alias.txt", kind="text"), entry("docs/note.md"),
+                             dict(entry("docs", "directory"), name="self"), dict(entry(".", "directory"), name="up"),
+                             dict(entry("other", "directory"), name="elsewhere"), entry("docs/sub", "directory"),
+                             dict(entry("docs/sub", "directory"), name="second"), entry("docs/sub/deep.md")],
+                    "unsafe": [entry("unsafe/safe.md"), dict(entry("../outside.md"), name="unsafe")],
+                    "hidden": [entry("hidden/safe.md"), dict(entry("hidden/.secret"), name="visible")],
+                }.get(path, [])
+                return self.reply(dict(path=path, entries=entries))
             entries = {
                 ".": [entry("ref10.md"), entry("docs10", "directory"), entry("ref2.md"),
                       entry("docs2", "directory")],
@@ -122,7 +136,7 @@ class Browser(Handler):
     do_PATCH = do_DELETE = refuse
 
 
-for mode in sys.argv[2:] or ["invalid", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
+for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
                              "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor"]:
     with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"

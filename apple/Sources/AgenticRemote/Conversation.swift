@@ -5,6 +5,7 @@ struct Conversation: View {
     let desk: Desk
     let row: Session
     @LocalState private var review: Prompt?
+    @LocalState private var recovery: QueueReview?
     @LocalState private var finding = false
     @LocalState private var sentOnly = false
     @LocalState private var localSend = UUID()
@@ -33,16 +34,24 @@ struct Conversation: View {
                     } else if !space.data.current(row.computerId) {
                         ChatNotice(text: "No current response from this computer. Sending is disabled.")
                     }
-                    if session.needsYou && !session.writable {
-                        if let prompt = session.prompt {
-                            request(prompt, compact: compact)
-                        } else {
-                            ChatNotice(text: "This session needs review before you can send another message.")
+                    if let prompt = session.prompt {
+                        request(prompt, compact: compact)
+                    } else if let claim = session.queuedDispatch {
+                        switch claim.state {
+                        case "uncertain": recoveryNotice("Send Now is unconfirmed.", session)
+                        case "dispatching": ChatNotice(text: "Sending a queued message. You can keep editing your draft.")
+                        default: ChatNotice(text: "Queue status unavailable. Refresh before sending.")
                         }
-                    } else if session.queuedDispatch != nil || session.terminalQueueDispatchPending == true {
+                    } else if session.terminalQueueDispatchPending == true {
                         ChatNotice(text: "Dispatching a queued message. You can keep editing your draft.")
-                    } else if session.interruption != nil || session.recoveryAcknowledgementPending == true {
+                    } else if session.recoveryAcknowledgementPending == true {
+                        ChatNotice(text: "Delivery accepted. Waiting for the queue to update. Don’t resend.")
+                    } else if session.interruption != nil {
                         ChatNotice(text: "This session was interrupted. Review recovery options before sending.")
+                    } else if let failure = session.failedPrompt {
+                        recoveryNotice(failure.uncertain == true ? "Queued delivery is unconfirmed." : "A queued message failed.", session)
+                    } else if session.needsYou && !session.writable {
+                        ChatNotice(text: "This session needs review before you can send another message.")
                     } else if !session.writable {
                         ChatNotice(text: "This session is read-only here. Continue in the browser.")
                     }
@@ -66,6 +75,19 @@ struct Conversation: View {
         }
         .sheet(item: $review) { card in
             if let owner = space.selection { ReviewCard(space: space, target: owner, card: card) }
+        }
+        .sheet(item: $recovery) { QueueRecoverySheet(space: space, review: $0) }
+    }
+
+    private func recoveryNotice(_ text: String, _ session: Session) -> some View {
+        HStack {
+            ChatNotice(text: text)
+            if let target = space.selection, !space.isSample {
+                Button(session.queuedDispatch == nil ? "Recover…" : "Review…") {
+                    recovery = QueueReview(target: target, row: session)
+                }
+                    .fixedSize().disabled(space.detail?.key != session.key || space.detailError != nil)
+            }
         }
     }
 
@@ -212,15 +234,17 @@ struct Transcript: View {
     }
 
     var body: some View {
-        let gap = density.spacing(oracle ? 17 : 20)
+        let gap = density.spacing(oracle ? 17 : 16)
+        let rows = items
+        let end = rows.last?.id
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 if older > 0, let space, let target {
                     Button("Load earlier messages · \(older) remaining") { Task { await space.earlier(target) } }
                         .buttonStyle(.link).disabled(space.busy || !space.ready).padding(.bottom, gap)
                 }
-                ForEach(items) { item in
-                    entry(item).padding(.bottom, item.last ? gap : 0)
+                ForEach(rows) { item in
+                    entry(item).padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {
                     MessageText(text: streaming, markdown: true, oracle: true, mode: .conversation)
@@ -228,7 +252,8 @@ struct Transcript: View {
                 }
             }
             .scrollTargetLayout()
-            .padding(.horizontal, oracle ? 16 : 26).padding(.vertical, oracle ? 14 : 20)
+            .padding(.horizontal, oracle ? 16 : 26)
+            .padding(.top, oracle ? 14 : 16).padding(.bottom, oracle ? 14 : 24)
             #if DEBUG
             .background {
                 if ConnectedSweep.measuringTranscript { WindowProbe(key: oracle ? "oracleDocument" : "chatDocument") }
@@ -310,14 +335,14 @@ struct Transcript: View {
     private func user(_ message: Message, _ p: Palette) -> some View {
         let bubble = UnevenRoundedRectangle(topLeadingRadius: 16, bottomLeadingRadius: 16,
                                             bottomTrailingRadius: 4, topTrailingRadius: 16)
-        return VStack(alignment: .leading, spacing: 7) {
+        return VStack(alignment: .leading, spacing: oracle ? 7 : density.spacing(4)) {
             metadata(message, p)
             MessageText(text: message.content, markdown: false, oracle: oracle, mode: .conversation, collapsible: true)
             ForEach(message.attachments ?? []) { file in
                 Label(file.name, systemImage: "paperclip").font(.caption).lineLimit(1).help(file.name)
             }
         }
-        .padding(.horizontal, oracle ? 12 : 16).padding(.vertical, oracle ? 10 : 13)
+        .padding(.horizontal, oracle ? 12 : 16).padding(.vertical, oracle ? 10 : density.spacing(8))
         .background(p.raised, in: bubble).overlay(bubble.stroke(p.line))
         .frame(maxWidth: 620)
         .containerRelativeFrame(.horizontal, alignment: .trailing) { width, _ in
@@ -328,7 +353,7 @@ struct Transcript: View {
 
     private func entry(_ item: Item) -> some View {
         let p = Palette(scheme)
-        return VStack(alignment: .leading, spacing: 8) {
+        return VStack(alignment: .leading, spacing: oracle ? 8 : density.spacing(4)) {
             if let message = item.row.message {
                 if message.role == "activity" || message.role == "notice" {
                     ActivityRow(message: message, space: space, owner: target)

@@ -14,7 +14,7 @@ root = Path(__file__).resolve().parents[1]
 preview = root / ".build/preview5/Agentic Remote.app"
 studio = dict(machine, name="Studio", registrationId="reg-1", version="3.8.20", isLocal=True, providers=[
     dict(id="copilot", available=True, terminalBacked=True, supportsBackgroundTasks=True, supportsSteering=True,
-         supportsSideQuestions=True),
+         supportsSideQuestions=True, supportsLaunchIdentity=True),
     dict(id="claude", available=True)])
 atlas = dict(studio, id="atlas", name="Atlas", registrationId="reg-2", isLocal=False, lifecycleGeneration="gen-2")
 home = "/home/demo"
@@ -63,6 +63,25 @@ def uneven_table(label):
             "| Gate | `A-01` | 8 |\n"
             "| Creek | " + "check the bridge " * 9 + "| 42 |\n")
 
+def activity_messages():
+    def call(key, content, duration, kind="tool", status="completed", group=None):
+        return dict(message, id="tool:" + key, role="activity", content=content, activityKind=kind,
+                    activityStatus=status, activityDurationMs=duration, activityGroupId=group)
+    return [
+        dict(message, id="first", content="The trail map is ready.\n\nThe route is clear.\n\n### Next steps\n\nPack water and a jacket."),
+        call("a", "Bash", 3000), call("a2", "Bash", 1200), call("a3", "Edit", 500),
+        call("b", "Skill (map review)", 100, "skill"),
+        call("c", "Read", 1200), call("c2", "Read", 400), call("c3", "Bash", 700, status="failed"),
+        call("d", "Skill (trail checklist)", 200, "skill"),
+        call("e", "Edit", 2400), call("e2", "Edit", 900), call("e3", "Read", 800),
+        call("f", "Skill (release notes)", 100, "skill"),
+        call("g", "Skill (field guide)", 1000, "skill"),
+        call("i", "Read · Route notes", 300, group="tool:g"), call("j", "Read · Departure list", 600, group="tool:g"),
+        dict(message, id="last", content="The review is complete."),
+        call("wrap", "Skill (check the equipment list, map and route conditions on the eastern ridge)", 100, "skill"),
+        call("live", "Bash", 600), call("live2", "Read · Checking the map", 0, status="running")
+    ]
+
 
 rows = [dict(session, id=f"s-{i}", title=title, computerName=host["name"], computerId=host["id"],
              status=status, cwd=project if i < 4 else home + "/work/trailhead",
@@ -76,6 +95,10 @@ rows = [dict(session, id=f"s-{i}", title=title, computerName=host["name"], compu
             ("Draft the weekly summary", studio, "idle"), ("Approve the document import", atlas, "waiting"),
             ("Check handbook links", atlas, "running"), ("Sketch the next handoff", atlas, "idle")], 1)]
 
+navigation_rows = rows + [dict(rows[5 if n == 12 else 0], id=f"s-{n}", title=title)
+                          for n, title in enumerate(["Review native navigation", "Private notes", "Map the creek crossing",
+                                                     "Update the guide", "Prepare field notes", "Check the forecast"], 7)]
+
 
 class Connected(Handler):
     def refuse(self):
@@ -86,6 +109,10 @@ class Connected(Handler):
 
     def do_PUT(self):
         s = self.server
+        if s.navigation and self.path == "/api/last-opened-session":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            s.writes.append((body["computerId"], body["sessionId"]))
+            return self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
         if not s.workspace or self.path != "/api/last-opened-session":
             return self.refuse()
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -148,6 +175,25 @@ class Connected(Handler):
         if path == "/api/events":
             return self.reply({}, 404)
         self.common()
+        if s.navigation:
+            if path == "/api/sessions":
+                return self.reply(dict(sessions=navigation_rows, answeredComputerIds=["forge","atlas"],
+                                       pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
+            if path == "/api/session-order":
+                return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], hidden=["forge:s-8","atlas:s-4"],
+                    order={"forge":["forge:s-10", "forge:s-11", "forge:s-9"]})))
+            if path == "/api/session-categories":
+                return self.reply(dict(sessionCategories=dict(revision=7, collapsedShows="attention-unread", categories=[
+                    dict(id="launch", name="Expedition", collapsed=False, sessions=["atlas:s-5","forge:s-3"]),
+                    dict(id="review", name="Review", collapsed=True, sessions=[
+                        "forge:s-8","atlas:s-6","forge:s-2","forge:s-7","forge:s-1","atlas:s-4"])])))
+            for row in navigation_rows:
+                route = "/api/computers/" + row["computerId"] + "/sessions/" + row["id"]
+                if path == route and row["id"] != "s-1":
+                    self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+                    return self.reply(dict(session=dict(row, messages=[dict(message, content="Field guide updated.") ])))
+                if path == route + "/tasks":
+                    return self.reply(dict(supported=True, tasks=[], runningCount=0))
         if s.workspace and path == base + "/s-3":
             return self.reply(dict(session=rows[2]))
         if s.follow:
@@ -200,6 +246,8 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.spacing:
+                return self.reply(dict(session=dict(rows[0], messages=activity_messages())))
             if s.tables:
                 content = ("## Local mode\n\n```mermaid\nsequenceDiagram\nPhone->>Mac: Ready\n"
                            "Mac-->>Phone: Yes\n```\n\n" + qa_table)
@@ -289,7 +337,8 @@ class Connected(Handler):
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
     assert appearance in ("dark", "light", "keys", "speech", "pointer", "workspace-dark", "workspace-light",
-                          "panels-dark", "panels-light", "tables-dark", "tables-light",
+                          "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
+                          "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
                           "tall-history-dark", "tall-history-light", "follow-dark", "follow-light",
                           "follow-narrow-dark", "follow-narrow-light")
@@ -303,6 +352,8 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
         s.workspace = appearance.startswith(("workspace-", "panels-"))
+        s.spacing = appearance.startswith("spacing-")
+        s.navigation = appearance.startswith("navigation-")
         s.away = threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
         s.pointer, s.task_reads = appearance == "pointer", None
@@ -328,7 +379,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                 subprocess.run(["codesign", "--verify", "--strict", "--deep", str(fixture_app)], check=True)
             else:
                 fixture_app = preview
-            background = appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
+            background = s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
             if s.workspace and not background and os.getenv("EXCLUSIVE_PREVIEW") != "1":
                 raise RuntimeError("Use panels-dark / panels-light for background checks. Full workspace menus require an exclusive desktop.")
             subprocess.run(["open", "-n", "-W", *(["-g"] if background else []),
@@ -345,6 +396,8 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_SPEECH=" + str(int(appearance == "speech")),
                             "--env", "SYNTHETIC_UI_POINTER=" + str(int(s.pointer)),
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
+                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing)),
+                            "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)
         finally:
@@ -366,6 +419,16 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         (dest / "layout.log").write_text("\n".join(lines) + "\n")
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
+        if s.navigation:
+            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
+            if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:
+                raise RuntimeError((s.errors, s.writes))
+            continue
+        if s.spacing:
+            expected = {width + density for width in ["wide", "narrow"] for density in ["Standard", "Compact", "Large"]}
+            if s.errors or s.writes or seen != expected or "PASS activity spacing" not in lines:
+                raise RuntimeError((s.errors, s.writes, expected - seen))
+            continue
         if s.workspace:
             prior = dict(question="Which route is the easiest?",
                          answer="**Cedar Loop** is the easiest: 3.5 km and just 45 m of climbing.")

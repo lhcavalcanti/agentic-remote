@@ -157,6 +157,7 @@ public struct PhoneRoot: View {
     public var body: some View {
         @Bindable var navigation = phone
         let space = phone.space
+        let connection = foreground && space.origin != nil ? space.epoch : nil
         VStack(spacing: 0) {
             workspace
             if !space.chatCovered { dock }
@@ -178,10 +179,13 @@ public struct PhoneRoot: View {
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
         .onChange(of: phone.loginRequired) { _, challenge in
             // Open the verified hub, never an arbitrary Location returned by an API request.
-            if challenge != nil && phase == .active && phone.safari == nil { phone.openSafari() }
+            if challenge?.browserOnly == false, !phone.checkingSessions, space.lastRefresh == nil,
+               phone.deliveryWarning == nil, !space.hasUnresolvedWork, phase == .active, phone.safari == nil {
+                phone.openSafari()
+            }
         }
         .fullScreenCover(item: $navigation.safari) { page in
-            HubSafari(url: page.url).ignoresSafeArea()
+            HubSafari(url: page.url) { phone.finishSafari(page) }.ignoresSafeArea()
         }
         #endif
         .alert("Close current workspace?", isPresented: Binding(
@@ -201,8 +205,10 @@ public struct PhoneRoot: View {
             } else if keys.isEmpty { attentionBanner = false }
         }
         .onChange(of: phone.profiles.active.alerts) { if !phone.profiles.active.alerts { attentionBanner = false } }
-        .onChange(of: space.lastRefresh != nil) { _, loaded in
-            if loaded && page == .settings { page = .sessions }
+        .onChange(of: space.lastRefresh) { previous, current in
+            guard current != nil && space.ready else { return }
+            if phone.checkingSessions || (previous == nil && page == .settings) { page = .sessions }
+            phone.sessionsLoaded()
         }
         .onChange(of: space.selection) { old, current in
             if let old, current == nil, space.origin != nil, !space.stillPresent(old) {
@@ -220,14 +226,14 @@ public struct PhoneRoot: View {
             }
             if next != .inactive { foreground = next == .active }
         }
-        .task(id: foreground ? space.epoch : nil) {
+        .task(id: connection) {
             guard foreground, space.origin != nil else { return }
             await space.followEvents()
         }
-        .task(id: foreground ? space.epoch : nil) {
+        .task(id: connection) {
             guard foreground, space.origin != nil else { return }
             let epoch = space.epoch
-            await space.refresh()
+            await space.refresh(checkingAccess: phone.checkingSessions && !space.tunnelConnected)
             while !Task.isCancelled, space.epoch == epoch, space.origin != nil {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
                 guard space.epoch == epoch else { return }
@@ -390,9 +396,16 @@ private struct Welcome<Header: View>: View {
                     ConnectionIssue(phone: phone)
                     if let saved = phone.profiles.active.origin, saved.url.scheme == "https" {
                         Text(verbatim: saved.url.absoluteString).font(.footnote).foregroundStyle(theme.muted)
+                        if let entry = phone.tunnelEntry {
+                            TunnelAccess(phone: phone, entry: entry)
+                        }
                         if phone.usesSafari {
-                            BrowserLink(phone: phone, title: "Sign in with Safari", primary: true)
-                            SafariNote()
+                            BrowserLink(phone: phone, title: saved.browserOnly ? "Open web sessions in Safari" : "Sign in with Safari",
+                                        primary: phone.tunnelEntry == nil)
+                            if !saved.browserOnly {
+                                Button("Retry native sessions") { phone.connect(saved.url.absoluteString) }.frame(minHeight: 44)
+                            }
+                            SafariNote(browserOnly: saved.browserOnly)
                         } else {
                             Button(action: phone.reconnect) {
                                 ActionLabel(title: "Connect to \(phone.profiles.active.name)", symbol: "network", primary: true)
@@ -416,19 +429,81 @@ private struct ConnectionIssue: View {
     let phone: PhoneModel
     var body: some View {
         if let issue = phone.storageError ?? phone.issue { Notice(text: issue) }
-        if phone.loginRequired != nil {
-            Notice(text: "Native access was refused. Sign in with Safari to use the web app, or check the hub’s allowed origins.")
-        } else if let error = phone.space.error {
-            Notice(text: error)
+        if let error = phone.space.error { Notice(text: error) }
+        if phone.loginRequired?.browserOnly == false {
+            Text("Safari access is separate. The hub must also authorize this iPhone’s API requests.").font(.footnote)
         }
     }
 }
 
 private struct SafariNote: View {
+    let browserOnly: Bool
     @Theme private var theme
     var body: some View {
-        Text("Sign in and use the web app in Safari. Done returns here. Your Safari login stays in the browser.")
+        Text(browserOnly ? "Safari signs in to the web app only. Native Sessions requires a separate Dev Tunnel connect token." :
+             "After Safari closes, the app checks the hub for native access. Your Safari login stays in the browser.")
             .font(.footnote).foregroundStyle(theme.muted)
+    }
+}
+
+private struct TunnelAccess: View {
+    let phone: PhoneModel
+    let entry: PhoneModel.TunnelEntry
+    @PhoneState private var showing = false
+
+    var body: some View {
+        Button { showing = true } label: {
+            ActionLabel(title: "Connect native sessions", symbol: "key", primary: true)
+        }
+        .disabled(phone.space.busy)
+        .sheet(isPresented: $showing) {
+            TunnelTokenForm(phone: phone, entry: entry)
+        }
+        .onChange(of: entry) { showing = false }
+    }
+}
+
+private struct TunnelTokenForm: View {
+    let phone: PhoneModel
+    let entry: PhoneModel.TunnelEntry
+    @PhoneState private var token = ""
+    @Environment(\.scenePhase) private var phase
+    @Environment(\.dismiss) private var dismiss
+    @Theme private var theme
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    SourceTag(phone: phone)
+                    Text(verbatim: entry.tunnel.origin.url.absoluteString).font(.callout.monospaced())
+                    Text("Use a short-lived, connect-only token from the owner of this tunnel. Never enter your password or a host or management token.")
+                    SecureField("Connect token", text: $token)
+                        #if os(iOS)
+                        .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
+                        #endif
+                        .autocorrectionDisabled().privacySensitive().modifier(Panel())
+                    Text("Used only for this tunnel, in memory. Disconnecting, switching profiles or quitting the app clears it.")
+                        .font(.footnote).foregroundStyle(theme.muted)
+                    if let error = phone.issue { Notice(text: error) }
+                    Button {
+                        let accepted = phone.connectTunnel(entry, token: token)
+                        token = ""
+                        if accepted { dismiss() }
+                    } label: {
+                        ActionLabel(title: "Load sessions", symbol: "list.bullet", primary: true)
+                    }
+                    .disabled(token.isEmpty || phone.space.busy || entry != phone.tunnelEntry)
+                }.padding(20)
+            }
+            .background(theme.page).navigationTitle("Dev Tunnel access")
+            #if os(iOS)
+            .navigationBarTitleDisplayMode(.inline)
+            #endif
+            .toolbar { Button("Cancel") { token = ""; dismiss() } }
+        }
+        .onChange(of: phase) { if phase != .active { token = "" } }
+        .onDisappear { token = "" }
     }
 }
 
@@ -485,10 +560,13 @@ private struct PhoneSettings<Header: View>: View {
                             ActionLabel(title: "Save and connect", symbol: "arrow.right", primary: true)
                         }
                     }
-                    Button { connect(web: true) } label: {
-                        ActionLabel(title: "Sign in with Safari", symbol: "safari", primary: preferSafari)
+                    if entered == phone.profiles.active.origin, let entry = phone.tunnelEntry {
+                        TunnelAccess(phone: phone, entry: entry)
                     }
-                    SafariNote()
+                    Button { connect(web: true) } label: {
+                        ActionLabel(title: "Sign in with Safari", symbol: "safari", primary: preferSafari && phone.tunnelEntry == nil)
+                    }
+                    SafariNote(browserOnly: entered?.browserOnly == true)
                     if preferSafari && entered?.browserOnly == false {
                         Button("Try native connection") { connect(web: false) }.frame(minHeight: 44)
                     }

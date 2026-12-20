@@ -43,6 +43,7 @@ package final class Workspace {
     package private(set) var knowledge: Knowledge?
     package private(set) var background: Background?
     package private(set) var error: String?
+    package private(set) var deliveryCheckRequired = false
     package private(set) var detailError: String?
     package private(set) var knowledgeError: String?
     package private(set) var backgroundError: String?
@@ -69,6 +70,7 @@ package final class Workspace {
     @ObservationIgnored private var selectionVisit = UUID()
     private struct AcceptedTurn {
         let revision: Int?
+        let foregroundTurnId: String?
         let deadline: ContinuousClock.Instant
         let expiry: Task<Void, Never>
     }
@@ -96,6 +98,7 @@ package final class Workspace {
     var sideThreads = [Target: SideThread]()
     private var drafts = [Target: String]()
     private var deliveries = [Target: UUID]()
+    private var launchedDraft: (editor: Target, session: Target)?
     @ObservationIgnored private var archive: DraftArchive?
     @ObservationIgnored private var draftSave: Task<Void, Never>?
     @ObservationIgnored private var draftDirty = false
@@ -125,8 +128,11 @@ package final class Workspace {
     package var systemCount: Int { isSample || !ready ? 0 : needs.count }
     package var busy: Bool { acting || creating || !pending.isEmpty }
     package var hasDrafts: Bool { !oracleFiles.isEmpty || drafts.values.contains { !$0.isEmpty } }
+    package var hasUnfinishedSideQuestions: Bool {
+        sideThreads.values.contains { !$0.draft.isEmpty || $0.pending }
+    }
     package var hasUnresolvedWork: Bool {
-        !oracleFiles.isEmpty || voice != nil || creationBlocked || actionUncertain || draftWarning != nil ||
+        hasUnfinishedSideQuestions || !oracleFiles.isEmpty || voice != nil || creationBlocked || actionUncertain || draftWarning != nil ||
             drafts.contains { !$0.value.isEmpty && reachable($0.key) } ||
             failures.keys.contains(where: { reachable($0) }) || uncertain.contains(where: { reachable($0) })
     }
@@ -220,11 +226,13 @@ package final class Workspace {
         challengedOrigin = nil
         challengedKey = nil
         drafts = [:]
+        launchedDraft = nil
         oracleFiles = []
         pending = []
         failures = [:]
         uncertain = []
         error = nil
+        deliveryCheckRequired = false
         oracleError = nil
         acting = false
         acknowledgeAction()
@@ -286,6 +294,15 @@ package final class Workspace {
     }
 
     package func beginConnection(client: Hub, archive: DraftArchive? = nil) {
+        // Resume only a paused phone connection to the exact same origin. Its draft
+        // targets and delivery checks still belong to the current workspace epoch.
+        if client.policy == .phone, hub == nil, let origin = client.origin,
+           challengedOrigin == origin, self.archive?.profile == archive?.profile {
+            challengedOrigin = nil
+            challengedKey = nil
+            hub = client
+            return
+        }
         disconnect()
         hub = client
         self.archive = archive
@@ -439,14 +456,33 @@ package final class Workspace {
 
     private func reportAccess(_ failure: Error) -> Bool {
         guard (failure as? HubError)?.endsConnection == true else { return false }
+        if hub?.policy == .phone {
+            for target in pending where deliveries[target] != nil {
+                uncertain.insert(target)
+                failures[target] = HubError.uncertain.localizedDescription
+            }
+            if creating {
+                creationBlocked = true
+                createError = "Check the session list before starting another session."
+            }
+            if acting {
+                actionUncertain = true
+                actionError = "Check the hub before repeating your last response."
+            }
+            flushDrafts()
+            pauseConnection(origin?.tunnel == nil ? "This hub refused native access." :
+                            "Dev Tunnel access expired or was refused. Use a new connect token in Settings.")
+            return true
+        }
         if origin?.tunnel != nil {
             pauseConnection("Dev Tunnel access expired or was refused. Connect again to sign in.")
             return true
         }
         let endpoint = origin
         let target = selection?.key
-        let unknown = busy || !uncertain.isEmpty || creationBlocked
+        let unknown = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
         disconnect()
+        deliveryCheckRequired = unknown
         challengedOrigin = endpoint
         challengedKey = target
         error = failure.localizedDescription + (unknown ? " Check delivery before repeating any outstanding requests." : "")
@@ -454,14 +490,15 @@ package final class Workspace {
     }
 
     // Preserve the snapshot and unsent work for copying, but revoke every request.
-    private func pauseConnection(_ reason: String) {
-        discardSideThreads()
+    package func pauseConnection(_ reason: String, challenge: Bool = true) {
+        if origin?.tunnel != nil { discardSideThreads() }
+        else { pauseSideQuestions() }
         conversation.reset()
         eventsLive = false
         voice?.interrupt()
         cancelVoice()
-        challengedOrigin = origin
-        challengedKey = selection?.key
+        challengedOrigin = challenge ? origin : nil
+        challengedKey = challenge ? selection?.key : nil
         endHandoff()
         hub?.close()
         hub = nil
@@ -469,11 +506,12 @@ package final class Workspace {
         reading = UUID()
         refreshAgain = false
         endRefresh()
-        error = reason + (busy || !uncertain.isEmpty || creationBlocked
+        deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        error = reason + (deliveryCheckRequired
                            ? " Check delivery before repeating outstanding requests." : "")
     }
 
-    package func refresh(automatic: Bool = false, resync: Bool = false) async {
+    package func refresh(automatic: Bool = false, resync: Bool = false, checkingAccess: Bool = false) async {
         guard let hub else { return }
         if refreshing {
             refreshAgain = true
@@ -528,13 +566,19 @@ package final class Workspace {
                 let reload = !periodic || initial || detail == nil || detailError != nil || latest?.status != "idle" ||
                     previous?.updatedAt != latest?.updatedAt || previous?.status != latest?.status ||
                     previous?.revision != latest?.revision || latest?.needsYou == true
-                async let read: Void = reload ? loadSelection() : reloadSessionPanel()
+                async let read: Void = refreshSelection(hub, reload: reload)
                 if inspector.contains(.oracle) { await loadOracle(hub) }
                 await read
+                guard self.hub === hub else { return }
                 if readerVisible, !chatCovered, let readUntil, readUntil > .now, let selection, selection == explicitlyOpened,
                    detailError == nil, detail?.key == selection.key { await recordReading(selection, opening: false) }
             } catch {
                 guard self.hub === hub, !reportAccess(error) else { return }
+                if checkingAccess && hub.policy == .phone && lastRefresh == nil {
+                    // Returning from Safari permits one check, not a new polling loop.
+                    pauseConnection(error.localizedDescription, challenge: false)
+                    return
+                }
                 self.error = error.localizedDescription
                 if (error as? HubError) == .changed {
                     discardSideThreads()
@@ -560,6 +604,12 @@ package final class Workspace {
         guard epoch == target.epoch else { return false }
         guard let key = target.key else { return true }
         return target.generation == data.generation(key.computer) && data.session(key) != nil
+    }
+
+    private func refreshSelection(_ client: Hub, reload: Bool) async {
+        guard hub === client else { return }
+        if reload { await loadSelection() }
+        else { await reloadSessionPanel() }
     }
 
     private func loadOracle(_ client: Hub) async {
@@ -690,13 +740,13 @@ package final class Workspace {
         return true
     }
 
-    package func loadSelection() async {
+    package func loadSelection(opening: Bool = false) async {
         guard let hub, let selection, let key = selection.key else { return }
         let token = UUID()
         reading = token
         do {
-            let next = try await hub.detail(key)
-            guard reading == token else { return }
+            let next = try await hub.detail(key, opening: opening)
+            guard self.hub === hub, reading == token, self.selection == selection else { return }
             if uncertain.contains(selection), let id = deliveries[selection],
                let receipt = next.promptReceipts?.first(where: { $0.deliveryId == id.uuidString && $0.sessionId == key.session }),
                ["accepted","queued","delivered"].contains(receipt.state) {
@@ -766,7 +816,12 @@ package final class Workspace {
         }
     }
 
-    package func draft(_ target: Target) -> String { drafts[target] ?? "" }
+    private func draftOwner(_ target: Target) -> Target {
+        if let launchedDraft, launchedDraft.editor == target { return launchedDraft.session }
+        return target
+    }
+
+    package func draft(_ target: Target) -> String { drafts[draftOwner(target)] ?? "" }
 
     func readSide(_ question: String, earlier: [SideExchange], row: Session, target: Target) async throws -> String {
         guard let hub, target.epoch == epoch else { throw HubError.stale }
@@ -822,9 +877,10 @@ package final class Workspace {
         guard let archive, draftDirty, !archiveLocked else { return }
         do {
             let entries: [DraftArchive.Entry] = drafts.compactMap { target, text in
-                guard !text.isEmpty, target.key == nil || target.generation != nil else { return nil }
+                let unconfirmed = uncertain.contains(target) || pending.contains(target)
+                guard unconfirmed || !text.isEmpty, target.key == nil || target.generation != nil else { return nil }
                 return .init(key: target.key, generation: target.generation, text: text, delivery: deliveries[target],
-                             unconfirmed: uncertain.contains(target) || pending.contains(target))
+                             unconfirmed: unconfirmed)
             }
             try archive.save(entries)
             draftDirty = false
@@ -865,7 +921,7 @@ package final class Workspace {
     }
 
     private func moveDraft(_ previous: Target, to next: Target) {
-        guard previous != next, !draft(previous).isEmpty, draft(next).isEmpty else { return }
+        guard previous != next, !draft(previous).isEmpty || blocked(previous), draft(next).isEmpty, !blocked(next) else { return }
         drafts[next] = drafts.removeValue(forKey: previous)
         if let error = failures.removeValue(forKey: previous) { failures[next] = error }
         if let id = deliveries.removeValue(forKey: previous) { deliveries[next] = id }
@@ -952,6 +1008,15 @@ package final class Workspace {
     package func sending(_ target: Target) -> Bool { pending.contains(target) }
     package func failure(_ target: Target) -> String? { failures[target] }
     package func blocked(_ target: Target) -> Bool { uncertain.contains(target) }
+
+    package var queueIssue: String? {
+        guard hub?.policy == .desktop, let selection, let detail else { return nil }
+        if let provider = data.capability(detail),
+           provider.supportsLaunchIdentity == true || detail.executionMode == "sdk" { return nil }
+        if draft(selection).trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/") { return nil }
+        return "Update this computer to use Queue safely."
+    }
+
     package func acknowledge(_ target: Target, clearDraft: Bool = false) {
         guard !pending.contains(target) else { return }
         uncertain.remove(target)
@@ -1001,7 +1066,9 @@ package final class Workspace {
             guard !Task.isCancelled else { return }
             self?.acceptedTurn = nil
         }
-        acceptedTurn = AcceptedTurn(revision: response.revision, deadline: deadline, expiry: expiry)
+        let confirmed = response.foregroundTurnActive == true && response.provider == "copilot" && response.executionMode == "sdk"
+        acceptedTurn = AcceptedTurn(revision: response.revision, foregroundTurnId: confirmed ? response.foregroundTurnId : nil,
+                                    deadline: deadline, expiry: expiry)
         if let detail, let current = detail.revision, let accepted = response.revision, current > accepted {
             endHandoff()
         }
@@ -1024,7 +1091,14 @@ package final class Workspace {
         endHandoff()
     }
 
-    package var steeringIssue: String? {
+    // A lagging detail can still name the preceding turn. Never borrow that
+    // identity when a newer acceptance has no confirmed steering target.
+    package var steeringTurnId: String? {
+        if let handoff = activeHandoff { return handoff.foregroundTurnId }
+        return detail?.foregroundTurnActive == true && detail?.status == "running" ? detail?.foregroundTurnId : nil
+    }
+
+    private var immediateIssue: String? {
         guard let detail, foregroundTurn else { return nil }
         if detail.provider == "claude" { return "Claude doesn’t support steering. Use Queue instead." }
         guard let supported = data.capability(detail)?.supportsSteering else {
@@ -1033,7 +1107,24 @@ package final class Workspace {
         return supported ? nil : "Steering isn’t supported. Use Queue instead."
     }
 
-    package func submit(_ target: Target, enqueue: Bool = false, delegate: Bool = false, requiresForeground: Bool = false) async {
+    package var steeringIssue: String? {
+        guard let detail, foregroundTurn else { return nil }
+        if detail.executionMode == "tmux" { return "Terminal sessions can’t target a specific turn." }
+        if let immediateIssue { return immediateIssue }
+        guard detail.provider == "copilot", detail.executionMode == "sdk" else {
+            return "This provider can’t target a specific turn."
+        }
+        guard data.computers.first(where: { $0.id == detail.computerId })?.supportsSteerRoute == true else {
+            return "Update the hub to steer a specific turn, or use Queue."
+        }
+        guard let steeringTurnId, Hub.validID(steeringTurnId) else {
+            return "This computer hasn’t confirmed a turn to steer. Refresh or use Queue."
+        }
+        return nil
+    }
+
+    package func submit(_ target: Target, enqueue: Bool = false, delegate: Bool = false, requiresForeground: Bool = false,
+                        expectedForegroundTurnId: String? = nil) async {
         if target == selection, detail?.queuedDispatch != nil || detail?.terminalQueueDispatchPending == true {
             failures[target] = "Wait for the current queued message to finish dispatching."
             return
@@ -1046,9 +1137,16 @@ package final class Workspace {
         let text = draft(target)
         let command = text.trimmingCharacters(in: .whitespacesAndNewlines).hasPrefix("/")
         let phone = hub?.policy == .phone
-        if target.key != nil, !phone, !enqueue, !command, detail?.foreground(background) == true, let steeringIssue {
+        if requiresForeground && !enqueue {
+            guard target.key != nil, !phone, !command, let expectedForegroundTurnId,
+                  expectedForegroundTurnId == steeringTurnId, steeringIssue == nil else {
+                failures[target] = steeringIssue ?? "The foreground turn changed. Review your draft before sending."
+                return
+            }
+        }
+        if target.key != nil, !phone, !enqueue, !command, detail?.foreground(background) == true, let immediateIssue {
             endHandoff()
-            failures[target] = steeringIssue
+            failures[target] = immediateIssue
             return
         }
         failures[target] = nil
@@ -1068,9 +1166,17 @@ package final class Workspace {
         }
         #endif
         guard let hub else { return }
-        let delivery = phone ? deliveries[target] ?? UUID() : UUID()
+        if target.key != nil, enqueue, let queueIssue {
+            failures[target] = queueIssue
+            return
+        }
+        // A failed preflight says nothing about an earlier unconfirmed POST.
+        let retry = phone ? deliveries[target] : nil
+        let delivery = retry ?? UUID()
         let visit = selectionVisit
-        deliveries[target] = phone || (target.key != nil && !command && enqueue) ? delivery : nil
+        let identifiedQueue = target.key != nil && !command && enqueue &&
+            detail.flatMap(data.capability)?.supportsLaunchIdentity == true
+        deliveries[target] = phone || identifiedQueue ? delivery : nil
         pending.insert(target)
         defer { pending.remove(target) }
         changedDraft(immediate: true)
@@ -1081,8 +1187,10 @@ package final class Workspace {
                 let before = detail
                 let accepted = try await hub.send(key, content: text, enqueue: phone || enqueue, delivery: delivery,
                                                   detail: before, background: background, requiresForeground: requiresForeground,
+                                                  expectedForegroundTurnId: expectedForegroundTurnId,
                                                   bridgingTurn: { self.activeHandoff != nil }) {
-                    self.hub === hub && self.selection == target && self.reading == token
+                    self.hub === hub && self.selection == target && self.reading == token &&
+                        (expectedForegroundTurnId == nil || self.steeringTurnId == expectedForegroundTurnId)
                 }
                 if !phone, !command, !enqueue, self.hub === hub, visit == selectionVisit, selection == target {
                     beginHandoff(accepted, replacing: before, text: text)
@@ -1099,9 +1207,16 @@ package final class Workspace {
             guard self.hub === hub, !reportAccess(error), target.epoch == epoch else { return }
             if target == selection, visit == selectionVisit { endHandoff() }
             failures[target] = error.localizedDescription
+            if expectedForegroundTurnId != nil {
+                switch error as? HubError {
+                case .response(409): failures[target] = "The selected turn is no longer available. Review your draft before sending."
+                case .response(404), .response(405): failures[target] = "Update the hub and this computer to steer, or use Queue."
+                default: break
+                }
+            }
             pending.remove(target)
             if error as? HubError == .uncertain { uncertain.insert(target) }
-            else { deliveries[target] = nil }
+            else { deliveries[target] = retry }
             changedDraft(immediate: true)
         }
     }
@@ -1117,10 +1232,17 @@ package final class Workspace {
         return Target(epoch: epoch, key: Key(computer: machine.id, session: ""), generation: machine.lifecycleGeneration)
     }
 
+    package func launchDefaults(_ machine: Computer, provider: String) async -> (runtime: RuntimeChoice, models: [RuntimeModel]) {
+        guard hub?.policy == .desktop, let settings = data.settings,
+              let saved = settings.values.newSessionRuntimes?[provider] else { return (.init(), []) }
+        let available = saved.model.isEmpty ? [] : await models(machine, provider: provider)
+        return (settings.runtime(provider, available: available), available)
+    }
+
     package func editLaunch(_ text: String, for target: Target) {
         guard target.epoch == epoch, let key = target.key, key.session.isEmpty,
               data.generation(key.computer) == target.generation else { return }
-        drafts[target] = text
+        drafts[draftOwner(target)] = text
         changedDraft(immediate: text.isEmpty)
     }
 
@@ -1134,14 +1256,17 @@ package final class Workspace {
         let previous = selection
         creating = true
         createError = nil
-        defer { if epoch == workspace { creating = false } }
+        defer {
+            if epoch == workspace {
+                launchedDraft = nil
+                creating = false
+            }
+        }
         do {
             let row: Session
             if let hub {
                 row = try await hub.create(computer: computer, cwd: cwd, provider: provider, runtime: runtime,
                                            terminal: terminal, autopilotConfirmed: autopilotConfirmed)
-                guard epoch == workspace else { return false }
-                await refresh()
             } else if isSample {
                 #if !os(iOS) || (DEBUG && targetEnvironment(simulator))
                 row = Session(id: UUID().uuidString, title: "New session", cwd: cwd, computerId: computer.id,
@@ -1154,13 +1279,19 @@ package final class Workspace {
                 #endif
             } else { return false }
             guard epoch == workspace else { return false }
-            guard data.generation(computer.id) == computer.lifecycleGeneration, data.session(row.key) != nil else {
+            // The POST, not the next roster read, owns this draft. Keep the open
+            // launch editor writing to that same session while the list catches up.
+            let destination = Target(epoch: epoch, key: row.key, generation: computer.lifecycleGeneration)
+            moveDraft(launch, to: destination)
+            launchedDraft = (launch, destination)
+            if !isSample { await refresh() }
+            guard epoch == workspace else { return false }
+            guard ready, data.current(computer.id), data.generation(computer.id) == computer.lifecycleGeneration,
+                  data.session(row.key) != nil else {
                 createError = "Created, but not yet visible. Refresh the session list before starting another."
                 creationBlocked = true
                 return false
             }
-            let destination = Target(epoch: epoch, key: row.key, generation: computer.lifecycleGeneration)
-            moveDraft(launch, to: destination)
             if selection == previous {
                 select(row.key)
                 onSelected?(row.key)

@@ -79,7 +79,7 @@ extension WebWorkspace: SignedChannel {
                 redirect:"manual", referrerPolicy:"same-origin", signal:abort.signal
             });
             if (!valid() || response.type === "opaqueredirect" || response.redirected ||
-                response.url !== endpoint || response.status === 401 || response.status === 403 ||
+                response.url !== endpoint || response.status === 401 ||
                 (response.status >= 300 && response.status < 400)) return {access:true};
             const mime = (response.headers.get("Content-Type") || "").split(";")[0].trim().toLowerCase();
             if (response.ok && mime === "text/html") return {access:true};

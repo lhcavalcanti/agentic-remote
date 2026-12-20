@@ -62,7 +62,8 @@ struct WindowProbe: NSViewRepresentable {
     }
     static let closeQuestion = "Close the map review session on the west trail production host?"
     static let measuringTables = endpoint != nil && ProcessInfo.processInfo.environment["SYNTHETIC_UI_TABLES"] == "1"
-    static let measuringTranscript = measuringTables || (endpoint != nil && ProcessInfo.processInfo.environment["SYNTHETIC_UI_SPEECH"] == "1")
+    static let measuringSpacing = background && ProcessInfo.processInfo.environment["SYNTHETIC_UI_SPACING"] == "1"
+    static let measuringTranscript = measuringSpacing || measuringTables || (endpoint != nil && ProcessInfo.processInfo.environment["SYNTHETIC_UI_SPEECH"] == "1")
     static let tallReply = measuringTables && ProcessInfo.processInfo.environment["SYNTHETIC_UI_TALL"] == "1"
     static var failed = false
     static func log(_ message: String) { FileHandle.standardError.write(Data((message + "\n").utf8)) }
@@ -182,6 +183,14 @@ struct WindowProbe: NSViewRepresentable {
         }
         let epoch = space.epoch
         await settle(250)
+        if background && ProcessInfo.processInfo.environment["SYNTHETIC_UI_NAVIGATION"] == "1" {
+            await navigation(desk, window: window, target: target)
+            exit(failed ? 86 : 0)
+        }
+        if measuringSpacing {
+            await spacing(desk, window: window)
+            exit(failed ? 86 : 0)
+        }
         if ProcessInfo.processInfo.environment["SYNTHETIC_UI_WORKSPACE"] == "1" {
             await workspace(desk, window: window, target: target)
             exit(failed ? 86 : 0)
@@ -340,6 +349,49 @@ struct WindowProbe: NSViewRepresentable {
                 "workspace or focus changed")
         log(failed ? "FAIL connected layout" : "PASS connected layout")
         exit(failed ? 86 : 0)
+    }
+
+    private static func spacing(_ desk: Desk, window: NSWindow) async {
+        checkIsolation("activity spacing")
+        window.setContentSize(.init(width: 1310, height: 1320))
+        await settle()
+        await switchTo("expandActivity")
+        for density in [TextDensity.standard, .compact, .large] {
+            desk.appearance.density = density
+            for (name, width) in [("wide", 1310), ("narrow", 752)] {
+                let step = name + density.rawValue.capitalized
+                await visit(window, step, width, 1320, fixed: ["send", "oracleSend"])
+                func rect(_ id: String) -> CGRect {
+                    guard let frame = WindowProbe.frame(id, in: window) else {
+                        require(false, "\(step) missing \(id)")
+                        return .zero
+                    }
+                    log("BOX \(step) \(id) \(frame)")
+                    return frame
+                }
+                let frames = ["a","b","c","d","e","f","g","nested","i","j"].map { rect("tool:" + $0) }
+                let heights = frames.map(\.height)
+                let pitch = zip(frames, frames.dropFirst()).map { $1.midY - $0.midY }
+                let prose = (0...3).map { rect("prose.\($0)") }
+                let gaps = zip(prose, prose.dropFirst()).map { $1.minY - $0.maxY }
+                let byline = prose[0].minY - rect("row.first").maxY
+                let before = frames[0].minY - prose[3].maxY
+                let after = rect("row.last").minY - frames[9].maxY
+                let wrap = rect("tool:wrap"), live = rect("tool:live")
+                log("RHYTHM \(step) pitch=\(pitch) heights=\(heights) byline=\(byline) gaps=\(gaps) boundaries=\(before),\(after) wrap=\(wrap.height) live=\(live.height)")
+                let target = max(32, density.spacing(32))
+                let gap = density.spacing(16)
+                require(heights.allSatisfy { $0 >= target - 0.5 }, "\(step) activity hit target shrank")
+                require(pitch.prefix(6).allSatisfy { abs($0 - target - gap) <= 1 }, "\(step) wrong top-level cadence")
+                require(pitch.suffix(3).allSatisfy { abs($0 - target) <= 1 }, "\(step) extra nested gaps")
+                require(abs(before - gap) <= 1 && abs(after - gap) <= 1, "\(step) wrong turn boundary")
+                require(abs(byline - density.spacing(4)) <= 1, "\(step) wrong byline gap")
+                require(zip(gaps, [14, 20, 8]).allSatisfy { abs($0 - density.spacing($1)) <= 1 },
+                        "\(step) paragraph or heading margins changed")
+                require(live.minY >= wrap.maxY && wrap.height >= target && live.height >= target, "\(step) overlapping multiline rows")
+            }
+        }
+        log(failed ? "FAIL activity spacing" : "PASS activity spacing")
     }
 
     private static func checkTranscript(_ window: NSWindow, _ name: String, reading: (key: String, y: CGFloat)? = nil) {
@@ -566,7 +618,11 @@ struct WindowProbe: NSViewRepresentable {
         space.edit(draft, for: target)
         desk.openOracle()
         window.setContentSize(.init(width: 1440, height: 850))
-        await waitFor("latest table did not mount") { WindowProbe.find("Heading.cell.0.0", in: window.contentView) != nil }
+        await waitFor("initial history table and diagram did not render") {
+            guard let scroll = WindowProbe.find("chatDocument", in: window.contentView)?.enclosingScrollView else { return false }
+            return WindowProbe.find("Heading.cell.0.0", in: scroll.documentView) != nil &&
+                WindowProbe.find("mermaidReady", in: scroll.documentView) != nil
+        }
         await settle(750)
         for state in ["Bottom", "Reading"] {
             var anchor: (key: String, y: CGFloat)?

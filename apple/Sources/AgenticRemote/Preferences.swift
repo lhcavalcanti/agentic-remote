@@ -46,7 +46,7 @@ enum SettingPage: String, CaseIterable, Identifiable {
         case .appearance:
             [(.top, ["Appearance", "System, Graphite or Light", "Dark theme", "Accent color: Agentic, Ocean, Violet, Ember, Rose, Teal", "Oracle avatar: Pixel or Orbit", "Text density: compact or large", "Menu bar & Dock", "Badge the Dock"] + (connected ? ["Synced accent"] : [])),
              (.webAppearance, connected ? ["Web appearance"] : []),
-             (.shortcuts, ["Keyboard shortcuts", "Search sessions", "Send focused draft", "Dictate Oracle draft"]),
+             (.shortcuts, ["Keyboard shortcuts", "Search sessions", "Open numbered session", "Switch profile", "Send focused draft", "Dictate Oracle draft"]),
              (.previews, connected ? ["Preview features", "Optional panels", "Scheduler", "Schedules", "Notification panel", "Host monitor"] : [])]
         case .app:
             [(.top, ["Profiles", "Active profile", "Add profile", "Remove profile", "Profile name", "Connection", "Hub address", "Dev Tunnel account", "Sign in for native", "Hub web", "Offline sample", "Disconnect"]),
@@ -408,6 +408,7 @@ struct Preferences: View {
     private var shortcuts: some View {
         V2Card(title: "Keyboard shortcuts", badge: "This Mac") {
             ForEach([("Search sessions", "⌘F"), ("New session", "⌘N"), ("Sessions / tasks", "⌃⌘S / ⌥T"),
+                     ("Open session in sidebar order", "⌘1–9"), ("Switch saved profile", "⌥⌘1–9"),
                      ("Knowledge / expand or dock", "⌥K / ⌥⇧K"), ("Refresh / focus message", "⌘R / ⌘L"),
                      ("Send / new line", "Return / ⇧Return"), ("Queue session message", "⌘Return"),
                      ("Oracle / inspector", "⌥⌘O / ⌃⌘I"), ("Dictate Oracle draft", "⇧⌘Space")], id: \.0) { item in

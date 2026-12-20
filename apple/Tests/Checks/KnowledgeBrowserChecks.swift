@@ -35,6 +35,22 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
     let scope = try ReadingScope(space, owner, knowledge: true).unwrap()
     try check(browser.scope == scope && browser.rootPath == "/library/docs", "authoritative root not selected")
     switch mode {
+    case "aliases":
+        let root = try await space.knowledgeRoots(owner).unwrap().first.unwrap()
+        let picker = await space.knowledgeFolders(owner, root: root, path: ".")
+        try check(picker?.entries.map(\.name) == ["docs"], "folder aliases broke the root picker")
+        for knowledge in [true, false] {
+            if !knowledge { await browser.choose(knowledge: false) }
+            let reader = try browser.scope.unwrap()
+            await browser.toggle("docs")
+            try check(browser.rows.compactMap(\.item?.name) == ["docs", "sub", "note.md"],
+                      "alias hid a sibling, replaced its canonical name or made a tree cycle")
+            await browser.open("docs/note.md")
+            try check(browser.file?.content != nil && browser.file?.path == "docs/note.md", "canonical read failed")
+            for path in ["unsafe", "hidden"] {
+                try check(await reader.list(space, path: path) == nil, "unconfined canonical path accepted")
+            }
+        }
     case "offline":
         await browser.open("ref2.md")
         let before = browser.file?.content

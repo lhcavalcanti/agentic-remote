@@ -23,10 +23,40 @@ offers["replaced"] = offers["permit"]
 offers["terminalPlan"] = dict(pendingUserInput=dict(offers["plan"]["pendingUserInput"],
     planApproval=dict(offers["plan"]["pendingUserInput"]["planApproval"], backend="terminal")))
 offers["feedback"] = offers["plan"]
+recovery = dict(recoveryDiscard=1, recoveryInFlight=0, recoveryChangedAttempt=0, recoveryMissingAttempt=0,
+                recoveryInvalidAck=1, recoveryRestore=1, recoveryReplace=1, recoveryCommand=1,
+                recoveryMissingToken=0, recoveryNewFailure=0, recoveryLegacyOwner=0, recoveryUnconfirmed=1,
+                recoveryBusy=1, recoveryLocalCommand=0, legacyPairing=0)
+attempt = "723c2b1a-8604-4cce-9e12-cbd3f5d102ee"
+
+
+def recovery_row(server):
+    mode = server.mode
+    row = dict(session, provider="claude" if mode == "recoveryRestore" else "copilot",
+               executionMode="tmux" if mode == "recoveryReplace" else "sdk", isOpen=True)
+    if server.writes: return row
+    if mode in ("recoveryDiscard", "recoveryInFlight", "recoveryChangedAttempt", "recoveryMissingAttempt", "recoveryInvalidAck"):
+        claim = dict(state="dispatching" if mode == "recoveryInFlight" else "uncertain", promptId="b",
+                     content="Edited text", attemptId=attempt, startedAt=session["updatedAt"])
+        if mode == "recoveryMissingAttempt": del claim["attemptId"]
+        if mode == "recoveryChangedAttempt" and server.details > 1:
+            claim["attemptId"] = "832c2b1a-8604-4cce-9e12-cbd3f5d102ee"
+        return dict(row, status="running", queuedPrompts=queue, queuedDispatch=claim)
+    failure = dict(content="Original", failedAt="resend:decision-1", uncertain=True)
+    if mode == "recoveryNewFailure" and server.details > 1: failure["failedAt"] = "resend:decision-2"
+    if mode == "recoveryMissingToken": del failure["failedAt"]
+    return dict(row, status="running" if mode == "recoveryBusy" else "error", failedPrompt=failure)
+
+
 queue = [dict(id="a", content="one", createdAt=session["updatedAt"]), dict(id="b", content="two", createdAt=session["updatedAt"])]
 model = dict(id="test", name="Model", reasoningEfforts=["high"], contextTiers=["default"])
 delivery_modes = {
-    "steer": dict(status="running", foregroundTurnActive=True),
+    "steer": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
+    "steerMenuChanged": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
+    "steerStale": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
+    "steerLegacy": dict(status="running", foregroundTurnActive=True),
+    "steerOldHub": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
+    "steerLegacyHub": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
     "rosterLag": dict(status="idle"),
     "rosterSwitch": dict(status="idle"),
     "handoffRecheck": dict(status="idle", executionMode="tmux"),
@@ -41,16 +71,18 @@ delivery_modes = {
     "tmuxCommand": dict(status="idle", executionMode="tmux"),
     "tmuxQueue": dict(status="idle", executionMode="tmux"),
     "tmuxSteer": dict(status="running", foregroundTurnActive=True, executionMode="tmux"),
-    "steerUnknown": dict(status="running", foregroundTurnActive=True),
+    "steerUnknown": dict(status="running", foregroundTurnActive=True, foregroundTurnId="active-turn"),
 }
 handoffs = {"handoff", "handoffFailed", "handoffLate", "handoffTimeout", "handoffQueued", "handoffDone", "handoffIdle",
-            "handoffDeadline", "handoffForeground"}
+            "handoffDeadline", "handoffForeground", "steerBridge", "steerBridgeMissing"}
 delivery_modes.update({mode: dict(status="idle", revision=10, foregroundTurnActive=False) for mode in handoffs})
 delivery_modes["handoffDeadline"].update(executionMode="tmux")
 
 
 def handoff_row(server):
     row = dict(session, **delivery_modes[server.mode])
+    if server.mode == "steerMenuChanged" and server.details > 1:
+        row.update(foregroundTurnId="successor-turn")
     if server.mode == "handoffForeground" and server.writes:
         row.update(status="running", foregroundTurnActive=True)
     if server.mode == "handoffIdle" and server.details >= 3:
@@ -68,6 +100,9 @@ actions = {
     "remove": ("DELETE", "/queue/b", {}),
     "order": ("PUT", "/queue", {"order":["b","a"]}),
     "command": ("POST", "/commands", dict(command="/help", enqueue=True)),
+    "commandLive": ("POST", "/commands", dict(command="/usage", enqueue=False)),
+    "composerLive": ("POST", "/commands", dict(command="/cost", enqueue=False)),
+    "composerQueue": ("POST", "/commands", dict(command="/cost", enqueue=True)),
     "rename": ("PATCH", "", dict(title="Renamed")),
     "close": ("POST", "/close", {}),
     "fork": ("POST", "/fork", dict(workspace="worktree", title="Fork")),
@@ -85,6 +120,15 @@ class Parity(Handler):
     def do_GET(self):
         s = self.server
         s.reads.append((self.path, s.bytes))
+        if s.mode in recovery:
+            if self.path == "/api/computers":
+                provider = dict(id=recovery_row(s)["provider"], available=True,
+                                supportsQueuedPromptDispatch=s.mode != "recoveryLegacyOwner")
+                return self.reply(dict(computers=[dict(machine, providers=[provider])]))
+            if self.path.startswith(base + "/s-1?"):
+                self.check("passive=1" in self.path, "recovery used an activating session read")
+                s.details += 1
+                return self.reply(dict(session=recovery_row(s)))
         if s.mode in side:
             if self.path == "/api/computers":
                 s.snapshots += 1
@@ -103,12 +147,12 @@ class Parity(Handler):
                 return self.reply(dict(session=s.first))
         if s.mode in delivery_modes:
             if self.path == "/api/computers":
-                return self.reply(dict(computers=[dict(machine, providers=[
-                    dict(id="copilot", available=True, supportsSteering=True, terminalBacked=True),
-                    dict(id="claude", available=True, supportsSteering=False)])]))
+                return self.reply(dict(computers=[dict(machine, supportsSteerRoute=s.mode != "steerOldHub", providers=[
+                    dict(id="copilot", available=True, supportsSteering=True, terminalBacked=True, supportsLaunchIdentity=True),
+                    dict(id="claude", available=True, supportsSteering=False, supportsLaunchIdentity=True)])]))
             if self.path.startswith(base + "/s-1?"):
                 self.check("passive=1" in self.path, "active read")
-                if s.mode in handoffs:
+                if s.mode in handoffs or s.mode == "steerMenuChanged":
                     s.details += 1
                     return self.reply(dict(session=handoff_row(s)))
                 if s.mode == "rosterSwitch":
@@ -211,11 +255,15 @@ class Parity(Handler):
         if self.path == base + "/prev/tasks?summary=1":
             return self.reply(dict(supported=False, runningCount=0, tasks=[]))
         if s.mode in actions or s.mode in ("steer", "previous", "configure", "unsafe", "followup"):
+            if self.path == base + "/s-1/commands":
+                return self.reply(dict(commands=[
+                    dict(name="usage", aliases=["cost"], allowDuringAgentExecution=True),
+                    dict(name="help", allowDuringAgentExecution=False)]))
             if self.path == base + "/s-1/tasks?summary=1" and s.mode == "cancelTask":
                 return self.reply(dict(supported=True, runningCount=1, tasks=[
                     dict(id="t1", type="agent", status="running", description="Compile",canCancel=True)]))
             if self.path == "/api/computers":
-                provider = dict(id="copilot", available=True, terminalBacked=True, supportsSteering=True,
+                provider = dict(id="copilot", available=True, terminalBacked=True, supportsSteering=True, supportsLaunchIdentity=True,
                                 supportsSideQuestions=True, supportsRecoverableClose=True, supportsSessionFork=True)
                 return self.reply(dict(computers=[dict(machine, providers=[provider])]))
             if self.path.startswith(base + "/s-1?"):
@@ -244,6 +292,7 @@ class Parity(Handler):
             return self.reply(dict(lastOpened=dict(computerId="forge", sessionId="s-1", openedAt=session["updatedAt"])))
         if self.path == "/api/sessions":
             first = dict(session, status="running") if s.mode in actions or s.mode == "steer" else session
+            if s.mode in recovery: first = recovery_row(s)
             if s.mode in side: first = s.first
             if s.mode in delivery_modes:
                 first = handoff_row(s)
@@ -301,6 +350,21 @@ class Parity(Handler):
             return self.reply(dict(file=dict(name="fixture.png", path="/remote/fixture.png", size=3)),201)
         body = json.loads(self.rfile.read(int(self.headers.get("Content-Length", "0"))) or b"{}")
         s.writes.append((self.command, self.path, body))
+        if s.mode in recovery:
+            self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "unbound recovery")
+            if s.mode in ("recoveryDiscard", "recoveryInvalidAck"):
+                self.check(self.command == "DELETE" and self.path == base + "/s-1/queue/b" and
+                           body == dict(acknowledgesDispatch=attempt), "wrong dispatch or missing attempt guard")
+                return self.reply(dict(session=recovery_row(s), prompt=queue[0 if s.mode == "recoveryInvalidAck" else 1]))
+            expected = dict(acknowledgesFailure="resend:decision-1", enqueue=s.mode == "recoveryBusy")
+            if s.mode == "recoveryCommand": expected["command"] = "/help"
+            else: expected["content"] = "Original" if s.mode == "recoveryRestore" else "Replacement"
+            if s.mode == "recoveryReplace": expected["replaceTerminalDraft"] = True
+            suffix = "commands" if s.mode == "recoveryCommand" else "messages"
+            self.check(self.command == "POST" and self.path == base + "/s-1/" + suffix and body == expected,
+                       "misdirected recovery or wrong failure token")
+            if s.mode == "recoveryUnconfirmed": return self.reply({}, 502)
+            return self.reply(dict(session=recovery_row(s)), 202)
         if s.mode in side or s.mode in ("ask", "followup"):
             self.check(self.command == "POST" and self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
                        "missing paired POST")
@@ -415,6 +479,15 @@ class Parity(Handler):
             if s.mode == "cancelTask": return self.reply(dict(tasks=[], supported=True, runningCount=0))
             return self.reply(dict(session=dict(session, id="prev" if s.mode == "fork" else "s-1")))
         if s.mode in delivery_modes:
+            if s.mode in ("steer", "steerUnknown", "steerLegacyHub", "steerStale") or (
+                    s.mode == "steerBridge" and len(s.writes) > 1):
+                self.check(self.command == "POST" and self.path == base + "/s-1/steer" and
+                           self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1" and
+                           body == dict(content="Next", expectedForegroundTurnId="active-turn"), "unguarded steering")
+                if s.mode == "steerUnknown": return self.reply({}, 502)
+                if s.mode == "steerLegacyHub": return self.reply({}, 404)
+                if s.mode == "steerStale": return self.reply(dict(uncertainDelivery=False), 409)
+                return self.reply(dict(session=session), 202)
             queued = s.mode in ("queueIdle", "queueRun", "tmuxQueue", "queueMissingReceipt", "queueWrongReceipt")
             command = s.mode == "tmuxCommand"
             expected = dict(command="/help") if command else dict(content="Next")
@@ -426,12 +499,14 @@ class Parity(Handler):
                 self.check(bool(delivery), "missing delivery id")
             self.check(body == expected and self.path == base + ("/s-1/commands" if command else "/s-1/messages"),
                        "wrong composer request")
-            if s.mode == "steerUnknown":
-                return self.reply({}, 502)
             if s.mode in handoffs:
                 if s.mode == "handoffLate": time.sleep(.3)
                 if s.mode == "handoffFailed" and len(s.writes) > 1: return self.reply(dict(uncertainDelivery=False), 400)
                 accepted = dict(session, revision=11, status="running", foregroundTurnActive=False)
+                if s.mode == "steerBridge":
+                    accepted.update(foregroundTurnActive=True, foregroundTurnId="active-turn")
+                if s.mode == "steerBridgeMissing":
+                    accepted.update(foregroundTurnId="stale-turn")
                 if s.mode == "handoffDeadline": accepted["executionMode"] = "tmux"
                 if s.mode == "handoffQueued":
                     accepted["queuedPrompts"] = [dict(id="deferred", content="Next")]
@@ -485,11 +560,13 @@ class Parity(Handler):
 
 
 cases = {"unread": 3, "refusal": 1, "visibility": 3, "idle": 0}
+cases.update(recovery)
 cases.update(permit=1, multi=1, form=1, plan=1, terminal=0, stale=0, replaced=0)
 cases.update({key: 1 for key in actions})
 cases.update(steer=1, previous=1, configure=1, unsafe=0)
 cases.update({mode: 0 if mode in ("noSteer", "blockedDispatch", "rosterSwitch") else 1 for mode in delivery_modes})
 cases.update(handoffFailed=2, handoffDeadline=2, handoffRecheck=0)
+cases.update(steerMenuChanged=0, steerLegacy=0, steerOldHub=0, tmuxSteer=0, steerBridge=2)
 cases.update(resources=0, hub=0, delegate=1, oracleQueue=1, oracleConfirm=1, idleHidden=0)
 cases.update(organize=2,hubActions=1,settingsConflict=1,creationDraft=1,creationSelection=1,collapseMode=1)
 cases.update(attention=0,unavailable=0,cachedOpen=2,terminalPlan=0,feedback=1)
@@ -497,7 +574,7 @@ cases.update(categories=3,followup=1,search=0,binary=0,attach=1,attachStale=0,at
 side = dict(sideClaude=0, sideUnsupported=0, sideOwners=3, sideContext=8, sideOffline=1, sideBusy=1,
             sideRetry=2, sideRevoked=0, sideRepaired=0, sideRemoved=0, sideComputerGone=0, sideReplaced=0, sideClearPending=2)
 cases.update(side)
-reading = dict(otherDevice=3,watchedTurn=3,backgroundTurn=2,autoReadFailure=3,coveredTurn=3)
+reading = dict(otherDevice=3,watchedTurn=3,backgroundTurn=2,autoReadFailure=3,coveredTurn=3,profileUnread=2)
 cases.update(reading, largePDF=0)
 oracle_files = dict(oracleFile=2,oracleRemove=2,oracleExpired=2,oracleSwitch=1,oracleReceipt=2,oracleBadId=1,oracleOwned=3)
 cases.update(oracle_files)
@@ -532,6 +609,10 @@ for mode in sys.argv[2:] or cases:
             result = subprocess.run([sys.argv[1], s.origin, "parity-" + mode], timeout=25)
         finally:
             s.shutdown()
+        if mode in reading:
+            opens = [path for path, _ in s.reads if "opened=1" in path]
+            if len(opens) != 1 or "passive=1" not in opens[0]:
+                s.errors.append("only the explicit open should acknowledge notifications, without resuming")
         if mode in activity:
             short = [r for r in s.windows if r[0]]
             count = sum("window=32" in path for path,_ in s.reads)

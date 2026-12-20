@@ -141,6 +141,7 @@ private struct FileView: View {
     let section: String?
     let follow: (ReadingLink) -> Void
     @PhoneState private var file: AgenticKit.Preview?
+    @PhoneState private var edition = UUID()
     @PhoneState private var source = false
     @PhoneState private var outline = [ReadingDocument.Heading]()
     @PhoneState private var issue: String?
@@ -173,7 +174,7 @@ private struct FileView: View {
                             ExactSource(text: text)
                         }
                     } else if file.kind == "image" || file.kind == "pdf" {
-                        BinaryPage(file: file)
+                        BinaryPage(file: file).id(edition)
                     } else {
                         Notice(text: "Preview unavailable for this file type.")
                     }
@@ -258,8 +259,11 @@ private struct FileView: View {
     private func load() async {
         let result = await scope.read(phone.space, path: path)
         guard !Task.isCancelled else { return }
-        if let result { file = result; issue = nil }
-        else { issue = "Could not read this file. Go back or pull down to retry." }
+        if let result {
+            file = result
+            edition = UUID()
+            issue = nil
+        } else { issue = "Could not read this file. Go back or pull down to retry." }
     }
 }
 

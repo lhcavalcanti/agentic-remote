@@ -37,6 +37,8 @@ package struct SessionControls {
     let row: Session
     let provider: Computer.Provider?
     let background: Background?
+    let generation: String?
+    var liveCommand = false
 
     private var active: Bool { provider != nil && !row.retained && row.launchStopping != true }
     private var settled: Bool {
@@ -115,7 +117,10 @@ extension Hub {
     func preflight(_ action: SessionAction, row: Session, owner: Target) async throws -> SessionControls {
         let provider = try await currentProvider(row, owner: owner)
         var tasks: Background?
+        var liveCommand = false
         switch action {
+        case .command(let command) where row.status == "running":
+            liveCommand = try await allowsLiveCommand(command, in: row.key)
         case .recover where provider.supportsBackgroundTasks != false, .moveToTmux:
             tasks = try await background(row.key)
             guard tasks?.supported == true else { throw HubError.changed }
@@ -130,7 +135,8 @@ extension Hub {
         }
         let latest = try await detail(row.key)
         guard row.matchesAction(latest, operation: action), try authorize(row.computerId) == owner.generation else { throw HubError.changed }
-        return SessionControls(row: latest, provider: provider, background: tasks)
+        return SessionControls(row: latest, provider: provider, background: tasks, generation: owner.generation,
+                               liveCommand: liveCommand)
     }
 
     func dispatch(_ route: String, id: String, content: String, key: Key, generation: String) async throws {
@@ -150,10 +156,12 @@ extension Hub {
         else { throw HubError.uncertain }
     }
 
-    func deletePermanently(_ key: Key) async throws {
+    func deletePermanently(_ key: Key, generation: String) async throws {
+        guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         guard Self.validID(key.session) else { throw HubError.invalidInput }
+        guard try authorize(key.computer) == generation else { throw HubError.changed }
         let path = "computers/\(Origin.encode(key.computer))/sessions/\(Origin.encode(key.session))"
-        let _: NoContent = try await request(path, generation: authorize(key.computer), method: "DELETE")
+        let _: NoContent = try await request(path, generation: generation, method: "DELETE")
     }
 }
 
@@ -164,14 +172,15 @@ private enum LifecycleError: LocalizedError {
 
 package struct PreviousSession: Sendable, Identifiable {
     package let row: Session
-    let target: Target
+    package let target: Target
     let closed: Bool
     package var id: Key { row.key }
 }
 
 extension Workspace {
     package func controls(_ row: Session) -> SessionControls {
-        SessionControls(row: row, provider: data.capability(row), background: detail?.key == row.key ? background : nil)
+        SessionControls(row: row, provider: data.capability(row), background: detail?.key == row.key ? background : nil,
+                        generation: data.generation(row.computerId))
     }
 
     package func runtimeOptions(_ target: Target) async -> SessionRuntimeOptions? {
@@ -228,8 +237,9 @@ extension Workspace {
         let target = entry.target
         let deleted: Void? = await action(nil) { hub in
             try await self.checkPrevious(entry, hub: hub)
-            guard self.data.session(entry.id) == nil, !self.hasDraft(entry.id) else { throw HubError.changed }
-            try await hub.deletePermanently(entry.id)
+            guard self.data.session(entry.id) == nil, !self.hasDraft(entry.id),
+                  let generation = target.generation else { throw HubError.changed }
+            try await hub.deletePermanently(entry.id, generation: generation)
         }
         guard deleted != nil, epoch == target.epoch else { return false }
         await followReplacement(target, key: entry.id, removed: true)

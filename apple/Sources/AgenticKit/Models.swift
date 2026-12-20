@@ -22,6 +22,7 @@ package struct Computer: Decodable, Identifiable, Sendable {
     }
     package let id, name: String
     package let isLocal, online: Bool
+    package var supportsSteerRoute: Bool?
     package var lifecycleGeneration: String?
     package var registrationId, version: String?
     package struct Telemetry: Decodable, Sendable { let enabled: Bool; let version: Int }
@@ -71,10 +72,12 @@ package struct Session: Decodable, Sendable {
     package struct Receipt: Decodable, Sendable { let deliveryId, sessionId, state: String }
     package var promptReceipts: [Receipt]?
     package var runtime: Runtime?
-    package var pendingPermission, pendingUserInput, failedPrompt: Prompt?
+    package var pendingPermission, pendingUserInput: Prompt?
+    package var failedPrompt: FailedPrompt?
     package var prompt: Prompt? { pendingPermission ?? pendingUserInput }
     package var isOpen, launchStopping, terminalQueueDispatchPending, recoveryAcknowledgementPending: Bool?
     package var foregroundTurnActive: Bool?
+    package var foregroundTurnId: String?
     package var recoverySeedState: String?
     package var queuedPrompts: [Queued]?
     package var queuedDispatch: QueuedDispatch?
@@ -83,7 +86,14 @@ package struct Session: Decodable, Sendable {
         package var command, steer: Bool?
         package var folderTrustRequestId: String?
     }
-    package struct QueuedDispatch: Decodable, Sendable { package let state: String }
+    package struct QueuedDispatch: Decodable, Sendable, Equatable {
+        package let state: String
+        package let promptId, attemptId, content, message: String?
+    }
+    package struct FailedPrompt: Decodable, Sendable, Equatable {
+        package let content, failedAt, reason: String?
+        package let uncertain: Bool?
+    }
 
     package var key: Key { Key(computer: computerId, session: id) }
     func endedTurn(after previous: String) -> Bool {

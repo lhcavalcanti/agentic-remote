@@ -7,12 +7,11 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
     await space.connect(endpoint)
     defer { space.disconnect() }
     let epoch = space.epoch
-    let row = try space.data.sessions.first.unwrap()
-    let machine = try space.choices.first.unwrap()
     let report = try await space.dashboard().unwrap()
     let access = try HubAdminAccess(report, epoch: epoch).unwrap()
     switch mode {
     case "mute", "unmute", "muteChanged", "sessionChanged", "repaired":
+        let row = try space.data.sessions.first.unwrap()
         let before = try await space.sessionMute(row, epoch: epoch).unwrap()
         try check(before.muted == (mode == "unmute"), "wrong session or computer in mute key")
         let applied = await space.changeSessionMute(before)
@@ -33,6 +32,7 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
         let applied = await space.changeNotification(notice, mode == "read" ? .read : .dismiss, access: access)
         try check(applied == ["read", "dismiss"].contains(mode), "notification identity or flag changed")
     case "optOut", "disabled":
+        let machine = try space.choices.first.unwrap()
         try check(!access.notifications && !access.scheduler && !access.hosts, "previews defaulted on")
         try check(await space.hostHistory(machine, access: access) == nil, "unauthorized host history")
         var form = HubScheduleForm(machine)
@@ -42,13 +42,14 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
         form.timezone = "UTC"
         try check(await !space.saveSchedule(form, editing: nil, access: access), "unauthorized create")
     case "history", "unsupportedHost", "badHistory":
+        let machine = try space.choices.first.unwrap()
         let minutes = await space.hostHistory(machine, access: access)
         if mode == "history" {
             try check(minutes?.count == 2 && minutes?.first?.cpuPercent?.avg == 42 &&
                       minutes?.last?.cpuPercent == nil, "missing samples became zeroes")
         } else { try check(minutes == nil, "accepted unsupported telemetry") }
     case "create", "badCreate", "badTime", "newPairing", "once", "hourly", "weekly", "cron", "weekdays", "invalidRecurrences":
-        var form = HubScheduleForm(machine)
+        var form = try HubScheduleForm(space.choices.first.unwrap())
         form.folder = "/workspace"
         form.name = "Morning"
         form.prompt = "Review the index."
@@ -128,10 +129,15 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
             try check(form.changed(from: item), "recurrence change not detected")
             let applied = await space.saveSchedule(form, editing: item, access: access)
             try check(applied == (mode != "pastOnceZone"), "schedule fields lost or invalid past trigger written")
-        case "manual", "manualEnabled", "manualStale", "manualUnsafe", "manualTrust", "manualClaude", "manualArchived",
+        case "manual", "manualEnabled", "manualStale", "manualRace", "manualOlder", "manualUnsafe", "manualTrust", "manualClaude", "manualArchived",
              "manualOwner", "manualWrong", "manualLost", "manualReplace", "manualExpired", "manualOptOut":
             let run = await space.runScheduleNow(item, access: access)
-            try check((run?.status == "missed") == ["manual", "manualEnabled"].contains(mode), "manual run misreported")
+            if ["manual", "manualEnabled"].contains(mode) {
+                try check(run?.status == "missed", "manual run misreported")
+            } else { try check(run == nil, "accepted an unconfirmed manual run") }
+            if ["manualRace", "manualOlder"].contains(mode) {
+                try check(space.actionError != nil, "failed to surface a refused conditional run")
+            }
             try check(space.actionUncertain == ["manualWrong", "manualLost"].contains(mode), "unsafe manual retry")
             if space.actionUncertain {
                 try check(await space.runScheduleNow(item, access: access) == nil, "uncertain manual run replayed")
@@ -155,7 +161,8 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
             }
             let applied = await space.controlSchedule(item, operation, access: access)
             try check(applied == !["unsafeResume", "pastOnceResume"].contains(mode), "unsafe or failed schedule control")
-        case "runs", "stop", "abandon", "changedRun", "wrongPage", "knownOutcome":
+        case "runs", "stop", "stopOffline", "abandon", "abandonOffline", "abandonAbsent", "abandonChanged",
+             "abandonWrong", "changedRun", "wrongPage", "knownOutcome":
             let page = await space.scheduleHistory(item, offset: 0, access: access)
             if mode == "wrongPage" {
                 try check(page == nil, "mixed schedule history")
@@ -167,8 +174,11 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
                 let next = await space.scheduleHistory(item, offset: offset, access: access)
                 try check(next?.runs.first?.id == "last" && next?.nextOffset == nil, "missed next page")
             } else {
-                let applied = await space.controlRun(run, ["abandon", "knownOutcome"].contains(mode) ? .abandon : .stop, access: access)
-                try check(applied == ["stop", "abandon"].contains(mode), "stale launch or unsafe abandonment")
+                let abandon = mode.hasPrefix("abandon") || mode == "knownOutcome"
+                let applied = await space.controlRun(run, abandon ? .abandon : .stop, access: access)
+                try check(applied == ["stop", "abandon", "abandonOffline", "abandonAbsent"].contains(mode),
+                          "wrong run control result for \(mode)")
+                try check(space.actionUncertain == (mode == "abandonWrong"), "unconfirmed abandonment accepted")
             }
         default: throw Failure(description: mode)
         }

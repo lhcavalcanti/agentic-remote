@@ -47,4 +47,5 @@ if [[ -e "$destination" || -L "$destination" ]]; then
     mv "$destination" "$stage/previous.app"
 fi
 mv "$app" "$destination"
+rm -rf "$stage"
 echo "$destination"

@@ -35,6 +35,8 @@ package struct SideExchange: Encodable, Sendable {
 package enum SessionAction: Sendable {
     case stop, ask(String, earlier: [SideExchange] = []), command(String), rename(String), close, fork(title: String, worktree: Bool)
     case edit(String, String), dispatch(String, String), remove(String), reorder([String]), cancelTask(Background.Job.Identity)
+    case discardDispatch(Session.QueuedDispatch, confirmed: Bool)
+    case resolveFailure(Session.FailedPrompt, String, confirmed: Bool)
     case runtime(RuntimeChoice, autopilotConfirmed: Bool = false)
     case restart, recover, clear(confirmed: Bool), deletePermanently(confirmed: Bool), moveToTmux
     case pin(Bool), archiveAfter(Int?)
@@ -60,12 +62,36 @@ extension Hub {
         return result.models
     }
 
+    func allowsLiveCommand(_ text: String, in key: Key) async throws -> Bool {
+        struct Catalog: Decodable {
+            struct Command: Decodable {
+                let name: String
+                let aliases: [String]?
+                let allowDuringAgentExecution: Bool?
+            }
+            let commands: [Command]
+        }
+        guard text.hasPrefix("/"), let token = text.dropFirst().split(whereSeparator: \.isWhitespace).first
+        else { return false }
+        let name = token.lowercased()
+        let catalog: Catalog
+        do { catalog = try await request(route(key) + "/commands") }
+        catch HubError.response(404) { return false }
+        return catalog.commands.first { command in
+            let parts = command.name.split(whereSeparator: { $0 == "-" || $0 == "_" })
+            let shortcut = parts.count > 1 ? String(parts.compactMap(\.first)).lowercased() : ""
+            return command.name.lowercased() == name || shortcut == name ||
+                command.aliases?.contains(where: { $0.lowercased() == name }) == true
+        }?.allowDuringAgentExecution == true
+    }
+
     func history(closed: Bool) async throws -> [Session] {
         let result: History = try await request(closed ? "closed-sessions" : "history")
         return result.sessions.filter { verified.current($0.computerId) && Self.validID($0.id) }
     }
 
     func reopen(_ key: Key) async throws {
+        guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         guard Self.validID(key.session) else { throw HubError.invalidInput }
         let response: Envelope = try await request("computers/\(Origin.encode(key.computer))/sessions/\(Origin.encode(key.session))/open",
                                                    body: Data("{}".utf8), generation: authorize(key.computer))
@@ -73,9 +99,10 @@ extension Hub {
     }
 
     func execute(_ action: SessionAction, controls: SessionControls) async throws -> (String, Key?) {
+        guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         let row = controls.row
         let route = try route(row.key)
-        let generation = try authorize(row.computerId)
+        guard let generation = controls.generation, try authorize(row.computerId) == generation else { throw HubError.changed }
         let provider = controls.provider
         let encoder = JSONEncoder()
         var suffix = ""
@@ -110,7 +137,7 @@ extension Hub {
             struct Command: Encodable { let command: String; let enqueue: Bool; let replaceTerminalDraft: Bool? }
             guard row.writable, !row.retained, command.hasPrefix("/"), Self.validProviderInput(command) else { throw HubError.invalidInput }
             suffix = "/commands"
-            let enqueue = row.status == "running"
+            let enqueue = row.status == "running" && !controls.liveCommand
             body = try encoder.encode(Command(command: command, enqueue: enqueue, replaceTerminalDraft: row.replaceTerminalDraft(enqueue: enqueue)))
         case .rename(let title):
             guard Self.valid(title, limit: 100), !title.contains("\"") else { throw HubError.invalidInput }
@@ -140,7 +167,7 @@ extension Hub {
             suffix = "/clear"
         case .deletePermanently(let confirmed):
             guard confirmed else { throw HubError.invalidInput }
-            try await deletePermanently(row.key)
+            try await deletePermanently(row.key, generation: generation)
             return ("", row.key)
         case .moveToTmux:
             guard controls.canMoveToTmux else { throw HubError.changed }
@@ -155,6 +182,14 @@ extension Hub {
                 guard days == nil || (1...3650).contains(days ?? 0) else { throw HubError.invalidInput }
                 body = try encoder.encode(["idleDays": days])
             }
+        case .discardDispatch(let claim, let confirmed):
+            guard confirmed else { throw HubError.invalidInput }
+            try await discardDispatch(claim, controls: controls, route: route, generation: generation)
+            return ("", nil)
+        case .resolveFailure(let failure, let text, let confirmed):
+            guard confirmed else { throw HubError.invalidInput }
+            try await resolveFailure(failure, text: text, controls: controls, route: route, generation: generation)
+            return ("", nil)
         case .edit(let id, _), .remove(let id), .dispatch(let id, _):
             guard Self.validID(id), controls.canEditQueue, let items = row.queuedPrompts,
                   items.filter({ $0.id == id }).count == 1, items.first(where: { $0.id == id })?.folderTrustRequestId == nil
@@ -210,6 +245,7 @@ extension Workspace {
         guard let row = expected ?? detail, row.key == target.key, target == selection, !busy, !refreshing,
               target.epoch == epoch, detailError == nil, !blocked(target), voice?.target != target else { return nil }
         switch operation {
+        case .discardDispatch(_, false), .resolveFailure(_, _, false): return nil
         case .clear(false), .deletePermanently(false): return nil
         case .close, .deletePermanently:
             guard !hasDraft(row.key) else { return nil }
@@ -221,6 +257,8 @@ extension Workspace {
             guard self.selection == target, self.data.generation(row.computerId) == target.generation,
                   self.detail?.matchesAction(row, operation: operation) == true, self.detailError == nil, !self.refreshing else { throw HubError.changed }
             switch operation {
+            case .discardDispatch(let claim, _):
+                guard self.detail?.queuedDispatch == claim else { throw HubError.changed }
             case .close, .deletePermanently:
                 guard !self.hasDraft(row.key) else { throw HubError.changed }
             case .cancelTask(let job):

@@ -58,6 +58,14 @@ extension WebChecks {
         }
         precondition(space.ready && space.data.sessions.count == 2 && space.detail?.id == "s-1")
         precondition(space.oracle?.available == true && space.background?.runningCount == 1 && space.knowledge != nil)
+        if mode == "resourceDenied" {
+            space.edit("Keep signed draft", for: target)
+            let file = await space.file(target, path: "outside.md", knowledge: false)
+            precondition(file == nil && space.ready && space.signedIn && space.draft(target) == "Keep signed draft")
+            await space.refresh()
+            precondition(space.ready && space.detail?.id == "s-1")
+            return
+        }
         if mode == "navigate" {
             page.view.load(URLRequest(url: origin.url.appending(path: "unexpected")))
             try await wait { space.origin == nil }

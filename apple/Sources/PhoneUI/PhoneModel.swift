@@ -28,8 +28,16 @@ package final class PhoneModel {
     package struct SafariPage: Identifiable {
         package let id = UUID()
         package let url: URL
+        fileprivate let profile: UUID
+        fileprivate let epoch: UUID
     }
     package var safari: SafariPage?
+    package struct TunnelEntry: Equatable {
+        let tunnel: DevTunnel
+        fileprivate let profile: UUID
+        fileprivate let epoch: UUID
+    }
+    private(set) var checkingSessions = false
     private let store: UserDefaults
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
@@ -84,15 +92,54 @@ package final class PhoneModel {
         return challenge
     }
 
+    package var deliveryWarning: String? {
+        space.deliveryCheckRequired ? space.error : nil
+    }
+
     var usesSafari: Bool {
         profiles.active.origin?.browserOnly == true || profiles.active.mode == .web || loginRequired != nil
+    }
+
+    package var tunnelEntry: TunnelEntry? {
+        guard storageError == nil, safari == nil, !space.isSample, space.origin == nil,
+              let tunnel = profiles.active.origin?.tunnel else { return nil }
+        return TunnelEntry(tunnel: tunnel, profile: profiles.active.id, epoch: space.epoch)
     }
 
     func openSafari() {
         guard let url = browserURL else { issue = "Set a trusted HTTPS hub address first."; return }
         space.interruptVoice()
         issue = nil
-        safari = SafariPage(url: url)
+        safari = SafariPage(url: url, profile: profiles.active.id, epoch: space.epoch)
+    }
+
+    // Safari does not issue a native credential. Check only the original HTTPS
+    // endpoint, once, without transferring web state or replaying any action.
+    package func finishSafari(_ page: SafariPage) {
+        guard safari?.id == page.id else { return }
+        safari = nil
+        guard page.profile == profiles.active.id, page.epoch == space.epoch,
+              storageError == nil, !space.busy, space.origin == nil,
+              let origin = profiles.active.origin, origin.url.scheme == "https", !origin.browserOnly else { return }
+        beginNative(origin)
+    }
+
+    @discardableResult
+    package func connectTunnel(_ entry: TunnelEntry, token: String) -> Bool {
+        guard tunnelEntry == entry, pendingChange == nil else { issue = ProfileError.stale.localizedDescription; return false }
+        guard !space.busy else { issue = ProfileError.busy.localizedDescription; return false }
+        do {
+            let grant = try TunnelGrant(entry.tunnel, data: Data(token.utf8))
+            beginNative(entry.tunnel.origin, grant: grant)
+            return true
+        } catch {
+            issue = "Enter only the connect token for this tunnel, without spaces or a prefix."
+            return false
+        }
+    }
+
+    func sessionsLoaded() {
+        checkingSessions = false
     }
 
     package func disconnect() { request(.disconnect) }
@@ -110,6 +157,8 @@ package final class PhoneModel {
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
+        } else if !web && origin == loginRequired && !space.busy {
+            beginNative(origin)
         } else {
             request(.connect(origin, web: web))
         }
@@ -131,7 +180,7 @@ package final class PhoneModel {
         do {
             var next = profiles
             switch change {
-            case .disconnect: safari = nil; space.disconnect(); return
+            case .disconnect: safari = nil; checkingSessions = false; space.disconnect(); return
             case .pick(let id): try next.pick(id)
             case .forget:
                 var profile = next.active
@@ -153,6 +202,7 @@ package final class PhoneModel {
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
             try next.save(to: store)
             safari = nil
+            checkingSessions = false
             space.disconnect()
             profiles = next
             switch change {
@@ -170,9 +220,15 @@ package final class PhoneModel {
             return
         }
         if usesSafari { openSafari(); return }
+        beginNative(origin, afterLogin: false)
+    }
+
+    private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true) {
         issue = nil
+        checkingSessions = afterLogin
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
-        space.beginConnection(client: Hub(origin, policy: .phone), archive: archive)
+        let client = grant.map { Hub(grant: $0, policy: .phone) } ?? Hub(origin, policy: .phone)
+        space.beginConnection(client: client, archive: archive)
     }
 
     package func groups(_ filter: AgenticKit.Filter, _ search: String) -> [Group] {

@@ -11315,6 +11315,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       return
     }
+    // In the desktop side panel the expanded branch becomes the current
+    // folder, so a file still being read is abandoned, as when a folder is
+    // opened, rather than allowed to arrive over it.
+    if (v2Desktop && knowledgeLoadingRef.current) {
+      knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
+    }
     setExpandedKnowledge((current) => expandKnowledgeFolder(current, path))
     setKnowledgePath(path)
     if (!knowledgeFolders[path]?.listing) {

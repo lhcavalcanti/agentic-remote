@@ -293,6 +293,44 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('abandons a pending Knowledge file when another branch is expanded after returning from Oracle', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+    const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+      url.searchParams.get('path') === 'handbook/release-checklist.md'
+    try {
+      await knowledge.click()
+      await expect(title).toHaveText('agent-workspace.md')
+      await page.route(checklist, async (route) => {
+        await gate
+        await route.fallback()
+      }, { times: 1 })
+      const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+      await Promise.all([
+        page.waitForRequest((req) => checklist(new URL(req.url()))),
+        page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
+      ])
+      await page.getByRole('tab', { name: 'Oracle' }).click()
+      await expect(page.getByRole('tabpanel', { name: 'Oracle' })).toBeVisible()
+      await knowledge.click()
+      const reference = page.getByRole('treeitem', { name: 'reference' })
+      await reference.click()
+      await expect(reference).toHaveAttribute('aria-expanded', 'true')
+      await expect(page.getByRole('treeitem', { name: /reading-patterns\.md/ })).toBeVisible()
+      release()
+      await (await response).finished()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(title).toHaveText('agent-workspace.md')
+      await expect(page.locator('#knowledge-panel [aria-current="page"][data-knowledge-path="handbook/release-checklist.md"]')).toHaveCount(0)
+    } finally {
+      release()
+      fixture.assertHealthy()
+    }
+  })
+
   test('keeps drafts, reader position and one width while switching tabs and hiding', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)
     try {

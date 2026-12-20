@@ -124,7 +124,11 @@ package final class ProfileSession {
             if alreadyConnected { reset = false }
         }
         if reset && space.busy { throw ProfileError.busy }
-        let losesState = reset && (web != nil || space.signedIn || space.hasUnresolvedWork || discardingEdits)
+        let restoresSide = connect == .native && next.active.lan.map {
+            space.canRestoreSideQuestions(at: $0.url, profile: next.active.id)
+        } == true
+        let losesWork = restoresSide ? space.hasUnresolvedSessionWork : space.hasUnresolvedWork
+        let losesState = reset && (web != nil || space.signedIn || losesWork || discardingEdits)
         if remove || losesState {
             let question = remove ? "Remove “\(active.name)”, its settings and all saved drafts?" : "Leave the current workspace for “\(active.name)”?"
             guard confirm(question) else { return false }
@@ -173,7 +177,7 @@ package final class ProfileSession {
 
     private func startNative(_ client: Hub) {
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
-        space.beginConnection(client: client, archive: store)
+        space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket
         Task {
             guard self.ticket == owner, self.space.address == client.address else { return }

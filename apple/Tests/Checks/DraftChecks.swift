@@ -32,9 +32,19 @@ import Foundation
                   paused.entries.first?.error != nil, "paused question still pending or lost")
         try check(paused.open && paused.draft == "Follow-up draft" && space.draft(target) == "Main draft",
                   "network pause lost an unsent draft")
+        space.beginConnection(client: Hub(endpoint), archive: DraftArchive(profile: profile, origin: endpoint.url, root: directory))
+        await space.refresh()
+        let renewed = try space.selection.unwrap()
+        let thread = space.sideThread(renewed)
+        try check(thread.draft == "Follow-up draft" && thread.open && !thread.pending &&
+                  space.draft(renewed) == "Main draft", "renewing trust discarded the paused drafts")
+        space.pauseConnection("Simulated network change")
+        space.beginConnection(client: Hub(endpoint), archive: DraftArchive(profile: UUID(), origin: endpoint.url, root: directory))
+        await space.refresh()
+        try check(space.sideThread(try space.selection.unwrap()).draft.isEmpty, "side draft leaked across profiles")
         return
     }
-    if ["archiveLaunch", "archiveEarly", "archiveConflict", "archiveLegacy", "archiveLegacyTmux"].contains(mode) {
+    if mode.hasPrefix("archiveEarly") || ["archiveLaunch", "archiveConflict", "archiveLegacy", "archiveLegacyTmux"].contains(mode) {
         let machine = try space.choices.first.unwrap()
         let launch = try space.launchTarget(machine).unwrap()
         if mode.hasPrefix("archiveLegacy") {
@@ -56,7 +66,7 @@ import Foundation
         space.editLaunch("Only for the first session", for: launch)
         let creating = Task { await space.create(machine, cwd: "/workspace", provider: "copilot", in: space.epoch) }
         let deadline = ContinuousClock.now + .seconds(5)
-        if mode == "archiveEarly" || mode == "archiveConflict" {
+        if mode.hasPrefix("archiveEarly") || mode == "archiveConflict" {
             while !space.creating && .now < deadline { await Task.yield() }
             try check(space.creating, "create never started")
             await space.refresh()

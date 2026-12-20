@@ -87,7 +87,9 @@ class Browser(Handler):
                 return self.reply(dict(path=path, entries=[entry("docs2", "directory")]))
             if s.mode == "aliases":
                 entries = {
-                    ".": [entry("docs", "directory"), dict(entry(".", "directory"), name="loop")],
+                    ".": [entry("docs", "directory"), dict(entry(".", "directory"), name="loop"),
+                          dict(entry("other.md"), name="bad:alias")],
+                    "aliases-only": [dict(entry("docs", "directory"), name="shortcut")],
                     "docs": [dict(entry("docs/note.md"), name="alias.txt", kind="text"), entry("docs/note.md"),
                              dict(entry("docs", "directory"), name="self"), dict(entry(".", "directory"), name="up"),
                              dict(entry("other", "directory"), name="elsewhere"), entry("docs/sub", "directory"),

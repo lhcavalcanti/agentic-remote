@@ -326,7 +326,9 @@ final class Desk {
                     : "Saved text stays encrypted on this Mac unless you remove the profile. ") +
                     "Recording, pending warnings and private web sign-in will be cleared. Uploaded files remain on the hub."
                 if losesEdits { message += " Unsaved profile edits will also be lost." }
-                if space.hasUnfinishedSideQuestions { message += " Unsent side questions and pending answers will be lost." }
+                if space.hasUnfinishedSideQuestions {
+                    message += " Side drafts are kept only when renewing LAN trust for the same profile and address."
+                }
                 prompt(question, message, "Continue", answer: question, lan: nil)
                 return false
             }, approveLAN: { name, lan in

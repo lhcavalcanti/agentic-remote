@@ -96,13 +96,12 @@ To run the tests in Xcode, select this scheme and an iPhone simulator
 with the software keyboard enabled, then choose **Product → Test**.
 
 Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
-access. For a protected hub, choose **Sign in with Safari**. Closing Safari
-checks the original HTTPS hub once for native access. Safari sign-in does
-not authorize the native client or transfer cookies to it. For a private
-Microsoft Dev Tunnel, use the web client in Safari or **Connect native
-sessions** with a short-lived connect-only token for that tunnel. The app
-holds the grant in memory, not in the saved profile. Check outstanding
-deliveries after renewing access; the app does not replay writes.
+access. For a saved browser profile or Dev Tunnel, **Login** opens the web
+workspace in Safari without a token prompt. Safari does not transfer cookies
+or grant native access. On ordinary HTTPS hubs, closing Safari checks the
+original endpoint once for native access. **Advanced** optionally accepts an
+existing connect-only grant for the selected tunnel, held in memory only.
+Check outstanding deliveries after renewing access; the app does not replay writes.
 Only Debug simulator tests can opt into the synthetic phone workspace.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within

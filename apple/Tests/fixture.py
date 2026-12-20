@@ -16,6 +16,7 @@ session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="c
                status="idle", updatedAt="2026-12-17T18:31:00Z", messages=[])
 message = dict(id="m-1", role="assistant", content="Ready.", createdAt=session["updatedAt"])
 base = "/api/computers/forge/sessions"
+overlap = {"archiveEarly", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -23,7 +24,7 @@ class Handler(BaseHTTPRequestHandler):
         pass
 
     def reply(self, value, status=200, html=False):
-        if self.path == "/api/computers" and "computers" in value and self.server.mode != "legacyPairing":
+        if self.path == "/api/computers" and "computers" in value and self.server.mode not in ("legacyPairing", "command", "fork"):
             value = dict(value, supportsPairedSessionWrites=True)
         data = b"<html>Sign in</html>" if html else json.dumps(value).encode()
         self.send_response(status)
@@ -59,7 +60,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.reply({}, 502, html=True)
             if mode == "createOverlap" and self.server.snapshots == 2:
                 time.sleep(0.35)
-            if mode in ("archiveLegacy", "archiveLegacyTmux"):
+            if mode in ("archiveLegacy", "archiveLegacyTmux", "archiveEarlyLegacy"):
                 return self.reply(dict(computers=[dict(machine, providers=[
                     dict(id="copilot", available=True), dict(id="claude", available=True, supportsLaunchIdentity=True)])]))
             if mode == "archiveSidePause":
@@ -70,10 +71,12 @@ class Handler(BaseHTTPRequestHandler):
             rows = [session, dict(session, id="s-2", title="Other", status="running")]
             if mode == "archiveLegacyTmux":
                 rows[0] = dict(session, executionMode="tmux", status="running")
-            if mode in ("archiveEarly", "archiveConflict") and self.server.snapshots > 1:
+            if mode in overlap and self.server.snapshots > 1:
                 self.check(self.server.posted.wait(5), "launch never started")
-                token = self.server.launch if mode == "archiveEarly" else "other-launch"
-                rows.append(dict(session, id="new", launchId=token))
+                row = dict(session, id="new")
+                if mode == "archiveEarly": row["launchId"] = self.server.launch
+                if mode == "archiveConflict": row["launchId"] = "other-launch"
+                rows.append(row)
             if mode == "archiveLaunch" and self.server.snapshots == 2:
                 return self.reply({}, 502)
             if mode in ("archiveLaunch", "archiveLegacy", "archiveDefaults") and base in self.server.writes:
@@ -109,7 +112,7 @@ class Handler(BaseHTTPRequestHandler):
             sid = path.split("/")[-1]
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
                 time.sleep(0.35)
-            if mode in ("archiveEarly", "archiveConflict") and self.server.snapshots == 2:
+            if mode in overlap and self.server.snapshots == 2:
                 self.server.polled.set()
             if mode == "archiveLegacyTmux":
                 return self.reply(dict(session=dict(session, executionMode="tmux", status="running")))
@@ -140,11 +143,11 @@ class Handler(BaseHTTPRequestHandler):
         self.check(self.headers.get("x-agentic-remote-pairing-generation") == "gen-1", "missing generation")
         if self.path == base:
             launch = body.pop("launchId", None)
-            if self.server.mode == "archiveLegacy":
+            if self.server.mode in ("archiveLegacy", "archiveEarlyLegacy"):
                 self.check(launch is None, "unsupported launch identity")
             else:
                 self.check(bool(re.fullmatch("[0-9a-fA-F-]{36}", launch or "")), "launch identity")
-            if self.server.mode in ("archiveEarly", "archiveConflict"):
+            if self.server.mode in overlap:
                 self.server.launch = launch
                 self.server.posted.set()
                 self.check(self.server.polled.wait(5), "launch response did not overlap a completed roster read")
@@ -192,7 +195,8 @@ def run(mode, writes):
 cases = {case: 0 for case in ["html", "401", "403", "307", "bad", "cached", "replaced",
                                "mismatch", "slow", "switchHub", "transient", "sampleCount"]}
 cases.update(archiveOnly=0,archiveDelivered=1,archiveUncertain=1,hiddenStart=0,archiveDamaged=0,archiveOrphan=0)
-cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveConflict=1, archiveLegacy=2, archiveDefaults=1,
+cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlySummary=1, archiveEarlyLegacy=1,
+             archiveConflict=1, archiveLegacy=2, archiveDefaults=1,
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,

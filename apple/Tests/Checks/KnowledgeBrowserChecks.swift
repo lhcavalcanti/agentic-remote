@@ -9,7 +9,8 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
     let owner = try space.selection.unwrap()
     if mode == "invalid" {
         let scope = try ReadingScope(space, owner, knowledge: true).unwrap()
-        try check(await scope.list(space, path: "docs2") == nil, "recursive listing accepted its own ancestor")
+        let listing = try await scope.list(space, path: "docs2").unwrap()
+        try check(listing.entries.isEmpty, "recursive listing accepted its own ancestor")
         return
     }
     let profile = UUID()
@@ -42,6 +43,8 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
         for knowledge in [true, false] {
             if !knowledge { await browser.choose(knowledge: false) }
             let reader = try browser.scope.unwrap()
+            let filtered = try await reader.list(space, path: "aliases-only").unwrap()
+            try check(filtered.entries.isEmpty, "an alias-only folder exposed a cross-branch target")
             await browser.toggle("docs")
             try check(browser.rows.compactMap(\.item?.name) == ["docs", "sub", "note.md"],
                       "alias hid a sibling, replaced its canonical name or made a tree cycle")

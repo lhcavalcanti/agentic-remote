@@ -309,8 +309,40 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(address.waitForExistence(timeout: 5))
         XCTAssertEqual(address.value as? String, "https://127.0.0.1:1")
         XCTAssertFalse(app.buttons["Disconnect"].exists)
+        app.buttons["Sessions"].tap()
+        let login = app.buttons["Login"]
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertTrue(login.isHittable)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        capture(app, "Saved hub login")
+        login.tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 8))
+        done.tap()
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        app.buttons["Settings"].tap()
         app.buttons["Forget saved address"].tap()
         XCTAssertTrue(app.buttons["Forget saved address"].waitForNonExistence(timeout: 5))
+        #endif
+    }
+
+    func testTunnelLoginIsPrimary() throws {
+        #if targetEnvironment(simulator)
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        app.launch()
+        guard app.buttons["Set up a hub"].waitForExistence(timeout: 5) else {
+            throw XCTSkip("Requires a fresh simulator profile.")
+        }
+        app.buttons["Set up a hub"].tap()
+        let address = app.textFields["HTTPS hub URL"]
+        address.tap()
+        address.typeText("https://sample-4317.usw2.devtunnels.ms")
+        XCTAssertTrue(app.buttons["Login"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Save and connect"].exists)
+        XCTAssertFalse(app.buttons["Connect native sessions"].exists)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        capture(app, "Tunnel login")
+        // Never open an external tunnel from a UI test.
         #endif
     }
 

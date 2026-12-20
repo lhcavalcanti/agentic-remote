@@ -228,7 +228,7 @@ package final class PhoneModel {
         checkingSessions = afterLogin
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
         let client = grant.map { Hub(grant: $0, policy: .phone) } ?? Hub(origin, policy: .phone)
-        space.beginConnection(client: client, archive: archive)
+        space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
     }
 
     package func groups(_ filter: AgenticKit.Filter, _ search: String) -> [Group] {

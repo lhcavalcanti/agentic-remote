@@ -62,6 +62,8 @@ package final class Workspace {
     package let conversation = OracleConversation()
     private var challengedOrigin: Origin?
     private var challengedKey: Key?
+    private var connectionProfile: UUID?
+    private var pausedDesktopAddress: URL?
     private var hub: Hub?
     package private(set) var eventsLive = false
     @ObservationIgnored private var eventRun = UUID()
@@ -132,7 +134,10 @@ package final class Workspace {
         sideThreads.values.contains { !$0.draft.isEmpty || $0.pending }
     }
     package var hasUnresolvedWork: Bool {
-        hasUnfinishedSideQuestions || !oracleFiles.isEmpty || voice != nil || creationBlocked || actionUncertain || draftWarning != nil ||
+        hasUnfinishedSideQuestions || hasUnresolvedSessionWork
+    }
+    package var hasUnresolvedSessionWork: Bool {
+        !oracleFiles.isEmpty || voice != nil || creationBlocked || actionUncertain || draftWarning != nil ||
             drafts.contains { !$0.value.isEmpty && reachable($0.key) } ||
             failures.keys.contains(where: { reachable($0) }) || uncertain.contains(where: { reachable($0) })
     }
@@ -225,6 +230,8 @@ package final class Workspace {
         lastRefresh = nil
         challengedOrigin = nil
         challengedKey = nil
+        connectionProfile = nil
+        pausedDesktopAddress = nil
         drafts = [:]
         launchedDraft = nil
         oracleFiles = []
@@ -293,18 +300,32 @@ package final class Workspace {
         beginConnection(client: Hub(origin))
     }
 
-    package func beginConnection(client: Hub, archive: DraftArchive? = nil) {
+    package func canRestoreSideQuestions(at address: URL, profile: UUID) -> Bool {
+        hub == nil && pausedDesktopAddress == address && connectionProfile == profile
+    }
+
+    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil) {
+        let identity = archive?.profile ?? profile
         // Resume only a paused phone connection to the exact same origin. Its draft
         // targets and delivery checks still belong to the current workspace epoch.
         if client.policy == .phone, hub == nil, let origin = client.origin,
-           challengedOrigin == origin, self.archive?.profile == archive?.profile {
+           challengedOrigin == origin, connectionProfile == identity {
             challengedOrigin = nil
             challengedKey = nil
             hub = client
             return
         }
+        // A newly approved desktop connection gets a fresh epoch. Carry only
+        // paused threads for this profile and address, never the old client.
+        let renewing = client.policy == .desktop && !client.signedIn && !client.authenticatedTunnel &&
+            identity.map { canRestoreSideQuestions(at: client.address, profile: $0) } == true
+        let paused = renewing ? sideThreads : [:]
         disconnect()
+        for (target, thread) in paused where !thread.pending {
+            sideThreads[Target(epoch: epoch, key: target.key, generation: target.generation)] = thread
+        }
         hub = client
+        connectionProfile = identity
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -471,7 +492,7 @@ package final class Workspace {
             }
             flushDrafts()
             pauseConnection(origin?.tunnel == nil ? "This hub refused native access." :
-                            "Dev Tunnel access expired or was refused. Use a new connect token in Settings.")
+                            "Native access expired or was refused. Use Login to continue in Safari.")
             return true
         }
         if origin?.tunnel != nil {
@@ -491,6 +512,10 @@ package final class Workspace {
 
     // Preserve the snapshot and unsent work for copying, but revoke every request.
     package func pauseConnection(_ reason: String, challenge: Bool = true) {
+        pausedDesktopAddress = hub?.policy == .desktop && !signedIn && !tunnelConnected ? address : nil
+        if let profile = connectionProfile, let address = pausedDesktopAddress, let selection, let key = selection.key {
+            resumeFocus = (profile, address, key, selection.generation)
+        }
         if origin?.tunnel != nil { discardSideThreads() }
         else { pauseSideQuestions() }
         conversation.reset()
@@ -549,7 +574,7 @@ package final class Workspace {
                 } else if old == nil && initial && hub.policy == .desktop {
                     let eligible = filtered(.all, "").filter { data.current($0.computerId) && $0.launchStopping != true }
                     let prior = resumeFocus.flatMap { profile, address, key, pairing in
-                        profile == archive?.profile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
+                        profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
                     let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??

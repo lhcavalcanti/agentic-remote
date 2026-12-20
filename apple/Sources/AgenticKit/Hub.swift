@@ -417,15 +417,20 @@ package final class Hub {
         let result: Envelope = try await exchange("computers/\(Origin.encode(computer.id))/sessions",
                                                   body: JSONEncoder().encode(input), generation: generation,
                                                   phoneAction: !terminal && runtime.mode == "interactive")
-        let polled = verified.session(result.session.key)
-        guard result.session.computerId == computer.id, Self.validID(result.session.id),
-              !prior.contains(where: { $0.key == result.session.key }),
-              polled == nil || (input.launchId != nil && polled?.launchId == input.launchId &&
-                                result.session.launchId == input.launchId && verified.generation(computer.id) == generation),
-              runtime.mode != "autopilot" || result.session.runtime?.mode == "autopilot",
-              result.session.launchId == nil || result.session.launchId == input.launchId
+        let created = result.session
+        guard created.computerId == computer.id, Self.validID(created.id),
+              verified.generation(computer.id) == generation, !prior.contains(where: { $0.key == created.key }),
+              runtime.mode != "autopilot" || created.runtime?.mode == "autopilot",
+              created.launchId == nil || created.launchId == input.launchId
         else { throw HubError.uncertain }
-        return result.session
+        // The hub announces a new session before replying to Create. Summaries
+        // and legacy owners can omit launch IDs; a conflicting ID is never OK.
+        if let polled = verified.session(created.key) {
+            guard polled.launchId == nil || polled.launchId == input.launchId,
+                  polled.cwd == created.cwd, polled.provider == created.provider,
+                  polled.executionMode == created.executionMode else { throw HubError.uncertain }
+        }
+        return created
     }
 
     @discardableResult

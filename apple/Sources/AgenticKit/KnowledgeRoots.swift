@@ -113,7 +113,7 @@ extension Directory {
         var children = [Item]()
         var indices = [String: Int]()
         for item in entries {
-            guard ReadingLink.valid(item.name), !item.name.contains("/") else { return nil }
+            guard ReadingLink.valid(item.name), !item.name.contains("/") else { continue }
             if item.directory && item.path == "." { continue }
             guard ReadingLink.valid(item.path) else { return nil }
             guard item.path.hasPrefix(prefix), !item.path.dropFirst(prefix.count).contains("/") else { continue }
@@ -124,7 +124,6 @@ extension Directory {
                 children.append(item)
             }
         }
-        guard entries.isEmpty || !children.isEmpty else { return nil }
         return Directory(path: path, parent: parent, entries: children, truncated: truncated)
     }
 }

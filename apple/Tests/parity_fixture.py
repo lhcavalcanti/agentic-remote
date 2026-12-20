@@ -473,6 +473,8 @@ class Parity(Handler):
             return self.reply(dict(message=dict(message, role="user", id="q" if s.mode == "oracleQueue" else "m-1")))
         if s.mode in actions:
             method, route, expected = actions[s.mode]
+            if s.mode in ("command", "fork"):
+                self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "legacy guard missing")
             self.check((self.command,self.path,body) == (method,base+"/s-1"+route,expected), "session action")
             if s.mode == "ask": return self.reply(dict(answer="The index."))
             if s.mode == "stop": return self.reply(dict(ok=True))

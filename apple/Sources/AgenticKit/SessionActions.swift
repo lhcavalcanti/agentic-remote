@@ -99,7 +99,10 @@ extension Hub {
     }
 
     func execute(_ action: SessionAction, controls: SessionControls) async throws -> (String, Key?) {
-        guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
+        switch action {
+        case .command, .fork: break // These routes already checked the pairing header on earlier hubs.
+        default: guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
+        }
         let row = controls.row
         let route = try route(row.key)
         guard let generation = controls.generation, try authorize(row.computerId) == generation else { throw HubError.changed }

@@ -312,7 +312,7 @@ struct PhoneDock: View {
                                     Text("Refresh Sessions or check the connection in Settings before starting a session.")
                                 } else {
                                     Text("Connect to start a session").font(.title2.bold())
-                                    Text(phone.usesSafari ? "Sign in with Safari in Settings and start the session in the web app." :
+                                    Text(phone.usesSafari ? "Choose Login in Settings to open your sessions in Safari." :
                                          "Choose a profile and connect to its HTTPS hub in Settings.")
                                 }
                             }
@@ -396,12 +396,8 @@ private struct Welcome<Header: View>: View {
                     ConnectionIssue(phone: phone)
                     if let saved = phone.profiles.active.origin, saved.url.scheme == "https" {
                         Text(verbatim: saved.url.absoluteString).font(.footnote).foregroundStyle(theme.muted)
-                        if let entry = phone.tunnelEntry {
-                            TunnelAccess(phone: phone, entry: entry)
-                        }
                         if phone.usesSafari {
-                            BrowserLink(phone: phone, title: saved.browserOnly ? "Open web sessions in Safari" : "Sign in with Safari",
-                                        primary: phone.tunnelEntry == nil)
+                            BrowserLink(phone: phone, title: "Login", primary: true)
                             if !saved.browserOnly {
                                 Button("Retry native sessions") { phone.connect(saved.url.absoluteString) }.frame(minHeight: 44)
                             }
@@ -440,7 +436,7 @@ private struct SafariNote: View {
     let browserOnly: Bool
     @Theme private var theme
     var body: some View {
-        Text(browserOnly ? "Safari signs in to the web app only. Native Sessions requires a separate Dev Tunnel connect token." :
+        Text(browserOnly ? "Login opens your sessions in Safari. If you’re already signed in, you can continue there." :
              "After Safari closes, the app checks the hub for native access. Your Safari login stays in the browser.")
             .font(.footnote).foregroundStyle(theme.muted)
     }
@@ -452,10 +448,12 @@ private struct TunnelAccess: View {
     @PhoneState private var showing = false
 
     var body: some View {
-        Button { showing = true } label: {
-            ActionLabel(title: "Connect native sessions", symbol: "key", primary: true)
+        DisclosureGroup("Advanced") {
+            Button { showing = true } label: {
+                ActionLabel(title: "Use an existing connect token", symbol: "key")
+            }
+            .disabled(phone.space.busy)
         }
-        .disabled(phone.space.busy)
         .sheet(isPresented: $showing) {
             TunnelTokenForm(phone: phone, entry: entry)
         }
@@ -477,7 +475,7 @@ private struct TunnelTokenForm: View {
                 VStack(alignment: .leading, spacing: 16) {
                     SourceTag(phone: phone)
                     Text(verbatim: entry.tunnel.origin.url.absoluteString).font(.callout.monospaced())
-                    Text("Use a short-lived, connect-only token from the owner of this tunnel. Never enter your password or a host or management token.")
+                    Text("Only for an existing connect-only token for this tunnel. Never enter your password or a host or management token.")
                     SecureField("Connect token", text: $token)
                         #if os(iOS)
                         .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
@@ -491,7 +489,7 @@ private struct TunnelTokenForm: View {
                         token = ""
                         if accepted { dismiss() }
                     } label: {
-                        ActionLabel(title: "Load sessions", symbol: "list.bullet", primary: true)
+                        ActionLabel(title: "Login", symbol: "key", primary: true)
                     }
                     .disabled(token.isEmpty || phone.space.busy || entry != phone.tunnelEntry)
                 }.padding(20)
@@ -560,13 +558,13 @@ private struct PhoneSettings<Header: View>: View {
                             ActionLabel(title: "Save and connect", symbol: "arrow.right", primary: true)
                         }
                     }
+                    Button { connect(web: true) } label: {
+                        ActionLabel(title: preferSafari ? "Login" : "Sign in with Safari", symbol: "safari", primary: preferSafari)
+                    }
+                    SafariNote(browserOnly: entered?.browserOnly == true)
                     if entered == phone.profiles.active.origin, let entry = phone.tunnelEntry {
                         TunnelAccess(phone: phone, entry: entry)
                     }
-                    Button { connect(web: true) } label: {
-                        ActionLabel(title: "Sign in with Safari", symbol: "safari", primary: preferSafari && phone.tunnelEntry == nil)
-                    }
-                    SafariNote(browserOnly: entered?.browserOnly == true)
                     if preferSafari && entered?.browserOnly == false {
                         Button("Try native connection") { connect(web: false) }.frame(minHeight: 44)
                     }

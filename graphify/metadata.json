@@ -1053,7 +1053,7 @@
     ".github/skills/frontend-design/references/evidence-and-review.md": "e47ad2baeda6f5bbde659fe65230047eac1a0bcddbb2e1c404849bdda39799c0",
     ".github/skills/frontend-design/references/motion-and-performance.md": "049f8acfda7a13c9aed056f4de43276b102fa0a6f49769408a16d8b9a4cf2b1e",
     ".github/skills/frontend-design/references/product-workspaces.md": "519350b7a3b72449abf44be54e21ae8702c0172317881cf5958fa40c83c23526",
-    ".github/workflows/apple-check.yml": "460141a6711c7e1356b235723e5534cd830108e53033ac0dde47a04726449b05",
+    ".github/workflows/apple-check.yml": "a74fd47d1c9068cc6424fb2997d10f4100dd0cb3fa665d7c179d7c6b6f3e3192",
     ".github/workflows/light-check.yml": "4e91195f5390eb8d454c96dc14f6b9fd4ea8df85e836e411060f7d02efe594ca",
     ".gitignore": "b4880167586d0b59633db90e9c656e8cfdfce739b6d4f234bcecb7317257b76b",
     ".oxlintrc.json": "07c58c79b4cf22b23a6f2b8179b11b19c52ac01e0045111dec7a66522e6428b5",
@@ -2947,13 +2947,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4eaeb871d9f3137278fb20fba393c0eb3198347cd9667dff340ea68ec6183184",
+    "GRAPH_REPORT.md": "f38518027f565e3ab7bda303b00e4d21a6eac28dbcbdee3589362b325792eb67",
     "communities.json": "2f5951c152df46b7eb251fde57599d0b70e9c48b2fe6066486d4d6a631066acc",
-    "graph.html": "912a690f7449bd8fd6263c820ac900fb81add896f23f8196d23b0ddf2734a89a",
-    "graph.json": "75f80a4ba9dd602f758eb9203c33923b32ccc9a1931fd5d465584917c118de2a"
+    "graph.html": "ac550369b8fd78945e632a18c833a12c2dbb2013cbfef6d652fe8e952f237645",
+    "graph.json": "32eb286d11bf9ee384a3b9333533ecbf2f401aa7e064e20b2b54c797763ab283"
   },
   "schema_version": 1,
-  "source_commit": "541d5742dd076e10032d28a12de4750d361e6a2a",
-  "source_fingerprint": "129f273959efd5f135dd69eb840a2e38bc73b460dbf8edb9baea52ad3046831e",
-  "working_tree_changes": []
+  "source_commit": "e44e22ee7e959793bc8476f7e3971e3ae4e3e48c",
+  "source_fingerprint": "18c9898c0a939e1d4766c63df49e34ff8df62fa696510cd15e88ed1f763193f6",
+  "working_tree_changes": [
+    ".github/workflows/apple-check.yml"
+  ]
 }

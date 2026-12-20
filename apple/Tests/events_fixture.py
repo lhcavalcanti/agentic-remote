@@ -101,6 +101,10 @@ class Events(Handler):
         super().do_GET()
 
     def do_PUT(self):
+        if self.server.mode == "profiles" and self.path == "/api/last-opened-session":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.writes.append(body)
+            return self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
         self.check(False,"event-driven mutation")
         self.reply({},400)
 

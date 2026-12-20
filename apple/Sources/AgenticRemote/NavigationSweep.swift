@@ -112,6 +112,52 @@ extension ConnectedSweep {
         await key(other + 1, [.command,.option])
         require(desk.space === space, "shortcut escaped a real confirmation")
         desk.profilePrompt = nil
+        space.closeSide(target)
+        desk.reveal(.session)
+        await settle()
+        guard let input = window.firstResponder as? NSTextView, let recalled = space.detail?.sent(matching: "").first else {
+            require(false, "missing recalled message or editor")
+            return
+        }
+        func type(_ code: UInt16, _ chars: String) {
+            checkIsolation("recall")
+            guard let event = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code) else { exit(89) }
+            input.keyDown(with: event)
+        }
+        type(126, "\u{f700}")
+        require(space.draft(target) == draft, "Up overwrote an existing unsent message")
+        input.insertText("", replacementRange: NSRange(location: 0, length: input.string.utf16.count))
+        type(126, "\u{f700}")
+        await waitFor("Up did not recall the message") { space.draft(target) == recalled.content }
+        type(36, "\r")
+        await waitFor("recalled send did not start") { space.sending(target) }
+        await key(other + 1, [.command, .option])
+        require(desk.space !== space && space.sending(target), "could not switch during the send")
+        if !desk.space.isSample { desk.request(.sample, from: desk.session.ticket) }
+        let second = desk.space
+        guard let secondTarget = second.selection else { require(false, "missing other editor"); return }
+        second.edit("Other unsent draft", for: secondTarget)
+        let roundTrip = ProcessInfo.processInfo.environment["SAMPLE_LIGHT"] == "1"
+        if roundTrip { await key(current + 1, [.command, .option]) }
+        require(space.sending(target) && (desk.space === space) == roundTrip, "send completed before switch")
+        await space.refresh() // The fixture refuses the outstanding send after this roster read.
+        await waitFor("recalled send did not finish") { !space.sending(target) }
+        require(space.failure(target) != nil && space.draft(target) == recalled.content &&
+                second.draft(secondTarget) == "Other unsent draft" && space.blocked(target) == roundTrip,
+                "hidden send failure lost the recalled draft or crossed profiles")
+        if !roundTrip { await key(current + 1, [.command, .option]) }
+        desk.reveal(.session)
+        await settle()
+        guard let next = window.firstResponder as? NSTextView else { require(false, "missing returned editor"); return }
+        next.insertText("Later manual edit", replacementRange: NSRange(location: 0, length: next.string.utf16.count))
+        await key(other + 1, [.command, .option])
+        await key(current + 1, [.command, .option])
+        require(space.draft(target) == "Later manual edit" && second.draft(secondTarget) == "Other unsent draft" &&
+                space.sideThread(target).draft == "Wait for the weather report." &&
+                (!roundTrip || (space.blocked(target) && space.failure(target) != nil && !space.canSend(target))),
+                "manual edit, side question or unconfirmed delivery warning lost")
         for index in 3...10 { desk.request(.add("Field notes \(index)"), from: desk.session.ticket) }
         await settle()
         await key(9, [.command,.option])

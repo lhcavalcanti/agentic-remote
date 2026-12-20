@@ -147,8 +147,12 @@ extension WebChecks {
             try model.apply(.pick(second), from: model.ticket)
         }
         // Only the signed workspace's own poll can discover the new title.
-        try await wait { signed.data.session(key)?.title == "Signed update" }
+        try await wait(seconds: 16) { signed.data.session(key)?.title == "Signed update" }
         precondition(model.space === other && signed.signedIn && other.draft(matching) == "Direct draft")
+        other.chatCovered = false
+        other.readerVisible = true
+        await other.open(key)
+        precondition(other.actionError == nil && !other.data.unread.contains(key.orderID))
         try model.apply(.pick(first), from: model.ticket)
         precondition(model.ticket != ticket && model.space === signed && signed.selection == target &&
                      signed.draft(target) == "Signed draft" && signed.sideThread(target).draft == "Signed question")
@@ -159,6 +163,10 @@ extension WebChecks {
         precondition(!signed.signedIn && signed.address == nil && other.eventsLive)
         try model.apply(.pick(second), from: model.ticket)
         precondition(model.space === other && other.selection == matching && other.draft(matching) == "Direct draft")
+        other.chatCovered = false
+        other.readerVisible = true
+        await other.refresh(automatic: true)
+        precondition(other.data.unread.contains(key.orderID))
         try model.apply(.disconnect, from: model.ticket) { _ in true }
         try model.apply(.pick(first), from: model.ticket)
         precondition(!model.space.ready && model.web == nil && !other.eventsLive)

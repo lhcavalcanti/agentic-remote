@@ -122,6 +122,16 @@ class Connected(Handler):
         self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
 
     def do_POST(self):
+        if self.server.navigation and self.path == base + "/s-1/messages":
+            self.common()
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.check(body == dict(content="Keep the conversation close while I read our field guide.", enqueue=False),
+                       "wrong recalled message")
+            self.server.writes.append("recall")
+            self.check(self.server.away.wait(8), "no roster read while recalled send pending")
+            if self.server.round_trip:
+                return self.reply({}, 502)
+            return self.reply(dict(uncertainDelivery=False), 409)
         if not self.server.keys:
             return self.refuse()
         self.common()
@@ -177,6 +187,8 @@ class Connected(Handler):
         self.common()
         if s.navigation:
             if path == "/api/sessions":
+                if "recall" in s.writes:
+                    s.away.set()
                 return self.reply(dict(sessions=navigation_rows, answeredComputerIds=["forge","atlas"],
                                        pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
             if path == "/api/session-order":
@@ -354,6 +366,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.spacing = appearance.startswith("spacing-")
         s.navigation = appearance.startswith("navigation-")
+        s.round_trip = appearance == "navigation-light"
         s.away = threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
         s.pointer, s.task_reads = appearance == "pointer", None
@@ -420,7 +433,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
         if s.navigation:
-            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
+            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4"), "recall"]
             if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:
                 raise RuntimeError((s.errors, s.writes))
             continue

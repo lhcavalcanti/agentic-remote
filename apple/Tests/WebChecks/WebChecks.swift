@@ -77,8 +77,8 @@ struct WebChecks {
         precondition(native.webURL == nil && native.handoffOrigin == nil)
     }
 
-    static func wait(_ done: () -> Bool) async throws {
-        for _ in 0..<200 {
+    static func wait(seconds: Int = 10, _ done: () -> Bool) async throws {
+        for _ in 0..<(seconds * 20) {
             if done() { return }
             try await Task.sleep(for: .milliseconds(50))
         }

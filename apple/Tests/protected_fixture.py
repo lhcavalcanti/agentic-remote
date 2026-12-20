@@ -116,7 +116,8 @@ for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "profile
                 run(case, 0, direct)
             finally:
                 direct.shutdown()
-            if direct.errors or direct.writes or direct.connections != 1 or direct.hints != 1:
+            expected = [dict(computerId="forge", sessionId="s-1")]
+            if direct.errors or direct.writes != expected or direct.connections != 1 or direct.hints != 1:
                 raise RuntimeError((direct.errors, direct.writes, direct.connections, direct.hints))
         continue
     run(case, {"success": 3, "uncertain": 1, "postRedirect": 1}.get(case, 0))

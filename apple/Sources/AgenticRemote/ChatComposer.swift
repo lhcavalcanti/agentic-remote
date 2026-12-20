@@ -374,7 +374,8 @@ struct Composer: View {
             if !requiresForeground || foreground { onLocalSend?() }
             await space.submit(target, enqueue: !oracle && enqueue, delegate: delegate, requiresForeground: requiresForeground,
                                expectedForegroundTurnId: selectedTurn)
-            if wasPreview && text.isEmpty && target == space.selection {
+            if wasPreview, ticket == desk.session.ticket, target == space.selection,
+               space.failure(target) == nil, space.draft(target).isEmpty {
                 recalling = nil
                 space.edit(saved, for: target)
             }

@@ -174,6 +174,10 @@ class Connected(Handler):
         s.reads.add(path)
         if path == "/api/events":
             return self.reply({}, 404)
+        if s.workspace and path.startswith("/fixture/settings/"):
+            self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "fixture credentials")
+            s.settings_phases.append(path.removeprefix("/fixture/settings/"))
+            return self.reply({})
         self.common()
         if s.navigation:
             if path == "/api/sessions":
@@ -199,20 +203,16 @@ class Connected(Handler):
         if s.workspace:
             if path == "/api/schedules":
                 return self.reply(dict(schedules=[]))
-            # Explicit history reads trigger a transport failure and mismatched rosters.
-            if path == "/api/closed-sessions":
-                s.step += 1
-                return self.reply(dict(sessions=[]))
-            if path == "/api/computers" and s.step in (1, 2, 4, 5, 7, 8):
-                s.step += 1
-            if path == "/api/sessions" and s.step in (1, 2):
+            # Reads, including the background poll's extra catalog fetch, never advance the fixture.
+            phase = s.settings_phases[-1] if s.settings_phases else None
+            if path == "/api/sessions" and phase == "offline":
                 return self.reply({}, 503)
-            if path == "/api/sessions" and s.step in (4, 5, 7, 8, 9):
+            if path == "/api/sessions" and phase in ("mixed", "folders", "repaired"):
                 return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
                                        pairingGenerations={"forge": "gen-1", "atlas": "changed"}))
-            if path == "/api/computers" and s.step == 9:
+            if path == "/api/computers" and phase == "repaired":
                 return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
-            if path == "/api/knowledge/roots" and s.step >= 6:
+            if path == "/api/knowledge/roots" and phase in ("recovered", "folders", "repaired"):
                 return self.reply(dict(roots=[]))
         if s.follow:
             # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
@@ -371,6 +371,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
         s.workspace = appearance.startswith(("workspace-", "panels-"))
+        s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
         s.navigation = appearance.startswith("navigation-")
         s.away = threading.Event()
@@ -460,8 +461,11 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
             required = "PASS inactive panels and side questions" if background else "PASS docked tabs and inline side questions"
             if background:
                 expected = [dict(question=prior["question"]), followup, followup]
-                if s.step != (9 if appearance.endswith("-light") else 6) or "PASS hub and Oracle draft retention" not in lines:
-                    raise RuntimeError(("draft retention", s.step))
+                phases = ["offline", "online", "mixed", "recovered"]
+                if appearance.endswith("-light"):
+                    phases += ["folders", "repaired"]
+                if s.settings_phases != phases or "PASS hub and Oracle draft retention" not in lines:
+                    raise RuntimeError(("draft retention", s.settings_phases))
             if s.errors or required not in lines or s.writes != expected:
                 raise RuntimeError((s.errors, s.writes))
             print("PASS exact /ask requests, no message, command, Queue or Oracle writes")

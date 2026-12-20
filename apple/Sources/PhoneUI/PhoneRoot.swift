@@ -23,9 +23,6 @@ public struct PhoneRoot: View {
     @PhoneState private var attention = AttentionTracker()
     @PhoneState private var attentionBanner = false
     @PhoneState private var showingConnectionError = false
-    #if os(iOS)
-    @PhoneState private var pairingCleanupFailed = false
-    #endif
     @AppStorage("phoneAppearance") private var appearance = Profile.Appearance.system
     @PhoneState private var typing = false
     @Environment(\.scenePhase) private var phase
@@ -186,21 +183,6 @@ public struct PhoneRoot: View {
                phone.deliveryWarning == nil, !space.hasUnresolvedWork, phase == .active, phone.safari == nil {
                 phone.openSafari()
             }
-        }
-        .onChange(of: phone.profiles.active) { old, current in
-            // Wait for the model's workspace confirmation and successful address removal.
-            guard old.id == current.id, current.address == nil,
-                  let tunnel = old.origin?.tunnel, PhonePairing.supported else { return }
-            phone.cancelLogin()
-            Task {
-                do { try await PhonePairing(profile: old.id, origin: tunnel.origin.url).forget() }
-                catch { pairingCleanupFailed = true }
-            }
-        }
-        .alert("Couldn’t remove the device pairing", isPresented: $pairingCleanupFailed) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Save the same tunnel in that profile and use Device pairing to forget the keys. Remove the iPhone public key on Linux too.")
         }
         .fullScreenCover(item: $navigation.safari) { page in
             HubSafari(url: page.url) { phone.finishSafari(page) }.ignoresSafeArea()

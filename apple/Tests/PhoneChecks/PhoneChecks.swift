@@ -421,6 +421,13 @@ struct PhoneChecks {
         restored.reconnect()
         precondition(restored.space.origin == nil && !restored.space.ready)
         precondition(restored.safari == nil && restored.tunnelEntry != nil)
+        let savedTunnel = restored.profiles.active.origin!
+        let interrupted = PhoneModel(store: store, removePairing: { profile, address in
+            precondition(profile == personal && address == savedTunnel.url)
+            throw HubError.stale
+        })
+        interrupted.forget()
+        precondition(interrupted.issue != nil && PhoneModel(store: store).profiles.active.origin == savedTunnel)
         restored.forget()
         precondition(restored.browserURL == nil && restored.safari == nil)
         store.set(Data([0]), forKey: "profiles")

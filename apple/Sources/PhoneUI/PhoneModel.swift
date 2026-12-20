@@ -43,6 +43,7 @@ package final class PhoneModel {
     private var browser: (any PhoneLoginBrowser)?
     var loggingIn: Bool { loginAttempt != nil }
     private let transport: URLProtocol.Type?
+    private let removePairing: (UUID, URL) throws -> Void
     private let store: UserDefaults
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
@@ -80,9 +81,15 @@ package final class PhoneModel {
         #endif
     }
 
-    package init(store: UserDefaults = .standard, transport: URLProtocol.Type? = nil) {
+    package init(store: UserDefaults = .standard, transport: URLProtocol.Type? = nil,
+                 removePairing: ((UUID, URL) throws -> Void)? = nil) {
         self.store = store
         self.transport = transport
+        self.removePairing = removePairing ?? { profile, origin in
+            #if os(iOS) && !targetEnvironment(simulator) && !targetEnvironment(macCatalyst)
+            try PhonePairing(profile: profile, origin: origin).remove()
+            #endif
+        }
         space.inspector = [.oracle, .knowledge]
         do { profiles = try Profiles.load(from: store) }
         catch { storageError = error.localizedDescription }
@@ -254,6 +261,10 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
+            if case .forget = change, let tunnel = profiles.active.origin?.tunnel {
+                // Never persist a forgotten address while its pairing can still be reopened.
+                try removePairing(profiles.active.id, tunnel.origin.url)
+            }
             try next.save(to: store)
             safari = nil
             checkingSessions = false

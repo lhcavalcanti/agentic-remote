@@ -95,8 +95,9 @@ struct PhonePairing: Hashable, Sendable {
         }
     }
 
-    @concurrent func forget() async throws {
-        guard Self.supported else { throw Failure.unsupported }
+    @concurrent func forget() async throws { try remove() }
+
+    func remove() throws {
         let status = SecItemDelete(query as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Failure.storage }
     }

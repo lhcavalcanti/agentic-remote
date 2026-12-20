@@ -945,6 +945,16 @@ export function ManagerAssistant({
   // And whether the transcript was last mounted in the side panel.
   const layoutAnchor = useRef<ReadingAnchor | undefined>(undefined)
   const transcriptPaneEmbedded = useRef(embedded)
+  // Where restoring the anchor left the transcript. The scroll that causes
+  // is not the reader moving, and may arrive after the pane rewrapped again.
+  const anchoredAtRef = useRef<number | undefined>(undefined)
+  const transcriptResize = useRef<ResizeObserver | undefined>(undefined)
+  const restoreLayoutAnchor = useCallback((list: HTMLElement) => {
+    const anchor = layoutAnchor.current
+    if (!anchor || !restoreReadingAnchor(list, anchor)) return false
+    anchoredAtRef.current = list.scrollTop
+    return true
+  }, [])
   // New text moves the transcript only while the reader is at its end.
   const followingRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
@@ -972,14 +982,26 @@ export function ManagerAssistant({
   // Changing tabs is not a new conversation, and neither is the pane moving
   // between the side panel and the phone sheet. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
+    transcriptResize.current?.disconnect()
+    transcriptResize.current = undefined
     listRef.current = list
     if (!list) return
     const moved = embedded !== transcriptPaneEmbedded.current
     transcriptPaneEmbedded.current = embedded
-    const anchor = layoutAnchor.current
     if (followingRef.current || (!embedded && !moved)) followLatest()
-    else if (!moved || !anchor || !restoreReadingAnchor(list, anchor)) list.scrollTop = pausedOffset.current
-  }, [embedded, followLatest])
+    else if (!moved || !restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
+    if (typeof ResizeObserver === 'undefined') return
+    // The pane can settle at its width after it moves, and a divider drag
+    // rewraps it too: a paused reader stays where they were.
+    let width = list.clientWidth
+    const observer = new ResizeObserver(() => {
+      const previous = width
+      width = list.clientWidth
+      if (previous && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
+    })
+    observer.observe(list)
+    transcriptResize.current = observer
+  }, [embedded, followLatest, restoreLayoutAnchor])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const layoutFocus = useRef<OracleLayoutFocus | undefined>(undefined)
@@ -1411,7 +1433,9 @@ export function ManagerAssistant({
     const list = listRef.current
     if (!list) return
     pausedOffset.current = list.scrollTop
-    layoutAnchor.current = readingAnchor(list)
+    const anchoredAt = anchoredAtRef.current
+    anchoredAtRef.current = undefined
+    if (anchoredAt === undefined || Math.abs(list.scrollTop - anchoredAt) >= 1) layoutAnchor.current = readingAnchor(list)
     const revealedAt = revealedAtRef.current
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return

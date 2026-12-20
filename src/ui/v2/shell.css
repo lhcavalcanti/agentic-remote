@@ -62,6 +62,7 @@
   :root[data-ui="v2"] .side-panel:not([hidden]) {
     container: inspector / inline-size;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
     min-width: 0;
     min-height: 0;
@@ -158,6 +159,14 @@
     :root[data-ui="v2"] .knowledge-panel__body {
       grid-column: 2;
       grid-row: 2;
+    }
+  }
+
+  /* At its narrowest, beside a touch-sized divider strip, the tabs give up
+     some padding so the header's 44 px buttons keep their room. */
+  @container inspector (max-width: 330px) {
+    :root[data-ui="v2"] .side-panel__header [role="tab"] {
+      padding-inline: var(--space-2);
     }
   }
 

@@ -2938,6 +2938,8 @@ people sharing a hub share its profile. See
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and
   focus without interrupting composition or taking focus from another pane.
+  A paused Oracle reader keeps their place in the transcript as it rewraps,
+  including after the panel settles at its width.
   A queue edit MUST stay with its message without saving or sending it.
   A focused Oracle control that remains available keeps the sheet open.
   Repeated controls such as **Details** MUST follow their original message,

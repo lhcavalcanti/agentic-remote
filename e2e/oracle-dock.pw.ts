@@ -1,4 +1,4 @@
-import { expect, test, type Locator, type Page } from '@playwright/test'
+import { devices, expect, test, type Locator, type Page } from '@playwright/test'
 import type { DreamerSnapshot } from '../shared/dreamer'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { oracleLauncher } from './ui-scenes'
@@ -494,17 +494,25 @@ test.describe('desktop v2 side panel', () => {
     } finally { fixture.assertHealthy() }
   })
 
-  test('returns a paused Oracle reader to the same place after a phone round trip', async ({ page, baseURL }) => {
+  // Four fifths into a reply, then 961 -> 960 -> 961 px: the reader stays
+  // there while the phone sheet and the side panel each settle their width.
+  async function phoneRoundTrip(page: Page, baseUrl: string) {
     await page.setViewportSize({ width: 961, height: 700 })
-    const fixture = await launch(page, baseURL!)
+    const fixture = await launch(page, baseUrl)
     try {
       const transcript = page.getByRole('list', { name: 'Oracle conversation' })
       const reply = transcript.locator(':scope > li[data-oracle-message="dock-1"]')
-      const share = () => reply.evaluate((item) => {
-        const list = item.parentElement!
-        const box = item.getBoundingClientRect()
-        return (list.getBoundingClientRect().top - box.top) / box.height
-      })
+      const near = async () => {
+        const share = await reply.evaluate((item) => {
+          const list = item.parentElement!
+          const box = item.getBoundingClientRect()
+          return (list.getBoundingClientRect().top - box.top) / box.height
+        })
+        return Math.abs(share - 0.8) < 0.02
+      }
+      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+      await editor.fill('Keep my place')
+      await editor.focus()
       await expect(async () => {
         await reply.evaluate((item) => {
           const list = item.parentElement!
@@ -512,23 +520,41 @@ test.describe('desktop v2 side panel', () => {
           list.scrollTop += box.top - list.getBoundingClientRect().top + box.height * 0.8
         })
         expect(await firstVisibleMessage(transcript)).toBe('dock-1')
-        expect(await share()).toBeCloseTo(0.8, 1)
+        expect(await near()).toBe(true)
       }).toPass()
-      const editor = page.getByRole('textbox', { name: 'Message Oracle' })
-      await editor.focus()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
       await page.setViewportSize({ width: 960, height: 700 })
       await expect(page.getByRole('dialog', { name: 'Oracle' })).toBeVisible()
-      await expect.poll(share).toBeCloseTo(0.8, 1)
+      await expect.poll(near).toBe(true)
       // The phone sheet finishes settling before the window widens again.
       await page.waitForTimeout(1_000)
-      expect(await share()).toBeCloseTo(0.8, 1)
+      expect(await near()).toBe(true)
       await page.setViewportSize({ width: 961, height: 700 })
       await expect(page.getByRole('tabpanel', { name: 'Oracle' })).toBeVisible()
       await expect(editor).toBeFocused()
       await page.waitForTimeout(500)
       expect(await firstVisibleMessage(transcript)).toBe('dock-1')
-      expect(await share()).toBeCloseTo(0.8, 1)
+      expect(await near()).toBe(true)
+      await expect(editor).toHaveValue('Keep my place')
     } finally { fixture.assertHealthy() }
+  }
+
+  test('returns a paused Oracle reader to the same place after a phone round trip', async ({ page, baseURL }) => {
+    await phoneRoundTrip(page, baseURL!)
+  })
+
+  test('returns a paused Oracle reader to the same place with native scrollbars and reduced motion', async ({
+    browserName, playwright, baseURL,
+  }) => {
+    test.skip(browserName !== 'chromium', 'Only headless Chromium hides scrollbars by default.')
+    // Scrollbars that take width change how far the panel's settling rewraps the reply.
+    const browser = await playwright.chromium.launch({ ignoreDefaultArgs: ['--hide-scrollbars'] })
+    try {
+      const context = await browser.newContext({
+        ...devices['Desktop Chrome'], hasTouch: false, baseURL, serviceWorkers: 'block', reducedMotion: 'reduce',
+      })
+      await phoneRoundTrip(await context.newPage(), baseURL!)
+    } finally { await browser.close() }
   })
 
   test('hands Oracle tab focus to the phone Oracle button', async ({ page, baseURL }) => {
@@ -684,6 +710,37 @@ test.describe('desktop v2 side panel', () => {
           await page.getByRole('tab', { name: 'Knowledge' }).click()
           await expect(page.getByRole('treeitem', { name: /agent-workspace\.md/ })).toBeVisible()
           await neighboursClear(page, true)
+        } finally { fixture.assertHealthy() }
+      })
+
+      test('fits the header, tree and its 44px buttons at the minimum width', async ({ page, baseURL }) => {
+        await page.setViewportSize({ width: 961, height: 700 })
+        const fixture = await launch(page, baseURL!)
+        try {
+          await page.getByRole('tab', { name: 'Knowledge' }).click()
+          const tree = page.getByRole('tree')
+          await expect(tree).toBeVisible()
+          const resize = page.getByRole('separator', { name: 'Resize side panel' })
+          for (let step = 0; step < 8; step += 1) await resize.press('ArrowRight')
+          await expect(resize).toHaveAttribute('aria-valuenow', '340')
+          expect((await divider(page)).width).toBeGreaterThanOrEqual(44)
+          const panel = page.locator('#side-panel')
+          expect(await panel.evaluate((element) => element.scrollWidth - element.clientWidth)).toBe(0)
+          const right = await page.evaluate(() => window.innerWidth)
+          for (const part of [panel.locator('.side-panel__header'), tree]) {
+            const box = (await part.boundingBox())!
+            expect(box.x + box.width).toBeLessThanOrEqual(right)
+          }
+          for (const name of ['Expand knowledge panel', 'Hide side panel']) {
+            const button = page.getByRole('button', { name, exact: true })
+            const box = (await button.boundingBox())!
+            expect(box.width).toBeGreaterThanOrEqual(44)
+            expect(box.x + box.width).toBeLessThanOrEqual(right)
+            for (const x of [box.x + 1, box.x + box.width - 1]) {
+              expect(await button.evaluate((element, point) =>
+                element.contains(document.elementFromPoint(point.x, point.y)), { x, y: box.y + box.height / 2 })).toBe(true)
+            }
+          }
         } finally { fixture.assertHealthy() }
       })
     })

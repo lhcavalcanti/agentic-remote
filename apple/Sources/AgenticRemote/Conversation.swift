@@ -260,7 +260,7 @@ struct Transcript: View {
                 ForEach(rows) { item in
                     entry(item)
                         .environment(\.transcriptFragment, !oracle && target != nil ?
-                            TranscriptFragment(selection: selection, block: item.id) : nil)
+                            TranscriptFragment(selection: selection, block: item.id, source: item.row.message?.content) : nil)
                         .padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {

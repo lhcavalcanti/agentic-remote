@@ -267,7 +267,7 @@ class Connected(Handler):
                     dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
                 for turn in turns:
                     turn["createdAt"] = "2026-09-04T16:20:00.000Z"
-                if s.step:
+                if s.step in (1, 2):
                     turns[1]["content"] += "\n\nNew streamed detail."
                     turns[1]["streaming"] = True
                 if s.step >= 2:

@@ -162,6 +162,18 @@ extension ConnectedSweep {
         }
         responder.drag(event(.leftMouseDragged, locate("Keep the", 8)))
         require(copy("changed") == "ing juice and a map.\n\nKeep the", "copied stale selected bytes")
+        drag(locate("New streamed", 0), locate("New streamed", 12))
+        require(copy("before removal") == "New streamed", "missing selection before shortening")
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("reply shortened") {
+            desk.space.detail?.messages[1].content.contains("New streamed") == false &&
+                WindowProbe.find("prose.6", in: body) != nil && WindowProbe.find("prose.7", in: body) == nil
+        }
+        let beforeRemoval = board.changeCount
+        responder.copy(nil)
+        require(board.changeCount == beforeRemoval, "copied a paragraph deleted during reparse")
+        drag(locate("Bring", 2), locate("Keep the", 8))
         choose("Load earlier messages", linkMenu)
         await settle()
         require(desk.space.detail?.messagesStart == 0, "earlier page not loaded")

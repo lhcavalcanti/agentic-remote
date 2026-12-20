@@ -5,6 +5,7 @@ import SwiftUI
 struct TranscriptFragment {
     let selection: TranscriptSelection
     let block: Transcript.BlockID
+    let source: String?
     var call = 0
 
     func nested(_ index: Int) -> Self {
@@ -184,6 +185,7 @@ final class TranscriptSelection: NSView {
     private struct Slice {
         let text, separator: String
         let patch: [ReadingPatch.Line]?
+        let source: String?
     }
     private var anchor: Endpoint?
     private var span: (first: Endpoint, last: Endpoint)?
@@ -231,7 +233,7 @@ final class TranscriptSelection: NSView {
         let range = NSRange(location: lower, length: max(0, upper - lower))
         view.highlight(range)
         let part = (view.string as NSString).substring(with: range)
-        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch)
+        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch, source: view.source)
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
@@ -346,10 +348,19 @@ final class TranscriptSelection: NSView {
     }
 
     @objc func copy(_ sender: Any?) {
-        guard session != nil else { return }
+        guard let session else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if selectedAll { copySource(messages); return }
         guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
+        // A missing lazy block is safe to retain across an append, not a
+        // rewrite. Remounted views replace their slices with the new source.
+        let live = Dictionary(session.messages.map { ($0.id, $0.content) }, uniquingKeysWith: { _, last in last })
+        for (key, slice) in slices {
+            if let source = slice.source, live[key.block.message]?.hasPrefix(source) != true {
+                clear()
+                return
+            }
+        }
         var text = ""
         let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
@@ -467,6 +478,7 @@ final class TranscriptSelection: NSView {
 final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
     var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
+    var source: String?
     var patch: [ReadingPatch.Line]?
     var separator = "\n"
     var tap: (() -> Void)?

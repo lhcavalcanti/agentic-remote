@@ -1,9 +1,13 @@
 # Oracle
 
-The **Oracle** bubble at the bottom right of a conversation opens an agent
-that knows every session and hands work to new sessions, which it names and
+**Oracle** knows every session and hands work to new sessions, which it names and
 badges **Oracle**. Internally it is still called the manager: its routes,
 events, settings, and data directory use that name.
+
+In desktop UI v2, Oracle is the first tab of the right panel, beside
+Knowledge. Use the rail to reopen it. Switching away stops Oracle voice
+input and keeps your draft. On v2 phones use the bottom bar; in the original
+UI use the bubble at the bottom right of the conversation.
 
 - **Ask | Delegate**: in **Ask**, Oracle reads your sessions and asks them side
   questions but never starts, messages, or stops one (`/oracle <question>` in

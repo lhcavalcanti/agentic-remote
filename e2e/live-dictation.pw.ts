@@ -196,7 +196,7 @@ async function open(page: Page, baseUrl: string, engine: 'ready' | 'failed' = 'r
   })
   expect((await page.request.post('/__e2e/dictation/reset', { data: { state: engine } })).ok()).toBe(true)
   await page.goto(fixture.url)
-  const composer = page.getByRole('textbox', { name: 'Message' })
+  const composer = page.getByRole('textbox', { name: 'Message', exact: true })
   await expect(composer).toBeVisible()
   return { fixture, composer }
 }
@@ -207,6 +207,31 @@ async function shot(page: Page, name: string) {
   if (!folder) return
   await page.screenshot({ path: path.join(await captureOutputDirectory(folder), `${name}.png`) })
 }
+
+test('switching desktop tabs stops Oracle dictation without editing the session', async ({ page, baseURL }) => {
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  await page.route('**/api/manager', (route) => route.fulfill({ json: {
+    available: true, status: 'idle', messages: [], queued: 0, managedSessions: [],
+  } }))
+  const { fixture } = await open(page, baseURL!, 'ready', state)
+  try {
+    const message = page.getByRole('textbox', { name: 'Message', exact: true })
+    await message.fill('For the session only')
+    const oracle = page.getByRole('tabpanel', { name: 'Oracle' })
+    await oracle.getByRole('button', { name: 'Dictate to Oracle' }).click()
+    await expect(oracle.getByRole('button', { name: 'Stop dictation' })).toBeVisible()
+    await page.getByRole('tab', { name: 'Knowledge' }).click()
+    await page.getByRole('tab', { name: 'Oracle' }).click()
+    await expect(oracle.getByRole('button', { name: 'Dictate to Oracle' })).toBeEnabled()
+    await oracle.getByRole('button', { name: 'Dictate to Oracle' }).click()
+    await expect(oracle.getByRole('button', { name: 'Stop dictation' })).toBeVisible()
+    await page.getByRole('button', { name: 'App settings', exact: true }).click()
+    await page.getByRole('button', { name: 'Close settings' }).click()
+    await expect(oracle.getByRole('button', { name: 'Dictate to Oracle' })).toBeEnabled()
+    await expect(message).toHaveValue('For the session only')
+  } finally { fixture.assertHealthy() }
+})
 
 for (const device of [desktop, phone]) {
   test.describe(`live dictation on a ${device.name}`, () => {

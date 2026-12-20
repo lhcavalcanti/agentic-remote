@@ -487,7 +487,8 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       ...accentThemes.flatMap((theme) => [theme.name, `${theme.name} accent`]),
       ...statuslineOptions.map((option) => option.label),
       ...previewFeatureNames.map((name) => previewFeatureCatalogue[name].label),
-      ...shortcuts.flatMap((shortcut) => [shortcut.label, `Change the keys for ${shortcut.label}`, `Reset the keys for ${shortcut.label}`]),
+      ...shortcuts.filter((shortcut) => !shortcut.hidden)
+        .flatMap((shortcut) => [shortcut.label, `Change the keys for ${shortcut.label}`, `Reset the keys for ${shortcut.label}`]),
     ],
     render: ({
       appearance,

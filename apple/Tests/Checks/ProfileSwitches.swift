@@ -141,6 +141,22 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let old = try space.selection.unwrap()
+    if scenario == "profileReopen" {
+        let key = try old.key.unwrap()
+        space.readerVisible = true
+        let first = Task { await space.open(key) }
+        for _ in 0..<100 where !space.recordingRead { try await Task.sleep(for: .milliseconds(5)) }
+        try check(space.recordingRead, "first read did not suspend")
+        try session.apply(.pick(home.id), from: ticket)
+        try session.apply(.pick(work.id), from: session.ticket)
+        space.readerVisible = true
+        space.chatCovered = false
+        await space.open(key)
+        await first.value
+        try check(!space.recordingRead && !space.data.unread.contains(key.orderID) && space.actionError == nil,
+                  "stale unread write blocked a fresh open")
+        return
+    }
     if scenario == "profileReading" {
         guard let key = space.data.sessions.first(where: { $0.id == "s-2" })?.key else {
             throw Failure(description: "missing second session")

@@ -40,7 +40,8 @@ extension WebChecks {
             try await wait { space.refreshing }
             try await Task.sleep(for: .milliseconds(80))
             try model.apply(.pick(model.items[1].id), from: model.ticket) { _ in true }
-            try await wait { space.ready && space.detail != nil }
+            try await wait { !space.refreshing }
+            precondition(space.ready && space.detail != nil && space.knowledge != nil && space.background != nil)
             precondition(model.space.data.sessions.isEmpty && !model.space.ready && space.signedIn)
             try model.apply(.pick(profile.id), from: model.ticket)
             precondition(model.space === space && space.signedIn && space.ready)

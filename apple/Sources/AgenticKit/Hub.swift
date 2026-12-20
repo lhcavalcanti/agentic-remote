@@ -334,15 +334,22 @@ package final class Hub {
         let session: Session
         let receipt: Receipt?
     }
-    package func detail(_ key: Key, tail: Bool = false, opening: Bool = false) async throws -> Session {
+    package func detail(_ key: Key, tail: Bool = false) async throws -> Session {
         // Earlier nodes ignore passive=1 and can resume the session on a GET.
         if policy != .desktop {
             guard fresh, verified.canReadPassively(key.computer) else { throw HubError.passiveUnavailable }
         }
-        let mark = opening && policy == .desktop && !tail ? "&opened=1" : ""
-        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)" + mark)
+        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)")
         guard response.session.key == key else { throw HubError.changed }
         return response.session
+    }
+
+    // The hub acknowledges notifications after a read finishes. Never attach
+    // that side effect to the slow transcript fetch that precedes display.
+    func acknowledgeNotifications(_ key: Key) async throws {
+        guard policy == .desktop else { throw HubError.readOnly }
+        let response: Envelope = try await request(route(key) + "?passive=1&window=1&opened=1")
+        guard response.session.key == key else { throw HubError.changed }
     }
 
     package func knowledge(_ key: Key) async throws -> Knowledge {

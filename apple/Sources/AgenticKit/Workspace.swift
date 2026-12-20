@@ -99,6 +99,7 @@ package final class Workspace {
         readingVisit = visible ? UUID() : nil
         guard !visible else { return }
         explicitlyOpened = nil
+        markingRead = nil
         readerVisible = false
         oracleVisible = false
         chatCovered = true
@@ -697,18 +698,25 @@ package final class Workspace {
         // Consume a read intent once. A later mark can be deliberate on another device.
         readUntil = opening && readerVisible && !chatCovered && !clear ? .now + .seconds(15) : nil
         markingRead = target
-        defer { if markingRead == target { markingRead = nil } }
+        defer { if visit == readingVisit && markingRead == target { markingRead = nil } }
         do {
             if clear {
                 let order = try await hub.changeOrder(key, field: "unread", value: false)
-                guard self.hub === hub, selection == target else { return }
+                guard self.hub === hub, visit == readingVisit, selection == target else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
-            if opening && visit == readingVisit { try await hub.recordOpen(key) }
+            if opening { try await hub.recordOpen(key) }
         } catch {
-            guard self.hub === hub, !reportAccess(error), selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
             else { Logger().notice("The hub did not acknowledge an automatic read.") }
+        }
+        guard opening, hub.policy == .desktop, self.hub === hub, visit == readingVisit,
+              selection == target, stillPresent(target), detail?.key == key else { return }
+        do { try await hub.acknowledgeNotifications(key) }
+        catch {
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
+            actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"
         }
     }
 
@@ -780,12 +788,12 @@ package final class Workspace {
         return true
     }
 
-    package func loadSelection(opening: Bool = false) async {
+    package func loadSelection() async {
         guard let hub, let selection, let key = selection.key else { return }
         let token = UUID()
         reading = token
         do {
-            let next = try await hub.detail(key, opening: opening)
+            let next = try await hub.detail(key)
             guard self.hub === hub, reading == token, self.selection == selection else { return }
             if uncertain.contains(selection), let id = deliveries[selection],
                let receipt = next.promptReceipts?.first(where: { $0.deliveryId == id.uuidString && $0.sessionId == key.session }),

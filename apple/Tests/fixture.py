@@ -113,6 +113,10 @@ class Handler(BaseHTTPRequestHandler):
         if path in (base + "/s-1", base + "/s-2", base + "/new"):
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
             sid = path.split("/")[-1]
+            if "opened" in parse_qs(url.query):
+                self.check(mode != "profileReading", "slow detail acknowledged notifications before display")
+                if mode == "profileReopen":
+                    self.server.acknowledgments += 1
             if mode == "profileReading" and sid == "s-2":
                 time.sleep(0.35)
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
@@ -139,6 +143,20 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({}, 404)
 
     def do_PUT(self):
+        if self.server.mode == "profileReopen":
+            self.common()
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.writes.append(self.path)
+            if self.path == "/api/session-order/forge/s-1":
+                self.check(body == {"unread": False}, "wrong unread mutation")
+                if len(self.server.writes) == 1:
+                    self.check(self.server.posted.wait(2), "stale unread write blocked the new visit")
+                    return self.reply({}, 409)
+                self.server.posted.set()
+                return self.reply(dict(sessionOrder=dict(revision=2, unread=[], order={})))
+            if self.path == "/api/last-opened-session":
+                self.check(body == dict(computerId="forge", sessionId="s-1"), "wrong last-opened session")
+                return self.reply(dict(lastOpened=body))
         self.check(False, "unexpected read or selection write: " + self.path)
         self.reply({}, 400)
 
@@ -190,15 +208,18 @@ def run(mode, writes):
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.mode, server.errors, server.writes, server.snapshots = mode, [], [], 0
         server.posted, server.polled = threading.Event(), threading.Event()
+        server.acknowledgments = 0
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         try:
             subprocess.run([sys.argv[1], server.origin, mode], check=True, timeout=25)
         finally:
             server.shutdown()
+        if mode == "profileReopen" and (server.acknowledgments != 1 or server.writes.count("/api/last-opened-session") != 1):
+            server.errors.append("only the fresh visit should record the open and acknowledge notifications")
         if server.errors or len(server.writes) != writes:
             raise RuntimeError((mode, server.errors, server.writes))
-        print(f"PASS {mode} ({writes} POST)", flush=True)
+        print(f"PASS {mode} ({writes} writes)", flush=True)
 
 
 cases = {case: 0 for case in ["html", "401", "403", "307", "bad", "cached", "replaced",
@@ -209,7 +230,7 @@ cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
-             privateLAN=0, profileReading=0)
+             privateLAN=0, profileReading=0, profileReopen=3)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

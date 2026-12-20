@@ -16,7 +16,7 @@ class Protected(Handler):
         self.wfile.write(html.encode())
 
     def common(self):
-        self.check(self.headers.get("Cookie") == "fixture=yes", "request outside signed-in context")
+        self.check(self.headers.get("Cookie") == "fixture=yes", "request outside signed-in context: " + self.path)
         self.check(not self.headers.get("Authorization"), "unexpected credentials")
         self.check(self.headers.get("X-Requested-With") == "XMLHttpRequest", "gateway marker")
         self.check(self.headers.get("X-Transcript-Window") == "500", "window header")

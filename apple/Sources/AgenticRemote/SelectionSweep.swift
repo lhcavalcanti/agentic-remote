@@ -26,18 +26,23 @@ extension ConnectedSweep {
         guard let responder = (hit as? TranscriptTextView)?.selection else { log("FAIL native selection hit"); return }
         let board = testBoard
         defer { board.releaseGlobally() }
+        let command = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first {
+            $0.keyEquivalent == "c" && $0.keyEquivalentModifierMask == .command
+        }
+        require(command?.target == nil && command?.action == #selector(NSText.copy(_:)), "Edit > Copy does not use the responder chain")
         func copy(_ label: String) -> String {
             board.clearContents()
             guard window.firstResponder === responder else {
                 require(false, "lost responder: \(label), \(String(describing: window.firstResponder)), focus \(String(describing: ResizeSweep.focus))")
                 return ""
             }
-            let menu = NSMenu()
-            menu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c").target = responder
-            let key = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: .command,
-                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber,
-                context: nil, characters: "c", charactersIgnoringModifiers: "c", isARepeat: false, keyCode: 8)!
-            require(menu.performKeyEquivalent(with: key), "Command-C was not handled")
+            // A never-ordered panel cannot be the app's key window. Dispatch
+            // its actual Edit selector from this panel's first responder.
+            guard let command, let action = command.action,
+                  window.firstResponder?.tryToPerform(action, with: command) == true else {
+                require(false, "Command-C was not handled")
+                return ""
+            }
             let paste = NSTextView()
             require(paste.readSelection(from: board, type: .string), "missing text: \(label)")
             log("COPY \(label) \(paste.string.prefix(260).debugDescription)")
@@ -116,6 +121,14 @@ extension ConnectedSweep {
                 "missing selection across prompts, tools and replies")
         await visit(window, "messages", 1440, 1060)
         drag(locate("Bring", 2), locate("Keep the", 8))
+        let trailing = locate("Keep the", 8)
+        choose("Copy", menu(at: NSPoint(x: trailing.x - 1, y: trailing.y)))
+        require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "trailing half of glyph lost excerpt")
+        drag(locate("Bring", 2), locate("Keep the", 8))
+        let order = desk.space.detail?.messages.map { Transcript.BlockID(message: $0.id, block: 0) } ?? []
+        // A lazy reply offscreen is temporarily represented by just its first block.
+        responder.updateOrder(order)
+        require(copy("unmounted") == "ing water and a map.\n\nKeep the", "unmounted block lost selection")
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
         await waitFor("streaming update") { desk.space.detail?.messages[1].streaming == true }
@@ -142,6 +155,13 @@ extension ConnectedSweep {
         choose("Copy loaded messages", linkMenu)
         await settle()
         require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("changed streaming text") {
+            responder.views.allObjects.contains { $0.window === window && $0.string.contains("Bring juice") }
+        }
+        responder.drag(event(.leftMouseDragged, locate("Keep the", 8)))
+        require(copy("changed") == "ing juice and a map.\n\nKeep the", "copied stale selected bytes")
         choose("Load earlier messages", linkMenu)
         await settle()
         require(desk.space.detail?.messagesStart == 0, "earlier page not loaded")
@@ -151,10 +171,28 @@ extension ConnectedSweep {
             require(remounted.selectedRange().location == 2 && remounted.selectedRange().length == 20,
                     "loading history moved selection")
         } else { require(false, "missing selection after history load") }
+        if let byline = responder.views.allObjects.first(where: { $0.key.block.message == "diff" && $0.string == "Copilot SDK" }) {
+            drag(point(byline, x: 1, y: 6), locate("-old", 3))
+            require(copy("divider").hasPrefix("Copilot SDK"), "byline of a divider-first message cannot start selection")
+        } else { require(false, "missing diff byline") }
+        if let old = responder.views.allObjects.first(where: { $0.string == "-old" }) {
+            drag(point(old, x: old.bounds.maxX - 0.5, y: 8), locate("+new", 3))
+            require(copy("line break") == "\n+ne", "leading diff newline was dropped")
+        }
         drag(locate("-old", 1), locate("Check the Cedar", 5))
         let throughPatch = copy("long diff")
         require(throughPatch.hasPrefix("old\n+new\n+extra 0") && throughPatch.contains("+extra 99") &&
                 throughPatch.hasSuffix("Check"), "unmounted patch lines missing")
+        if let scroll = responder.views.allObjects.first(where: { $0.string == "-old" })?.enclosingScrollView {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 1350))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+            let inside = responder.views.allObjects.first { $0.window === window && $0.string == "+extra 65" }
+            require(inside?.selectedRange().length == 9, "remounted diff interior is not highlighted")
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+        } else { require(false, "missing nested diff viewport") }
         let prompt = menu(at: locate("**First", 3))
         if let view = responder.views.allObjects.first(where: { $0.string.hasPrefix("**First") }) {
             require(view.visibleLength < 200, "truncated prompt exposes hidden text to a drag")
@@ -168,6 +206,15 @@ extension ConnectedSweep {
         let covered = board.changeCount
         responder.copy(nil)
         require(board.changeCount == covered, "hidden chat copied text")
+        guard let info = prompt?.item(withTitle: "Session")?.submenu, board === TranscriptClipboard.board else { exit(89) }
+        func checkInactive(_ reason: String) {
+            for name in ["Copy title", "Copy path", "Copy session ID"] {
+                let count = board.changeCount
+                choose(name, info)
+                require(board.changeCount == count, "\(reason) wrote \(name)")
+            }
+        }
+        checkInactive("covered selection")
         desk.space.chatCovered = false
         desk.reveal(.search)
         await waitFor("search focus from transcript") { ResizeSweep.focus == .search && window.firstResponder !== responder }
@@ -180,21 +227,73 @@ extension ConnectedSweep {
                 whole.hasSuffix("Watch for ice.") && whole.contains("Read · Route notes") &&
                 !whole.contains("Generated context") && !whole.contains("Draft stays here."), "wrong history boundary")
         log("HISTORY bytes \(whole.utf8.count)")
+        if let view = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("The northern") }),
+           let scroll = view.enclosingScrollView {
+            let start = locate("The northern", 5)
+            let edge = scroll.convert(scroll.bounds, to: nil)
+            let past = NSPoint(x: start.x, y: edge.maxY + 24)
+            view.mouseDown(with: event(.leftMouseDown, start))
+            view.mouseDragged(with: event(.leftMouseDragged, past))
+            await waitFor("drag did not retire the original row") { view.window == nil }
+            let before = scroll.documentVisibleRect.minY
+            // Lazy height estimates can change as earlier rows mount. Verify
+            // the start is reached, not a monotone sequence of pixel offsets.
+            await waitFor("autoscroll stopped when source unmounted") { scroll.documentVisibleRect.minY < 2 }
+            log("SCROLL retired at \(before), ended at \(scroll.documentVisibleRect.minY)")
+            view.mouseUp(with: event(.leftMouseUp, past))
+            require(copy("held drag").contains("Check the Cedar Loop"), "held drag missed original prompt")
+        } else { require(false, "missing autoscroll start") }
         desk.reveal(.session)
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")
         require(desk.space.draft(target) == "Draft stays here.", "selection changed the draft")
-        let snapshot = board.changeCount
+        guard let other = desk.session.items.first(where: { $0.id != desk.profile.id }),
+              let endpoint, desk.layoutDefaults == nil else { exit(89) }
+        let original = desk.space
+        let firstID = desk.profile.id
         desk.space.edit("", for: target)
+        let snapshot = board.changeCount
         choose("Copy conversation", prompt)
-        desk.space.select(Key(computer: "forge", session: "s-3"))
+        desk.chooseProfile(other.id, from: desk.session.ticket)
+        require(desk.profile.id == other.id, "failed to switch profiles")
+        let retained = desk.space !== original
+        if retained {
+            require(original.selection == target && original.chatCovered, "original profile not parked")
+        }
+        checkInactive("switched profile")
+        choose("Copy message", prompt)
+        desk.chooseProfile(firstID, from: desk.session.ticket)
+        // Return before the export can run or the original responder can be dismantled.
+        original.chatCovered = false
+        checkInactive("previous visit")
         await settle()
-        require(board.changeCount == snapshot, "session switch wrote the clipboard")
-        if let other = desk.session.items.first(where: { $0.id != desk.profile.id }) {
-            desk.chooseProfile(other.id, from: desk.session.ticket)
+        require(desk.profile.id == firstID && board.changeCount == snapshot, "stale export after profile round trip")
+        if retained { require(original.selection == target, "return lost the parked selection") }
+        desk.chooseProfile(other.id, from: desk.session.ticket)
+        do {
+            var second = desk.profile
+            second.origin = try Origin(endpoint)
+            second.mode = .native
+            try desk.session.apply(.save(second, connect: true), from: desk.session.ticket)
+        } catch { require(false, "could not set up second synthetic profile"); return }
+        await waitFor("second profile with same session ID") {
+            desk.profile.id == other.id && desk.space.selection?.key == target.key && desk.space.detail?.key == target.key
+        }
+        checkInactive("same session ID on another profile")
+        require(board.changeCount == snapshot, "parked profile changed pasteboard")
+        log("VISIT retained=\(retained) sameID=\(desk.space.selection?.key == target.key) delta=\(board.changeCount - snapshot)")
+        window.setContentSize(.init(width: 1440, height: 1060))
+        await waitFor("same-ID transcript rendered") { WindowProbe.find("prose.1", in: body) != nil }
+        if let current = WindowProbe.find("prose.1", in: body) {
+            let second = menu(at: point(current, x: 14, y: 10))
+            let metadata = second?.item(withTitle: "Session")?.submenu
+            choose("Copy session ID", metadata)
+            require(board.string(forType: .string) == "s-1", "active profile metadata unavailable")
+            let stamp = board.changeCount
+            choose("Copy loaded messages", second)
+            desk.space.select(Key(computer: "forge", session: "s-3"))
             await settle()
-            choose("Copy message", prompt)
-            require(desk.profile.id == other.id && board.changeCount == snapshot, "profile switch leaked text")
+            require(board.changeCount == stamp, "session switch wrote the clipboard")
         }
         log(failed ? "FAIL transcript selection" : "PASS transcript selection")
     }

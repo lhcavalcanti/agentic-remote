@@ -347,6 +347,7 @@ struct MainWindow: View {
     private func chatHeader(compact: Bool, width: CGFloat) -> some View {
         let p = Palette(scheme)
         let row = space.selection?.key.flatMap(space.data.session)
+        let visit = TranscriptClipboard.Visit(desk)
         return HStack(spacing: width < 490 ? 7 : 14) {
             if compact {
                 Button("Sessions", systemImage: "sidebar.left", action: desk.toggleSidebar)
@@ -362,7 +363,7 @@ struct MainWindow: View {
                 }
                 Text(verbatim: subtitle).font(.system(size: 12)).foregroundStyle(p.muted).truncationMode(.middle)
             }.lineLimit(1).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).help(subtitle)
-                .contextMenu { TranscriptClipboard.SessionValueActions(space: space, owner: space.selection) }
+                .contextMenu { TranscriptClipboard.SessionValueActions(visit: visit) }
             if !desk.inspectorShown || compact {
                 headerAction("Show inspector", "sidebar.right", wide: false, action: desk.toggleInspector)
                     .sampleFrame("showInspector")

@@ -205,7 +205,7 @@ class Connected(Handler):
             return self.reply(dict(messagesStart=0, messagesTotal=7, messages=[
                 dict(message, id="old", role="user", content="**First**\n" + "earlier\n" * 340 + "  END\n"),
                 dict(message, id="control", role="user", appGenerated=True, content="Generated context"),
-                dict(message, id="diff", content="```diff\n@@ -1 +1 @@\n-old\n+new\n" +
+                dict(message, id="diff", content="---\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n" +
                      "".join(f"+extra {i}\n" for i in range(100)) + "```")]))
         if s.follow:
             if path == base + "/s-1":
@@ -270,6 +270,8 @@ class Connected(Handler):
                 if s.step:
                     turns[1]["content"] += "\n\nNew streamed detail."
                     turns[1]["streaming"] = True
+                if s.step >= 2:
+                    turns[1]["content"] = turns[1]["content"].replace("water", "juice")
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
                                                     messagesStart=offset, messagesTotal=offset + len(turns))))

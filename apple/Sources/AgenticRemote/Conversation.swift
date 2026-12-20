@@ -16,6 +16,7 @@ struct Conversation: View {
 
     var body: some View {
         let session = space.detail ?? row
+        let visit = TranscriptClipboard.Visit(desk)
         let line = ChatStatusline(session: session, preferences: space.data.settings?.values.statusline,
                                   supportsTasks: space.data.capability(session)?.supportsBackgroundTasks == true,
                                   background: space.background)
@@ -59,7 +60,7 @@ struct Conversation: View {
                         ChatStatusView(line: line, tone: session.tone(Palette(scheme))) {
                             desk.showTasks = true
                         }
-                        .contextMenu { TranscriptClipboard.SessionValueActions(space: space, owner: space.selection) }
+                        .contextMenu { TranscriptClipboard.SessionValueActions(visit: visit) }
                     }
                     if let target = space.selection {
                         if !aside, let queued = session.queuedPrompts, !queued.isEmpty {
@@ -133,7 +134,8 @@ struct Conversation: View {
                     }.defaultScrollAnchor(.center, for: .alignment)
                 } else {
                     Transcript(messages: messages, name: detail.engine, older: finding ? 0 : detail.messagesStart ?? 0,
-                               space: space, target: space.selection, localSend: localSend, focus: focus)
+                               space: space, target: space.selection, localSend: localSend, focus: focus,
+                               visit: TranscriptClipboard.Visit(desk))
                 }
             }
         } else if space.detailError == nil {
@@ -182,6 +184,7 @@ struct Transcript: View {
     var newestFirst = false
     var localSend: UUID?
     var focus: FocusState<Focus?>.Binding?
+    var visit: TranscriptClipboard.Visit?
     @LocalState private var follow = true
     @LocalState private var revealedConfirmation: String?
     @LocalState private var position = ScrollPosition(idType: Item.ID.self)
@@ -275,14 +278,16 @@ struct Transcript: View {
             #endif
         }
         .background {
-            if !oracle, let space, let target, let focus {
-                TranscriptResponder(selection: selection, space: space, target: target, messages: messages,
+            if !oracle, let visit, let focus {
+                TranscriptResponder(selection: selection, visit: visit, messages: messages,
                                     blocks: rows.compactMap { item in
-                                        if let block = item.document?.blocks[item.index], block.divider || block.preview != nil {
+                                        // The first block also owns the selectable byline.
+                                        if item.index > 0, let block = item.document?.blocks[item.index],
+                                           block.divider || block.preview != nil {
                                             return nil
                                         }
                                         return item.id
-                                    }, focus: focus)
+                                    }, focus: focus, position: $position)
                     .focused(focus, equals: .transcript)
             }
         }
@@ -300,6 +305,8 @@ struct Transcript: View {
             return Viewport(nearEnd: nearEnd, height: height, content: content)
         } action: { before, now in
             guard let nearEnd = now.nearEnd else { return }
+            // Lazy reflow must not pull a drag back into the 48pt follow zone.
+            if selection.draggingUp { follow = false; return }
             let reflow = before.height != now.height || before.content != now.content
             // Resolving a wrapped decision can move the end several times. Keep
             // that reveal paused through reflow, but allow a manual return later.

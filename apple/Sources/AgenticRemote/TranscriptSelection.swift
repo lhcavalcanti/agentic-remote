@@ -1,4 +1,5 @@
 import AgenticKit
+import HubWeb
 import SwiftUI
 
 struct TranscriptFragment {
@@ -30,6 +31,28 @@ extension EnvironmentValues {
 }
 
 @MainActor enum TranscriptClipboard {
+    // A parked workspace can still have exactly the same selected session.
+    // Capture the profile ticket when presenting the controls, not on click.
+    @MainActor struct Visit {
+        let profiles: ProfileSession
+        let ticket: ProfileSession.Ticket
+        let space: Workspace
+        let owner: Target
+
+        init?(_ desk: Desk) {
+            guard let owner = desk.space.selection else { return nil }
+            profiles = desk.session
+            ticket = profiles.ticket
+            space = profiles.space
+            self.owner = owner
+        }
+
+        var current: Bool {
+            profiles.ticket == ticket && profiles.space === space && !space.chatCovered &&
+                space.selection == owner && space.stillPresent(owner)
+        }
+    }
+
     static var board: NSPasteboard {
         #if DEBUG
         if ConnectedSweep.background { return ConnectedSweep.testBoard }
@@ -47,9 +70,8 @@ extension EnvironmentValues {
     enum SessionValue: String, CaseIterable {
         case title = "Copy title", path = "Copy path", id = "Copy session ID"
 
-        @MainActor func copy(from space: Workspace, owner: Target) {
-            guard space.selection == owner, space.stillPresent(owner), let key = owner.key,
-                  let row = space.data.session(key) else { return }
+        @MainActor func copy(from visit: Visit) {
+            guard visit.current, let key = visit.owner.key, let row = visit.space.data.session(key) else { return }
             switch self {
             case .title: TranscriptClipboard.copy(row.title)
             case .path: TranscriptClipboard.copy(row.cwd)
@@ -59,13 +81,12 @@ extension EnvironmentValues {
     }
 
     struct SessionValueActions: View {
-        let space: Workspace
-        let owner: Target?
+        let visit: Visit?
 
         var body: some View {
-            if let owner {
+            if let visit {
                 ForEach(SessionValue.allCases, id: \.self) { value in
-                    Button(value.rawValue) { value.copy(from: space, owner: owner) }
+                    Button(value.rawValue) { value.copy(from: visit) }
                 }
             }
         }
@@ -103,23 +124,24 @@ extension EnvironmentValues {
 
 struct TranscriptResponder: NSViewRepresentable {
     let selection: TranscriptSelection
-    let space: Workspace
-    let target: Target
+    let visit: TranscriptClipboard.Visit
     let messages: [Message]
     let blocks: [Transcript.BlockID]
     let focus: FocusState<Focus?>.Binding
+    @Binding var position: ScrollPosition
 
     func makeNSView(context: Context) -> TranscriptSelection { selection }
     func updateNSView(_ view: TranscriptSelection, context: Context) {
-        view.space = space
-        view.owner = target
+        view.visit = visit
         view.messages = messages
         view.updateOrder(blocks)
         view.focus = focus
+        view.position = $position
     }
     static func dismantleNSView(_ view: TranscriptSelection, coordinator: Void) {
-        view.owner = nil
+        view.visit = nil
         view.focus = nil
+        view.position = nil
         view.clear()
     }
 }
@@ -127,12 +149,15 @@ struct TranscriptResponder: NSViewRepresentable {
 // One responder per transcript, outside the lazy stack. SwiftUI's selectable Text
 // otherwise installs a separate field editor for each paragraph and table cell.
 final class TranscriptSelection: NSView {
-    weak var space: Workspace?
-    var owner: Target?
+    var visit: TranscriptClipboard.Visit?
     var messages = [Message]()
     var focus: FocusState<Focus?>.Binding?
+    var position: Binding<ScrollPosition>?
     private var selectedAll = false
     private var export: Task<Void, Never>?
+    private var scrolling: Task<Void, Never>?
+    private weak var viewport: NSScrollView?
+    private(set) var draggingUp = false
     let views = NSHashTable<TranscriptTextView>.weakObjects()
     // IDs survive earlier pages and lazy Markdown parsing. Only the ordering
     // changes when another message expands from one row to many blocks.
@@ -145,23 +170,27 @@ final class TranscriptSelection: NSView {
     }
     private func before(_ a: TranscriptKey, _ b: TranscriptKey) -> Bool {
         if a.block == b.block { return a.path.lexicographicallyPrecedes(b.path) }
-        return (order[a.block] ?? -1) < (order[b.block] ?? -1)
+        if a.block.message == b.block.message { return a.block.block < b.block.block }
+        return (messageIndex(a) ?? -1) < (messageIndex(b) ?? -1)
+    }
+    // While an offscreen reply is being reparsed, only block zero is mounted.
+    private func messageIndex(_ key: TranscriptKey) -> Int? {
+        order[.init(message: key.block.message, block: 0)]
     }
     private struct Endpoint {
         let key: TranscriptKey
         let offset: Int
     }
     private struct Slice {
-        let range: NSRange
         let text, separator: String
         let patch: [ReadingPatch.Line]?
     }
     private var anchor: Endpoint?
+    private var span: (first: Endpoint, last: Endpoint)?
     private var slices = [TranscriptKey: Slice]()
     private var session: Session? {
-        guard let owner, let space, !space.chatCovered, space.selection == owner, space.detail?.key == owner.key,
-              space.stillPresent(owner) else { return nil }
-        return space.detail
+        guard let visit, visit.current, visit.space.detail?.key == visit.owner.key else { return nil }
+        return visit.space.detail
     }
     override var acceptsFirstResponder: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
@@ -171,9 +200,12 @@ final class TranscriptSelection: NSView {
         return true
     }
     fileprivate func clear() {
+        stopScrolling()
+        viewport = nil
         export?.cancel()
         selectedAll = false
         anchor = nil
+        span = nil
         slices.removeAll()
         for view in views.allObjects { view.highlight(nil) }
     }
@@ -183,13 +215,23 @@ final class TranscriptSelection: NSView {
             view.highlight(NSRange(location: 0, length: view.visibleLength))
             return
         }
-        guard let slice = slices[view.key],
-              NSMaxRange(slice.range) <= view.string.utf16.count,
-              (view.string as NSString).substring(with: slice.range) == slice.text else {
+        guard let span, slices[view.key] != nil || (view.patch != nil &&
+            !before(view.key, span.first.key) && !before(span.last.key, view.key)) else {
             view.highlight(nil)
             return
         }
-        view.highlight(slice.range)
+        select(view, from: span.first, to: span.last)
+    }
+
+    private func select(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) {
+        let key = view.key
+        let length = view.visibleLength
+        let lower = key == first.key ? min(length, first.offset) : 0
+        let upper = key == last.key ? min(length, last.offset) : length
+        let range = NSRange(location: lower, length: max(0, upper - lower))
+        view.highlight(range)
+        let part = (view.string as NSString).substring(with: range)
+        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch)
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
@@ -229,6 +271,55 @@ final class TranscriptSelection: NSView {
         }
     }
 
+    func stopScrolling() {
+        scrolling?.cancel()
+        scrolling = nil
+        draggingUp = false
+    }
+
+    // The originating text view can be recycled while the mouse is still
+    // down. Track the viewport chain on the persistent transcript responder.
+    func track(_ event: NSEvent, in scroll: NSScrollView?) {
+        drag(event)
+        stopScrolling()
+        guard let scroll = scroll ?? viewport else { return }
+        let chain = Array(sequence(first: scroll) { $0.superview?.enclosingScrollView })
+        viewport = chain.last
+        let point = event.locationInWindow
+        guard !scroll.bounds.contains(scroll.convert(point, from: nil)) else { return }
+        if let outer = chain.last { draggingUp = point.y > outer.convert(outer.bounds, to: nil).maxY }
+        scrolling = Task { [weak self] in
+            defer { if !Task.isCancelled { self?.draggingUp = false } }
+            while !Task.isCancelled {
+                do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
+                guard let self, let window, window.firstResponder === self, session != nil else { return }
+                guard chain.contains(where: { view in
+                    guard view.window === window else { return false }
+                    let clip = view.contentView
+                    let p = clip.convert(point, from: nil)
+                    var next = clip.bounds
+                    func step(_ coordinate: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+                        max(-32, min(32, coordinate - min(end, max(start, coordinate))))
+                    }
+                    next.origin.x += step(p.x, next.minX, next.maxX)
+                    next.origin.y += step(p.y, next.minY, next.maxY)
+                    let destination = clip.constrainBoundsRect(next).origin
+                    guard destination != clip.bounds.origin else { return false }
+                    if view === chain.last {
+                        // The lazy stack's scroll position owns its offset through
+                        // reflow; a clip-only scroll is undone as rows mount.
+                        position?.wrappedValue.scrollTo(y: destination.y)
+                    } else {
+                        clip.scroll(to: destination)
+                        view.reflectScrolledClipView(clip)
+                    }
+                    return true
+                }) else { return }
+                drag(event)
+            }
+        }
+    }
+
     private func extend(to end: Endpoint) {
         guard let anchor else { return }
         let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
@@ -246,25 +337,19 @@ final class TranscriptSelection: NSView {
         }
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
+        span = (first, last)
         slices = slices.filter { includes($0.key) }
         for view in mounted {
-            let key = view.key
-            guard includes(key) else { view.highlight(nil); continue }
-            let length = view.visibleLength
-            let lower = key == first.key ? min(length, first.offset) : 0
-            let upper = key == last.key ? min(length, last.offset) : length
-            let range = NSRange(location: lower, length: max(0, upper - lower))
-            view.highlight(range)
-            if let old = slices[key], old.range == range { continue }
-            let part = (view.string as NSString).substring(with: range)
-            slices[key] = Slice(range: range, text: part, separator: view.separator, patch: view.patch)
+            if includes(view.key) { select(view, from: first, to: last) }
+            else { view.highlight(nil) }
         }
     }
 
     @objc func copy(_ sender: Any?) {
         guard session != nil else { return }
+        if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if selectedAll { copySource(messages); return }
-        guard !slices.isEmpty, slices.keys.allSatisfy({ order[$0.block] != nil }) else { return }
+        guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
         var text = ""
         let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
@@ -281,14 +366,14 @@ final class TranscriptSelection: NSView {
                 if lower < line {
                     for row in patch[lower..<line] { text += "\n" + row.text }
                 }
-                if !text.isEmpty { text += "\n" }
+                if index > 0 { text += "\n" }
                 text += slice.text
                 if next != nil, !samePatch(next) {
                     for row in patch.dropFirst(line + 1) { text += "\n" + row.text }
                 }
                 continue
             }
-            if !text.isEmpty {
+            if index > 0 {
                 text += text.hasSuffix("\n") && slice.separator.hasPrefix("\n") ?
                     String(slice.separator.dropFirst()) : slice.separator
             }
@@ -299,28 +384,32 @@ final class TranscriptSelection: NSView {
 
     override func selectAll(_ sender: Any?) {
         guard session != nil else { return }
+        if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         clear()
         selectedAll = true
         for view in views.allObjects { restore(view) }
     }
 
     private func copySource(_ rows: [Message]) {
+        guard let visit, visit.current else { return }
         export?.cancel()
         let revision = TranscriptClipboard.board.changeCount
         export = Task { [weak self] in
             let text = await TranscriptClipboard.source(rows)
-            guard !Task.isCancelled, self?.session != nil, TranscriptClipboard.board.changeCount == revision else { return }
+            guard !Task.isCancelled, visit.current, self?.session != nil,
+                  TranscriptClipboard.board.changeCount == revision else { return }
             TranscriptClipboard.copy(text)
         }
     }
 
     func contextMenu(for id: String) -> NSMenu? {
-        guard let session else { return nil }
+        guard let session, let visit else { return nil }
         let menu = NSMenu()
         menu.autoenablesItems = false
         @discardableResult func add(_ title: String, _ action: Selector, key: String = "") -> NSMenuItem {
             let item = menu.addItem(withTitle: title, action: action, keyEquivalent: key)
             item.target = self
+            item.representedObject = visit
             return item
         }
         add("Copy", #selector(copy(_:)), key: "c")
@@ -328,46 +417,49 @@ final class TranscriptSelection: NSView {
         menu.addItem(.separator())
         if let message = session.messages.first(where: { $0.id == id }), message.appGenerated != true,
            message.role == "user" || message.role == "assistant" {
-            add("Copy message", #selector(copyMessage(_:))).representedObject = id
+            add("Copy message", #selector(copyMessage(_:))).identifier = .init(id)
         }
         let earlier = session.messagesStart ?? 0
-        let partial = earlier != 0 || space?.detailError != nil ||
+        let partial = earlier != 0 || visit.space.detailError != nil ||
             (session.messagesTotal ?? session.messages.count) != session.messages.count
         add(partial ? "Copy loaded messages only" : "Copy conversation", #selector(copyConversation(_:)))
-        if earlier > 0, let space {
+        if earlier > 0 {
             let load = add("Load earlier messages (\(earlier) remaining)", #selector(loadEarlier(_:)))
-            load.isEnabled = space.ready && !space.busy
+            load.isEnabled = visit.space.ready && !visit.space.busy
         }
         let info = NSMenu()
         for value in TranscriptClipboard.SessionValue.allCases {
-            info.addItem(withTitle: value.rawValue, action: #selector(copyValue(_:)), keyEquivalent: "").target = self
+            let item = info.addItem(withTitle: value.rawValue, action: #selector(copyValue(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = visit
         }
         menu.addItem(withTitle: "Session", action: nil, keyEquivalent: "").submenu = info
         return menu
     }
 
     @objc private func copyValue(_ item: NSMenuItem) {
-        guard item.target === self, let space, let owner else { return }
-        TranscriptClipboard.SessionValue(rawValue: item.title)?.copy(from: space, owner: owner)
+        guard item.target === self, let visit = item.representedObject as? TranscriptClipboard.Visit else { return }
+        TranscriptClipboard.SessionValue(rawValue: item.title)?.copy(from: visit)
     }
 
     @objc private func copyMessage(_ item: NSMenuItem) {
-        guard item.target === self, let id = item.representedObject as? String,
+        guard item.target === self, let id = item.identifier?.rawValue,
+              (item.representedObject as? TranscriptClipboard.Visit)?.current == true,
               let row = session?.messages.first(where: { $0.id == id }),
               row.appGenerated != true, row.role == "user" || row.role == "assistant" else { return }
         TranscriptClipboard.copy(row.content)
     }
 
     @objc private func copyConversation(_ item: NSMenuItem) {
-        guard item.target === self, let session else { return }
+        guard item.target === self, let session, (item.representedObject as? TranscriptClipboard.Visit)?.current == true else { return }
         copySource(session.messages)
     }
 
     @objc private func loadEarlier(_ item: NSMenuItem) {
-        guard item.target === self else { return }
+        guard item.target === self, let visit = item.representedObject as? TranscriptClipboard.Visit else { return }
         Task { [weak self] in
-            guard let self, session != nil, let owner, let space, space.ready, !space.busy else { return }
-            await space.earlier(owner)
+            guard self?.session != nil, visit.current, visit.space.ready, !visit.space.busy else { return }
+            await visit.space.earlier(visit.owner)
         }
     }
 }
@@ -381,7 +473,6 @@ final class TranscriptTextView: NSTextView {
     var open: ((URL) -> Void)?
     private var highlightRange: NSRange?
     private var origin: NSPoint?
-    private var scrolling: Task<Void, Never>?
 
     override var acceptsFirstResponder: Bool { false }
 
@@ -410,7 +501,7 @@ final class TranscriptTextView: NSTextView {
         }
     }
     override func mouseDown(with event: NSEvent) {
-        scrolling?.cancel()
+        selection?.stopScrolling()
         origin = event.locationInWindow
         let extend = event.modifierFlags.contains(.shift)
         if event.clickCount > 1 || extend {
@@ -425,44 +516,32 @@ final class TranscriptTextView: NSTextView {
             selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
             self.origin = nil
         }
-        selection?.drag(event)
-        scrolling?.cancel()
-        guard let scroll = enclosingScrollView,
-              !scroll.bounds.contains(scroll.convert(event.locationInWindow, from: nil)) else { return }
-        scrolling = Task { [weak self, weak scroll] in
-            while !Task.isCancelled {
-                do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
-                guard let self, let window, let selection, window.firstResponder === selection else { return }
-                var parent = scroll
-                while let current = parent, !current.contentView.autoscroll(with: event) {
-                    parent = current.superview?.enclosingScrollView
-                }
-                guard parent != nil else { return }
-                selection.drag(event)
-            }
-        }
+        selection?.track(event, in: enclosingScrollView)
     }
     override func mouseUp(with event: NSEvent) {
-        scrolling?.cancel()
+        selection?.stopScrolling()
         defer { origin = nil }
         guard let origin, event.clickCount == 1, !event.modifierFlags.contains(.shift) else { return }
         if let tap { tap(); return }
-        if let layoutManager, let textContainer, !string.isEmpty {
-            let point = convert(origin, from: nil)
-            let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
-            if glyph < layoutManager.numberOfGlyphs,
-               layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point),
-               let url = textStorage?.attribute(.link, at: layoutManager.characterIndexForGlyph(at: glyph),
-                                                effectiveRange: nil) as? URL {
-                open?(url)
-                return
-            }
+        if let index = character(at: origin),
+           let url = textStorage?.attribute(.link, at: index, effectiveRange: nil) as? URL {
+            open?(url)
+            return
         }
         selection?.begin(self, offset: offset(origin), clicks: 1, extending: false)
     }
+    private func character(at location: NSPoint) -> Int? {
+        guard let layoutManager, let textContainer, !string.isEmpty else { return nil }
+        let point = convert(location, from: nil)
+        let glyph = layoutManager.glyphIndex(for: point, in: textContainer)
+        guard glyph < layoutManager.numberOfGlyphs,
+              layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).contains(point)
+        else { return nil }
+        return layoutManager.characterIndexForGlyph(at: glyph)
+    }
     override func menu(for event: NSEvent) -> NSMenu? {
         guard let selection else { return nil }
-        let index = offset(event.locationInWindow)
+        let index = character(at: event.locationInWindow) ?? offset(event.locationInWindow)
         if highlightRange.map({ NSLocationInRange(index, $0) }) != true {
             selection.begin(self, offset: index, clicks: 2, extending: false)
         }

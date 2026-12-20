@@ -655,9 +655,8 @@ class FakeSessionService extends EventEmitter implements SessionService {
     this.emitEvent({ type: 'session.removed', sessionId })
   }
 
-  async deleteExpiredClosedSession(sessionId: string, closedBefore: number): Promise<boolean> {
-    const closedAt = this.sessions.get(sessionId)?.closedAt
-    if (!closedAt || !(Date.parse(closedAt) <= closedBefore)) return false
+  async deleteRetainedSession(sessionId: string): Promise<boolean> {
+    if (!this.sessions.get(sessionId)?.closedAt) return false
     await this.deleteSession(sessionId)
     return true
   }
@@ -1687,25 +1686,27 @@ describe('multi-node hub', () => {
       const lookup = vi.spyOn(hub.manager!, 'lookupSessionMetadata').mockResolvedValueOnce({
         activeAuthoritative: true, historyAuthoritative: true, relatedSessions: [],
       })
-      expect((await hub.app.inject({ method: 'DELETE', url: route })).statusCode).toBe(409)
+      expect((await hub.app.inject({ method: 'DELETE', url: `${route}/closed` })).statusCode).toBe(409)
       lookup.mockRestore()
-      expect((await remote.app.inject({ method: 'DELETE', url: nodeRoute, headers: nodeHeaders })).statusCode).toBe(409)
+      expect((await remote.app.inject({ method: 'DELETE', url: `${nodeRoute}/closed`, headers: nodeHeaders })).statusCode).toBe(409)
       expect(remoteService.getSession('remote-session')).toMatchObject({ isOpen: true })
       expect((await hub.app.inject({ method: 'POST', url: `${route}/close` })).statusCode).toBe(200)
       expect((await hub.app.inject({
-        method: 'DELETE', url: route, headers: { 'x-agentic-remote-pairing-generation': 'retired-generation' },
+        method: 'DELETE', url: `${route}/closed`, headers: { 'x-agentic-remote-pairing-generation': 'retired-generation' },
       })).statusCode).toBe(409)
       expect(remoteService.getSession('remote-session')?.closedAt).toEqual(expect.any(String))
       expect((await hub.app.inject({
-        method: 'DELETE', url: route,
+        method: 'DELETE', url: `${route}/closed`,
       })).statusCode).toBe(204)
       expect(remoteService.getSession('remote-session')).toBeUndefined()
       expect((await hub.app.inject({ method: 'GET', url: '/api/closed-sessions' })).json().sessions
         .map((entry: { id: string }) => entry.id)).toEqual(['local-session'])
       const localRoute = `/api/computers/${hubId}/sessions/local-session`
       expect((await hub.app.inject({ method: 'POST', url: `${localRoute}/open` })).statusCode).toBe(200)
-      expect((await hub.app.inject({ method: 'DELETE', url: localRoute })).statusCode).toBe(409)
+      expect((await hub.app.inject({ method: 'DELETE', url: `${localRoute}/closed` })).statusCode).toBe(409)
       expect(localService.getSession('local-session')).toMatchObject({ isOpen: true })
+      expect((await hub.app.inject({ method: 'DELETE', url: localRoute })).statusCode).toBe(204)
+      expect(localService.getSession('local-session')).toBeUndefined()
     } finally {
       socket?.close()
       await Promise.all([hub.app.close(), remote.app.close()])
@@ -3317,16 +3318,12 @@ describe('multi-node hub', () => {
         session: { computerName: 'worker-node' },
       })
 
-      const close = await hub.app.inject({
-        method: 'POST', url: `/api/computers/${remoteComputerId}/sessions/remote-session/close`,
-      })
-      expect(close.statusCode, close.body).toBe(200)
       const removed = Promise.all([hubSocket, patchSocket].map((socket) => waitForEvent(
         socket,
         (event) =>
           event.type === 'session.removed' &&
           event.computerId === remoteComputerId &&
-          event.sessionId === 'remote-session' && !event.closed,
+          event.sessionId === 'remote-session',
         10_000,
       )))
       const deleting = hub.app.inject({

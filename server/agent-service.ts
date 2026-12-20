@@ -8256,6 +8256,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
+  async deleteRetainedSession(sessionId: string): Promise<boolean> {
+    return this.serializeLifecycle(sessionId, async () => {
+      if (!this.store.isClosed(sessionId)) return this.store.wasSessionRemoved(sessionId)
+      await this.deleteSerialized(sessionId)
+      return true
+    })
+  }
+
   /**
    * Deletes a closed session for good once its retention has ended. Decided
    * in the lifecycle queue, so a reopen that got there first keeps it.

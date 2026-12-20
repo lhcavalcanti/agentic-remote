@@ -1066,6 +1066,13 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   async deleteSession(sessionId: string): Promise<void> {
+    await this.request(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}`,
+      { method: 'DELETE' },
+    )
+  }
+
+  async deleteRetainedSession(sessionId: string): Promise<void> {
     try {
       // Never send the old unguarded DELETE to a node during a rolling upgrade.
       await this.request(`/node-api/sessions/${encodeURIComponent(sessionId)}/closed`, { method: 'DELETE' })

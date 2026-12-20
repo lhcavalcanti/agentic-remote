@@ -1092,14 +1092,23 @@ export async function registerNodeRoutes(
           ),
       )
 
-      for (const route of ['/sessions/:sessionId', '/sessions/:sessionId/closed']) {
-        node.delete<{ Params: { sessionId: string } }>(route, async (request) => {
+      node.delete<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId',
+        async (request) => {
+          await service.deleteSession(request.params.sessionId)
+          return { ok: true }
+        },
+      )
+
+      node.delete<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/closed',
+        async (request) => {
           await deleteRetainedSession(service, request.params.sessionId)
           return { ok: true }
-        })
-      }
+        },
+      )
 
-      // Close keeps the session to reopen; DELETE removes it only while closed.
+      // Close keeps the session to reopen; legacy DELETE stays permanent.
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/close',
         async (request) => {

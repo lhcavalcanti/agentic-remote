@@ -35,9 +35,7 @@ import type { LaunchReconciliation, TerminationAcknowledgement } from '../shared
 import type { SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 
 export async function deleteRetainedSession(service: SessionService, sessionId: string): Promise<void> {
-  // The expiry path checks whether the session is still closed inside the
-  // owner's lifecycle queue. An explicit delete doesn't wait for the deadline.
-  if (!await service.deleteExpiredClosedSession?.(sessionId, Infinity)) {
+  if (!await service.deleteRetainedSession?.(sessionId)) {
     throw Object.assign(new Error('The session is not retained as closed. Nothing was deleted.'), { statusCode: 409 })
   }
 }
@@ -163,6 +161,8 @@ export interface SessionService {
     taskId: string,
   ): Promise<BackgroundTaskSnapshot>
   deleteSession(sessionId: string): Promise<void>
+  /** Deletes only a still-closed session, or acknowledges its durable removal on retry. */
+  deleteRetainedSession?(sessionId: string): Promise<boolean>
   /** Stops a session but keeps it, with its provider data, to reopen. */
   closeSession?(sessionId: string): Promise<SessionDetail>
   /** Deletes a session still closed at or before `closedBefore`; false when it is not. */

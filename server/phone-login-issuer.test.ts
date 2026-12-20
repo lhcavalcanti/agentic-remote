@@ -9,7 +9,7 @@ import Fastify from 'fastify'
 import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  loadPhoneLoginIssuer, provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile,
+  checkPhoneCredentials, loadPhoneLoginIssuer, preflightPhoneLogin, provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -266,6 +266,41 @@ describe('operator profile and host credentials', () => {
     await configure()
     await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
     expect(fixture.credential).not.toHaveBeenCalled()
+  })
+
+  it('checks management access to an existing Windows-hosted tunnel from Linux without hosting or minting', async () => {
+    const config = await configure()
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', `http://localhost,${origin}`)
+    fixture.json = JSON.stringify({ origin, ...account, cliPath: config.cliPath, cliSha256: config.cliSha256 })
+    await preflightPhoneLogin()
+    expect(fixture.calls).toEqual(checks)
+    expect(fixture.credential).not.toHaveBeenCalled()
+    fixture.json = JSON.stringify({ ...config, username: 'different-owner' })
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+    expect(fixture.calls).toEqual([...checks, checks[0]])
+    fixture.json = JSON.stringify({ ...config, cliPath: '/mnt/c/Tools/devtunnel.exe' })
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+    expect(fixture.calls).toEqual([...checks, checks[0]])
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', '')
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+  })
+
+  it('probes scoped systemd encryption before generating keys or running the CLI', async () => {
+    fixture.credential.mockReturnValueOnce({ status: 1, stdout: Buffer.alloc(0), stderr: 'unsupported --user' })
+    await expect(checkPhoneCredentials()).rejects.toThrow(/^Phone login unavailable$/)
+    let probe = Buffer.alloc(0)
+    fixture.credential.mockImplementation((_tool, args: string[], options) => {
+      if (args.includes('encrypt')) {
+        probe = options.input
+        return { status: 0, stdout: Buffer.from(ciphertext) }
+      }
+      expect(args).toContain('decrypt')
+      expect(options.input.toString()).toBe(ciphertext)
+      return { status: 0, stdout: probe }
+    })
+    await checkPhoneCredentials()
+    expect(probe.toString()).toBe('agentic-remote phone login probe')
+    expect(fixture.calls).toHaveLength(0)
   })
 
   it('decrypts only through a named systemd user credential, then honors operator revocation', async () => {

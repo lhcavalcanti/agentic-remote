@@ -4,6 +4,18 @@ This is optional and **off by default**. Enable it only on a trusted hub.
 The operator approves one phone’s public key, not its IP address or access
 to a network. No browser, node or other tunnel is enrolled.
 
+## Windows tunnel host, WSL hub
+
+Keep the existing Windows `devtunnel host` running and forwarding the
+same port to Agentic Remote in WSL. Do not create a tunnel, start a
+second host or copy Windows credentials. WSL uses its own
+[Linux CLI](https://learn.microsoft.com/azure/developer/dev-tunnels/get-started#install)
+only as a management client. Microsoft documents
+[hosting and management separately](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands):
+`show`, `access list` and `token` operate on an explicit tunnel ID.
+The issuer runs no hosting or forwarding commands. A temporary tunnel that
+changes its ID or origin will need a new configuration and pairing.
+
 ## Prerequisites
 
 - Use a Linux filesystem, a non-root hub account and systemd 256 or newer
@@ -11,10 +23,13 @@ to a network. No browser, node or other tunnel is enrolled.
   be running in the distribution. If unavailable, leave login disabled.
   User credentials protect data at rest, **not** against other processes as
   that user or root. Do not run untrusted workers under the hub account.
+  In particular, systemd 255 lacks `--user`. Do not substitute an unscoped
+  credential or use root to bypass a failed check.
 - Use a trusted Microsoft Linux `devtunnel` executable, not a wrapper or
   symlink. Verify its provenance independently, install it under a root-owned
   path, and record the lowercase `sha256sum` digest. The file and every
   parent directory must be root-owned and not group- or world-writable.
+  Do not use Windows interop, `devtunnel.exe` or a path under `/mnt`.
 - The hub account must already be signed in as the private tunnel’s owner.
   Locally confirm `devtunnel user show --json` and
   `agentic-remote doctor --tunnel ID.CLUSTER`. Require exactly one HTTP,
@@ -23,6 +38,45 @@ to a network. No browser, node or other tunnel is enrolled.
   in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` for
   the tunnel's default rewritten Host. Keep any other required origins.
   Neither header authorizes a grant.
+
+## Preflight without a grant
+
+From the matching trusted release in WSL, as the **hub service user**:
+
+```sh
+/usr/bin/systemd-creds --version
+node --import tsx server/phone-login-setup.ts --check-systemd
+```
+
+This uses `/usr/bin/systemd-creds` directly, so the systemd daemon does
+not need to be on `PATH`. Version 259 meets the version floor but does not
+prove user credentials work. The check encrypts and decrypts a harmless
+probe, not a private key. Stop here
+if the user-scoped round trip fails. If the Linux CLI needs authentication,
+the owner can run `/usr/local/bin/devtunnel user login -d` once for
+Microsoft, or add `-g` for GitHub. Complete the official device login as the
+existing tunnel owner. Never share the device code. Windows' existing login
+does not sign in the WSL user. If Microsoft expires the login, the owner
+must renew it; the service never does interactive login.
+
+Prepare the root-owned file described below with **only** `origin`,
+`username`, `provider`, `cliPath` and `cliSha256` before exchanging keys.
+Use the actual port, origin and environment of the service, not a new URL.
+Replace the placeholders locally:
+
+```sh
+PORT='PORT_NUMBER' \
+AGENTIC_REMOTE_ALLOWED_ORIGINS='https://ID-PORT_NUMBER.CLUSTER.devtunnels.ms,http://localhost' \
+AGENTIC_REMOTE_PHONE_LOGIN_CONFIG=/etc/agentic-remote/phone.json \
+node --import tsx server/phone-login-setup.ts --check
+```
+
+The check uses the same restricted environment and pinned CLI as the
+issuer. It verifies systemd first, then reads the account, exact qualified
+tunnel and both ACLs. It never runs `token`, shows credentials, verifies
+live forwarding or proves Microsoft will issue a grant. If management
+access or the CLI login store is unavailable to the service user, stop.
+Do not enable the service with a partial profile.
 
 ## Pair one phone
 
@@ -37,7 +91,7 @@ to a network. No browser, node or other tunnel is enrolled.
    confirm the comparison and choose **Save pairing**. Both public
    points use unpadded base64url of the 65-byte uncompressed P-256 point.
    Never put a private key, grant or profile in a URL, repository or log.
-3. As operator, create `/etc/agentic-remote/phone.json` outside the checkout.
+3. As operator, complete `/etc/agentic-remote/phone.json` outside the checkout.
    Use a root-owned directory (0750) and regular file (0640), with a private
    group readable by the hub. No symlinks or worker-writable parents. Replace
    **all** placeholders locally; username and provider must match the CLI

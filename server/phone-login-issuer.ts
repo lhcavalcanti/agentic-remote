@@ -77,9 +77,17 @@ async function trustedPath(path: string, config = false) {
 }
 
 async function checkCli(profile: PhoneGrantProfile) {
+  requireValid(!profile.cliPath.startsWith('/mnt/') && !/\.exe$/i.test(profile.cliPath))
   await trustedPath(profile.cliPath)
   const hash = createHash('sha256')
-  for await (const chunk of createReadStream(profile.cliPath)) hash.update(chunk)
+  let first = true
+  for await (const chunk of createReadStream(profile.cliPath)) {
+    // Reject Windows interop even for a renamed, pinned PE executable.
+    if (first) requireValid(chunk[0] !== 0x4d || chunk[1] !== 0x5a)
+    first = false
+    hash.update(chunk)
+  }
+  requireValid(!first)
   requireValid(hash.digest('hex') === profile.cliSha256)
 }
 
@@ -192,6 +200,16 @@ function checkedCiphertext(text: string) {
   return text
 }
 
+export function checkPhoneCredentials() {
+  return guarded(async () => {
+    await trustedPath(creds)
+    const probe = Buffer.from('agentic-remote phone login probe')
+    const encrypted = await credential('encrypt', probe)
+    const scoped = checkedCiphertext(encrypted.toString('utf8').replace(/\s/g, ''))
+    requireValid((await credential('decrypt', Buffer.from(scoped))).equals(probe))
+  })
+}
+
 function publicPoint(key: KeyObject) {
   const { x, y, crv } = createPublicKey(key).export({ format: 'jwk' })
   requireValid(crv === 'P-256' && x && y)
@@ -216,6 +234,16 @@ export function provisionPhoneLoginKey() {
 async function readProfile(path: string) {
   await trustedPath(path, true)
   return readFile(path, 'utf8')
+}
+
+export function preflightPhoneLogin() {
+  return guarded(async () => {
+    const path = process.env.AGENTIC_REMOTE_PHONE_LOGIN_CONFIG
+    requireValid(path)
+    const profile = z.union([cliProfile.strict(), operatorProfile]).parse(JSON.parse(await readProfile(path)))
+    await checkCli(profile)
+    await checkAccess(profile)
+  })
 }
 
 export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefined> {

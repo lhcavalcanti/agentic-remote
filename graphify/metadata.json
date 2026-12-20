@@ -1026,9 +1026,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 373,
+  "communities": 354,
   "community_algorithm": "louvain-seed-42",
-  "edges": 44057,
+  "edges": 44059,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1312,7 +1312,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "c7e8c2b4766f7672821a2abfa292efd87b11fa6c5e7f4ae360987f94aff42ee6",
-    "docs/phone-login.md": "bc9f2885046749976350e58e45dffb3918046f3838f9512209f275046ff6fd16",
+    "docs/phone-login.md": "267bbcf227fc15a5d2b6e1374496bed3b457ea959369919af4d783b45a5f5eb3",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -1905,8 +1905,8 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "369303b90581d6cafe7874d105ef2d6c41c4ad57d9f47edd588bf17feb5c92f7",
-    "server/phone-login-issuer.ts": "eeb7988ea55ec51af94588c212ed5a7a64d9fc65b3139b7bbbe975860b170907",
+    "server/phone-login-issuer.test.ts": "d09312a5d1e9aff097ceae69afed5ab76d70c1cd474bc98e7a03d7149bacd4c2",
+    "server/phone-login-issuer.ts": "683c8e8513c552380fc5e3929f6ab095fd61afb3a81928827061a0aca0e514ff",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
     "server/phone-login.test.ts": "1ce3d9eee775848ec94d7de2462bad88191534fff8a0b5bb6bc3763f8c330a3b",
     "server/phone-login.ts": "7fdafde712ed5cb547343a41ae38d7fff7496824257ee51dfb6f3a62899711d4",
@@ -2498,7 +2498,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15263,
+  "nodes": 15265,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2941,13 +2941,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7aedea5881903bb6123b9b6d23cd1e1f4b677f7414d4bf68b2f33f937fd538eb",
-    "communities.json": "4ddfd6a4fb879e32633c9c7dc733768e085851e5aa1eee326c2e52f1dd65b590",
-    "graph.html": "4f2626df48b940dab858b225479425cdff64115c88db68793b736752eb82e42a",
-    "graph.json": "0e3a17a943dae4543ae3deb2d6735457cf348bf6d9a166ac7817861a8e567864"
+    "GRAPH_REPORT.md": "a3a5d4327d0578d37306bda96f3444b7091e1bcfc814d59259941ca98fb080b7",
+    "communities.json": "03ecc4fcdbe27dc1242ed2ca621955090729ec23328e073189bbc3fa144333e5",
+    "graph.html": "fa5015b2d8f63f1e462c0e6b2c895472a24740e6f31ebf886dc589caad5a259f",
+    "graph.json": "5189e287103bc4a42ccd4fb5c1509b54c187ef23034ee97e439f4e88ca8e237b"
   },
   "schema_version": 1,
-  "source_commit": "3767f540507d9d92729bb8fc0cecab2db4d26eef",
-  "source_fingerprint": "4bb6c6ec78505b84ba0fad6a0700591614c84369359d93bcc3ce689ce4609bee",
+  "source_commit": "8199b946bc1a206d159a2db34dbb44fa500eac36",
+  "source_fingerprint": "004cb5d2967a82b51c4b8912090362181dd1d66995b8f2288bad2f6c100e7711",
   "working_tree_changes": []
 }

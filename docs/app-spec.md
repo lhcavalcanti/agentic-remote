@@ -2938,6 +2938,8 @@ people sharing a hub share its profile. See
   focus without interrupting composition or taking focus from another pane.
   A queue edit MUST stay with its message without saving or sending it.
   A focused Oracle control that remains available keeps the sheet open.
+  Repeated controls such as **Details** MUST follow their original message,
+  never the same label on another message after a reorder or removal.
   If Sessions collapses while its controls have focus, focus moves to the
   Sessions rail button. A focused side-panel divider stays focused while visible.
 - Switching to Oracle MUST let a pending Knowledge file selection finish

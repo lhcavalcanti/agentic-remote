@@ -267,7 +267,7 @@ const ConfirmationCard = memo(function ConfirmationCard({
     failed: `Could not close it: ${confirmation.error ?? 'unknown error'}`,
   }[confirmation.state]
   return (
-    <li className={`manager-confirmation manager-confirmation--${confirmation.state}`}>
+    <li className={`manager-confirmation manager-confirmation--${confirmation.state}`} data-oracle-message={message.id}>
       <div className="manager-confirmation__header">
         <p className="manager-confirmation__question">{message.content}</p>
         <MessageTime value={message.createdAt} />
@@ -307,7 +307,7 @@ const ActivityRow = memo(function ActivityRow({
   onOpenSession: (ref: ManagerSessionRef) => void
 }) {
   return (
-    <li className="manager-activity">
+    <li className="manager-activity" data-oracle-message={message.id}>
       <span aria-hidden="true" className="manager-activity__mark" />
       <span className="manager-activity__text">{message.content}</span>
       <MessageTime value={message.createdAt} />
@@ -356,7 +356,7 @@ const AutomaticTurn = memo(function AutomaticTurn({
   const retryable = !task
     && (message.state === 'failed' || message.state === 'interrupted' || message.state === 'cancelled')
   return (
-    <li className={`manager-activity manager-activity--automatic manager-activity--${message.state ?? 'done'}`}>
+    <li className={`manager-activity manager-activity--automatic manager-activity--${message.state ?? 'done'}`} data-oracle-message={message.id}>
       <div className="manager-activity__line">
         <span className="manager-activity__summary">
           <span aria-hidden="true" className="manager-activity__mark" />
@@ -445,7 +445,7 @@ const UserMessage = memo(function UserMessage({
   const long = sentMessageLength(message.content) !== 'short'
   const [expanded, setExpanded] = useState(false)
   return (
-    <li className={`manager-message manager-message--user manager-message--${message.state ?? 'done'}`}>
+    <li className={`manager-message manager-message--user manager-message--${message.state ?? 'done'}`} data-oracle-message={message.id}>
       <p className={`manager-message__text${long && !expanded ? ' manager-message__text--clamped' : ''}`}>
         {message.content}
       </p>
@@ -490,7 +490,7 @@ const MarkdownMessage = memo(function MarkdownMessage({
   preview: boolean
 }) {
   return (
-    <li className={`manager-message manager-message--${message.role}`}>
+    <li className={`manager-message manager-message--${message.role}`} data-oracle-message={message.id}>
       {preview && message.role === 'assistant' ? <OracleReplyIdentity /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
@@ -504,10 +504,10 @@ const MarkdownMessage = memo(function MarkdownMessage({
 })
 
 const StreamingReply = memo(function StreamingReply({
-  content, markdown, preview,
-}: { content: string; markdown: Components; preview: boolean }) {
+  messageId, content, markdown, preview,
+}: { messageId: string; content: string; markdown: Components; preview: boolean }) {
   return (
-    <li aria-busy="true" className="manager-message manager-message--assistant manager-message--streaming">
+    <li aria-busy="true" className="manager-message manager-message--assistant manager-message--streaming" data-oracle-message={messageId}>
       {preview ? <OracleReplyIdentity /> : null}
       <div className="manager-message__markdown message__content">
         <ReactMarkdown components={markdown} remarkPlugins={oracleRemarkPlugins}>
@@ -689,7 +689,7 @@ function visibleTrigger(): HTMLElement | undefined {
 }
 
 type OracleLayoutFocus = {
-  queueId?: string
+  messageId?: string
 } & (
   | { kind: 'editor'; start: number; end: number; direction: HTMLTextAreaElement['selectionDirection'] }
   | { kind: 'control'; label: string }
@@ -699,8 +699,8 @@ function controlLabel(control: HTMLElement) {
   return control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
 }
 
-function queueOwner(control: HTMLElement) {
-  return control.closest<HTMLElement>('[data-queue-id]')?.dataset.queueId
+function messageOwner(control: HTMLElement) {
+  return control.closest<HTMLElement>('[data-oracle-message]')?.dataset.oracleMessage
 }
 
 /** Lets the rest of the app hand Oracle a prompt, as `/oracle` does. */
@@ -1186,8 +1186,8 @@ export function ManagerAssistant({
     .join('\n') ?? ''
   useOnNewId(spokenPrompts, followLatest, conversationActive)
 
-  // The portal remounts controls a commit after its host. Match a queued
-  // message by ID, never its position, and never redirect an edit to Send.
+  // The portal remounts controls a commit after its host. Repeated actions
+  // such as Details belong to their message, not their position in the list.
   useLayoutEffect(() => {
     const focus = layoutFocus.current
     if (!focus || (panelHost === null && visible)) return
@@ -1195,17 +1195,20 @@ export function ManagerAssistant({
     const panel = panelRef.current
     if (!visible || !panel || document.activeElement !== document.body) return
     if (focus.kind === 'editor') {
-      const input = focus.queueId === undefined ? inputRef.current : editInputRef.current
-      if (!input || input.disabled || queueOwner(input) !== focus.queueId) return
-      if (focus.queueId !== undefined) input.closest('li')?.scrollIntoView?.({ block: 'nearest' })
+      const input = focus.messageId === undefined ? inputRef.current : editInputRef.current
+      if (!input || input.disabled || messageOwner(input) !== focus.messageId) return
+      if (focus.messageId !== undefined) input.closest('li')?.scrollIntoView?.({ block: 'nearest' })
       if (!canTakeFocus(input)) return
       input.focus({ preventScroll: true })
       input.setSelectionRange(focus.start, focus.end, focus.direction)
       return
     }
     const matches = [...panel.querySelectorAll<HTMLElement>('button:not(:disabled), a[href], [tabindex="0"]')]
-      .filter((control) => queueOwner(control) === focus.queueId && controlLabel(control) === focus.label)
-    if (matches.length === 1 && canTakeFocus(matches[0])) matches[0].focus()
+      .filter((control) => messageOwner(control) === focus.messageId && controlLabel(control) === focus.label)
+    if (matches.length !== 1) return
+    const target = matches[0]
+    if (focus.messageId !== undefined) target.scrollIntoView?.({ block: 'nearest' })
+    if (canTakeFocus(target)) target.focus()
   }, [panelHost, visible])
 
   const wasOpenRef = useRef(false)
@@ -1336,15 +1339,15 @@ export function ManagerAssistant({
         layoutFocus.current = undefined
         const active = document.activeElement
         if (!openRef.current || !(active instanceof HTMLElement) || !panelRef.current?.contains(active)) return false
-        const queueId = queueOwner(active)
+        const messageId = messageOwner(active)
         if (active instanceof HTMLTextAreaElement && (active === inputRef.current || active === editInputRef.current)) {
           layoutFocus.current = {
-            kind: 'editor', queueId,
+            kind: 'editor', messageId,
             start: active.selectionStart, end: active.selectionEnd, direction: active.selectionDirection,
           }
         } else {
           const label = controlLabel(active)
-          if (label) layoutFocus.current = { kind: 'control', queueId, label }
+          if (label) layoutFocus.current = { kind: 'control', messageId, label }
         }
         return true
       },
@@ -1709,7 +1712,7 @@ export function ManagerAssistant({
               return <MarkdownMessage key={message.id} markdown={markdown} message={message} preview={preview} />
             })}
             {streaming ? (
-              <StreamingReply content={streaming.content} markdown={markdown} preview={preview} />
+              <StreamingReply messageId={streaming.messageId} content={streaming.content} markdown={markdown} preview={preview} />
             ) : working ? (
               <li className="manager-message manager-message--thinking">
                 <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={14} />
@@ -1745,7 +1748,7 @@ export function ManagerAssistant({
               const automatic = automaticTurnSummary(message)
               const shown = automatic ? automaticTurnText(automatic) : message.content
               return (
-                <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} data-queue-id={message.id} key={message.id}>
+                <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} data-oracle-message={message.id} key={message.id}>
                   <span aria-hidden="true" className="oracle-queue__position">{index + 1}</span>
                   {rewriting ? (
                     <div className="oracle-queue__editor">

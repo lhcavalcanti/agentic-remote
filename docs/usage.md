@@ -39,6 +39,19 @@ every behavior.
 
 [Oracle](oracle.md), an agent that knows every session, has its own guide.
 
+### Desktop UI v2
+
+Oracle and Knowledge share the right panel. Switch tabs with the mouse,
+Left/Right, Home or End. Knowledge keeps the folder tree above the document;
+expand it to read with the tree alongside. **Hide side panel** gives chat the
+full workspace. **Show side panel** restores the last tab, or use the left
+rail to open either tool directly. When space is tight, **Sessions** on the
+rail brings the session list back in place of the panel.
+
+Drag the divider or focus it and press Left/Right (Shift for larger steps).
+Home or a double-click resets both tabs to the default width. Settings and
+model configuration float above the workspace. **Ask** stays with the session.
+
 ## Providers
 
 | Capability | GitHub Copilot | Claude Agent |

@@ -459,7 +459,8 @@ export function ShortcutEditor({
       (entry) => entry.id !== id && sameBinding(entry.binding, chosen),
     )
     if (taken) {
-      setRefused(`${bindingLabel(chosen)} already does "${taken.label}".`)
+      setRefused(taken.hidden ? `${bindingLabel(chosen)} is reserved in the original UI.`
+        : `${bindingLabel(chosen)} already does "${taken.label}".`)
       return
     }
     onChange({ ...overrides, [id]: chosen })
@@ -491,7 +492,7 @@ export function ShortcutEditor({
   return (
     <>
       <ul className="shortcut-list shortcut-list--editable">
-        {shortcuts.map((entry) => {
+        {shortcuts.filter((entry) => !entry.hidden).map((entry) => {
           const isRecording = recording === entry.id
           const changed = Boolean(overrides[entry.id])
           return (

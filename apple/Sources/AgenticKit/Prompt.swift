@@ -169,7 +169,7 @@ extension Workspace {
             return try await hub.reply(decision, prompt: prompt, latest: latest, owner: target)
         }
         guard let result, selection == target else { return false }
-        detail = result
+        _ = applyWindow(result, tail: false)
         await refresh()
         return true
     }

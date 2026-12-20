@@ -7,7 +7,7 @@ extension PhoneChecks {
     @MainActor static func filePreview(_ phone: PhoneModel, target: Target, mode: String) async throws {
         let reader = try ReaderWindow(phone, target: target)
         defer { reader.close() }
-        if mode != "knowledgeMarkdownImages" {
+        if mode.hasPrefix("workspace") {
             try await reader.selectWorkspace()
         }
         if mode == "workspaceRefresh" {
@@ -35,6 +35,59 @@ extension PhoneChecks {
                 reader.has("Refreshed preview") && !reader.showsReadFailure && reader.actionsEnabled
             }
             if !failures.isEmpty { throw ReaderCheckFailure(failures.joined(separator: "; ")) }
+        } else if mode == "workspaceDamagedPDF" {
+            try await reader.open("map.pdf")
+            try await reader.wait("first PDF page") { reader.has("1 / 2") && reader.control("Zoom in") != nil }
+            try await reader.open("Next")
+            try await reader.wait("second page rendering failure") { reader.hasNotice("No preview.") }
+            guard reader.control("Previous")?.isAccessibilityEnabled() == true else {
+                throw ReaderCheckFailure("Cannot return to a readable page after a PDF page fails")
+            }
+            try await reader.open("Previous")
+            try await reader.wait("first PDF page restored") {
+                reader.has("1 / 2") && reader.control("Zoom in") != nil && !reader.hasNotice("No preview.")
+            }
+        } else if ["workspaceRecovery", "knowledgeRecovery", "knowledgeRemote"].contains(mode) {
+            try await reader.open("guides")
+            try await reader.open("route.md")
+            try await reader.wait("nested file preview") { reader.has("Hike plan") }
+            let draft = "Keep this draft"
+            phone.space.edit(draft, for: target)
+            if mode == "knowledgeRemote" {
+                guard reader.actionNames.allSatisfy({ reader.control($0)?.isAccessibilityEnabled() == false }),
+                      reader.has("Open a session on Atlas to ask about this file.") else {
+                    throw ReaderCheckFailure("Cross-computer actions must be disabled and identify the owning computer")
+                }
+                for name in reader.actionNames { _ = reader.control(name)?.accessibilityPerformPress() }
+            } else {
+                try await reader.wait("enabled file actions") { reader.actionsEnabled }
+                let controls = reader.actionNames.compactMap { reader.control($0) }
+                await phone.space.refresh()
+                try await reader.wait("unavailable reader without stale actions") {
+                    reader.control("Refresh session") != nil && reader.actionNames.allSatisfy { reader.control($0) == nil }
+                }
+                for control in controls { _ = control.accessibilityPerformPress() }
+                if mode == "workspaceRecovery" {
+                    await phone.space.refresh()
+                    try await reader.wait("failed session detail refresh remains unavailable") {
+                        reader.control("Refresh session") != nil && phone.space.detailError != nil
+                    }
+                }
+                try await reader.open("Refresh session")
+                try await reader.wait("same folder and file revalidated after an outage") {
+                    reader.has("Reopened plan") && reader.actionsEnabled
+                }
+            }
+            await phone.space.refresh()
+            if mode == "knowledgeRecovery" {
+                try await reader.open("Refresh session")
+            }
+            try await reader.wait("return to root after folder, binding or pairing change") {
+                reader.control("guides") != nil && reader.actionNames.allSatisfy { reader.control($0) == nil }
+            }
+            guard phone.space.draft(target) == draft else {
+                throw ReaderCheckFailure("An unavailable reference changed the draft")
+            }
         } else {
             try await reader.open("guides")
             try await reader.open("route.md")
@@ -105,7 +158,11 @@ private struct ReaderCheckFailure: Error, CustomStringConvertible {
     }
 
     var showsReadFailure: Bool {
-        elements.contains { labels(of: $0).contains { $0.hasPrefix("Could not read this file.") } }
+        hasNotice("Could not read this file.")
+    }
+
+    func hasNotice(_ prefix: String) -> Bool {
+        elements.contains { labels(of: $0).contains { $0.hasPrefix(prefix) } }
     }
 
     func has(_ label: String, role: NSAccessibility.Role? = nil) -> Bool {

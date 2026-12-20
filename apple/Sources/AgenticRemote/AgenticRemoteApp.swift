@@ -119,7 +119,7 @@ final class Desk {
     var openMain: (() -> Void)?
     var notificationMessage: String?
     private(set) var signInTask: Task<Void, Never>?
-    private(set) var signInError: String?
+    private(set) var signInError: LoginIssue?
     private var known = Set<Key>()
     private var notificationEpoch: UUID?
     private var notificationTask: Task<Void, Never>?
@@ -362,23 +362,26 @@ final class Desk {
         }
     }
 
-    func connectTunnel() {
-        guard let tunnel = session.guide, signInTask == nil else { return }
+    func connectTunnel(from source: ProfileSession.Ticket? = nil, chooseAccount: Bool = false) {
         let ticket = session.ticket
+        guard let tunnel = session.guide, signInTask == nil, source == nil || source == ticket,
+              !chooseAccount || (source != nil && signInError?.offersAccountRetry == true) else { return }
         let provider = profile.tunnelProvider ?? .entra
         signInError = nil
         signInTask = Task {
             defer { if session.ticket == ticket { signInTask = nil } }
             do {
-                try Task.checkCancellation()
-                let grant = try await LoginClient().request(tunnel, provider: provider, interactive: true)
+                let grant = try await TunnelLoginFlow.connect(chooseAccount: chooseAccount) { interactive in
+                    guard self.session.ticket == ticket else { throw ProfileError.stale }
+                    return try await LoginClient().request(tunnel, provider: provider, interactive: interactive)
+                }
                 try Task.checkCancellation()
                 try session.finishTunnel(grant, from: ticket)
                 signInTask = nil
                 clearWorkspaceUI()
             } catch {
                 if session.ticket == ticket && !Task.isCancelled {
-                    signInError = (error as? LoginIssue)?.localizedDescription ?? "Sign-in failed. Verify the account and hub URL."
+                    signInError = (error as? LoginIssue) ?? .connection
                 }
             }
         }

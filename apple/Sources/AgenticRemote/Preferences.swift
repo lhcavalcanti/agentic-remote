@@ -72,17 +72,28 @@ struct Preferences: View {
     @FocusState private var searchFocus: Bool
     private var p: Palette { Palette(scheme) }
     private var space: Workspace { desk.space }
-    private var connected: Bool {
-        space.ready && space.address != nil && !space.isSample && desk.web == nil && !desk.guided && desk.offers.isEmpty
+    private struct HubOwner: Hashable {
+        let profile, epoch: UUID
+        let address: URL
+        let computer, generation: String?
     }
+    // A failed refresh revokes writes, not ownership of an already loaded editor.
+    private var hubOwner: HubOwner? {
+        guard let address = space.address, address == desk.profile.address, space.lastRefresh != nil,
+              !space.isSample, desk.web == nil, !desk.guided, desk.offers.isEmpty else { return nil }
+        let local = space.data.computers.first(where: \.isLocal)
+        return HubOwner(profile: desk.profile.id, epoch: space.epoch, address: address,
+                        computer: local?.id, generation: local?.lifecycleGeneration)
+    }
+    private var hasHub: Bool { hubOwner != nil }
     private var scheduler: Bool {
-        connected && space.data.settings?.values.previewFeatures?["schedulerView"] == true &&
+        hasHub && space.data.settings?.values.previewFeatures?["schedulerView"] == true &&
             presentation.schedulerSupported != false
     }
     private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func matches(_ page: SettingPage) -> [String] {
-        var labels = page.fields(connected: connected).flatMap(\.1)
-        if connected, [.folders, .machines, .skills].contains(page) {
+        var labels = page.fields(connected: hasHub).flatMap(\.1)
+        if hasHub, [.folders, .machines, .skills].contains(page) {
             labels += space.data.computers.filter { page != .skills || $0.options.contains("copilot") }.map(\.name)
         }
         if page.rawValue.localizedCaseInsensitiveContains(search) { return labels }
@@ -90,24 +101,24 @@ struct Preferences: View {
     }
     private var pages: [SettingPage] {
         SettingPage.allCases.filter {
-            (connected || !$0.hubOnly) && ($0 != .schedules || scheduler) && (search.isEmpty || !matches($0).isEmpty)
+            (hasHub || !$0.hubOnly) && ($0 != .schedules || scheduler) && (search.isEmpty || !matches($0).isEmpty)
         }
     }
     private func searchAnchor(_ page: SettingPage) -> SettingAnchor {
         guard !search.isEmpty, !page.rawValue.localizedCaseInsensitiveContains(search) else { return .top }
-        return page.fields(connected: connected).first { group in
+        return page.fields(connected: hasHub).first { group in
             group.1.contains { $0.localizedCaseInsensitiveContains(search) }
         }?.0 ?? .top
     }
     private func choose(_ page: SettingPage, at destination: SettingAnchor? = nil) {
-        guard !page.hubOnly || connected else { return }
+        guard !page.hubOnly || hasHub else { return }
         let target = destination ?? searchAnchor(page)
         if page == .schedules && !scheduler { choose(.appearance, at: .previews); return }
         if dirty && page != selected {
             presentation.pending = HubAdminConfirmation(title: "Discard unsaved changes?",
                 message: "Changes on \(selected.rawValue) haven’t been saved. Leave this page and open \(page.rawValue)?",
                 button: "Discard changes", destructive: true, requiresHub: false) {
-                    guard !page.hubOnly || connected else { return }
+                    guard !page.hubOnly || hasHub else { return }
                     show(page, at: target)
                 }
         } else { show(page, at: target) }
@@ -136,13 +147,13 @@ struct Preferences: View {
         case "Privacy & security": choose(.app, at: .privacy)
         case "Sessions & models": choose(.models, at: .top)
         case "Voice & shortcuts", "Voice", "Speech to text": choose(.models, at: .voice)
-        case "Web Push devices": choose(.alerts, at: connected ? .devices : .top)
+        case "Web Push devices": choose(.alerts, at: hasHub ? .devices : .top)
         case "Keyboard shortcuts": choose(.appearance, at: .shortcuts)
-        case "Schedules", "Scheduler": choose(connected ? .schedules : .app, at: .top)
-        case "Preview features": choose(.appearance, at: connected ? .previews : .top)
+        case "Schedules", "Scheduler": choose(hasHub ? .schedules : .app, at: .top)
+        case "Preview features": choose(.appearance, at: hasHub ? .previews : .top)
         default:
             guard let page = SettingPage(rawValue: name) else { return }
-            choose(page.hubOnly && !connected ? .app : page, at: .top)
+            choose(page.hubOnly && !hasHub ? .app : page, at: .top)
         }
     }
     private func close() {
@@ -192,7 +203,7 @@ struct Preferences: View {
                             heading(compact)
                             if let error = desk.session.storageError { FluidNotice(text: error).padding(.horizontal, 20) }
                             detail
-                        }.environment(\.settingsPageVisible, !concealed)
+                        }.environment(\.settingsPageVisible, !concealed && space.ready)
                             .opacity(concealed ? 0 : 1).disabled(concealed)
                             .accessibilityHidden(concealed).allowsHitTesting(!concealed)
                     }
@@ -223,7 +234,7 @@ struct Preferences: View {
         .onPreferenceChange(SettingsEdits.self) { [dirty = $dirty] in dirty.wrappedValue = $0 }
         .onAppear {
             if desk.settingsRoute != nil { route() }
-            else if !mounted { show(connected ? .models : .app) }
+            else if !mounted { show(hasHub && space.ready ? .models : .app) }
             mounted = true
         }
         .onChange(of: desk.settingsRoute) { route() }
@@ -236,14 +247,16 @@ struct Preferences: View {
             if presentation.pending?.requiresHub == true { presentation.reset() }
         }
         .onChange(of: scheduler) {
-            if connected && !scheduler && selected == .schedules && !dirty { show(.appearance, at: .previews) }
+            if hasHub && !scheduler && selected == .schedules && !dirty { show(.appearance, at: .previews) }
         }
-        .onChange(of: connected) {
-            if !connected {
-                presentation.reset()
-                presentation.schedulerSupported = nil
-                if selected.hubOnly { show(.app) }
-            }
+        .onChange(of: hubOwner) { previous, _ in
+            guard previous != nil else { return }
+            presentation.schedulerSupported = nil
+            if selected.hubOnly { show(.app) }
+            else { presentation.reset() }
+        }
+        .onChange(of: space.ready) {
+            if !space.ready && presentation.pending?.requiresHub != false { presentation.reset() }
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
@@ -266,7 +279,7 @@ struct Preferences: View {
                 if pages.isEmpty { Text("Try another category or field label.").foregroundStyle(p.muted) }
                 ForEach(pages) { page in
                     Button { choose(page) } label: {
-                        V2Card(title: page.rawValue, badge: connected ? page.scope : "This Mac") {
+                        V2Card(title: page.rawValue, badge: hasHub ? page.scope : "This Mac") {
                             Text(verbatim: matches(page).joined(separator: " · "))
                                 .font(.callout).foregroundStyle(p.muted)
                         }.contentShape(Rectangle())
@@ -311,7 +324,7 @@ struct Preferences: View {
                                     .frame(width: 22).foregroundStyle(active ? p.text : p.strongText)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(page.rawValue).font(.system(size: 13, weight: .semibold))
-                                    Text(connected ? page.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
+                                    Text(hasHub ? page.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
                                 }
                                 Spacer(minLength: 0)
                                 if browsing { Image(systemName: "chevron.right").foregroundStyle(p.muted) }
@@ -328,9 +341,9 @@ struct Preferences: View {
                 }
             }
             HStack(spacing: 7) {
-                Circle().fill(connected ? p.green : p.muted).frame(width: 7, height: 7)
+                Circle().fill(hasHub && space.ready ? p.green : p.muted).frame(width: 7, height: 7)
                 Text(verbatim: desk.profile.name).fontWeight(.medium).lineLimit(1)
-                Text(connected ? "Connected" : "Local").foregroundStyle(p.muted)
+                Text(hasHub ? (space.ready ? "Connected" : "Offline") : "Local").foregroundStyle(p.muted)
             }.font(.callout).padding(.horizontal, 6)
         }.padding(.horizontal, 12).padding(.vertical, 18)
     }
@@ -346,7 +359,7 @@ struct Preferences: View {
                 if !compact { Text("Settings  /  \(selected.rawValue)").font(.caption).foregroundStyle(p.muted) }
                 Text(selected.rawValue).font(.system(size: compact ? 18 : 21, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.85)
-                Text(connected ? selected.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
+                Text(hasHub ? selected.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
             }
             Spacer()
             Button("Close settings", systemImage: "xmark", action: close)
@@ -368,7 +381,7 @@ struct Preferences: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Color.clear.frame(height: 0).id(SettingAnchor.top)
                             if selected != .models { localCards.disabled(desk.session.storageError != nil) }
-                            if connected { HubPreferences(desk: desk, page: selected, anchor: anchor).id(space.epoch) }
+                            hubPreferences
                             if selected == .models { localCards }
                         }
                         .padding(.horizontal, 20).padding(.bottom, 20)
@@ -385,11 +398,18 @@ struct Preferences: View {
         }
     }
 
+    @ViewBuilder private var hubPreferences: some View {
+        if let owner = hubOwner {
+            if !space.ready {
+                FluidNotice(text: "Hub unavailable. Shared settings are read-only until the connection recovers.")
+            }
+            HubPreferences(desk: desk, page: selected, anchor: anchor).id(owner)
+        }
+    }
+
     @ViewBuilder private var appDetails: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if connected {
-                HubPreferences(desk: desk, page: .app, anchor: anchor).id(space.epoch)
-            }
+            hubPreferences
             V2Card(title: "About this app", badge: "This Mac") {
                 HStack {
                     BrandTile(size: 32)
@@ -399,7 +419,7 @@ struct Preferences: View {
                         Text(verbatim: version).foregroundStyle(p.muted)
                     }
                 }
-                if !connected { Text("Connect to a native hub to see its health and host history.").foregroundStyle(p.muted) }
+                if !hasHub { Text("Connect to a native hub to see its health and host history.").foregroundStyle(p.muted) }
             }
         }.id(SettingAnchor.health)
         localCards

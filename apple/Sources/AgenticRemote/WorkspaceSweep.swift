@@ -1,6 +1,7 @@
 #if DEBUG
 import AgenticKit
 import AppKit
+import SwiftUI
 
 extension ConnectedSweep {
     static func workspace(_ desk: Desk, window: NSWindow, target: Target) async {
@@ -161,6 +162,7 @@ extension ConnectedSweep {
             await settle()
             require(desk.knowledgeShown && space.draft(space.oracleTarget) == recovered &&
                     space.draft(target) == draft, "inspector lost tab or draft")
+            await draftRetention(desk, window: window)
             checkIsolation("finish")
             log(failed ? "FAIL workspace" : "PASS inactive panels and side questions")
             return
@@ -250,6 +252,72 @@ extension ConnectedSweep {
             await waitFor("Run command bypassed inline Ask") { window.attachedSheet == nil && has("askInline") }
         } else { require(false, "command text field not focused") }
         log(failed ? "FAIL workspace" : "PASS docked tabs and inline side questions")
+    }
+
+    struct ScheduleDraftProbe: View {
+        @Binding var form: HubScheduleForm
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            WindowProbe(key: form.name != "Trail report" ? "newSchedule" :
+                            enabled ? "scheduleDraft" : "disabledScheduleDraft")
+                .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                    if event.object as? String == "editSchedule" { form.name = "Trail report" }
+                }
+        }
+    }
+
+    private static func draftRetention(_ desk: Desk, window: NSWindow) async {
+        checkIsolation("draft retention")
+        let space = desk.space
+        let owner = space.oracleTarget
+        guard var item = space.oracle?.messages.first(where: { $0.role == "user" }) else {
+            require(false, "missing synthetic Oracle message"); return
+        }
+        item.state = "queued"
+        let first = OracleQueueDraft(owner: owner, id: item.id, text: "First edit")
+        let other = OracleQueueDraft(owner: owner, id: "other", text: "Other edit")
+        let both = [item.id: first, other.id: other]
+        for action in [OracleAction.edit(item, first.text), .remove(item)] {
+            var edits = both
+            let submitted = OracleQueueDraft.submitted(action, in: edits)
+            submitted?.clear(from: &edits, owner: Workspace(sample: false).oracleTarget)
+            require(edits == both, "Oracle completion crossed owners")
+            for text in ["Still typing", first.text] {
+                let newer = OracleQueueDraft(owner: owner, id: item.id, text: text)
+                edits[item.id] = newer
+                submitted?.clear(from: &edits, owner: owner)
+                require(edits == [item.id: newer, other.id: other], "Oracle completion erased a newer edit")
+            }
+            edits = both
+            submitted?.clear(from: &edits, owner: owner)
+            require(edits == [other.id: other], "Oracle completion did not clear exactly one edit")
+        }
+        require(OracleQueueDraft.submitted(.edit(item, "Older edit"), in: both) == nil &&
+                OracleQueueDraft.submitted(.backend("sdk"), in: both) == nil &&
+                OracleQueueDraft.submitted(.confirm(item, false), in: both) == nil,
+                "unrelated Oracle action targeted a queue draft")
+
+        func probe(_ key: String) -> NSView? { WindowProbe.find(key, in: window.contentView) }
+        desk.openPreferences("Scheduler")
+        await waitFor("schedule list not loaded") { probe("settingsHealth") != nil && !space.busy }
+        await switchTo("newSchedule")
+        await switchTo("editSchedule")
+        guard let editor = probe("scheduleDraft") else { require(false, "no edited schedule"); return }
+        _ = await space.history(closed: true)
+        await space.refresh()
+        await settle()
+        require(!space.ready && probe("disabledScheduleDraft") === editor, "offline schedule lost or enabled")
+        await space.refresh()
+        await settle()
+        require(space.ready && probe("scheduleDraft") === editor, "schedule draft lost on recovery")
+        await switchTo("Close")
+        require(desk.showSettings, "unsaved schedule closed without confirmation")
+        space.pauseConnection("Synthetic endpoint retired")
+        await settle()
+        require(space.oracleTarget == owner && space.address == nil && probe("scheduleDraft") == nil &&
+                probe("disabledScheduleDraft") == nil, "retired endpoint retained a schedule")
+        if !failed { log("PASS hub and Oracle draft retention") }
     }
 
     private static func floatingSettings(_ desk: Desk, window: NSWindow, target: Target) async {

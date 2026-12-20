@@ -38,12 +38,39 @@ public struct PhoneRoot: View {
             model.space.returnToList()
             _phone = PhoneState(initialValue: model)
             _page = PhoneState(initialValue: page)
+        } else if let value = ProcessInfo.processInfo.environment["AGENTIC_FIXTURE_PORT"],
+                  let port = UInt16(value), port != 0, let origin = try? Origin("http://127.0.0.1:\(port)") {
+            let model = PhoneModel(store: UserDefaults(suiteName: "local.agenticremote.synthetic.\(UUID())")!)
+            model.space.beginConnection(client: Hub(origin, policy: .phone))
+            _phone = PhoneState(initialValue: model)
         }
         #endif
     }
 
     private var scrollHeader: Bool {
         type.isAccessibilitySize && !(page == .oracle && (phone.space.isSample || phone.space.lastRefresh != nil))
+    }
+
+    private func showRequests() {
+        attentionBanner = false
+        if phone.space.selection != nil { phone.path = [] }
+        page = .sessions
+    }
+
+    private var requestBanner: some View {
+        HStack {
+            Button(action: showRequests) {
+                ViewThatFits(in: .horizontal) {
+                    Label("New requests in Sessions", systemImage: "bell.badge").fixedSize()
+                    Text("New requests").font(.caption.bold()).fixedSize()
+                    Image(systemName: "bell.badge.fill").font(.system(size: 24))
+                }
+                .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
+            }.accessibilityLabel("New requests in Sessions")
+            Button { attentionBanner = false } label: {
+                Image(systemName: "xmark").font(.system(size: 19)).frame(width: 44, height: 44)
+            }.accessibilityLabel("Dismiss")
+        }.foregroundStyle(theme.amber)
     }
 
     @ViewBuilder private var heading: some View {
@@ -61,18 +88,7 @@ public struct PhoneRoot: View {
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }
             if attentionBanner && !(type.isAccessibilitySize && page == .oracle) {
-                HStack {
-                    Button {
-                        attentionBanner = false
-                        page = .sessions
-                    } label: {
-                        Label("New requests in Sessions", systemImage: "bell.badge")
-                            .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
-                    }
-                    Button { attentionBanner = false } label: {
-                        Image(systemName: "xmark").frame(width: 44, height: 44)
-                    }.accessibilityLabel("Dismiss")
-                }.foregroundStyle(theme.amber)
+                requestBanner
             }
             if page != .settings, space.lastRefresh != nil, let error = space.error,
                !(type.isAccessibilitySize && page == .oracle) {
@@ -100,10 +116,7 @@ public struct PhoneRoot: View {
                 }
                 .accessibilityLabel("Showing the last snapshot. Connection details")
             } else if type.isAccessibilitySize && page == .oracle && attentionBanner {
-                Button {
-                    attentionBanner = false
-                    page = .sessions
-                } label: {
+                Button(action: showRequests) {
                     Image(systemName: "bell.badge.fill").font(.system(size: 24))
                         .foregroundStyle(theme.amber).frame(width: 44, height: 44)
                 }.accessibilityLabel("New requests in Sessions")
@@ -149,7 +162,10 @@ public struct PhoneRoot: View {
             .toolbar(.hidden, for: .navigationBar)
             #endif
             .navigationDestination(for: Target.self) { target in
-                Conversation(phone: phone, target: target, dock: dock).id(target)
+                VStack(spacing: 0) {
+                    if attentionBanner { requestBanner.padding(.horizontal, 16) }
+                    Conversation(phone: phone, target: target, dock: dock)
+                }.background(theme.page.ignoresSafeArea()).id(target)
             }
         }
     }
@@ -541,6 +557,11 @@ private struct PhoneSettings<Header: View>: View {
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .background(theme.page, in: RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("HTTPS hub URL")
+                    if let entered, entered.url.scheme == "https", let saved = phone.profiles.active.origin,
+                       saved.tunnel != nil, entered != saved {
+                        Text("Saving a new address removes this profile’s old tunnel pairing from this iPhone.")
+                            .font(.footnote).foregroundStyle(theme.amber)
+                    }
                     ConnectionIssue(phone: phone)
                     if phone.space.refreshing { ProgressView("Reading hub…") }
                     if entered?.tunnel != nil {

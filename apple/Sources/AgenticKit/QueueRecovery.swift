@@ -31,7 +31,7 @@ extension Hub {
               let id = claim.promptId, let attempt = claim.attemptId else { throw HubError.changed }
         let body = try JSONEncoder().encode(["acknowledgesDispatch": attempt])
         let result: Removed = try await request(route + "/queue/" + Origin.encode(id), body: body,
-                                                generation: generation, method: "DELETE")
+                                                generation: generation, method: "DELETE", conflictIsRefusal: true)
         guard result.session.key == controls.row.key, result.prompt.id == id,
               result.session.queuedDispatch?.attemptId != attempt,
               result.session.queuedPrompts?.contains(where: { $0.id == id }) != true else { throw HubError.uncertain }
@@ -55,7 +55,7 @@ extension Hub {
         let input = Recovery(acknowledgesFailure: token, content: command ? nil : text, command: command ? trimmed : nil,
                              enqueue: enqueue, replaceTerminalDraft: row.replaceTerminalDraft(enqueue: enqueue))
         let result: Envelope = try await request(route + (command ? "/commands" : "/messages"),
-                                                 body: JSONEncoder().encode(input), generation: generation)
+                                                 body: JSONEncoder().encode(input), generation: generation, conflictIsRefusal: true)
         guard result.session.key == row.key, result.session.failedPrompt?.failedAt != token else { throw HubError.uncertain }
     }
 }

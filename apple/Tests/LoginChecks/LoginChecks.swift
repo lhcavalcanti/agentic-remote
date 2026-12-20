@@ -68,6 +68,7 @@ struct LoginChecks {
             } catch LoginIssue.ports {}
         }
         print("PASS provider and exact single-port validation")
+        try await accountRetry(tunnel, metadata: metadata, fixture: fixture)
         let model = ProfileSession(defaults: nil)
         var item = model.active
         item.origin = origin
@@ -97,5 +98,87 @@ struct LoginChecks {
         client.close()
         precondition(!client.authenticatedTunnel)
         print("PASS all profile modes, rejected stale grant and explicit disconnect")
+    }
+
+    @MainActor private static func accountRetry(_ tunnel: DevTunnel, metadata: Data, fixture: Data) async throws {
+        let status = ["user", "show", "--json"]
+        let show = ["show", "test-work.usw2", "--json"]
+        let token = ["token", "test-work.usw2", "--scopes", "connect", "--json"]
+        for provider in TunnelProvider.allCases {
+            let github = provider == .github
+            let login = ["user", "login", "--use-browser-auth", github ? "--github" : "--entra"]
+            let signedIn = Data((github ? #"{"status":"Logged in","provider":"GitHub"}"# :
+                #"{"status":"Logged in","provider":"AAD"}"#).utf8)
+            let other = Data((github ? #"{"status":"Logged in","provider":"AAD"}"# :
+                #"{"status":"Logged in","provider":"GitHub"}"#).utf8)
+            var commands = [[String]]()
+            var current = signedIn
+            var afterLogin = signedIn
+            var refuse: [String]?
+            func connect(chooseAccount: Bool = false) async throws {
+                commands = []
+                _ = try await TunnelLoginFlow.connect(chooseAccount: chooseAccount) { interactive in
+                    let data = try TunnelLoginFlow.authorize(tunnel, provider: provider, interactive: interactive) { args, _ in
+                        commands.append(args)
+                        if args == refuse { return (1, Data()) }
+                        switch args {
+                        case status: return (0, current)
+                        case login: current = afterLogin; return (0, Data())
+                        case show: return (0, metadata)
+                        case token: return (0, fixture)
+                        default: preconditionFailure("unexpected CLI command")
+                        }
+                    }
+                    return try TunnelGrant(tunnel, data: data)
+                }
+            }
+            try await connect()
+            precondition(commands == [status, show, status, token], "Connect should reuse the active account")
+            for denied in [show, token] {
+                refuse = denied
+                do {
+                    try await connect()
+                    preconditionFailure("access refusal ignored")
+                } catch let issue as LoginIssue {
+                    precondition(issue.offersAccountRetry && commands.last == denied && !commands.contains(login))
+                }
+                refuse = nil
+                try await connect(chooseAccount: true)
+                guard commands == [login, status, show, status, token] else {
+                    print("FAIL explicit retry reused the refused account")
+                    exit(1)
+                }
+            }
+            current = other
+            do {
+                try await connect()
+                preconditionFailure("silently changed providers")
+            } catch LoginIssue.status { precondition(commands == [status]) }
+            current = Data(#"{"status":"Not logged in"}"#.utf8)
+            try await connect()
+            precondition(commands == [status, login, status, show, status, token])
+            afterLogin = other
+            do {
+                try await connect(chooseAccount: true)
+                preconditionFailure("wrong provider after browser login")
+            } catch LoginIssue.status { precondition(commands == [login, status]) }
+            refuse = login
+            do {
+                try await connect(chooseAccount: true)
+                preconditionFailure("failed browser login used a cached grant")
+            } catch LoginIssue.login { precondition(commands == [login]) }
+        }
+        let cancelled = Task { @MainActor in
+            try await TunnelLoginFlow.connect(chooseAccount: false) { interactive in
+                precondition(!interactive, "cancelled account check launched browser login")
+                withUnsafeCurrentTask { $0?.cancel() }
+                throw LoginIssue.signedOut
+            }
+        }
+        do {
+            _ = try await cancelled.value
+            preconditionFailure("cancelled account check succeeded")
+        } catch is CancellationError {}
+        print("PASS cached Connect, explicit same-provider browser retry, refusal handling and cancellation")
     }
 }

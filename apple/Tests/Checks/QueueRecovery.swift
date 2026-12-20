@@ -31,7 +31,10 @@ func queueRecoveryChecks(_ space: Workspace, _ target: Target, _ mode: String) a
         try check(result != nil && space.detail?.writable == true && space.canSend(target),
                   "recovery did not release the composer")
         try check(await space.execute(action, in: target) == nil, "replayed a consumed recovery")
-    case "recoveryInvalidAck", "recoveryUnconfirmed":
+    case "recoveryStaleToken", "recoveryStaleDispatch":
+        try check(result == nil && !space.actionUncertain && space.actionError != nil && space.detail?.writable == true,
+                  "definite stale recovery did not refresh the owner")
+    case "recoveryInvalidAck", "recoveryUnconfirmed", "recoveryAmbiguousConflict":
         try check(result == nil && space.actionUncertain, "accepted a mismatched or missing receipt")
         try check(await space.execute(action, in: target) == nil, "retried an unconfirmed recovery")
     case "recoveryNewFailure":

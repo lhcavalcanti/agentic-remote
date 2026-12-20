@@ -45,6 +45,26 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     defer { space.disconnect() }
     let owner = try space.selection.unwrap()
     let row = try space.detail.unwrap()
+    if mode.hasPrefix("early") {
+        space.edit("Keep me", for: owner)
+        let operation: SessionAction = mode == "earlyRecover" ? .recover : .clear(confirmed: true)
+        let write = Task { await space.execute(operation, in: owner, expecting: row) }
+        let (_, started) = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/started"))
+        try check((started as? HTTPURLResponse)?.statusCode == 200, "replacement did not reach owner")
+        await space.refresh()
+        _ = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/release"))
+        let result = await write.value
+        if mode == "earlyConflict" {
+            try check(result == nil && space.actionUncertain && space.draft(owner) == "Keep me",
+                      "unrelated listing claimed this replacement")
+        } else {
+            let next = try space.selection.unwrap()
+            try check(result != nil && !space.actionUncertain && next.key?.session == "new" &&
+                      space.draft(next) == "Keep me" && space.draft(owner).isEmpty,
+                      "a valid polled replacement was treated as uncertain")
+        }
+        return
+    }
     if mode.hasPrefix("history") {
         let entry = try await space.previous(closed: mode != "history").first.unwrap()
         try check(!(await space.deletePrevious(entry, confirmed: false)), "deleted without confirmation")

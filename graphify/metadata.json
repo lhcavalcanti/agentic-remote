@@ -836,9 +836,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 295,
+  "communities": 290,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33596,
+  "edges": 33599,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -878,7 +878,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "74a02edef9ae4113bdcba4db618d2dd8f9efb050b1a45d201ed80bb092598092",
+    "docs/app-spec.md": "3fd0e2bf33b11f8c16e06d535d018278064a05fab30b5ad7fd14d90d1fbfc6ab",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -969,7 +969,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
-    "e2e/oracle-dock.pw.ts": "02f7a56ed4a96a06a8123d6645f1400f70216c8f49f10b0aadcb7ce1c4d27b19",
+    "e2e/oracle-dock.pw.ts": "0f3c71891315043e0fb07a4f5f220a2d77a84ca05a059aad81f6a75d972c87d6",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -1775,7 +1775,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "b8631ba1c97cc024e6654fdd65d28ee64be0a72ab17d45827d5c8ba547cc08a9",
-    "src/App.tsx": "71c6cfe1882e88f1d90fe87947da5c4a89c74e5bdb4fb8f8e893ac633f0d2dad",
+    "src/App.tsx": "d4284b6b40145c1834550691abe9151b5ae0dc4b0331bf16cb6cf1bb1158fcd2",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2100,7 +2100,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11496,
+  "nodes": 11497,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2525,13 +2525,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6f72029040cd9169af46812dc6ae6f6aaed0d58f2af1c3b37204e3ee25e50855",
-    "communities.json": "a32edb90d626a5e12f19ec6e9fcaf79d227ee99c841c3db9ff2358baf6543035",
-    "graph.html": "b7ac0981f3ed9c71b50417a19e76ec00bd21914b7f8abcd34e53a5c125bc6c52",
-    "graph.json": "7fab31b73bc8cf300ad77a15e827a20a36a788080e57689fd42350c57fffd70b"
+    "GRAPH_REPORT.md": "6dffcac5256043ba86c635cee42a3d90c19301a7714a4e650c9fc67613a667ba",
+    "communities.json": "89e73262f7bbf6c862796031184a6595924afc2fd8ea40e7163062316847d059",
+    "graph.html": "4a91a7eaf7b5db0487f6b37ef30abef79797ad495b47bdfab749504c015082b8",
+    "graph.json": "d7303b168ac7d24bdf46d411618a09f62407ac6901e3c1eaa140d73d34f3092e"
   },
   "schema_version": 1,
-  "source_commit": "3cb4c5dc50c6b90d5b3266eaa682237179376e96",
-  "source_fingerprint": "b043eedde07a6049fa2669fa9eedd40260e7196d97a4d4b51e94781a7c676e70",
+  "source_commit": "bd23c3e211c0138b96932687fa39d3561191bfc7",
+  "source_fingerprint": "bada82ac43494d10ba293cb45b9d30710af8e09b63960dc428ce46009e0e23e4",
   "working_tree_changes": []
 }

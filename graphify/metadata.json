@@ -1285,7 +1285,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "1278af5044ec05c99a3d73253638f4c18bc471e0e987d4572524ecb2e4775d3a",
+    "package.json": "626f21fb307e0d6be15dee161d7db64b3b9acc4314f8316a6d65da5295159a21",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1756,8 +1756,8 @@
     "shared/transcription-models.ts": "9b0f9429703f900ab6d9f4a3b7331a40bb3a7af71218a0ae4ec9cf625eba151a",
     "shell/README.md": "dcf5503d5d63d96141b16af9cf196462b2c04ceabfd96332bac5ee497e38afc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "898d8cd444bfe1749e17ccf9fdd922ee3427a69aa477c8cfee7fbd99aab67e93",
-    "shell/src-tauri/Cargo.toml": "9c57e58bc0f429c725ffc3c0cc0c516f9d2f02cfeb25c73add84bdfd61d111b2",
+    "shell/package.json": "a722238bf32424f835eeaa88e664a1e51bd3318a91c687b5dca9ef2dd8d91cc6",
+    "shell/src-tauri/Cargo.toml": "6e31e8268ce6ee3edb45ea9ecf3635decd841a4b87976864cc97fc70df519d0f",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -1765,7 +1765,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "e5a8dcfa36a4324355fc6e9377a0b56eaa28f0183948aaedfcbc5eabbbfff2d9",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "4409f479bf216b78376d805c1dc7ea98326bb0ffd375a388d4278e1bdd94f8bf",
+    "shell/src-tauri/tauri.conf.json": "a6c1615faaf4aa6dfaaaea3a3b86518321eee51b71a94794757e1a4b9f7dc44c",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -2525,16 +2525,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f48c27c9665588168d9f03be6fd14bc6c2470d277d4bdcad4543b09848bcac99",
+    "GRAPH_REPORT.md": "50686e85b6b864e8bb5bcd05170f4ce55b653bfb5bd356e90e519b542b7bad40",
     "communities.json": "8a9721a2599493efab1c0ddc457ad03016314bf32d9e2d68bd1d0f60a40d2598",
-    "graph.html": "451a2821795de9305a544d1c9d95e5f613250d8f191e44f3668dd17ba8fbc1bf",
-    "graph.json": "48c2a57cded90cbf5695d7414c10c08c7dd90b42e74866cfb42fa9d7cfc85bb0"
+    "graph.html": "7fb0246b6343ff2069f32ae23bb1006cc656df288494e2034f8d01671794b4d2",
+    "graph.json": "7e810534120802637eed4c5bb5ad0ce6919d1eaba00b5f72fbe36b8798e8d0e1"
   },
   "schema_version": 1,
-  "source_commit": "97494610be7c9a4069c0be68f53aa56a3cbd1ced",
-  "source_fingerprint": "e4652d0b5c60b209af6973c34ecb1f6632a6d505c50431a3bfae798b088bfa49",
+  "source_commit": "a7209d53e6bb910531ffc3abdb5f7472d37e9145",
+  "source_fingerprint": "374e3fcc5138dc279fc5de4ffa619877328fa79337ba5670f4c8bac92057356b",
   "working_tree_changes": [
-    "e2e/oracle-dock.pw.ts",
-    "src/ManagerAssistant.tsx"
+    "package.json",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

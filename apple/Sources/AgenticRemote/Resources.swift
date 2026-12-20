@@ -67,6 +67,7 @@ extension HubSetting {
 struct HubReportSettings: View {
     let space: Workspace
     let page: SettingPage
+    let revision: Int?
     @Environment(\.v2Scheme) private var scheme
     @Environment(\.settingsPageVisible) private var visible
     @Environment(SettingsPresentation.self) private var presentation
@@ -82,7 +83,7 @@ struct HubReportSettings: View {
     }
 
     private var report: Overview? { snapshot?.epoch == space.epoch ? snapshot?.report : nil }
-    private var stale: Bool { report != nil && report?.settings?.revision != space.data.settings?.revision }
+    private var stale: Bool { report != nil && report?.settings?.revision != revision }
     private var title: String {
         switch page {
         case .alerts: "Hub notifications"
@@ -93,7 +94,7 @@ struct HubReportSettings: View {
     }
 
     var body: some View {
-        let read = Read(epoch: space.epoch, revision: space.data.settings?.revision, request: request, visible: visible)
+        let read = Read(epoch: space.epoch, revision: revision, request: request, visible: visible)
         VStack(alignment: .leading, spacing: 12) {
             V2Card(title: title, badge: "This hub") {
                 HStack {

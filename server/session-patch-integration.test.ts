@@ -301,8 +301,6 @@ describe('session patches through the hub, end to end', () => {
       expect(reconnected.resyncs).toBe(0)
 
       // Deleting a session reaches every browser and leaves no patch state.
-      const closed = await fetch(`${url(ids[2])}/close`, { method: 'POST', headers: { origin: address } })
-      expect(closed.status, await closed.clone().text()).toBe(200)
       const deleted = await fetch(url(ids[2]), { method: 'DELETE', headers: { origin: address } })
       expect(deleted.status, await deleted.clone().text()).toBe(204)
       await vi.waitFor(() => {

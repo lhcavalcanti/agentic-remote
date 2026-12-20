@@ -120,12 +120,18 @@ it.skipIf(process.platform !== 'linux')(
       expect(await controller.has(sessionId)).toBe(true)
       hub = await createHub(directory, controller)
       await seedSession(hub.store, directory, sessionId)
-      await hub.store.closeSession(sessionId)
       const before = hub.store.get(sessionId)
       const persisted = await readFile(`${directory}/state.json`, 'utf8')
       const listed = await hub.app.inject({ url: '/api/sessions', headers })
       expect(listed.statusCode).toBe(200)
-      expect(listed.json().sessions).toEqual([])
+      expect(listed.json().sessions).toEqual([
+        expect.objectContaining({
+          id: sessionId,
+          computerId,
+          executionMode: 'tmux',
+          status: 'idle',
+        }),
+      ])
       await unlink(socket)
 
       const failure = await execFileAsync(
@@ -196,7 +202,6 @@ it.skipIf(process.platform !== 'linux')(
       })
       await expect(findActiveCopilotProcesses()).resolves.toEqual([])
       await seedSession(hub.store, directory, sessionId)
-      await hub.store.closeSession(sessionId)
       const sessionUrl = `/api/computers/${computerId}/sessions/${sessionId}`
       const deleted = await hub.app.inject({
         method: 'DELETE',
@@ -260,12 +265,12 @@ async function createHub(
   const localService = {
     providers: service.providers.bind(service),
     listSessions: service.listSessions.bind(service),
-    deleteExpiredClosedSession: service.deleteExpiredClosedSession.bind(service),
+    deleteSession: service.deleteSession.bind(service),
     on: service.on.bind(service),
     off: service.off.bind(service),
   } satisfies Pick<
     SessionService,
-    'providers' | 'listSessions' | 'deleteExpiredClosedSession' | 'on' | 'off'
+    'providers' | 'listSessions' | 'deleteSession' | 'on' | 'off'
   >
   const manager = new ComputerManager(
     localService as SessionService,

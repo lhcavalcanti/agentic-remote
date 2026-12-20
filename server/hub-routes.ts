@@ -1484,22 +1484,30 @@ export async function registerHubRoutes(
     }),
   )
 
-  app.delete<{ Params: SessionParams }>(
-    '/api/computers/:computerId/sessions/:sessionId',
-    async (request, reply) => {
-      const { computerId, sessionId } = request.params
-      const deleteCurrent = async () => {
-        pairedComputer(request)
-        if (sessionKnowledgeLifecycle) {
-          await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId)
-        } else {
-          await manager.deleteSession(computerId, sessionId)
+  for (const retainedOnly of [false, true]) {
+    app.delete<{ Params: SessionParams }>(
+      `/api/computers/:computerId/sessions/:sessionId${retainedOnly ? '/closed' : ''}`,
+      async (request, reply) => {
+        const { computerId, sessionId } = request.params
+        const deleteCurrent = async () => {
+          pairedComputer(request)
+          if (sessionKnowledgeLifecycle) {
+            await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId, retainedOnly)
+          } else if (retainedOnly) {
+            await manager.deleteRetainedSession(computerId, sessionId)
+          } else {
+            await manager.deleteSession(computerId, sessionId)
+          }
         }
-      }
-      await (manager.withComputerPairingExclusive?.(computerId, deleteCurrent) ?? deleteCurrent())
-      return reply.code(204).send()
-    },
-  )
+        if (retainedOnly) {
+          await (manager.withComputerPairingExclusive?.(computerId, deleteCurrent) ?? deleteCurrent())
+        } else {
+          await deleteCurrent()
+        }
+        return reply.code(204).send()
+      },
+    )
+  }
 
   app.post<{
     Params: SessionParams & { requestId: string }

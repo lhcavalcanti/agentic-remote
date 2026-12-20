@@ -1561,10 +1561,18 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
 
   async deleteSession(computerId: string, sessionId: string): Promise<void> {
     if (computerId === this.identity.info.id) {
-      await deleteRetainedSession(this.localService, sessionId)
+      await this.localService.deleteSession(sessionId)
       return
     }
     await this.requireClient(computerId).deleteSession(sessionId)
+  }
+
+  async deleteRetainedSession(computerId: string, sessionId: string): Promise<void> {
+    if (computerId === this.identity.info.id) {
+      await deleteRetainedSession(this.localService, sessionId)
+      return
+    }
+    await this.requireClient(computerId).deleteRetainedSession(sessionId)
   }
 
   /** Stops a session on its own computer but keeps it, for 14 days, to reopen. */

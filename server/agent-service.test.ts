@@ -16604,6 +16604,30 @@ describe('AgentService recoverable close', () => {
     expect(client.deletedSessionIds).toEqual([])
   })
 
+  it('acknowledges a retained delete retry from its durable retirement record without deleting twice', async () => {
+    const { directory, service, client } = await closableService()
+    const { id } = await service.createSession(tmpdir(), false)
+    await service.closeSession(id)
+    await deleteRetainedSession(service, id)
+    expect(client.deletedSessionIds).toEqual([id])
+    await service.stop()
+
+    const restarted = await closableService({ directory })
+    await expect(deleteRetainedSession(restarted.service, id)).resolves.toBeUndefined()
+    expect(restarted.client.deletedSessionIds).toEqual([])
+  })
+
+  it('does not acknowledge deletion of an identity whose replacement still owns its metadata', async () => {
+    const { service, store, client } = await closableService()
+    const current = await service.createSession(tmpdir(), false)
+    const previousId = randomUUID()
+    const replacement = await store.create({ ...current, id: randomUUID(), replacedSessionIds: [previousId] })
+
+    await expect(deleteRetainedSession(service, previousId)).rejects.toMatchObject({ statusCode: 409 })
+    expect(store.get(replacement.id)?.replacedSessionIds).toEqual([previousId])
+    expect(client.deletedSessionIds).toEqual([])
+  })
+
   it('still deletes a session permanently, closed or not', async () => {
     const { directory, service, store } = await closableService({ terminal: { has: async () => false } })
     const created = await service.createSession(directory, true)

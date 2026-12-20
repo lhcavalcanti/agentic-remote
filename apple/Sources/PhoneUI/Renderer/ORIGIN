@@ -1,0 +1,8 @@
+Mermaid 12.4.1, official npm release, MIT
+https://registry.npmjs.org/mermaid/-/mermaid-12.4.1.tgz
+sha512-8uCLCSeow+N6CrNzAB54lbNFipC1DOPXZeOTeSlfvJaNUohg0A9eebmJNxs4Ik/OyEDqmF2thvyCzkwkmNnTtg==
+Unmodified package/dist/mermaid.min.js (including bundled notices),
+package/LICENSE and package/THIRD_PARTY_NOTICES. The script is read only
+from the local app bundle and its SHA-256 verified before injection.
+Upstream sources: https://github.com/mermaid-js/mermaid
+Eclipse Layout Kernel JavaScript source: https://github.com/kieler/elkjs

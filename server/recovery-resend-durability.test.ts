@@ -1749,6 +1749,15 @@ describe('Review 5125727881 runtime boundaries', () => {
       service['sendAdmittedMessage'] = async () => snapshot
       return service.sendMessage(sessionId, 'Independent text')
     },
+    steerMessage: async ({ service }, snapshot) => {
+      const input = { content: 'Guide this response', expectedForegroundTurnId: 'current-turn' }
+      await expect(service.steerMessage(sessionId, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      // This fixture is a terminal. Simulate a guarded SDK admission to also
+      // exercise the successful public projection without another dispatch.
+      service['steeringTurnId'] = () => input.expectedForegroundTurnId
+      service['sendAdmittedMessage'] = async () => snapshot
+      return service.steerMessage(sessionId, input)
+    },
     executeCommand: async ({ service }, snapshot) => {
       service['executeAdmittedCommand'] = async () => snapshot
       return service.executeCommand(sessionId, '/usage independent')

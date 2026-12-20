@@ -9,6 +9,7 @@ import type WebSocket from 'ws'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
+import { steerMessageSchema, steerOnOwner } from './steering.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
 import { registerHostTelemetryRoutes } from './host-telemetry/routes.js'
@@ -959,6 +960,15 @@ export async function registerNodeRoutes(
             request.params.sessionId,
             input.order,
           )
+        },
+      )
+
+      node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/steer',
+        async (request, reply) => {
+          const input = steerMessageSchema.parse(request.body)
+          const session = await steerOnOwner(service, request.params.sessionId, input)
+          return reply.code(202).send({ session })
         },
       )
 

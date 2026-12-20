@@ -1,0 +1,144 @@
+# Native Apple clients
+
+These are source builds, not installers. The Swift package shares `AgenticKit`
+between the macOS `AgenticRemote` app and the `PhoneUI` library used by the
+`AgenticPhone` Xcode project. Neither app runs a hub or a provider. The
+[browser and installed PWA](../README.md#use-on-a-phone-or-desktop) remain
+the supported distribution. The web build and hub release do not require
+Xcode, Swift or these assets.
+
+Use an Apple silicon Mac with macOS 26 or later, full Xcode with the macOS
+and iOS Simulator SDKs (tested with Xcode 27.3), and Python 3. Run the
+commands below from this directory. If the command line tools are selected,
+set `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer` in your
+shell. Do not commit local settings, signing identities or profiles.
+
+## Mac
+
+```sh
+swift build --product AgenticRemote
+swift build --product TunnelLogin
+make test
+bash scripts/document-check.sh
+make app
+```
+
+The Swift builds compile the desktop client and login helper without the
+optional speech SDK. `make test` exercises the model, send, queue, Ask,
+draft, login and WebKit paths using synthetic inputs and loopback servers.
+The document check uses an offscreen WebKit view. `make app` builds
+`dist/Agentic Remote.app` with its XPC service, sandbox entitlements,
+icon, offline renderer, static speech SDK and notices, then verifies the
+local ad hoc signature. It does not install or launch the app.
+
+The desktop client includes session and computer management, side questions,
+the shared Knowledge and Oracle inspector, and local dictation. In **Settings**
+(Command-comma), enter a trusted hub address in a profile. Profile settings
+stay on this Mac. Settings marked **Synced** or **This hub** can affect other
+clients.
+Protected Dev Tunnels login uses the separately installed Microsoft
+`devtunnel` CLI in the Apple silicon Homebrew location. Keep the bundle
+identifiers in the app, helper, build script and peer checks in sync;
+changing them also changes the app's sandbox identity.
+
+With multiple profiles, select a name above Sessions or press **Option-Command-1**
+through **Option-Command-9** in saved profile order. Switching profiles does
+not automatically connect. **Command-1** through **Command-9** open sessions
+in the current sidebar order, respecting filters and collapsed groups.
+
+Use the matching hub for pairing-checked session actions and revision-checked
+**Run Now**. On older hubs these actions fail rather than retrying without
+the confirmation. **Steer** needs a running Copilot SDK turn identified by
+the owning computer. When it is unavailable, use **Queue** if supported.
+Check delivery before discarding an unconfirmed Send Now attempt or
+resubmitting a failed prompt. Recovery does not replace the composer draft.
+
+For an optional offscreen UI check of Settings, Ask and the inspector, use
+the debug bundle and the nonactivating panel fixtures:
+
+```sh
+bash scripts/bundle.sh debug
+SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
+  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light
+```
+
+The spacing checks measure the transcript at three densities and two widths.
+Standard density places adjacent activity summaries 48 points apart and
+nested rows 32 points apart without shrinking the click targets.
+
+## iPhone
+
+```sh
+make phone-check
+make phone-build
+```
+
+`phone-check` runs the phone model and HTTP policy checks on macOS with
+synthetic loopback fixtures. `phone-build` compiles the iOS 26+ app for a
+generic simulator without provisioning, starting a simulator or installing
+the app. For Xcode, run `make phone-assets` first, then open
+`iPhone/AgenticRemote.xcodeproj` and select `AgenticPhone`. The project uses
+the parent Swift package directly; keep both together.
+
+For marked-text input, use the shared **AgenticPhoneComposition** scheme.
+Its simulator-only host and UI tests use `Tests/PhoneComposition` instead
+of the shipping app entry point. The Debug tests use the offline sample
+and synthetic dictation. After `make phone-assets`, compile without
+starting a simulator:
+
+```sh
+xcodebuild -project iPhone/AgenticRemote.xcodeproj -scheme AgenticPhoneComposition \
+  -destination 'generic/platform=iOS Simulator' -derivedDataPath .build/composition-derived \
+  CODE_SIGNING_ALLOWED=NO build-for-testing
+```
+
+To run the tests in Xcode, select this scheme and an iPhone simulator
+with the software keyboard enabled, then choose **Product → Test**.
+
+Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
+access. On ordinary HTTPS hubs, closing Safari checks the original endpoint
+once for native access without transferring cookies.
+
+For a private Microsoft Dev Tunnel, **Save tunnel**, then use **Device pairing**
+with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
+step exchanges only public keys. It requires a passcode-protected iPhone and
+an explicitly enabled hub. **Login** uses the system browser for Microsoft
+sign-in, then asks you to confirm the paired phone. The app checks the
+encrypted response, keeps the connect grant in memory and opens **Sessions**
+after the native roster loads. **Open web** stays in Safari and never signs
+the native client in. A missing, older or disabled issuer cannot authorize a
+phone. Close the browser and check pairing rather than entering a token.
+Check outstanding deliveries after renewing access; the app does not replay writes.
+Only Debug simulator tests can opt into the synthetic phone workspace.
+
+With the root pnpm dependencies installed, `make phone-login-check` drives
+the Swift client and Fastify routes with temporary keys, a fake CLI and a
+synthetic roster. It substitutes the browser and network, not the grant
+protocol. It does not exercise Microsoft sign-in or Secure Enclave hardware.
+
+The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
+reach in a conversation or Knowledge. It hides while typing. **Sessions**
+returns to the list without sending the draft. **+** opens the creation
+sheet; **Start session** creates a session without sending a message.
+
+The native phone client supports passive session reading,
+interactive session creation, messages, ordinary questions, Oracle Ask,
+file and Knowledge previews and on-device dictation. It does not grant
+permissions or approve plans. Passive reads require current computers and
+remote nodes at 1.15.1 or later. Phone messages never steer an active turn
+or replace a terminal draft.
+
+## Build inputs
+
+`scripts/document-bundle.sh` fetches the pinned Mermaid 12.4.1 npm archive
+and verifies both the archive and extracted files. Both clients render
+from the bundle, not a CDN. The phone setup verifies the renderer against
+`Sources/PhoneUI/Renderer/SHA256SUMS` alongside its license and notices,
+and draws the icon from `scripts/icon.swift`. Run the setup again after
+cleaning generated files.
+
+The packaged Mac build downloads the pinned sherpa-onnx SDK and its license
+files through `scripts/asr-bundle.sh`; see `THIRD-PARTY-NOTICES.txt`.
+Speech models are not included or downloaded by these builds. The first
+asset setup needs network access. Download caches and build products are
+local and must not be committed.

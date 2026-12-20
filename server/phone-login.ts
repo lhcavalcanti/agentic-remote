@@ -1,0 +1,123 @@
+import { randomBytes } from 'node:crypto'
+import type { FastifyInstance, FastifyReply } from 'fastify'
+import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
+import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+
+const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
+const base = '/api/phone-login'
+const id = () => randomBytes(32).toString('base64url')
+const statePattern = /^[A-Za-z0-9_-]{43}$/
+const callback = 'agenticremote-login://phone/'
+const text = new TextEncoder()
+const lifetime = 120_000
+type Attempt = { nonce: string; deadline: number; approval?: string }
+
+function unavailable(reply: FastifyReply, status: number) {
+  return reply.code(status).type('text/plain').send(status === 404
+    ? 'Native phone login is not enabled on this hub. Ask the owner to enable pairing or use Open web.'
+    : 'Native login could not be confirmed. Close this page and start a new login from the paired phone.')
+}
+
+// Only the operator supplies the parties and origin. The browser is an
+// untrusted courier; it receives neither a plaintext grant nor a private key.
+export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now()) {
+  await app.register(async routes => {
+    routes.addHook('onRequest', async (_request, reply) => {
+      reply.headers({
+        'cache-control': 'private, no-store',
+        'referrer-policy': 'same-origin',
+        'x-content-type-options': 'nosniff',
+        'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' agenticremote-login:",
+      })
+    })
+    routes.setErrorHandler((_error, _request, reply) => unavailable(reply, 400))
+    const getOptions = { exposeHeadRoute: false, logLevel: 'silent' } as const
+    if (!issuer) {
+      routes.get(`${base}/start`, getOptions, (_request, reply) => unavailable(reply, 404))
+      return
+    }
+    const { origin } = issuer
+    if (!/^https:\/\/[a-z0-9-]+\.[a-z0-9]+\.devtunnels\.ms$/.test(origin)) throw new Error('Invalid phone login origin')
+    const recipient = await suite.kem.importKey('raw', Uint8Array.from(Buffer.from(issuer.deviceKey, 'base64url')).buffer)
+    const host = await suite.kem.importKey('jwk', issuer.issuerKey.export({ format: 'jwk' }), false)
+    const attempts = new Map<string, Attempt>()
+    let issuing = false
+    const info = (purpose: string, state: string, nonce = '') =>
+      text.encode(`AgenticRemote.phone.v1|${purpose}|${origin}|${state}|${nonce}`)
+    async function seal(purpose: string, state: string, nonce: string, value: string) {
+      const sender = await suite.createSenderContext({
+        senderKey: host, recipientPublicKey: recipient, info: info(purpose, state, nonce),
+      })
+      const encrypted = await sender.seal(text.encode(value))
+      return callback + purpose + '#' + Buffer.concat([Buffer.from(sender.enc), Buffer.from(encrypted)]).toString('base64url')
+    }
+
+    routes.get<{ Querystring: { state?: string } }>(`${base}/start`, getOptions, async (request, reply) => {
+      const { state } = request.query
+      if (typeof state !== 'string' || !statePattern.test(state) || request.url !== `${base}/start?state=${state}`) {
+        return unavailable(reply, 400)
+      }
+      for (const [key, attempt] of attempts) if (now() >= attempt.deadline) attempts.delete(key)
+      if (attempts.size >= 32 || attempts.has(state)) return unavailable(reply, 429)
+      const attempt = { nonce: id(), deadline: now() + lifetime }
+      attempts.set(state, attempt)
+      return reply.code(302).header('location', await seal('challenge', state, '', attempt.nonce)).send()
+    })
+
+    routes.get<{ Querystring: { state?: string } }>(`${base}/confirm`, getOptions, async (request, reply) => {
+      const { state } = request.query
+      const proof = request.headers['x-agentic-phone-proof']
+      if (typeof state !== 'string' || request.url !== `${base}/confirm?state=${state}` ||
+          typeof proof !== 'string' || !/^[A-Za-z0-9_-]{118}$/.test(proof)) return unavailable(reply, 400)
+      const attempt = attempts.get(state)
+      if (!attempt || attempt.approval || now() >= attempt.deadline) return unavailable(reply, 403)
+      const box = Buffer.from(proof, 'base64url')
+      if (box.toString('base64url') !== proof) return unavailable(reply, 400)
+      try {
+        const receiver = await suite.createRecipientContext({
+          recipientKey: host, senderPublicKey: recipient, enc: box.subarray(0, 65),
+          info: info('proof', state, attempt.nonce),
+        })
+        const message = await receiver.open(box.subarray(65))
+        if (!Buffer.from(message).equals(Buffer.from('connect'))) return unavailable(reply, 403)
+      } catch {
+        return unavailable(reply, 403)
+      }
+      if (attempts.get(state) !== attempt || attempt.approval || now() >= attempt.deadline) return unavailable(reply, 403)
+      attempt.approval = id()
+      return reply.type('text/html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentic Remote</title></head>
+<body><main><h1>Connect your paired iPhone?</h1><p>${origin}</p>
+<p>Continue only if you just started Login on the phone you paired with this hub.</p>
+<form method="post" action="${base}/approve"><input type="hidden" name="approval" value="${attempt.approval}">
+<button type="submit">Continue to Agentic Remote</button></form></main></body></html>`)
+    })
+
+    routes.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' },
+      (_request, body, done) => done(null, body))
+    routes.post(`${base}/approve`, { bodyLimit: 128, logLevel: 'silent' }, async (request, reply) => {
+      if (request.url !== `${base}/approve` || typeof request.body !== 'string' ||
+          request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
+          !/^approval=[A-Za-z0-9_-]{43}$/.test(request.body)) return unavailable(reply, 400)
+      const approval = request.body.slice('approval='.length)
+      const entry = [...attempts].find(([, attempt]) => attempt.approval === approval)
+      if (!entry) return unavailable(reply, 403)
+      const [state, attempt] = entry
+      // Consume before the first await, including when the CLI fails or the
+      // browser closes. A replay must never issue a second grant.
+      attempts.delete(state)
+      if (now() >= attempt.deadline || issuing) return unavailable(reply, 409)
+      issuing = true
+      try {
+        const grant = await issuer.issue(() => now() < attempt.deadline && !reply.raw.destroyed)
+        const location = await seal('complete', state, attempt.nonce, grant)
+        if (now() >= attempt.deadline) return unavailable(reply, 409)
+        return reply.code(303).header('location', location).send()
+      } catch {
+        return unavailable(reply, 503)
+      } finally {
+        issuing = false
+      }
+    })
+  })
+}

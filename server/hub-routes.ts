@@ -1,7 +1,8 @@
-import type { FastifyInstance } from 'fastify'
+import type { FastifyInstance, FastifyRequest } from 'fastify'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
+import { steerMessageSchema } from './steering.js'
 import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -444,6 +445,13 @@ export async function registerHubRoutes(
       }
     }
   }
+  // Dispatch synchronously after checking the header, so the manager captures
+  // the matching client or registration before yielding to a re-pair.
+  function pairedComputer(request: Pick<FastifyRequest<{ Params: SessionParams }>, 'params' | 'headers'>) {
+    const { computerId } = request.params
+    requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])?.()
+    return computerId
+  }
   app.addHook('preSerialization', async (_request, _reply, payload) => projection.reply(payload))
   // A browser that holds a window of each transcript says so on every request,
   // and the session a change answers with is cut to that window, rather than
@@ -557,7 +565,8 @@ export async function registerHubRoutes(
   app.get('/api/health', async () => ({ ok: true }))
 
   app.get('/api/computers', async () => ({
-    computers: manager.listComputers(),
+    supportsPairedSessionWrites: true,
+    computers: manager.listComputers().map((computer) => ({ ...computer, supportsSteerRoute: true })),
   }))
 
   app.post('/api/computers', async (request, reply) => {
@@ -788,7 +797,7 @@ export async function registerHubRoutes(
     },
   )
 
-  app.get<{ Params: SessionParams; Querystring: { passive?: string } }>(
+  app.get<{ Params: SessionParams; Querystring: { passive?: string; opened?: string } }>(
     '/api/computers/:computerId/sessions/:sessionId',
     async (request) => {
       // `?window=` asks for only the latest messages, as the browser does;
@@ -806,7 +815,8 @@ export async function registerHubRoutes(
           request.params.sessionId,
           ...asked,
         )
-      if (request.query.passive !== '1') {
+      // An explicit reader can acknowledge notifications without resuming a provider.
+      if (request.query.passive !== '1' || request.query.opened === '1') {
         await markSessionNotificationsRead(request.params.computerId, request.params.sessionId)
       }
       return { session }
@@ -1042,7 +1052,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/open',
     async (request) => {
       const session = await manager.activateSession(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
       )
       await markSessionNotificationsRead(request.params.computerId, request.params.sessionId)
@@ -1056,7 +1066,7 @@ export async function registerHubRoutes(
       const input = renameSessionSchema.parse(request.body)
       return {
         session: await manager.renameSession(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           input,
         ),
@@ -1070,7 +1080,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/retention',
     async (request) => ({
       session: await manager.configureRetention(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
         sessionRetentionPatchSchema.parse(request.body),
       ),
@@ -1166,7 +1176,8 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/clear',
     async (request) => {
-      const { computerId, sessionId } = request.params
+      const computerId = pairedComputer(request)
+      const { sessionId } = request.params
       return {
         session: await replaceConversation(
           computerId,
@@ -1181,7 +1192,8 @@ export async function registerHubRoutes(
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/recover',
     async (request) => {
-      const { computerId, sessionId } = request.params
+      const computerId = pairedComputer(request)
+      const { sessionId } = request.params
       const input = recoverConversationSchema.parse(request.body)
       return {
         session: await replaceConversation(
@@ -1198,7 +1210,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/restart',
     async (request) => ({
       session: await manager.restartSession(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
       ),
     }),
@@ -1208,7 +1220,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/tmux',
     async (request) => ({
       session: await manager.moveToTerminal(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
       ),
     }),
@@ -1229,7 +1241,7 @@ export async function registerHubRoutes(
       const input = configureRuntimeSchema.parse(request.body)
       return {
         session: await manager.configureRuntime(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           input,
         ),
@@ -1242,7 +1254,7 @@ export async function registerHubRoutes(
     async (request) => {
       const input = discardQueuedDispatchSchema.parse(request.body ?? {})
       return manager.removeQueuedPrompt(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
         request.params.promptId,
         input.acknowledgesDispatch,
@@ -1255,7 +1267,7 @@ export async function registerHubRoutes(
     async (request) => {
       const input = updateQueuedPromptSchema.parse(request.body)
       return manager.dispatchQueuedPrompt(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
         request.params.promptId,
         input.content,
@@ -1268,7 +1280,7 @@ export async function registerHubRoutes(
     async (request) => {
       const input = updateQueuedPromptSchema.parse(request.body)
       return manager.updateQueuedPrompt(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
         request.params.promptId,
         input.content,
@@ -1282,7 +1294,7 @@ export async function registerHubRoutes(
       const input = reorderQueueSchema.parse(request.body)
       return {
         session: await manager.reorderQueuedPrompts(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           input.order,
         ),
@@ -1294,14 +1306,26 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/commands',
     async (request) => {
       const input = executeCommandSchema.parse(request.body)
-      requestPairingGuard(request.params.computerId, request.headers['x-agentic-remote-pairing-generation'])?.()
       return {
         session: await manager.executeCommand(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           input,
         ),
       }
+    },
+  )
+
+  // A separate route on both hops prevents older servers stripping the guard
+  // as an unknown /messages field and silently starting an ordinary prompt.
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/steer',
+    async (request, reply) => {
+      const input = steerMessageSchema.parse(request.body)
+      const { computerId, sessionId } = request.params
+      const assertPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
+      const session = await manager.steerMessage(computerId, sessionId, input, assertPairing)
+      return reply.code(202).send({ session })
     },
   )
 
@@ -1338,14 +1362,14 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/cancel-with-ack',
     async (request) => {
       const { timeoutMs } = cancellationAckSchema.parse(request.body ?? {})
-      return manager.cancelWithAck(request.params.computerId, request.params.sessionId, timeoutMs)
+      return manager.cancelWithAck(pairedComputer(request), request.params.sessionId, timeoutMs)
     },
   )
 
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/cancel',
     async (request, reply) => {
-      await manager.cancel(request.params.computerId, request.params.sessionId)
+      await manager.cancel(pairedComputer(request), request.params.sessionId)
       return reply.code(202).send({ ok: true })
     },
   )
@@ -1356,7 +1380,7 @@ export async function registerHubRoutes(
       const input = sideQuestionSchema.parse(request.body)
       return {
         answer: await manager.askSession(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           input.question,
           input.earlier,
@@ -1438,7 +1462,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/tasks/:taskId/cancel',
     async (request) => {
       const snapshot = await manager.cancelBackgroundTask(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
         request.params.taskId,
       )
@@ -1452,7 +1476,7 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/close',
     async (request) => ({
       session: await manager.closeSession(
-        request.params.computerId,
+        pairedComputer(request),
         request.params.sessionId,
       ),
     }),
@@ -1461,7 +1485,8 @@ export async function registerHubRoutes(
   app.delete<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId',
     async (request, reply) => {
-      const { computerId, sessionId } = request.params
+      const computerId = pairedComputer(request)
+      const { sessionId } = request.params
       if (sessionKnowledgeLifecycle) {
         await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId)
       } else {
@@ -1479,7 +1504,7 @@ export async function registerHubRoutes(
       const input = permissionReplySchema.parse(request.body)
       return {
         session: await manager.replyPermission(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           request.params.requestId,
           input,
@@ -1497,7 +1522,7 @@ export async function registerHubRoutes(
       const input = userInputReplySchema.parse(request.body)
       return {
         session: await manager.replyUserInput(
-          request.params.computerId,
+          pairedComputer(request),
           request.params.sessionId,
           request.params.requestId,
           input,

@@ -32,6 +32,7 @@ import type {
   RuntimeOptions,
   SessionRecoveryReason,
   SendMessageInput,
+  SteerMessageInput,
   ServerEvent,
   SessionDetail,
   SessionFileUpload,
@@ -863,6 +864,22 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       },
       TERMINAL_REQUEST_TIMEOUT_MS,
     )
+    return response.session
+  }
+
+  async steerMessage(
+    sessionId: string,
+    input: SteerMessageInput,
+    assertActive?: () => void,
+  ): Promise<SessionDetail> {
+    const response = await this.request<{ session: SessionDetail }>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/steer`,
+      { method: 'POST', body: JSON.stringify(input) },
+      undefined, true, assertActive,
+    )
+    if (response?.session?.id !== sessionId) {
+      throw new RemoteNodeRequestError('The owning computer did not confirm steering.', 502, undefined, true)
+    }
     return response.session
   }
 

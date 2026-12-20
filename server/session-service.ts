@@ -25,6 +25,7 @@ import type {
   SessionSkillsSnapshot,
   SessionMcpServersSnapshot,
   SlashCommand,
+  SteerMessageInput,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -109,6 +110,7 @@ export interface SessionService {
     promptId: string,
     content: string,
   ): Promise<QueuedPromptDispatchResult>
+  steerMessage?(sessionId: string, input: SteerMessageInput): Promise<SessionDetail>
   sendMessage(
     sessionId: string,
     content: string,

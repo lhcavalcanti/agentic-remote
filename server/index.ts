@@ -1,4 +1,5 @@
 import { buildApp } from './app.js'
+import { loadPhoneLoginIssuer } from './phone-login-issuer.js'
 import { createStartupPhases, startManagedServer } from './startup-phases.js'
 
 const host = process.env.HOST?.trim() || '127.0.0.1'
@@ -13,7 +14,9 @@ if (role !== 'hub' && role !== 'node') {
 }
 
 const phases = createStartupPhases()
+const phoneLogin = role === 'hub' ? await loadPhoneLoginIssuer() : undefined
 const { app, service } = await phases.run('app.build', () => buildApp({
+  phoneLogin,
   logger: true,
   role,
   serveStatic: role === 'hub' && process.env.NODE_ENV === 'production',

@@ -1,0 +1,501 @@
+"""Exercise the real connected windows without a user profile, credentials or a writable server."""
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import threading
+from urllib.parse import parse_qs, urlparse
+from fixture import Handler, ThreadingHTTPServer, base, machine, session, message
+
+root = Path(__file__).resolve().parents[1]
+preview = root / ".build/preview5/Agentic Remote.app"
+studio = dict(machine, name="Studio", registrationId="reg-1", version="3.8.20", isLocal=True, providers=[
+    dict(id="copilot", available=True, terminalBacked=True, supportsBackgroundTasks=True, supportsSteering=True,
+         supportsSideQuestions=True, supportsLaunchIdentity=True),
+    dict(id="claude", available=True)])
+atlas = dict(studio, id="atlas", name="Atlas", registrationId="reg-2", isLocal=False, lifecycleGeneration="gen-2")
+home = "/home/demo"
+project = home + "/work/field-notes"
+qa_table = "| Heading | Result |\n|---|---|\n| Field | " + "long text " * 22 + "|\n"
+tall_reply = "".join(
+    f"### Segment {n}: trail inspection\n\n"
+    f"Review **route {n}** from the lake to the ridge. The last handover used cached directions. "
+    "Confirm that both patrols have the same offline map version before departure.\n\n"
+    "- Mark the date and weather.\n- Return the keys after check-in.\n\n"
+    f"> Handoff {n}: repeat the safety briefing in the crew's language.\n\n"
+    f"```swift\nlet section = {n}\n```\n\n" for n in range(1, 37)
+) + "## Local mode\n\n```mermaid\nsequenceDiagram\n Phone->>Mac: Ready\n Mac-->>Phone: Yes\n```\n\n" + qa_table
+stage_table = ("| Stage | Procedure |\n| --- | --- |\n| A | " +
+               "Open the gate only after the driver confirms the road is clear. " * 3 +
+               "END |\n| B | Return to base. |\n")
+repeat_prompt = "Which route is open?"
+
+
+def follow_messages(server, oracle):
+    turns = [dict(message, id="intro", role="user", content="Review the route."),
+             dict(message, id="guide", content=tall_reply)]
+    if server.step >= 1:
+        turns.append(dict(message, id="remote", role="user", content=repeat_prompt, source="voice" if oracle else "typed"))
+    if server.step >= 2:
+        turns.append(dict(message, id="remote-reply", content="The field guide is ready."))
+    if server.step >= 3:
+        turns.append(dict(message, id="duplicate", role="user", content=repeat_prompt))
+    turns.extend(server.local_turns[oracle])
+    if server.step >= 4:
+        turns.append(dict(message, id="following", content="The northern trail is open.\n\nCheck for ice."))
+    if oracle and server.step >= 5:
+        turns.append(dict(message, id="confirm", content="Close the map review session on the west trail production host?",
+                          confirmation=dict(state="pending", kind="close-session", computerId="forge",
+                                            sessionId="s-1", title="Map review session on the west trail production host")))
+    if oracle and server.step >= 6:
+        turns.append(dict(message, id="more", content="More field notes arrived. " * 24))
+    if oracle and server.step >= 7:
+        turns.append(dict(message, id="new-remote", role="user", content="Send the last field notes."))
+    return turns
+
+
+def uneven_table(label):
+    return (f"| {label} | " + "Review notes " * 9 + "| Count |\n|:---|:---:|---:|\n"
+            "| Map | " + "long text " * 22 + "| **123** |\n"
+            "| Gate | `A-01` | 8 |\n"
+            "| Creek | " + "check the bridge " * 9 + "| 42 |\n")
+
+def activity_messages():
+    def call(key, content, duration, kind="tool", status="completed", group=None):
+        return dict(message, id="tool:" + key, role="activity", content=content, activityKind=kind,
+                    activityStatus=status, activityDurationMs=duration, activityGroupId=group)
+    return [
+        dict(message, id="first", content="The trail map is ready.\n\nThe route is clear.\n\n### Next steps\n\nPack water and a jacket."),
+        call("a", "Bash", 3000), call("a2", "Bash", 1200), call("a3", "Edit", 500),
+        call("b", "Skill (map review)", 100, "skill"),
+        call("c", "Read", 1200), call("c2", "Read", 400), call("c3", "Bash", 700, status="failed"),
+        call("d", "Skill (trail checklist)", 200, "skill"),
+        call("e", "Edit", 2400), call("e2", "Edit", 900), call("e3", "Read", 800),
+        call("f", "Skill (release notes)", 100, "skill"),
+        call("g", "Skill (field guide)", 1000, "skill"),
+        call("i", "Read · Route notes", 300, group="tool:g"), call("j", "Read · Departure list", 600, group="tool:g"),
+        dict(message, id="last", content="The review is complete."),
+        call("wrap", "Skill (check the equipment list, map and route conditions on the eastern ridge)", 100, "skill"),
+        call("live", "Bash", 600), call("live2", "Read · Checking the map", 0, status="running")
+    ]
+
+
+rows = [dict(session, id=f"s-{i}", title=title, computerName=host["name"], computerId=host["id"],
+             status=status, cwd=project if i < 4 else home + "/work/trailhead",
+             provider="claude" if i in (3, 4) else "copilot", executionMode="tmux" if i == 3 else "sdk",
+             updatedAt=f"2026-12-18T{19-i}:15:00Z",
+             runtime=dict(allowAllPermissions=i == 1, mode="interactive", model="Field model",
+                          contextTokens=32160, contextTokenLimit=128000),
+             pendingUserInput=dict(question="Use the cached trail data?") if status == "waiting" else None)
+        for i, (title, host, status) in enumerate([
+            ("Plan the knowledge workspace", studio, "idle"), ("Review session recovery", studio, "waiting"),
+            ("Draft the weekly summary", studio, "idle"), ("Approve the document import", atlas, "waiting"),
+            ("Check handbook links", atlas, "running"), ("Sketch the next handoff", atlas, "idle")], 1)]
+
+navigation_rows = rows + [dict(rows[5 if n == 12 else 0], id=f"s-{n}", title=title)
+                          for n, title in enumerate(["Review native navigation", "Private notes", "Map the creek crossing",
+                                                     "Update the guide", "Prepare field notes", "Check the forecast"], 7)]
+
+
+class Connected(Handler):
+    def refuse(self):
+        self.server.errors.append("unexpected mutation: " + self.command)
+        self.reply(dict(uncertainDelivery=False), 405)
+
+    do_DELETE = do_PATCH = refuse
+
+    def do_PUT(self):
+        s = self.server
+        if s.navigation and self.path == "/api/last-opened-session":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            s.writes.append((body["computerId"], body["sessionId"]))
+            return self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
+        if not s.workspace or self.path != "/api/last-opened-session":
+            return self.refuse()
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.check(body["computerId"] == "forge" and body["sessionId"] in ("s-3", "s-1"), "wrong session navigation")
+        if body["sessionId"] == "s-3":
+            s.away.set()
+        self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
+
+    def do_POST(self):
+        if not self.server.keys:
+            return self.refuse()
+        self.common()
+        s = self.server
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        if s.workspace:
+            if self.path != base + "/s-1/ask":
+                return self.refuse()
+            self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "missing pairing")
+            s.writes.append(body)
+            if len(s.writes) == 1:
+                self.check(s.away.wait(8), "no session change while pending")
+                return self.reply(dict(answer="**Cedar Loop** is the easiest: 3.5 km and just 45 m of climbing."))
+            if len(s.writes) == 2:
+                return self.reply(dict(uncertainDelivery=False), 400)
+            if len(s.writes) == 3:
+                return self.reply(dict(answer="Bring water, a **rain layer** and a saved copy of the trail map."))
+            if len(s.writes) == 4:
+                return self.reply(dict(answer="Download the trail map from the field guide."))
+            if len(s.writes) == 6:
+                return self.reply(dict(answer="Bring a rain jacket."))
+            return self.reply(dict(answer="Check the forecast before leaving."))
+        if s.follow:
+            oracle = self.path == "/api/manager/messages"
+            self.check(oracle or self.path == base + "/s-1/messages", "unexpected follow request")
+            self.check(body == (dict(content=repeat_prompt, answerOnly=True) if oracle else
+                                dict(content=repeat_prompt, enqueue=False)), "wrong follow payload")
+            accepted = dict(message, role="user", id="local", **body)
+            s.local_turns[oracle].append(accepted)
+            s.writes.append(self.path)
+            return self.reply(dict(message=accepted) if oracle else dict(session=rows[0]))
+        if self.path == "/api/manager/messages":
+            s.writes.append((body.get("content"), body.get("answerOnly")))
+            return self.reply(dict(message=dict(message, role="user", **body)))
+        self.check(self.path == base + "/s-1/messages", "unexpected request")
+        self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "missing pairing")
+        self.check(bool(body.get("deliveryId")) == body.get("enqueue"), "identified delivery used outside explicit queue")
+        self.check("replaceTerminalDraft" not in body, "sdk used terminal replacement")
+        s.writes.append((body.get("content"), body.get("enqueue")))
+        if body.get("enqueue"):
+            return self.reply(dict(session=rows[0], receipt=dict(deliveryId=body.get("deliveryId"), state="queued", sessionId="s-1")))
+        if s.pointer:
+            return self.reply(dict(session=dict(rows[0], status="running", revision=11, foregroundTurnActive=False)))
+        return self.reply(dict(session=rows[0]))
+
+    def do_GET(self):
+        url = urlparse(self.path)
+        path = url.path
+        s = self.server
+        s.reads.add(path)
+        if path == "/api/events":
+            return self.reply({}, 404)
+        self.common()
+        if s.navigation:
+            if path == "/api/sessions":
+                return self.reply(dict(sessions=navigation_rows, answeredComputerIds=["forge","atlas"],
+                                       pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
+            if path == "/api/session-order":
+                return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], hidden=["forge:s-8","atlas:s-4"],
+                    order={"forge":["forge:s-10", "forge:s-11", "forge:s-9"]})))
+            if path == "/api/session-categories":
+                return self.reply(dict(sessionCategories=dict(revision=7, collapsedShows="attention-unread", categories=[
+                    dict(id="launch", name="Expedition", collapsed=False, sessions=["atlas:s-5","forge:s-3"]),
+                    dict(id="review", name="Review", collapsed=True, sessions=[
+                        "forge:s-8","atlas:s-6","forge:s-2","forge:s-7","forge:s-1","atlas:s-4"])])))
+            for row in navigation_rows:
+                route = "/api/computers/" + row["computerId"] + "/sessions/" + row["id"]
+                if path == route and row["id"] != "s-1":
+                    self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+                    return self.reply(dict(session=dict(row, messages=[dict(message, content="Field guide updated.") ])))
+                if path == route + "/tasks":
+                    return self.reply(dict(supported=True, tasks=[], runningCount=0))
+        if s.workspace and path == base + "/s-3":
+            return self.reply(dict(session=rows[2]))
+        if s.follow:
+            # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
+            if path == "/api/closed-sessions":
+                s.step += 1
+                return self.reply(dict(sessions=[]))
+            if path == base + "/s-1":
+                self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+                return self.reply(dict(session=dict(rows[0], messages=follow_messages(s, False))))
+            if path == "/api/manager":
+                streaming = dict(messageId="live", content="The guide is updating.") if s.step == 2 else None
+                return self.reply(dict(available=True, status="idle", streaming=streaming, messages=follow_messages(s, True)))
+        if s.pointer:
+            jobs = [dict(id=ident, type="agent", executionMode="background", description=description,
+                         status="running", startedAt="2026-12-18T12:00:00Z", canCancel=True)
+                    for ident, description in [("trail", "Trace the trail"), ("map", "Prepare a map")]]
+            if path == base + "/s-1/tasks/trail":
+                s.task_reads = 0
+                return self.reply(dict(jobs[0], result="Only the trail task owns this detail."))
+            if path == base + "/s-1/tasks":
+                if s.task_reads is not None:
+                    s.task_reads += 1
+                    jobs.reverse()
+                    if s.task_reads > 1:
+                        jobs[1].update(status="completed", canCancel=False)
+                return self.reply(dict(supported=True, tasks=jobs, runningCount=1, hasRunningBackgroundAgent=True))
+            if path == "/api/computers":
+                return self.reply(dict(computers=[dict(studio, providers=[
+                    dict(studio["providers"][0], supportsBackgroundTaskDetails=True)]), atlas]))
+            if path == "/api/sessions":
+                return self.reply(dict(sessions=[dict(rows[0], revision=10)], answeredComputerIds=["forge", "atlas"],
+                                       pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
+            if path == base + "/s-1":
+                self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+                return self.reply(dict(session=dict(rows[0], revision=10)))
+        if path == "/api/computers":
+            return self.reply(dict(computers=[studio, atlas]))
+        if path == "/api/sessions":
+            return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
+                                   pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
+        if path == "/api/last-opened-session":
+            return self.reply(dict(lastOpened=dict(computerId="forge", sessionId="s-1")))
+        if path == "/api/session-order":
+            return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], order={})))
+        if path == "/api/settings":
+            return self.reply(dict(settings=dict(profileId="synthetic", revision=14, values=dict(
+                appearance="graphite", accent="violet", notificationScope="all", sessionSort="custom", oracleResponseStyle="balanced",
+                newSessionFolders=dict(forge=project), newSessionRuntimes=dict(copilot=dict(
+                    model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
+        if path == base + "/s-1":
+            self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.spacing:
+                return self.reply(dict(session=dict(rows[0], messages=activity_messages())))
+            if s.tables:
+                content = ("## Local mode\n\n```mermaid\nsequenceDiagram\nPhone->>Mac: Ready\n"
+                           "Mac-->>Phone: Yes\n```\n\n" + qa_table)
+                messages = [dict(message, content=stage_table)] if s.stage else [
+                    dict(message, role="user", content="Keep the conversation close while I read our field guide."),
+                    dict(message, id="m-2", content=tall_reply if s.tall else content)]
+                if s.history:
+                    messages = [dict(message, id=f"trail-{n}", role="user" if n % 2 == 0 else "assistant",
+                                     content=f"Waypoint {n}: " + ("Carry water and check the trail map. " * (1 + n % 5)))
+                                for n in range(240)] + messages
+                return self.reply(dict(session=dict(rows[0], messages=messages)))
+            return self.reply(dict(session=dict(rows[0], messages=[
+                dict(message, role="user", content="Keep the conversation close while I read our field guide."),
+                dict(message, id="m-2", content="### Which trail is best for a first visit?\n\n**Cedar Loop** is the easiest route. You’ll find more shade on the ridge, but the climb is steeper.\n\n| Route | Distance | Elevation gain | Difficulty |\n|:---|---:|---:|:---|\n| Cedar Loop | **3.5 km** | 45 m | Easy |\n| Lookout Ridge | 6.2 km | 330 m | Moderate |\n| Fern Valley | 8.4 km | 515 m | Difficult |\n\nCheck the [trail guide](https://example.com/trails) before setting out. Pack the offline map, a rain layer and water.\n\n### Before departure\n\n1. Share your planned route.\n2. Download the latest trail map.\n3. Check the weather and confirm a return time.")])))
+        if path == "/api/manager":
+            if s.speech and len(s.writes) >= 3:
+                turns = [dict(message, id="spoken-guide", content=tall_reply)]
+                if len(s.writes) == 4:
+                    turns.append(dict(message, id="spoken", role="user", content=s.writes[-1][0], answerOnly=True))
+                return self.reply(dict(available=True, status="idle", messages=turns))
+            if s.tables:
+                if s.stage:
+                    return self.reply(dict(available=True, status="idle", messages=[dict(message, content=stage_table)]))
+                content = (uneven_table("Area") if "/api/knowledge/roots/notes/file" in s.reads else
+                           "## Routing\n\n```mermaid\nflowchart LR\nDraft --> Review --> Done\n```\n")
+                return self.reply(dict(available=True, status="idle", messages=[
+                    dict(message, role="user", content="What should I review next?"),
+                    dict(message, id="oracle-2", content=content)]))
+            return self.reply(dict(available=True, status="idle", messages=[
+                dict(message, role="user", content="What should I review next?"),
+                dict(message, id="oracle-2", content="Review the **departure checklist** first, then confirm the map is available offline.")]))
+        if path == "/api/computers/forge/directories":
+            here = parse_qs(url.query)["path"][0].replace("~", home)
+            s.listings.add(here)
+            names = ["handbook", "trail-maps"] if here == project else [f"project-{i:02}" for i in range(1, 41)]
+            return self.reply(dict(path=here, parent=str(Path(here).parent),
+                                   directories=[dict(name=n, path=here + "/" + n) for n in names]))
+        if path.endswith("/runtime"):
+            return self.reply(dict(models=[dict(id="field-model", name="Field model", reasoningEfforts=["low", "high"],
+                                                contextTiers=["default", "long_context"])]))
+        if path in ("/api/history", "/api/closed-sessions"):
+            return self.reply(dict(sessions=[dict(rows[0], id="closed-one", title="The weekly trail report")]))
+        if path == "/api/diagnostics/health":
+            return self.reply(dict(hub=dict(name="Studio", role="hub", version="3.8.20"),
+                                   hubFlags=dict(scheduler=True, notificationCenter=True, hostMonitor=True)))
+        if path == base + "/s-1/knowledge-root":
+            return self.reply(dict(binding=dict(computerId="forge", sessionId="s-1", rootId="notes", rootPath=".",
+                revision=1, available=True, knowledgeBasePath=project, root=dict(id="notes", computerId="forge",
+                lifecycleGeneration="gen-1", name="Field notes", path=project, computerName="Studio"))))
+        if path == "/api/knowledge/roots/notes/entries":
+            folder = parse_qs(url.query)["path"][0]
+            entries = [("handbook", "directory"), ("images", "directory")] if folder == "." else [
+                ("handbook/field-guide.md", "markdown"), ("handbook/departure.md", "markdown"),
+                ("handbook/diagram.md", "markdown"), ("handbook/guide.html", "text"),
+                ("handbook/routes.md", "markdown")]
+            return self.reply(dict(path=folder, entries=[dict(name=Path(n).name, path=n, kind=k) for n, k in entries]))
+        if path == "/api/knowledge/roots/notes/file":
+            name = parse_qs(url.query)["path"][0]
+            if s.tables:
+                return self.reply(dict(name=Path(name).name, path=name, kind="markdown",
+                    content=stage_table if s.stage else "## Field guide\n\n" + uneven_table("Section") +
+                    "\nKeep the map offline.\n\n```sh\ntrail check\n```\n"))
+            previews = {
+                "handbook/routes.md": (
+                    "## Trail comparison\n\n"
+                    "| Route | Marker | Distance | Gain | Rest stop | Conditions and recommendations |\n"
+                    "| :--- | :---: | ---: | ---: | --- | :--- |\n"
+                    "| Cedar \\| Loop | `A-01` | **3.5 km** | 45 m | Creek crossing | "
+                    "Take the shaded route through the cedars, then keep right where the trail divides. |\n"
+                    "| Lookout Ridge | `B-02` | 6.2 km | 330 m | North viewpoint | Carry extra water. |\n\n"
+                    "Keep the map available offline.\n\n```sh\n"
+                    "trail map --route cedar-loop --include elevation,water-stops,landmarks --format printable --output cedar-loop.pdf\n```\n"),
+                "handbook/diagram.md": "## Offline guide\n\n```mermaid\nflowchart LR\nA[Plan route] --> B{Weather?}\nB -->|Clear| C[Start]\nB -->|Rain| D[Wait]\n```\n",
+                "handbook/sequence.md": "```mermaid\nsequenceDiagram\n  Reader->>Guide: Request map\n  Guide-->>Reader: Return local copy\n```\n",
+                "handbook/malformed.md": "```mermaid\nflowchart LR\nA-->>[\n```\n",
+                "handbook/guide.html": "<!doctype html><html><style>body{font:16px system-ui;padding:26px;background:#e6ecec;color:#102d36}article{border-radius:20px;background:#fff;padding:25px}h1{font-size:32px}strong{color:#377457}button{padding:10px 18px;border:0;background:#abdcb9;border-radius:7px}</style><article><strong>FIELD NOTES · 03</strong><h1>Cedar Loop</h1><p>3.5 km · Easy · 45 m climb</p><hr><p>Download a map before you leave.</p><button>Open map</button></article></html>",
+            }
+            if name in previews:
+                return self.reply(dict(name=Path(name).name, path=name, kind="text" if name.endswith("html") else "markdown",
+                                       content=previews[name]))
+            return self.reply(dict(name="field-guide.md", path="handbook/field-guide.md", kind="markdown",
+                content="# Field guide\n\nKeep a copy on each device before you leave.\n\n## Before you leave\n\n"
+                "| Check | What to bring |\n|---|---|\n| Navigation | Offline maps |\n| Weather | A rain shell |\n\n"
+                "## Departure\n\n- [x] Choose a route.\n- [ ] Share the return time.\n\n> Check the forecast before you set out."))
+        super().do_GET()
+
+
+for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
+    assert appearance in ("dark", "light", "keys", "speech", "pointer", "workspace-dark", "workspace-light",
+                          "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
+                          "navigation-dark", "navigation-light",
+                          "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
+                          "tall-history-dark", "tall-history-light", "follow-dark", "follow-light",
+                          "follow-narrow-dark", "follow-narrow-light")
+    dest = root / ".build" / ("connected-" + appearance)
+    dest.mkdir(exist_ok=True)
+    with ThreadingHTTPServer(("127.0.0.1", 0), Connected) as s, tempfile.TemporaryDirectory(dir=dest) as tmp:
+        s.origin = f"http://127.0.0.1:{s.server_port}"
+        s.mode, s.errors, s.writes, s.snapshots, s.reads = "connected", [], [], 0, set()
+        s.listings = set()
+        s.follow = appearance.startswith("follow-")
+        s.speech = appearance == "speech"
+        s.step, s.local_turns = 0, {True: [], False: []}
+        s.workspace = appearance.startswith(("workspace-", "panels-"))
+        s.spacing = appearance.startswith("spacing-")
+        s.navigation = appearance.startswith("navigation-")
+        s.away = threading.Event()
+        s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
+        s.pointer, s.task_reads = appearance == "pointer", None
+        s.stage = appearance.startswith("stage-")
+        s.history = appearance.startswith(("history-", "tall-history-"))
+        s.tall = appearance.startswith("tall-")
+        s.tables = s.follow or s.stage or s.history or s.tall or appearance.startswith("tables-")
+        threading.Thread(target=s.serve_forever, args=(.02,), daemon=True).start()
+        output = Path(tmp) / "frames.bin"
+        log = Path(tmp) / "layout.log"
+        try:
+            if appearance == "speech":
+                import shutil
+                fixture_app = Path(tmp) / "Agentic Remote.app"
+                subprocess.run(["ditto", str(preview), str(fixture_app)], check=True)
+                data = fixture_app / "Contents/Resources/SpeechFixture"
+                data.mkdir()
+                build = "sherpa-onnx-nemo-parakeet-tdt-0.6b-ultra-int8"
+                shutil.copytree(root / ".build/asr-proof/models" / build, data / build)
+                shutil.copyfile(root / ".build/asr-proof/sample.wav", data / "sample.wav")
+                subprocess.run(["codesign", "--force", "--timestamp=none", "--options", "runtime",
+                                "--entitlements", "Resources/App.entitlements", "--sign", "-", str(fixture_app)], check=True)
+                subprocess.run(["codesign", "--verify", "--strict", "--deep", str(fixture_app)], check=True)
+            else:
+                fixture_app = preview
+            background = s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
+            if s.workspace and not background and os.getenv("EXCLUSIVE_PREVIEW") != "1":
+                raise RuntimeError("Use panels-dark / panels-light for background checks. Full workspace menus require an exclusive desktop.")
+            subprocess.run(["open", "-n", "-W", *(["-g"] if background else []),
+                            "--env", "SYNTHETIC_UI_BACKGROUND=" + str(int(background)),
+                            "--env", f"SYNTHETIC_UI_PORT={s.server_port}",
+                            "--env", "SAMPLE_LIGHT=" + str(int(appearance.endswith("light"))),
+                            "--env", "SYNTHETIC_UI_TABLES=" + str(int(s.tables)),
+                            "--env", "SYNTHETIC_UI_STAGE=" + str(int(s.stage)),
+                            "--env", "SYNTHETIC_UI_HISTORY=" + str(int(s.history)),
+                            "--env", "SYNTHETIC_UI_TALL=" + str(int(s.tall)),
+                            "--env", "SYNTHETIC_UI_FOLLOW=" + str(int(s.follow)),
+                            "--env", "SYNTHETIC_UI_NARROW=" + str(int(appearance.startswith("follow-narrow-"))),
+                            "--env", "SYNTHETIC_UI_KEYS=" + str(int(appearance == "keys")),
+                            "--env", "SYNTHETIC_UI_SPEECH=" + str(int(appearance == "speech")),
+                            "--env", "SYNTHETIC_UI_POINTER=" + str(int(s.pointer)),
+                            "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
+                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing)),
+                            "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
+                            "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
+                           check=True, timeout=100)
+        finally:
+            s.shutdown()
+        if background:
+            for line in log.read_text().splitlines():
+                if line.startswith("FAIL preview isolation:"):
+                    raise RuntimeError(line)
+        seen = set()
+        with output.open("rb") as stream:
+            while header := stream.readline():
+                name, length = header.decode().strip().split()
+                assert re.fullmatch("[a-zA-Z]+", name) and 0 < int(length) < 30_000_000
+                image = stream.read(int(length))
+                assert image.startswith(b"\x89PNG") and len(image) == int(length)
+                (dest / (name + ".png")).write_bytes(image)
+                seen.add(name)
+        lines = log.read_text().splitlines()
+        (dest / "layout.log").write_text("\n".join(lines) + "\n")
+        print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
+        print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
+        if s.navigation:
+            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
+            if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:
+                raise RuntimeError((s.errors, s.writes))
+            continue
+        if s.spacing:
+            expected = {width + density for width in ["wide", "narrow"] for density in ["Standard", "Compact", "Large"]}
+            if s.errors or s.writes or seen != expected or "PASS activity spacing" not in lines:
+                raise RuntimeError((s.errors, s.writes, expected - seen))
+            continue
+        if s.workspace:
+            prior = dict(question="Which route is the easiest?",
+                         answer="**Cedar Loop** is the easiest: 3.5 km and just 45 m of climbing.")
+            followup = dict(question="What should we carry?", earlier=[prior])
+            fourth = dict(question="Where is the map?", answer="Download the trail map from the field guide.")
+            expected = [dict(question=prior["question"]), followup, followup, dict(question=fourth["question"]),
+                        dict(question="What about rain?", earlier=[fourth]),
+                        dict(question="Should I take a jacket?", earlier=[
+                            fourth, dict(question="What about rain?", answer="Check the forecast before leaving.")])]
+            required = "PASS inactive panels and side questions" if background else "PASS docked tabs and inline side questions"
+            if background:
+                expected = [dict(question=prior["question"]), followup, followup]
+            if s.errors or required not in lines or s.writes != expected:
+                raise RuntimeError((s.errors, s.writes))
+            print("PASS exact /ask requests, no message, command, Queue or Oracle writes")
+            continue
+        if s.follow:
+            if (s.errors or s.writes != [base + "/s-1/messages", "/api/manager/messages"] or
+                    s.step != 7 or "PASS local and remote follow" not in lines):
+                raise RuntimeError((s.errors, s.writes, s.step))
+            continue
+        if s.tables:
+            expected = {"qaPinned"} | {view + density for density in ["Standard", "Compact", "Large"]
+                for view in ["chat", "knowledge", "reader", "oracle", "pinned"]}
+            if s.stage:
+                expected = {view + density for density in ["Standard", "Compact", "Large"]
+                            for view in ["pinned", "docked"]}
+            elif s.history and s.tall:
+                expected = {"tail", "middle", "middleNarrow", "middleWide", "middleShift", "middleReturn",
+                            "middleSettled", "first", "backToEnd"}
+            elif s.history:
+                expected = {view + state for state in ["Bottom", "Reading"]
+                            for view in ["start", "narrow", "wide", "shift", "return", "repeat"]}
+            else:
+                expected.add("settledCompact")
+                if s.tall:
+                    expected.update(["settledStandard", "settledLarge"])
+                expected.update(view + density for density in ["Standard", "Compact", "Large"]
+                                for view in ["shift", "return"])
+            if s.errors or s.writes or "PASS multiline tables" not in lines or expected != seen:
+                raise RuntimeError((s.errors, expected - seen))
+            continue
+        if s.pointer:
+            if (s.errors or "PASS narrow queue and stable task identity" not in lines or s.writes != [
+                    ("Queue behind background work", True), ("Start foreground", False), ("Rapid follow-up", True)]):
+                raise RuntimeError((s.errors, s.writes))
+            print("PASS exact pointer requests", s.writes)
+            continue
+        if appearance == "speech":
+            phrase = "field notes the quick brown fox jumps over the lazy dog please open the window and turn on the light end"
+            spoken = phrase.removeprefix("field notes ").removesuffix(" end")
+            actual = [(" ".join(re.findall(r"[a-z]+", text.lower())), flag) for text, flag in s.writes]
+            if (s.errors or "PASS signed ASR" not in lines or actual != [
+                    (phrase, True), ("delegate " + spoken, None), ("ask " + spoken, True), ("conversation " + spoken, True)]):
+                raise RuntimeError((s.errors, s.writes))
+            print("PASS one queue and three explicit Oracle sends with verified final transcripts and modes")
+            continue
+        if s.keys:
+            if s.errors or "PASS focused Return" not in lines or s.writes != [
+                ("first\nsecond", False), ("queue", True), ("control", True), ("keypad", False),
+                ("Delegate typed", None), ("Ask only", True)]:
+                raise RuntimeError((s.errors, s.writes))
+            print("PASS exact focused input requests", s.writes)
+            continue
+        required = {"/api/closed-sessions", "/api/computers/forge/providers/copilot/runtime",
+                    "/api/knowledge/roots/notes/file", "/api/diagnostics/health"}
+        if required - s.reads or not {project, home}.issubset(s.listings):
+            raise RuntimeError(("missing interaction", required - s.reads, s.listings, s.reads))
+        if s.errors or "PASS connected layout" not in lines or not {"launch", "previous", "many", "profiles", "models"}.issubset(seen):
+            raise RuntimeError((appearance, s.errors))

@@ -28,6 +28,7 @@ import type {
   ReplaceComputerInput,
   RenameSessionInput,
   SendMessageInput,
+  SteerMessageInput,
   UserInputReplyInput,
   RuntimeOptions,
   SessionFileUpload,
@@ -60,6 +61,7 @@ import { activityDetailsUnavailable, updateComputerForActivityDetails } from './
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
 import type { SessionService } from './session-service.js'
+import { steerOnOwner } from './steering.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
 import {
@@ -1327,6 +1329,20 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       computerId === this.identity.info.id
         ? await this.localService.moveToTerminal(sessionId)
         : await this.requireClient(computerId).moveToTerminal(sessionId)
+    return managedSession(session, computer)
+  }
+
+  async steerMessage(
+    computerId: string,
+    sessionId: string,
+    input: SteerMessageInput,
+    assertActive?: () => void,
+  ): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    assertActive?.()
+    const session = computer.isLocal
+      ? await steerOnOwner(this.localService, sessionId, input)
+      : await this.requireClient(computerId).steerMessage(sessionId, input, assertActive)
     return managedSession(session, computer)
   }
 

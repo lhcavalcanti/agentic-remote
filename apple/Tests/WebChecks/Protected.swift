@@ -40,8 +40,10 @@ extension WebChecks {
             try await wait { space.refreshing }
             try await Task.sleep(for: .milliseconds(80))
             try model.apply(.pick(model.items[1].id), from: model.ticket) { _ in true }
-            try await Task.sleep(for: .milliseconds(700))
-            precondition(space.data.sessions.isEmpty && !space.ready && page.view.isHidden)
+            try await wait { space.ready && space.detail != nil }
+            precondition(model.space.data.sessions.isEmpty && !model.space.ready && space.signedIn)
+            try model.apply(.pick(profile.id), from: model.ticket)
+            precondition(model.space === space && space.signedIn && space.ready)
             return
         }
         try await wait { !space.refreshing && (space.ready || space.error != nil) }
@@ -58,6 +60,10 @@ extension WebChecks {
         }
         precondition(space.ready && space.data.sessions.count == 2 && space.detail?.id == "s-1")
         precondition(space.oracle?.available == true && space.background?.runningCount == 1 && space.knowledge != nil)
+        if mode == "profiles" {
+            try await connectedProfiles(model, target: target, direct: Origin(CommandLine.arguments[3]))
+            return
+        }
         if mode == "resourceDenied" {
             space.edit("Keep signed draft", for: target)
             let file = await space.file(target, path: "outside.md", knowledge: false)
@@ -114,5 +120,47 @@ extension WebChecks {
             preconditionFailure("stale sign-in transferred")
         } catch ProfileError.stale {}
         precondition(!space.ready && model.web !== page)
+    }
+
+    private static func connectedProfiles(_ model: ProfileSession, target: Target, direct: Origin) async throws {
+        precondition(direct.url.host == "127.0.0.1")
+        let signed = model.space
+        let first = model.active.id
+        let second = model.items[1].id
+        let ticket = model.ticket
+        signed.edit("Signed draft", for: target)
+        precondition(signed.openSide(target))
+        signed.editSide("Signed question", for: target)
+        try model.apply(.pick(second), from: ticket)
+        let other = model.space
+        var profile = model.active
+        profile.origin = direct
+        profile.mode = .native
+        try model.apply(.save(profile, connect: true), from: model.ticket)
+        try await wait { other.eventsLive && other.detail != nil && !other.refreshing }
+        guard let matching = other.selection else { throw URLError(.cannotParseResponse) }
+        guard let key = target.key else { throw URLError(.cannotParseResponse) }
+        precondition(key == matching.key && target != matching && other.sideThread(matching).draft.isEmpty)
+        other.edit("Direct draft", for: matching)
+        for _ in 0..<6 {
+            try model.apply(.pick(first), from: model.ticket)
+            try model.apply(.pick(second), from: model.ticket)
+        }
+        // Only the signed workspace's own poll can discover the new title.
+        try await wait { signed.data.session(key)?.title == "Signed update" }
+        precondition(model.space === other && signed.signedIn && other.draft(matching) == "Direct draft")
+        try model.apply(.pick(first), from: model.ticket)
+        precondition(model.ticket != ticket && model.space === signed && signed.selection == target &&
+                     signed.draft(target) == "Signed draft" && signed.sideThread(target).draft == "Signed question")
+        await signed.refresh() // Release the other hub's event while it is hidden.
+        try await wait { other.detail?.messages.last?.content == "updated" }
+        precondition(other.data.unread.contains("forge:s-1") && model.space === signed && signed.ready)
+        try model.apply(.disconnect, from: model.ticket) { _ in true }
+        precondition(!signed.signedIn && signed.address == nil && other.eventsLive)
+        try model.apply(.pick(second), from: model.ticket)
+        precondition(model.space === other && other.selection == matching && other.draft(matching) == "Direct draft")
+        try model.apply(.disconnect, from: model.ticket) { _ in true }
+        try model.apply(.pick(first), from: model.ticket)
+        precondition(!model.space.ready && model.web == nil && !other.eventsLive)
     }
 }

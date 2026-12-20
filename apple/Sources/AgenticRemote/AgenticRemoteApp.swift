@@ -34,7 +34,8 @@ final class Desk {
         #if DEBUG
         let preview = CommandLine.arguments.contains("--sample-preview")
         layoutDefaults = preview ? nil : .standard
-        let model = ProfileSession(defaults: preview ? nil : .standard, archiveRoot: preview ? nil : DraftArchive.directory)
+        let model = ProfileSession(defaults: preview ? nil : .standard, archiveRoot: preview ? nil : DraftArchive.directory,
+                                   isActive: { NSApp.isActive })
         if preview {
             do {
                 let light = ProcessInfo.processInfo.environment["SAMPLE_LIGHT"] == "1"
@@ -58,7 +59,7 @@ final class Desk {
         }
         #else
         layoutDefaults = .standard
-        let model = ProfileSession(defaults: .standard, archiveRoot: DraftArchive.directory)
+        let model = ProfileSession(defaults: .standard, archiveRoot: DraftArchive.directory, isActive: { NSApp.isActive })
         #endif
         session = model
         model.space.inspector = .none
@@ -224,8 +225,9 @@ final class Desk {
     func showNeeds() { search = ""; filter = .needs; reveal(.search) }
     func markUnread() {
         guard let target = space.selection, !space.recordingRead else { return }
-        Task {
-            if await space.markUnread(target) {
+        let ticket = session.ticket
+        Task { [space] in
+            if ticket == session.ticket, await space.markUnread(target), ticket == session.ticket {
                 search = ""
                 filter = .all
                 layout.railShown = true
@@ -254,7 +256,8 @@ final class Desk {
         openOracle()
         let ticket = session.ticket
         let presentation = oraclePresentation
-        Task {
+        Task { [space] in
+            guard session.ticket == ticket else { return }
             await space.showPanel(space.inspector.union(.oracle))
             guard session.ticket == ticket, presentation == oraclePresentation, oracleShown, !showSettings, !showTasks,
                   space.oracle?.available == true else { return }
@@ -287,7 +290,7 @@ final class Desk {
         }
     }
     func request(_ action: ProfileSession.Action, from ticket: ProfileSession.Ticket) {
-        guard profilePrompt == nil else { return }
+        guard ticket == session.ticket, profilePrompt == nil else { return }
         applyProfile(action, from: ticket, confirmed: nil, approvedLAN: nil)
     }
 
@@ -311,15 +314,22 @@ final class Desk {
         }
         let oldProfile = profile.id
         let switchesProfile: Bool
+        let retainsWorkspace: Bool
         switch action {
-        case .add, .pick, .install, .remove: switchesProfile = true
-        default: switchesProfile = false
+        case .add, .pick, .install: switchesProfile = true; retainsWorkspace = true
+        case .remove: switchesProfile = true; retainsWorkspace = false
+        default: switchesProfile = false; retainsWorkspace = false
         }
         let losesEdits = switchesProfile && form.dirty(profile)
         do {
             let changed = try session.apply(action, from: ticket,
                 discardingEdits: newSession || losesEdits, confirm: { question in
                 if confirmed == question { return true }
+                if retainsWorkspace {
+                    prompt(question, "Only your unsaved edits will be lost. The workspace stays open.",
+                           "Discard Edits", answer: question, lan: nil)
+                    return false
+                }
                 space.flushDrafts()
                 var message = (space.isSample || space.draftWarning != nil
                     ? "Unsaved text will be lost. "
@@ -385,6 +395,7 @@ final class Desk {
     }
 
     func finishSignIn(_ page: WebWorkspace, from ticket: ProfileSession.Ticket) {
+        guard ticket == session.ticket else { return }
         do {
             try session.finishSignIn(page, from: ticket)
             clearWorkspaceUI()
@@ -432,6 +443,7 @@ final class Desk {
     }
 
     func clearWorkspaceUI() {
+        if guided || web != nil { nativeVisible = false }
         signInTask?.cancel()
         signInTask = nil
         signInError = nil
@@ -551,7 +563,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         space.conversation.reset()
         Desk.shared.interruptVoice()
         if space.voice?.phase != .failed { space.cancelVoice() }
-        space.flushDrafts()
+        Desk.shared.session.flushDrafts()
     }
     @objc private func networkMayHaveChanged() {
         stopVoice()
@@ -562,7 +574,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidResignActive(_ notification: Notification) {
         Desk.shared.space.conversation.stop()
         Desk.shared.interruptVoice()
-        Desk.shared.space.flushDrafts()
+        Desk.shared.session.flushDrafts()
     }
 
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
@@ -616,7 +628,7 @@ struct AgenticRemoteApp: App {
                     Button("Search Sessions") { desk.reveal(.search) }.keyboardShortcut("f")
                     Button("Needs You", action: desk.showNeeds)
                     Button("Focus Message") { desk.reveal(.session) }.keyboardShortcut("l")
-                    Button("Refresh") { Task { await desk.space.refresh() } }.keyboardShortcut("r")
+                    Button("Refresh") { Task { [space = desk.space] in await space.refresh() } }.keyboardShortcut("r")
                         .disabled(desk.space.address == nil || desk.space.refreshing)
                     Divider()
                     Button("Toggle Sessions", action: desk.toggleSidebar).keyboardShortcut("s", modifiers: [.control, .command])
@@ -661,7 +673,7 @@ struct RemoteMenu: View {
         if desk.web != nil || desk.guided || !desk.offers.isEmpty {
             Button("Open Agentic Remote") { desk.reveal() }
         } else {
-            Text(space.isSample ? "Sample workspace · Offline" : !desk.nativeVisible ? "Refresh paused" :
+            Text(space.isSample ? "Sample workspace · Offline" :
                   space.ready ? "Oracle · \(space.oracle?.status.capitalized ?? "Unavailable")" : "Hub disconnected")
             Button(desk.count > 0 ? "Needs You (\(desk.count))" : "Needs You", action: desk.showNeeds)
             Button("Open Sessions") { openWindow(id: "sessions"); NSApp.activate(ignoringOtherApps: true) }

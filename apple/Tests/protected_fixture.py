@@ -1,6 +1,7 @@
 """Interactive, loopback-only sign-in and native API checks through real WebKit."""
 from http.server import ThreadingHTTPServer
-from fixture import Handler, base
+from fixture import Handler, base, machine, session
+from events_fixture import Events
 import sys
 import subprocess
 import threading
@@ -38,6 +39,10 @@ class Protected(Handler):
             self.common()
             return self.reply(dict(error="Workspace browsing is restricted to the session folder"), 403)
         if self.path == "/api/computers":
+            if self.server.mode == "profiles":
+                self.common()
+                return self.reply(dict(computers=[dict(machine, providers=[
+                    dict(id="copilot", available=True, supportsSideQuestions=True)])]))
             if self.server.mode == "deadline" and self.server.snapshots:
                 time.sleep(20)
             if self.server.mode == "expire" and self.server.snapshots:
@@ -49,6 +54,14 @@ class Protected(Handler):
                                   self.server.mode in ("expiredHTML", "html502"))
             if self.server.mode == "stale":
                 time.sleep(0.6)
+        if self.server.mode == "profiles" and self.path == "/api/sessions":
+            self.common()
+            self.server.snapshots += 1
+            if self.server.snapshots == 3:
+                self.server.release.set()
+            first = session if self.server.snapshots == 1 else dict(session, title="Signed update", revision=2)
+            return self.reply(dict(sessions=[first, dict(session, id="s-2")],
+                                   answeredComputerIds=["forge"], pairingGenerations={"forge": "gen-1"}))
         super().do_GET()
 
     def do_POST(self):
@@ -66,17 +79,23 @@ class Protected(Handler):
         super().do_POST()
 
 
-def run(mode, expected_writes):
+def run(mode, expected_writes, direct=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), Protected) as server:
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.mode, server.errors, server.writes = mode, [], []
         server.calls = server.snapshots = server.logins = 0
+        args = [sys.argv[1], server.origin, mode]
+        if direct:
+            server.release = direct.release
+            args.append(direct.origin)
         threading.Thread(target=server.serve_forever, args=(0.03,), daemon=True).start()
         try:
-            result = subprocess.run([sys.argv[1], server.origin, mode], timeout=35)
+            result = subprocess.run(args, timeout=35)
         finally:
             server.shutdown()
         expected_logins = 2 if mode == "success" else 1
+        if direct and server.snapshots != 3:
+            server.errors.append(("expected initial, single poll and visible refresh", server.snapshots))
         if mode in ("wrongRole", "cancel") and server.calls:
             server.errors.append("API before sign-in")
         if result.returncode or server.errors or len(server.writes) != expected_writes or server.logins != expected_logins:
@@ -84,6 +103,20 @@ def run(mode, expected_writes):
         print(f"PASS signed native {mode} ({expected_writes} hub POST)", flush=True)
 
 
-for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "navigate", "expire", "redirect", "deadline",
+for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "profiles", "navigate", "expire", "redirect", "deadline",
                             "forbidden", "resourceDenied", "expiredHTML", "badShape", "html502", "uncertain", "postRedirect"):
+    if case == "profiles":
+        with ThreadingHTTPServer(("127.0.0.1", 0), Events) as direct:
+            direct.origin = f"http://127.0.0.1:{direct.server_port}"
+            direct.mode, direct.errors, direct.writes, direct.snapshots = case, [], [], 0
+            direct.release, direct.changed = threading.Event(), False
+            direct.connections = direct.rosters = direct.hints = 0
+            threading.Thread(target=direct.serve_forever, args=(.03,), daemon=True).start()
+            try:
+                run(case, 0, direct)
+            finally:
+                direct.shutdown()
+            if direct.errors or direct.writes or direct.connections != 1 or direct.hints != 1:
+                raise RuntimeError((direct.errors, direct.writes, direct.connections, direct.hints))
+        continue
     run(case, {"success": 3, "uncertain": 1, "postRedirect": 1}.get(case, 0))

@@ -3,7 +3,7 @@ import Foundation
 import Network
 import Observation
 
-/// Owns the one live connection. A profile is configuration, never a cached workspace.
+/// Only configuration is saved. Each visited profile owns its in-memory connection.
 @MainActor @Observable
 package final class ProfileSession {
     package enum Action {
@@ -15,24 +15,29 @@ package final class ProfileSession {
     package struct Ticket: Equatable {
         let id: UUID
         let epoch: UUID
+        package let visit: UUID
     }
 
     private let defaults: UserDefaults?
     private let archiveRoot: URL?
+    private let isActive: @MainActor () -> Bool
     private var profiles: Profiles
-    @ObservationIgnored private var pathMonitor: NWPathMonitor?
-    @ObservationIgnored private var receivedPath = false
-    package let space: Workspace
-    package private(set) var web: WebWorkspace?
-    package private(set) var guide: DevTunnel?
+    private var current: ProfileRuntime
+    @ObservationIgnored private var parked = [UUID: ProfileRuntime]()
+    private var visit = UUID()
+    package var space: Workspace { current.space }
+    package var web: WebWorkspace? { current.web }
+    package var guide: DevTunnel? { current.guide }
     package private(set) var storageError: String?
     package var items: [Profile] { profiles.items }
     package var active: Profile { profiles.active }
-    package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch) }
+    package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch, visit: visit) }
 
-    package init(defaults: UserDefaults?, archiveRoot: URL? = nil) {
+    package init(defaults: UserDefaults?, archiveRoot: URL? = nil,
+                 isActive: @escaping @MainActor () -> Bool = { true }) {
         self.defaults = defaults
         self.archiveRoot = archiveRoot
+        self.isActive = isActive
         let loaded: Profiles
         do {
             loaded = try defaults.map(Profiles.load) ?? Profiles()
@@ -41,7 +46,7 @@ package final class ProfileSession {
             storageError = error.localizedDescription
         }
         profiles = loaded
-        space = Workspace(sample: loaded.active.address == nil)
+        current = ProfileRuntime(sample: loaded.active.address == nil)
     }
 
     package func enableAlerts(_ authorize: () async throws -> Bool) async throws -> Bool {
@@ -110,8 +115,7 @@ package final class ProfileSession {
             let alreadyConnected: Bool
             if origin.browserOnly {
                 guard let tunnel = origin.tunnel else { throw HubError.unsupportedTunnel }
-                alreadyConnected = active.tunnelProvider == next.active.tunnelProvider &&
-                    (guide == tunnel || (space.tunnelConnected && space.origin == origin && space.ready))
+                alreadyConnected = guide == tunnel || (space.tunnelConnected && space.origin == origin && space.ready)
             } else {
                 switch connect {
                 case .web: alreadyConnected = web?.origin == origin && web?.isLogin == false
@@ -121,19 +125,24 @@ package final class ProfileSession {
                 case .native: alreadyConnected = space.origin == origin && !space.signedIn && space.ready
                 }
             }
-            if alreadyConnected { reset = false }
+            if alreadyConnected && active.mode == next.active.mode && active.tunnelProvider == next.active.tunnelProvider {
+                reset = false
+            }
         }
+        let switching = next.active.id != active.id
+        if switching { reset = remove }
         if reset && space.busy { throw ProfileError.busy }
         let restoresSide = connect == .native && next.active.lan.map {
             space.canRestoreSideQuestions(at: $0.url, profile: next.active.id)
         } == true
         let losesWork = restoresSide ? space.hasUnresolvedSessionWork : space.hasUnresolvedWork
         let losesState = reset && (web != nil || space.signedIn || losesWork || discardingEdits)
-        if remove || losesState {
-            let question = remove ? "Remove “\(active.name)”, its settings and all saved drafts?" : "Leave the current workspace for “\(active.name)”?"
+        if remove || losesState || (switching && discardingEdits) {
+            let question = remove ? "Remove “\(active.name)”, its settings and all saved drafts?" :
+                switching ? "Discard unsaved edits for “\(active.name)”?" : "Leave the current workspace for “\(active.name)”?"
             guard confirm(question) else { return false }
             guard source == ticket, original == profiles else { throw ProfileError.stale }
-            guard !space.busy else { throw ProfileError.busy }
+            if reset && space.busy { throw ProfileError.busy }
         }
         var lanClient: Hub?
         if connect == .native, let lan = next.active.lan {
@@ -144,21 +153,33 @@ package final class ProfileSession {
         }
         if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
         if persist, let defaults { try next.save(to: defaults) }
-        let key = active.id == next.active.id && space.handoffOrigin == next.active.origin ? space.handoffKey : nil
+        if switching {
+            if remove {
+                current.stop()
+                space.disconnect()
+            } else {
+                space.setProfileVisible(false)
+                web?.suspendMedia()
+                parked[active.id] = current
+            }
+            current = parked.removeValue(forKey: next.active.id) ?? ProfileRuntime(sample: false)
+            space.setProfileVisible(true)
+            profiles = next
+            visit = UUID()
+            return true
+        }
+        let key = space.handoffOrigin == next.active.origin ? space.handoffKey : nil
         if persist { profiles = next }
         guard reset else { return true }
-        stopPathMonitor()
-        web?.close()
-        web = nil
-        guide = nil
+        current.stop()
         if case .sample = action {
             space.useSample()
         } else if let lanClient {
             startNative(lanClient)
-            watchNetwork()
+            current.watchNetwork()
         } else if connect != nil, let tunnel = active.origin?.tunnel {
             space.disconnect()
-            guide = tunnel
+            current.guide = tunnel
         } else if let connect, let origin = active.origin {
             switch connect {
             case .native:
@@ -166,7 +187,7 @@ package final class ProfileSession {
             case .web, .signedIn:
                 space.disconnect()
                 let page = WebWorkspace(origin: origin, key: key, login: connect == .signedIn)
-                web = page
+                current.web = page
                 page.start()
             }
         } else {
@@ -178,14 +199,70 @@ package final class ProfileSession {
     private func startNative(_ client: Hub) {
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
-        let owner = ticket
-        Task {
-            guard self.ticket == owner, self.space.address == client.address else { return }
-            await self.space.refresh()
+        current.startSync(isActive: isActive)
+    }
+
+    package func endLANTrust() {
+        current.endLANTrust()
+        for runtime in parked.values { runtime.endLANTrust() }
+    }
+
+    package func flushDrafts() {
+        space.flushDrafts()
+        for runtime in parked.values { runtime.space.flushDrafts() }
+    }
+
+    package func finishSignIn(_ page: WebWorkspace, from source: Ticket) throws {
+        guard source == ticket, page === web, !page.origin.browserOnly, page.origin == active.origin, page.canContinue,
+              !space.busy else { throw ProfileError.stale }
+        try page.seal()
+        let client = Hub(signedIn: page)
+        page.invalidated = { [weak space, weak client] in
+            if let client { space?.invalidateSignIn(for: client) }
+        }
+        current.web = nil
+        startNative(client)
+    }
+
+    package func finishTunnel(_ grant: TunnelGrant, from source: Ticket) throws {
+        guard source == ticket, let guide, guide == grant.tunnel, guide.origin == active.origin,
+              !space.busy, web == nil else { throw ProfileError.stale }
+        current.guide = nil
+        startNative(Hub(grant: grant))
+    }
+}
+
+@MainActor @Observable
+private final class ProfileRuntime {
+    let space: Workspace
+    var web: WebWorkspace?
+    var guide: DevTunnel?
+    @ObservationIgnored private var poll: Task<Void, Never>?
+    @ObservationIgnored private var events: Task<Void, Never>?
+    @ObservationIgnored private var pathMonitor: NWPathMonitor?
+    @ObservationIgnored private var receivedPath = false
+
+    init(sample: Bool) { space = Workspace(sample: sample) }
+
+    isolated deinit {
+        stop()
+        if space.address != nil { space.disconnect() }
+    }
+
+    func startSync(isActive: @escaping @MainActor () -> Bool) {
+        poll = Task { [space] in
+            guard !Task.isCancelled else { return }
+            await space.refresh()
+            guard !Task.isCancelled else { return }
+            await space.poll(isActive: isActive)
+        }
+        events = Task { [space] in
+            guard !Task.isCancelled else { return }
+            await space.followEvents()
         }
     }
 
-    private func watchNetwork() {
+    func watchNetwork() {
         let monitor = NWPathMonitor()
         pathMonitor = monitor
         monitor.pathUpdateHandler = { [weak self, weak monitor] path in
@@ -199,33 +276,22 @@ package final class ProfileSession {
         monitor.start(queue: .main)
     }
 
-    private func stopPathMonitor() {
+    func stop() {
+        poll?.cancel()
+        events?.cancel()
+        poll = nil
+        events = nil
+        web?.close()
+        web = nil
+        guide = nil
         pathMonitor?.cancel()
         pathMonitor = nil
         receivedPath = false
     }
 
-    package func endLANTrust() {
-        stopPathMonitor()
+    func endLANTrust() {
+        guard pathMonitor != nil else { return }
+        stop()
         space.endLANTrust()
-    }
-
-    package func finishSignIn(_ page: WebWorkspace, from source: Ticket) throws {
-        guard source == ticket, page === web, !page.origin.browserOnly, page.origin == active.origin, page.canContinue,
-              !space.busy else { throw ProfileError.stale }
-        try page.seal()
-        let client = Hub(signedIn: page)
-        page.invalidated = { [weak space, weak client] in
-            if let client { space?.invalidateSignIn(for: client) }
-        }
-        web = nil
-        startNative(client)
-    }
-
-    package func finishTunnel(_ grant: TunnelGrant, from source: Ticket) throws {
-        guard source == ticket, let guide, guide == grant.tunnel, guide.origin == active.origin,
-              !space.busy, web == nil else { throw ProfileError.stale }
-        self.guide = nil
-        startNative(Hub(grant: grant))
     }
 }

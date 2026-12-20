@@ -361,9 +361,10 @@ struct Composer: View {
         let mode = desk.oracleMode.revision
         sending = true
         let wasPreview = recalling != nil
-        Task {
+        let ticket = desk.session.ticket
+        Task { [space] in
             defer { sending = false }
-            guard visible, text == message else { return }
+            guard ticket == desk.session.ticket, visible, text == message else { return }
             guard !dictated || (NSApp.isActive && desk.nativeVisible),
                   !oracle || (presentation == desk.oraclePresentation && files == space.oracleFiles &&
                               mode == desk.oracleMode.revision && delegate == self.delegate) else {

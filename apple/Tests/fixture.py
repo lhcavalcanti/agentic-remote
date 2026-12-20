@@ -91,6 +91,8 @@ class Handler(BaseHTTPRequestHandler):
                                    answeredComputerIds=[] if mode == "cached" else ["forge"],
                                    pairingGenerations={"forge": "gen-2" if mode == "replaced" else "gen-1"}))
         if path == "/api/session-order":
+            if mode == "profileReading":
+                return self.reply(dict(sessionOrder=dict(revision=1, unread=["forge:s-2"], order={})))
             if mode == "hiddenStart": return self.reply(dict(sessionOrder=dict(revision=1,hidden=["forge:s-1"],order={})))
             return self.reply(dict(sessionOrder=dict(revision=1, bootstrapped=True, unread=["forge:s-1"], order={})))
         if path == "/api/settings":
@@ -111,6 +113,8 @@ class Handler(BaseHTTPRequestHandler):
         if path in (base + "/s-1", base + "/s-2", base + "/new"):
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
             sid = path.split("/")[-1]
+            if mode == "profileReading" and sid == "s-2":
+                time.sleep(0.35)
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
                 time.sleep(0.35)
             if mode in overlap and self.server.snapshots == 2:
@@ -133,6 +137,10 @@ class Handler(BaseHTTPRequestHandler):
                 dict(id="t1", type="agent", status="running", description="Compile")]))
         self.check(False, "unexpected GET: " + path)
         self.reply({}, 404)
+
+    def do_PUT(self):
+        self.check(False, "unexpected read or selection write: " + self.path)
+        self.reply({}, 400)
 
     def do_POST(self):
         self.common()
@@ -201,7 +209,7 @@ cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
-             privateLAN=0)
+             privateLAN=0, profileReading=0)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

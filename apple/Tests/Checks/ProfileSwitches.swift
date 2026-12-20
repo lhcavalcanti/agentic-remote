@@ -93,7 +93,11 @@ func privateNetworkChecks() throws {
         // End trust synchronously, before yielding to the first scheduled read.
         try model.apply(.connect, from: model.ticket, approveLAN: { _, asked in asked == lan })
         try check(model.space.address == lan.url && model.space.webURL == nil, "LAN delegated to browser")
+        let privateSpace = model.space
+        try model.apply(.pick(model.items[1].id), from: model.ticket)
+        try check(privateSpace.address == lan.url && model.space.address == nil, "LAN grant moved or ended on switch")
         model.endLANTrust()
+        try model.apply(.pick(item.id), from: model.ticket)
         try check(model.space.address == nil && !model.space.ready && model.space.error != nil,
                   "private connection survived sleep or network change")
         let reopened = try model.apply(.connect, from: model.ticket)
@@ -137,34 +141,57 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let old = try space.selection.unwrap()
+    if scenario == "profileReading" {
+        guard let key = space.data.sessions.first(where: { $0.id == "s-2" })?.key else {
+            throw Failure(description: "missing second session")
+        }
+        space.readerVisible = true
+        let opening = Task { await space.open(key) }
+        for _ in 0..<100 where space.selection?.key != key { try await Task.sleep(for: .milliseconds(5)) }
+        try check(space.selection?.key == key && space.detail == nil, "detail did not suspend")
+        try session.apply(.pick(home.id), from: ticket)
+        try session.apply(.pick(work.id), from: session.ticket)
+        await opening.value
+        try check(space.detail?.key == key && space.data.unread.contains(key.orderID) && space.actionError == nil,
+                  "a stale opening marked the session read on return")
+        return
+    }
     space.edit("Hello", for: old)
     if scenario == "profileWarning" {
         await space.submit(old)
         space.edit("", for: old)
         try check(space.blocked(old) && !space.hasDrafts, "missing uncertain outcome")
-        let lostWarning = try session.apply(.pick(home.id), from: ticket) { _ in false }
-        try check(!lostWarning && space.blocked(old), "unconfirmed delivery state was discarded")
+        try session.apply(.pick(home.id), from: ticket)
+        try check(session.active == home && !session.space.hasUnresolvedWork, "delivery warning crossed profiles")
+        try session.apply(.pick(work.id), from: session.ticket)
+        try check(session.space === space && space.blocked(old), "unconfirmed delivery state was discarded")
+        try check(try !session.apply(.disconnect, from: session.ticket), "disconnect discarded warning")
         return
     }
     if scenario == "profileBusy" {
         let send = Task { await space.submit(old) }
         try await Task.sleep(for: .milliseconds(50))
-        for action in [ProfileSession.Action.pick(home.id), .disconnect, .remove, .sample] {
+        for action in [ProfileSession.Action.disconnect, .remove, .sample] {
             do {
                 try session.apply(action, from: ticket) { _ in true }
                 throw Failure(description: "switched during mutation")
             } catch ProfileError.busy {}
         }
+        try session.apply(.pick(home.id), from: ticket)
         await send.value
-        try check(session.active.id == work.id && space.draft(old).isEmpty, "write disturbed")
+        try check(session.active == home && !session.space.ready && space.ready && space.draft(old).isEmpty,
+                  "switch interrupted send or applied result to another profile")
         return
     }
     space.edit("Do not store this draft", for: space.oracleTarget)
-    let declined = try session.apply(.pick(home.id), from: ticket) { _ in false }
-    try check(!declined && session.active == work && space.draft(old) == "Hello", "cancelling discarded work")
-    try session.apply(.pick(home.id), from: ticket) { _ in true }
-    try check(space.origin == nil && space.detail == nil && !space.hasDrafts && space.oracle == nil &&
-              space.data.sessions.isEmpty && space.handoffOrigin == nil && session.active == home, "switch residue")
+    space.readerVisible = true
+    space.oracleVisible = true
+    try check(try session.apply(.pick(home.id), from: ticket), "switch asked to discard retained work")
+    let other = session.space
+    try check(other !== space && other.origin == nil && other.detail == nil && !other.hasDrafts && other.oracle == nil &&
+              other.data.sessions.isEmpty && other.handoffOrigin == nil && session.active == home, "switch residue")
+    try check(!space.readerVisible && !space.oracleVisible && space.selection == old && space.origin == endpoint,
+              "hidden workspace disconnected or still visible")
     try check(try Profiles.load(from: defaults).active == home, "selection not saved")
     let persisted = try defaults.data(forKey: "profiles").unwrap()
     let text = String(decoding: persisted, as: UTF8.self)
@@ -172,27 +199,30 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
               "draft or transcript persisted")
     if scenario == "profileSlow" {
         try await Task.sleep(for: .milliseconds(500))
-        try check(space.detail == nil && space.background == nil && !space.ready, "late session restored")
+        try check(space.detail?.id == "s-1" && space.ready && other.detail == nil && !other.ready,
+                  "late read was lost or crossed profiles")
         return
     }
     var personal = home
     personal.origin = endpoint
     try session.apply(.save(personal, connect: true), from: session.ticket)
     for _ in 0..<120 {
-        if space.detail != nil { break }
+        if other.detail != nil { break }
         try await Task.sleep(for: .milliseconds(10))
     }
-    let next = try space.selection.unwrap()
-    try check(next.key == old.key && next != old && space.draft(next).isEmpty, "equal IDs carried draft")
-    space.edit("Stale edit", for: old)
-    await space.submit(old)
-    try check(space.draft(next).isEmpty, "stale target edit")
+    let next = try other.selection.unwrap()
+    try check(next.key == old.key && next != old && other.draft(next).isEmpty, "equal IDs carried draft")
+    other.edit("Stale edit", for: old)
+    await other.submit(old)
+    try check(other.draft(next).isEmpty, "stale target edit")
+    other.edit("Personal", for: next)
     try session.apply(.pick(work.id), from: session.ticket)
     do {
         try session.apply(.connect, from: ticket)
         throw Failure(description: "accepted stale command after round trip")
     } catch ProfileError.stale {}
-    try check(!space.ready && space.origin == nil, "automatic reconnect")
+    try check(session.space === space && space.ready && space.selection == old && space.draft(old) == "Hello" &&
+              space.draft(space.oracleTarget) == "Do not store this draft", "lost connection or draft on return")
     let granted = try await session.enableAlerts {
         try session.apply(.pick(home.id), from: session.ticket)
         try session.apply(.pick(work.id), from: session.ticket)
@@ -201,7 +231,7 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
     try check(!granted && session.items.allSatisfy { !$0.alerts }, "late notification grant applied")
     let stored = try await session.enableAlerts { true }
     try check(stored && session.active.alerts && !session.items[1].alerts, "notification selection not scoped")
-    try session.apply(.sample, from: session.ticket)
+    try session.apply(.sample, from: session.ticket) { _ in true }
     let cancelEdit = try session.apply(.pick(home.id), from: session.ticket, discardingEdits: true) { _ in false }
     try check(!cancelEdit && space.isSample && session.active.id == work.id, "lost settings edits")
     let removed = try session.apply(.remove, from: session.ticket) { _ in false }
@@ -217,4 +247,11 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         throw Failure(description: "modal confirmation overwrote intervening preference")
     } catch ProfileError.stale {}
     try check(session.active == changed && session.items.count == 2, "stale confirmation changed settings")
+    try session.apply(.remove, from: session.ticket) { _ in true }
+    try check(session.space === other && other.ready && other.draft(next) == "Personal" && !space.isSample,
+              "removal reset the surviving profile or retained the removed one")
+    personal.mode = .signedIn
+    try check(try !session.apply(.save(personal), from: session.ticket), "mode change skipped confirmation")
+    try session.apply(.save(personal), from: session.ticket) { _ in true }
+    try check(!other.ready && other.address == nil && other.selection == nil, "mode change kept old connection")
 }

@@ -92,6 +92,20 @@ struct LoginChecks {
             try model.finishTunnel(grant, from: model.ticket)
             preconditionFailure("different tunnel grant accepted")
         } catch ProfileError.stale {}
+        // Revoke the synthetic grant before yielding to the first scheduled network read.
+        try model.apply(.pick(item.id), from: model.ticket)
+        do {
+            try model.finishTunnel(grant, from: stale)
+            preconditionFailure("late login survived a round trip")
+        } catch ProfileError.stale {}
+        try model.finishTunnel(grant, from: model.ticket)
+        let connected = model.space
+        try model.apply(.pick(current.id), from: model.ticket)
+        precondition(connected.tunnelConnected && !model.space.tunnelConnected && model.guide != nil)
+        try model.apply(.pick(item.id), from: model.ticket)
+        precondition(model.space === connected && connected.tunnelConnected && model.guide == nil)
+        try model.apply(.disconnect, from: model.ticket)
+        precondition(!connected.tunnelConnected && connected.address == nil)
         let client = Hub(grant: grant)
         precondition(client.authenticatedTunnel)
         client.close()

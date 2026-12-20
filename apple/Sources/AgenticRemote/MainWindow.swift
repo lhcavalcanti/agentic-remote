@@ -27,7 +27,8 @@ struct MainWindow: View {
             } else {
                 workspace(geometry.size)
             }
-            }.disabled(desk.showSettings).accessibilityHidden(desk.showSettings)
+            }.id(desk.session.ticket.visit)
+                .disabled(desk.showSettings).accessibilityHidden(desk.showSettings)
                 .allowsHitTesting(!desk.showSettings)
                 .overlay {
                     if desk.showSettings {
@@ -36,6 +37,12 @@ struct MainWindow: View {
                 }
         }
         .frame(minWidth: 540, minHeight: 360)
+        .background { WorkspaceNumberKeys(desk: desk, ticket: desk.session.ticket) }
+        .onChange(of: desk.session.ticket.visit) {
+            focus = nil
+            restoreFocus = nil
+            settingsFocus = nil
+        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: ResizeSweep.settingsRequested)) { _ in
             if desk.layoutDefaults == nil && (space.isSample || ConnectedSweep.endpoint != nil) { desk.openPreferences("Profiles") }
@@ -98,6 +105,7 @@ struct MainWindow: View {
 
     private func workspace(_ size: CGSize) -> some View {
         let p = Palette(scheme)
+        let space = desk.space
         let ticket = desk.session.ticket
         let profile = desk.profile
         let base = layout.geometry(size.width)
@@ -144,7 +152,6 @@ struct MainWindow: View {
             }
         }
         .frame(width: size.width, height: size.height, alignment: .topLeading)
-        .background { WorkspaceNumberKeys(desk: desk, ticket: ticket) }
         .clipped()
         .disabled(desk.showTasks)
         .accessibilityHidden(desk.showTasks)
@@ -164,13 +171,12 @@ struct MainWindow: View {
             settingsFocus = nil
         }
         .onAppear {
+            guard ticket == desk.session.ticket else { return }
             desk.nativeVisible = true
             desk.updated()
-            if space.address != nil, !space.refreshing, space.lastRefresh != nil {
-                Task { if ticket == desk.session.ticket { await space.refresh() } }
-            }
         }
         .onDisappear {
+            guard ticket.visit == desk.session.ticket.visit else { return }
             desk.nativeVisible = false
             space.readerVisible = false
             space.oracleVisible = false
@@ -184,7 +190,9 @@ struct MainWindow: View {
         #if DEBUG
         .onChange(of: focus, initial: true) { ResizeSweep.focus = focus }
         #endif
-        .onChange(of: phase, initial: true) { space.readerVisible = phase == .active }
+        .onChange(of: phase, initial: true) {
+            if ticket == desk.session.ticket { space.readerVisible = phase == .active }
+        }
         .onChange(of: desk.showSettings) { _, shown in
             if shown {
                 settingsFocus = focus
@@ -198,7 +206,7 @@ struct MainWindow: View {
             }
         }
         .onChange(of: oracle && phase == .active && !desk.showSettings && !desk.showTasks && !desk.newSession && !desk.showPrevious, initial: true) { _, shown in
-            space.oracleVisible = shown
+            if ticket == desk.session.ticket { space.oracleVisible = shown }
         }
         .onChange(of: oracle && !desk.showSettings && !desk.showTasks && !desk.newSession && !desk.showPrevious) { _, shown in
             if !shown {
@@ -207,6 +215,7 @@ struct MainWindow: View {
             }
         }
         .onChange(of: chat && !desk.showSettings && !desk.showTasks && !desk.newSession && !desk.showPrevious, initial: true) { _, shown in
+            guard ticket == desk.session.ticket else { return }
             space.chatCovered = !shown
             if !shown {
                 if focus == .session || focus == .side { restoreFocus = .session; focus = nil }
@@ -244,16 +253,18 @@ struct MainWindow: View {
             if space.origin != nil, !space.refreshing { Task { await space.refresh() } }
         }
         .onChange(of: profile.badge) { desk.updated() }
-        .task(id: scope) { await space.showPanel(scope) }
+        .task(id: scope) {
+            guard !Task.isCancelled, ticket == desk.session.ticket else { return }
+            await space.showPanel(scope)
+        }
         .task(id: readerKey) {
+            guard !Task.isCancelled, ticket == desk.session.ticket else { return }
             if desk.library.scope?.owner != space.selection && space.detail == nil { desk.library.reset() }
             guard space.ready || desk.library.scope?.canDisplay(space) == true,
                   !desk.knowledgeShown || space.isSample || space.knowledge != nil || space.knowledgeError != nil else { return }
             await desk.library.activate(space: space, profile: profile.id, defaults: space.isSample ? nil : desk.layoutDefaults,
                                         visible: desk.knowledgeShown)
         }
-        .task(id: space.epoch) { await space.poll { NSApp.isActive } }
-        .task(id: space.epoch) { await space.followEvents() }
         .task(id: space.eventsLive ? nil : space.activityTarget(oracle: false)) {
             if !space.eventsLive { await space.followActivity(space.activityTarget(oracle: false)) }
         }
@@ -452,7 +463,9 @@ struct Sidebar: View {
                 }
                 if space.refreshing { ProgressView().controlSize(.small) }
                 if space.address != nil {
-                    Button("Refresh", systemImage: "arrow.clockwise") { Task { await space.refresh() } }
+                    Button("Refresh", systemImage: "arrow.clockwise") {
+                        Task { if ticket == desk.session.ticket { await space.refresh() } }
+                    }
                         .labelStyle(.iconOnly).buttonStyle(.plain).disabled(space.refreshing).help("Refresh (⌘R)")
                 } else if desk.profile.address != nil {
                     Button("Connect") { desk.request(.connect, from: ticket) }

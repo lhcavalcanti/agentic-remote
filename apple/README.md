@@ -42,8 +42,16 @@ identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
-through **Option-Command-9** in saved profile order. Switching profiles does
-not automatically connect. **Command-1** through **Command-9** open sessions
+through **Option-Command-9** in saved profile order. Connect each profile once.
+Switching changes the view, not the connection: connected profiles keep
+refreshing, with separate selections, drafts and side questions. Background
+refreshes don't mark sessions read. Switching stops dictation and playback.
+Disconnect, remove or change the hub or sign-in method to end that profile's
+connection. A switch never signs in or reconnects a profile. Sign-ins stay
+in memory only; expired access requires sign-in again, and private HTTP
+connections pause on sleep or a network change.
+
+**Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
 
 Use the matching hub for pairing-checked session actions and revision-checked

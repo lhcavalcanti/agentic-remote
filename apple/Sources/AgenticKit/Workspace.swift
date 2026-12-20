@@ -70,6 +70,7 @@ package final class Workspace {
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
     private var reading = UUID()
     @ObservationIgnored private var selectionVisit = UUID()
+    @ObservationIgnored private(set) var readingVisit: UUID? = UUID()
     private struct AcceptedTurn {
         let revision: Int?
         let foregroundTurnId: String?
@@ -93,6 +94,20 @@ package final class Workspace {
     private func updateReadingIntent() {
         readUntil = readerVisible && !chatCovered && explicitlyOpened != nil ? .now + .seconds(15) : nil
     }
+    #if os(macOS)
+    package func setProfileVisible(_ visible: Bool) {
+        readingVisit = visible ? UUID() : nil
+        guard !visible else { return }
+        explicitlyOpened = nil
+        readerVisible = false
+        oracleVisible = false
+        chatCovered = true
+        conversation.reset()
+        voice?.interrupt()
+        cancelVoice()
+        flushDrafts()
+    }
+    #endif
     func invalidateTasks() {
         tasksUpdated = nil
     }
@@ -674,7 +689,7 @@ package final class Workspace {
     }
 
     func recordReading(_ target: Target, opening: Bool) async {
-        guard let hub, let key = target.key, selection == target, ready, !acting,
+        guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready, !acting,
               markingRead != target else { return }
         let clear = data.unread.contains(key.orderID)
         guard opening || clear else { return }
@@ -689,7 +704,7 @@ package final class Workspace {
                 guard self.hub === hub, selection == target else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
-            if opening { try await hub.recordOpen(key) }
+            if opening && visit == readingVisit { try await hub.recordOpen(key) }
         } catch {
             guard self.hub === hub, !reportAccess(error), selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
@@ -972,7 +987,7 @@ package final class Workspace {
         moveDraft(previous, to: Target(epoch: epoch, key: key, generation: previous.generation))
         if follow && (selection == nil || selection == previous) { select(key); await loadSelection() }
     }
-    package var voiceAvailable: Bool { ready && !conversation.speaking }
+    package var voiceAvailable: Bool { readingVisit != nil && ready && !conversation.speaking }
 
     package func prepareVoice(_ target: Target, selection range: NSRange? = nil) {
         #if os(macOS)

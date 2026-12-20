@@ -76,38 +76,42 @@ extension ConnectedSweep {
         require(space.detail?.id == "s-4" && desk.profilePrompt == nil, "digit interrupted input composition")
         editor.unmarkText()
         editor.insertText("", replacementRange: .init(location: 0, length: editor.string.utf16.count))
-        await key(other + 1, [.command, .option])
-        require(desk.profilePrompt != nil && desk.profile.id == profiles[current].id, "profile shortcut bypassed draft confirmation")
-        await key(1)
-        require(space.detail?.id == "s-4" && space.draft(target) == draft, "pending profile prompt allowed navigation")
-        desk.profilePrompt = nil
-        guard let first = target.key else { exit(87) }
-        space.select(first)
-        await space.loadSelection()
-        require(space.draft(target) == draft, "cancelling a profile switch lost the parked message")
-        space.edit("", for: target)
-        require(space.openSide(target), "missing side draft fixture")
-        space.editSide("Wait for the weather report.", for: target)
-        space.closeSide(target)
-        await key(other + 1, [.command,.option])
-        require(desk.profilePrompt != nil && space.sideThread(target).draft == "Wait for the weather report.",
-                "switch did not protect the unsent side draft")
-        desk.profilePrompt = nil
-        space.openSide(target)
-        space.editSide("", for: target)
-        space.closeSide(target)
-        require(!space.hasUnresolvedWork, "fixture still has unresolved work")
         let ticket = desk.session.ticket
-        await key(9, [.command,.option])
-        require(desk.profile.id == profiles[current].id, "out-of-range profile slot")
-        await key(other + 1, [.command,.option])
-        require(desk.profile.id == profiles[other].id && space.selection == nil && space.address == nil &&
-                space.draft(target).isEmpty, "profile swap leaked state or connected automatically")
+        let selected = space.selection
+        await key(other + 1, [.command, .option])
+        require(desk.profilePrompt == nil && desk.profile.id == profiles[other].id && desk.space !== space &&
+                desk.space.address == nil && space.ready && !space.readerVisible && !space.oracleVisible,
+                "shortcut discarded the connection, prompted or automatically connected")
         await visit(window, "profile", 1440, 850, fixed: tabs)
         desk.chooseProfile(profiles[current].id, from: ticket)
         require(desk.profile.id == profiles[other].id, "stale profile button changed the selection")
+        desk.chooseProfile(profiles[current].id, from: desk.session.ticket)
+        await settle()
+        require(desk.space === space && desk.session.ticket != ticket && space.selection == selected &&
+                space.detail?.id == "s-4" && space.draft(target) == draft, "sidebar switch lost selection or draft")
+        desk.chooseProfile(profiles[other].id, from: ticket)
+        require(desk.space === space, "stale profile action survived a round trip")
+        guard let first = target.key else { exit(87) }
+        space.select(first)
+        await space.loadSelection()
+        require(space.openSide(target), "missing side draft fixture")
+        space.editSide("Wait for the weather report.", for: target)
+        await settle()
+        await key(9, [.command,.option])
+        require(desk.profile.id == profiles[current].id, "out-of-range profile slot")
+        desk.chooseProfile(profiles[other].id, from: desk.session.ticket)
+        await settle()
+        require(desk.profilePrompt == nil && desk.space !== space && !desk.space.hasUnfinishedSideQuestions,
+                "sidebar switch leaked a side question or prompted")
         await key(current + 1, [.command,.option])
-        require(desk.profile.id == profiles[current].id && space.address == nil, "profile order changed or reconnected")
+        require(desk.space === space && space.ready && space.selection == target && space.draft(target) == draft &&
+                space.sideThread(target).open && space.sideThread(target).draft == "Wait for the weather report.",
+                "shortcut lost the side thread or reconnected")
+        desk.request(.disconnect, from: desk.session.ticket)
+        require(desk.profilePrompt != nil, "disconnect bypassed draft confirmation")
+        await key(other + 1, [.command,.option])
+        require(desk.space === space, "shortcut escaped a real confirmation")
+        desk.profilePrompt = nil
         for index in 3...10 { desk.request(.add("Field notes \(index)"), from: desk.session.ticket) }
         await settle()
         await key(9, [.command,.option])

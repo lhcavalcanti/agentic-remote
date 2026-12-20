@@ -7,7 +7,7 @@ struct WebChecks {
     static func main() async throws {
         _ = NSApplication.shared
         let origin = try Origin(CommandLine.arguments[1])
-        if CommandLine.arguments.count == 3 {
+        if CommandLine.arguments.count >= 3 {
             try await protected(origin, mode: CommandLine.arguments[2])
             return
         }
@@ -45,11 +45,17 @@ struct WebChecks {
                 preconditionFailure("reopening a web profile would discard its sign-in")
             }
             precondition(web === profiles.web)
-            let operation: ProfileSession.Action = index == 0 ? .pick(ids[1]) : .disconnect
-            let stayed = try profiles.apply(operation, from: profiles.ticket) { _ in false }
+            if index == 0 {
+                try profiles.apply(.pick(ids[1]), from: profiles.ticket)
+                precondition(profiles.web == nil && web.view.navigationDelegate != nil)
+                try profiles.apply(.pick(ids[0]), from: profiles.ticket)
+                precondition(profiles.web === web && web.view.title == "Fixture workspace")
+            }
+            let stayed = try profiles.apply(.disconnect, from: profiles.ticket) { _ in false }
             precondition(!stayed && profiles.web === web && !web.view.isHidden)
-            try profiles.apply(operation, from: profiles.ticket) { _ in true }
+            try profiles.apply(.disconnect, from: profiles.ticket) { _ in true }
             precondition(web.view.isHidden && profiles.web == nil && web.view.navigationDelegate == nil)
+            if index == 0 { try profiles.apply(.pick(ids[1]), from: profiles.ticket) }
         }
         let policy = WebWorkspace(origin: secure, key: nil)
         let privateOrigin = try Origin("https://example-team-4317.usw2.devtunnels.ms/")

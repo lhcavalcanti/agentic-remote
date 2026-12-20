@@ -304,6 +304,23 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
             space.submitSide(target)
             try check(try await answer(space, target).answer != nil, "follow-up failed")
         }
+    case "sideRosterRace", "sideClose":
+        try check(space.openSide(target), "side draft unavailable")
+        space.editSide("Keep my side question", for: target)
+        space.closeSide(target)
+        if mode == "sideClose" {
+            try check(await space.execute(.close, in: target) == nil && space.selection == target,
+                      "recoverable close discarded an unsent side question")
+        } else {
+            await space.refresh()
+            try check(!space.ready && space.selection == nil, "mixed roster was displayed")
+            await space.refresh()
+            space.select(key)
+            await space.loadSelection()
+            try check(space.ready && space.selection == target, "unaffected computer did not recover")
+        }
+        try check(space.openSide(target) && space.sideThread(target).draft == "Keep my side question",
+                  "unaffected side question was lost")
     case "sideOffline":
         await space.refresh()
         try check(space.supportsSideQuestions(target) && space.openSide(target, question: "Wait") &&
@@ -544,6 +561,11 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
         let selected = space.steeringTurnId
         if ["steerLegacy", "steerOldHub", "tmuxSteer", "steerBridgeMissing"].contains(mode) {
             try check(space.steeringIssue != nil, "offered unsafe steering without explaining why")
+            if mode == "steerLegacy" || mode == "steerOldHub" {
+                let guidance = space.steeringIssue ?? ""
+                try check(guidance.contains("Queue") && !guidance.contains("Refresh") && !guidance.contains("Update"),
+                          "a refresh or update cannot enable targeted steering on this SDK")
+            }
         } else {
             try check(selected == "active-turn" && space.steeringIssue == nil, "did not capture the owner’s turn")
         }
@@ -558,6 +580,11 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
         } else {
             try check(space.draft(target) == "Next" && space.failure(target) != nil &&
                       space.blocked(target) == (mode == "steerUnknown"), "unsafe steering or incorrect recovery")
+            if mode == "steerLegacyHub" {
+                let guidance = space.failure(target) ?? ""
+                try check(guidance.contains("Queue") && !guidance.contains("Update"),
+                          "a missing Steer route should not promise support after an update")
+            }
             if mode == "steerUnknown" { await space.submit(target) }
         }
     case "rosterLag", "noSteer", "blockedDispatch", "backgroundOnly", "queueIdle", "queueRun",
@@ -588,12 +615,16 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
     case "unsafe":
         try check(await space.execute(.reorder(["a","a"]), in: target) == nil, "invalid queue")
         try check(await space.execute(.remove("missing"), in: target) == nil, "stale queue ID")
-    case "permit", "multi", "form", "plan", "terminal", "stale", "replaced":
+    case "permit", "multi", "form", "plan", "terminal", "stale", "replaced", "pagedAnswer":
+        if mode == "pagedAnswer" {
+            await space.earlier(target)
+            try check(space.detail?.messages.first?.id == "prior", "no history before reply")
+        }
         let card = try space.detail?.prompt.unwrap()
         guard let card else { throw Failure(description: "missing request") }
         let choice: Decision
         switch mode {
-        case "multi": choice = .choices(["A","B"])
+        case "multi", "pagedAnswer": choice = .choices(["A","B"])
         case "form":
             try check((try? card.encode(.form(["limit": ["4.5"], "local": ["true"]]))) == nil, "fractional integer")
             choice = .form(["limit": ["4"], "local": ["false"]])
@@ -606,6 +637,10 @@ func parity(_ endpoint: Origin, _ mode: String) async throws {
         }
         let saved = await space.respond(choice, to: card, in: target)
         try check(saved == !["terminal", "stale", "replaced"].contains(mode), "unsafe or missing reply")
+        if mode == "pagedAnswer" {
+            try check(space.detail?.messagesStart == 0 && space.detail?.messages.map(\.id) == ["prior", "m-1", "reply"] &&
+                      space.detail?.prompt == nil, "answer dropped loaded transcript history")
+        }
     case "unread", "refusal":
         space.edit("Unsaved", for: target)
         let saved = await space.markUnread(target)

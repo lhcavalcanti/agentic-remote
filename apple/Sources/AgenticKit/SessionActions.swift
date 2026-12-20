@@ -217,13 +217,22 @@ extension Hub {
             method = "PUT"
             body = try encoder.encode(["order": ids])
         }
+        let before = verified
         let result: Envelope = try await request(route + suffix, body: body, generation: generation, method: method)
         if action.replacesOrRemoves {
             let next = result.session
             guard next.computerId == row.computerId, next.id != row.id, Self.validID(next.id),
-                  next.provider == row.provider, next.isOpen != false, verified.session(next.key) == nil,
+                  next.provider == row.provider, next.isOpen != false, before.session(next.key) == nil,
+                  verified.generation(row.computerId) == generation,
                   next.replacedSessionIds == nil || next.replacedSessionIds?.last == row.id
             else { throw HubError.uncertain }
+            // Refresh can publish the replacement before its write response arrives.
+            if let listed = verified.session(next.key) {
+                guard verified.current(row.computerId), verified.session(row.key) == nil,
+                      listed.provider == next.provider, listed.launchId == next.launchId,
+                      listed.replacedSessionIds?.last == row.id,
+                      listed.replacedSessionIds == next.replacedSessionIds else { throw HubError.uncertain }
+            }
             return ("", next.key)
         }
         if case .fork = action {

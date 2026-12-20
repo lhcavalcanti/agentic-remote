@@ -38,6 +38,7 @@ cases = {
     "historyUncertain": retained_delete,
     "historyOldOwner": retained_delete, "historyArchived": None, "historyInterrupted": None,
     "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
+    "earlyClear": clear, "earlyConflict": clear, "earlyRecover": ("POST", "/recover", {"reason": "manual"}),
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
     "wrongPrompt": dispatch, "gateway": dispatch, "dispatchChanged": dispatch, "dispatchLegacy": dispatch,
     "dispatchOldOwner": dispatch,
@@ -51,6 +52,11 @@ cases.update(dict.fromkeys("historyChanged draft repaired stale switched archive
 class Lifecycle(Handler):
     def do_GET(self):
         s, mode = self.server, self.server.mode
+        if self.path == "/fixture/started":
+            return self.reply({}, 200 if s.started.wait(4) else 408)
+        if self.path == "/fixture/release":
+            s.superseded.set()
+            return self.reply({})
         if self.path == "/api/computers":
             s.snapshots += 1
             provider = dict(id=(s.row or session)["provider"], available=mode != "offlineProvider", terminalBacked=True,
@@ -186,6 +192,12 @@ class Lifecycle(Handler):
             s.row = dict(s.row, id="s-1" if mode == "sameID" else "new",
                          computerId="wrong" if mode == "wrongOwner" else "forge",
                          replacedSessionIds=["other"] if mode == "wrongLineage" else ["s-1"])
+            if mode.startswith("early"):
+                reply = s.row
+                if mode == "earlyConflict": s.row = dict(reply, replacedSessionIds=["unrelated"])
+                s.started.set()
+                self.check(s.superseded.wait(4), "poll did not finish before the replacement reply")
+                return self.reply(dict(session=reply))
         if mode in ("stop","streamStop"):
             return self.reply(dict(ok=True))
         if mode == "cancel":
@@ -208,7 +220,7 @@ def run(mode):
         server.snapshots = server.reads = server.history = server.task_reads = 0
         server.row = row = dict(session, isOpen=True, revision=11, queuedPrompts=queue, queuedCount=2,
                                 retention=dict(pinned=False, idleDays=14))
-        if mode in ("clear", "legacyPairing", "wrongOwner", "wrongLineage", "sameID", "stale", "switched"):
+        if mode in ("clear", "earlyClear", "earlyConflict", "legacyPairing", "wrongOwner", "wrongLineage", "sameID", "stale", "switched"):
             row.update(queuedPrompts=[], queuedCount=0)
         if mode in ("restart", "error", "stalePrompt"):
             row.update(status="error")

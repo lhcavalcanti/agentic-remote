@@ -69,7 +69,8 @@ struct PhoneChecks {
         guard let target = space.selection, let scope = ReadingScope(space, target, knowledge: true) else {
             fatalError("missing bound Knowledge")
         }
-        if ["workspaceRefresh", "workspaceMarkdownImages", "knowledgeMarkdownImages"].contains(mode) {
+        if ["workspaceRefresh", "workspaceMarkdownImages", "knowledgeMarkdownImages", "workspaceRecovery",
+            "knowledgeRecovery", "knowledgeRemote", "workspaceDamagedPDF"].contains(mode) {
             do { try await filePreview(phone, target: target, mode: mode) }
             catch { print("FAIL \(mode): \(error)"); exit(1) }
             return
@@ -433,6 +434,23 @@ struct PhoneChecks {
         })
         interrupted.forget()
         precondition(interrupted.issue != nil && PhoneModel(store: store).profiles.active.origin == savedTunnel)
+        let replacement = "https://second-443.usw2.devtunnels.ms"
+        interrupted.saveTunnel(replacement)
+        precondition(interrupted.issue != nil && PhoneModel(store: store).profiles.active.origin == savedTunnel,
+                     "replacing a tunnel orphaned its pairing on cleanup failure")
+        var removed = [URL]()
+        let switching = PhoneModel(store: store, removePairing: { profile, address in
+            precondition(profile == personal)
+            removed.append(address)
+        })
+        switching.pick(work)
+        switching.pick(personal)
+        switching.saveTunnel(savedTunnel.url.absoluteString)
+        precondition(removed.isEmpty)
+        switching.saveTunnel(replacement)
+        precondition(removed == [savedTunnel.url] && switching.browserURL?.absoluteString == replacement)
+        switching.connect("https://ordinary.example")
+        precondition(removed.map(\.absoluteString) == [savedTunnel.url.absoluteString, replacement])
         restored.forget()
         precondition(restored.browserURL == nil && restored.safari == nil)
         store.set(Data([0]), forKey: "profiles")

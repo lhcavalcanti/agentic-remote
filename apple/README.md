@@ -44,6 +44,9 @@ Protected Dev Tunnels login uses the separately installed Microsoft
 `devtunnel` CLI in the Apple silicon Homebrew location. Keep the bundle
 identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
+If the current account cannot access a tunnel, choose **Sign In Again**
+to open the provider's browser sign-in. The CLI account is shared across
+profiles. The app does not sign you out or switch accounts on a refusal.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
 through **Option-Command-9** in saved profile order. Switching profiles does
@@ -54,11 +57,14 @@ Use the matching hub for pairing-checked session actions and revision-checked
 **Run Now**. On older hubs these actions fail rather than retrying without
 the confirmation. **Mute** and **Unmute** require a hub that enforces the
 selected pairing at write time. Deleting a closed session requires the owner to verify
-it is still closed. **Send Now** checks the original queued text before
-dispatching your edit. **Steer** needs a running Copilot SDK turn identified by
-the owning computer. When it is unavailable, use **Queue** if supported.
+it is still the same closure. **Send Now** checks the original queued text
+before dispatching your edit. The current Copilot SDK cannot guarantee
+**Steer** targets only the selected turn. Use **Queue** instead.
 Check delivery before discarding an unconfirmed Send Now attempt or
 resubmitting a failed prompt. Recovery does not replace the composer draft.
+Finish or clear unsent side questions before closing their session. While
+the same hub is temporarily offline, unfinished settings remain in the
+editor; reconnect before applying them.
 Remote transcript reads require passive support (node 1.15.1 or later).
 Use `/statusline on` or `/statusline off` (`/footer` is an alias) to change
 the shared status line without replacing individual item preferences.
@@ -119,6 +125,9 @@ encrypted response, keeps the connect grant in memory and opens **Sessions**
 after the native roster loads. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.
+Replacing a saved tunnel removes that profile's local pairing for the old
+address. To use it again, pair again. Remove the old public key on the
+issuer as well. Switching profiles does not remove either pairing.
 Check outstanding deliveries after renewing access; the app does not replay writes.
 Only Debug simulator tests can opt into the synthetic phone workspace.
 

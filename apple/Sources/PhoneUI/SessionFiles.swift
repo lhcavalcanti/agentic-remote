@@ -135,12 +135,17 @@ struct SessionFiles: View {
 }
 
 private struct FileView: View {
+    private enum ReadState: Equatable {
+        case loading(UUID), ready, failed
+    }
+
     let phone: PhoneModel
     let scope: ReadingScope
     let path: String
     let section: String?
     let follow: (ReadingLink) -> Void
     @PhoneState private var file: AgenticKit.Preview?
+    @PhoneState private var readState: ReadState?
     @PhoneState private var edition = UUID()
     @PhoneState private var source = false
     @PhoneState private var outline = [ReadingDocument.Heading]()
@@ -149,6 +154,7 @@ private struct FileView: View {
     @PhoneState private var feedback: String?
     @Theme private var theme
     private var canToggle: Bool { file?.kind == "markdown" || file?.kind == "html" }
+    private var canAdd: Bool { readState == .ready && feedback == nil }
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -156,18 +162,25 @@ private struct FileView: View {
             LazyVStack(alignment: .leading, spacing: 12) {
                 Label(path, systemImage: "folder").font(.caption).foregroundStyle(theme.muted)
                 Divider()
-                if let issue { Notice(text: issue) }
-                if let file, scope.current(phone.space) {
+                if readState == .failed {
+                    Notice(text: "Could not read this file. Go back or pull down to retry.")
+                } else if let issue { Notice(text: issue) }
+                if let file, file.path == path, scope.current(phone.space) {
                     if let text = file.content {
                         if !source && file.kind == "markdown" {
-                            PhoneDocument(source: text, path: path, follow: { link in
+                            PhoneDocument(source: text, path: path, loadPicture: { [edition] picture in
+                                guard current(edition), let asset = await scope.read(phone.space, path: picture.path),
+                                      current(edition) else { return nil }
+                                let image = await asset.rasterThumbnail()
+                                return current(edition) ? image : nil
+                            }, follow: { link in
                                 guard scope.current(phone.space) else { issue = "Refresh this folder first."; return }
                                 if link.path == path { jump(link.section, using: proxy) }
                                 else { follow(link) }
                             }, position: { headings in
                                 outline = headings
                                 if let section, anchor == nil { jump(section, using: proxy) }
-                            })
+                            }).id(edition)
                         } else if !source && file.kind == "html" {
                             OfflinePreview(kind: .html, source: text, standalone: true).id(text)
                         } else {
@@ -178,7 +191,7 @@ private struct FileView: View {
                     } else {
                         Notice(text: "Preview unavailable for this file type.")
                     }
-                } else if issue == nil { ProgressView("Reading file…") }
+                } else if readState != .failed && issue == nil { ProgressView("Reading file…") }
             }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
           }
           .toolbar {
@@ -199,7 +212,7 @@ private struct FileView: View {
         }
         .background(theme.page).task(id: path) { await load() }.refreshable { await load() }
         .safeAreaInset(edge: .bottom) {
-            if let file, scope.current(phone.space) {
+            if file?.path == path, scope.current(phone.space) {
                 VStack(spacing: 0) {
                     if let feedback {
                         Label(feedback, systemImage: "checkmark.circle.fill").font(.footnote.weight(.medium))
@@ -208,20 +221,20 @@ private struct FileView: View {
                             .accessibilityLabel(feedback)
                     }
                     HStack {
-                        Button { add(file, ask: false) } label: {
+                        Button { [edition] in add(edition, ask: false) } label: {
                             ViewThatFits(in: .horizontal) {
                                 Label("Insert path", systemImage: "link").fixedSize()
                                 Text("Insert")
                             }.frame(minWidth: 46, minHeight: 46)
                         }.accessibilityLabel("Insert path")
                         Spacer()
-                        Button { add(file, ask: true) } label: {
+                        Button { [edition] in add(edition, ask: true) } label: {
                             ViewThatFits(in: .horizontal) {
                                 Label("Ask about file", systemImage: "text.bubble").fixedSize()
                                 Text("Ask")
                             }.frame(minWidth: 46, minHeight: 46)
                         }.accessibilityLabel("Ask about file")
-                    }.disabled(feedback != nil).font(.callout.weight(.semibold))
+                    }.disabled(!canAdd).font(.callout.weight(.semibold))
                 }.padding(.horizontal, 20).background(theme.panel)
             }
         }
@@ -234,8 +247,12 @@ private struct FileView: View {
         .onChange(of: path) { feedback = nil }
     }
 
-    private func add(_ file: AgenticKit.Preview, ask: Bool) {
-        guard feedback == nil else { return }
+    private func current(_ edition: UUID) -> Bool {
+        readState == .ready && edition == self.edition && file?.path == path && scope.current(phone.space)
+    }
+
+    private func add(_ edition: UUID, ask: Bool) {
+        guard current(edition), feedback == nil, let file else { return }
         if phone.space.appendReference(file, in: scope, ask: ask) {
             issue = nil
             feedback = ask ? "Question added to draft" : "Path added to draft"
@@ -257,13 +274,16 @@ private struct FileView: View {
     }
 
     private func load() async {
+        guard !Task.isCancelled, scope.current(phone.space) else { return }
+        let request = UUID()
+        readState = .loading(request)
         let result = await scope.read(phone.space, path: path)
-        guard !Task.isCancelled else { return }
-        if let result {
-            file = result
-            edition = UUID()
-            issue = nil
-        } else { issue = "Could not read this file. Go back or pull down to retry." }
+        guard readState == .loading(request), scope.current(phone.space) else { return }
+        guard !Task.isCancelled, let result else { readState = .failed; return }
+        file = result
+        edition = request
+        readState = .ready
+        issue = nil
     }
 }
 

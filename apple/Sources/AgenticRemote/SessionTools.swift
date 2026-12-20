@@ -481,8 +481,12 @@ struct PreviousSessionList: View {
         } ?? "", presented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                    action: "Delete permanently", destructive: true) {
             guard let entry = deletion else { return }
+            let tab = history
             Task {
-                if await space.deletePrevious(entry, confirmed: true) { rows.removeAll { $0.id == entry.id } }
+                let deleted = await space.deletePrevious(entry, confirmed: true) { refreshed in
+                    if epoch == space.epoch && history == tab { rows = refreshed }
+                }
+                if deleted && epoch == space.epoch && history == tab { rows.removeAll { $0.id == entry.id } }
             }
         }
     }

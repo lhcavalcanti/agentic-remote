@@ -7,12 +7,32 @@ package func knowledgePath(_ base: String, _ relative: String) -> String {
         + relative.replacingOccurrences(of: "/", with: separator)
 }
 
-package struct KnowledgeRoot: Decodable, Identifiable, Sendable {
+package struct KnowledgeRoot: Decodable, Identifiable, Equatable, Sendable {
     package let id, computerId, computerName, name, path: String
     let lifecycleGeneration: String?
 
     func current(in snapshot: Snapshot) -> Bool {
         Hub.validID(id) && absoluteFolder(path) && snapshot.paired(computerId, generation: lifecycleGeneration)
+    }
+}
+
+/// Catalog requests must not outlive the hub or any pairing they could return.
+package struct KnowledgeCatalogKey: Equatable {
+    let epoch, profile: UUID
+    let address: URL
+    let pairings: [String: String]
+
+    @MainActor package init?(_ space: Workspace, profile: UUID) {
+        guard space.selection == nil, space.ready, let address = space.address else { return nil }
+        self.epoch = space.epoch
+        self.profile = profile
+        self.address = address
+        let snapshot = space.data
+        pairings = Dictionary(uniqueKeysWithValues: snapshot.computers.compactMap { computer in
+            guard computer.online, snapshot.authority.contains(computer.id),
+                  let generation = computer.lifecycleGeneration else { return nil }
+            return (computer.id, generation)
+        })
     }
 }
 
@@ -36,8 +56,56 @@ package enum KnowledgeChoice: Sendable {
 
 /// Reads belong to the original pairing, folder and binding, not just a path string.
 package struct ReadingScope: Hashable, Sendable {
-    package let owner: Target
+    package enum Owner: Hashable, Sendable {
+        case session(Target)
+        case catalog(CatalogSelection)
+
+        package var target: Target? {
+            if case .session(let target) = self { return target }
+            return nil
+        }
+        package var key: Key? { target?.key }
+    }
+
+    /// A fresh identity for every choice, even when switching away and back to the same root.
+    @MainActor package final class CatalogSelection: NSObject {
+        let key: KnowledgeCatalogKey
+        let root: KnowledgeRoot
+        weak var browser: KnowledgeBrowser?
+
+        init(_ root: KnowledgeRoot, key: KnowledgeCatalogKey, browser: KnowledgeBrowser) {
+            self.root = root
+            self.key = key
+            self.browser = browser
+        }
+
+        func current(_ space: Workspace) -> Bool {
+            browser?.scope?.owner == .catalog(self) && browser?.catalog == key &&
+                space.selection == nil && space.epoch == key.epoch && space.ready &&
+                paired(in: space.data)
+        }
+
+        private func paired(in snapshot: Snapshot) -> Bool {
+            snapshot.generation(root.computerId) == key.pairings[root.computerId] && root.current(in: snapshot)
+        }
+
+        func request<T: Decodable & Sendable>(_ space: Workspace, path: String, file: Bool) async -> T? {
+            let route = "knowledge/roots/\(Origin.encode(root.id))/\(file ? "file" : "entries")?path=\(Origin.encode(path))"
+            return await space.readResource(nil) { hub in
+                guard self.current(space), self.paired(in: hub.verified) else { throw HubError.changed }
+                let result: T = try await hub.request(route)
+                guard self.current(space), self.paired(in: hub.verified) else { throw HubError.changed }
+                return result
+            }
+        }
+    }
+
+    package let owner: Owner
     package let knowledge: Bool
+    @MainActor package var catalogRootID: String? {
+        if case .catalog(let selection) = owner { return selection.root.id }
+        return nil
+    }
     private let cwd: String
     private var root, base, generation: String?
     private var rootComputer, rootLocation, rootGeneration: String?
@@ -47,7 +115,7 @@ package struct ReadingScope: Hashable, Sendable {
         guard space.ready, owner == space.selection, let key = owner.key, space.data.current(key.computer),
               space.data.generation(key.computer) == owner.generation, space.detail?.key == key,
               let cwd = space.detail?.cwd, space.data.session(key)?.cwd == cwd else { return nil }
-        self.owner = owner
+        self.owner = .session(owner)
         self.cwd = cwd
         self.knowledge = knowledge
         if knowledge {
@@ -66,11 +134,21 @@ package struct ReadingScope: Hashable, Sendable {
         }
     }
 
+    @MainActor init(_ root: KnowledgeRoot, catalog: KnowledgeCatalogKey, browser: KnowledgeBrowser) {
+        owner = .catalog(CatalogSelection(root, key: catalog, browser: browser))
+        cwd = root.path
+        knowledge = true
+    }
+
     @MainActor package func current(_ space: Workspace) -> Bool {
-        self == ReadingScope(space, owner, knowledge: knowledge)
+        switch owner {
+        case .session(let target): self == ReadingScope(space, target, knowledge: knowledge)
+        case .catalog(let selection): selection.current(space)
+        }
     }
 
     @MainActor package func canDisplay(_ space: Workspace) -> Bool {
+        guard case .session(let owner) = owner else { return current(space) }
         guard space.selection == owner, let key = owner.key, space.detail?.key == key,
               space.detail?.cwd == cwd, space.data.session(key)?.cwd == cwd,
               space.data.generation(key.computer) == owner.generation else { return false }
@@ -84,16 +162,22 @@ package struct ReadingScope: Hashable, Sendable {
     }
 
     @MainActor package func list(_ space: Workspace, path: String, query: String = "") async -> Directory? {
-        guard current(space), validFolder(path), query.isEmpty || (!knowledge && Hub.valid(query, limit: 512)),
-              let listing = await space.files(owner, path: path, knowledge: knowledge, query: query),
-              current(space), !Task.isCancelled, listing.path == path
-        else { return nil }
+        guard current(space), validFolder(path), query.isEmpty || (!knowledge && Hub.valid(query, limit: 512)) else { return nil }
+        let listing: Directory? = switch owner {
+        case .session(let target): await space.files(target, path: path, knowledge: knowledge, query: query)
+        case .catalog(let selection): await selection.request(space, path: path, file: false)
+        }
+        guard let listing, current(space), !Task.isCancelled, listing.path == path else { return nil }
         return listing.validated(search: !query.isEmpty)
     }
 
     @MainActor package func read(_ space: Workspace, path: String) async -> Preview? {
-        guard current(space), ReadingLink.valid(path), let file = await space.file(owner, path: path, knowledge: knowledge),
-              current(space), !Task.isCancelled, file.path == path,
+        guard current(space), ReadingLink.valid(path) else { return nil }
+        let file: Preview? = switch owner {
+        case .session(let target): await space.file(target, path: path, knowledge: knowledge)
+        case .catalog(let selection): await selection.request(space, path: path, file: true)
+        }
+        guard let file, current(space), !Task.isCancelled, file.path == path,
               (file.content?.utf8.count ?? 0) <= 2 * 1024 * 1024 else { return nil }
         return file
     }
@@ -128,15 +212,28 @@ extension Directory {
     }
 }
 
-extension Workspace {
-    package func knowledgeRoots(_ owner: Target) async -> [KnowledgeRoot]? {
+private extension Hub {
+    func savedRoots() async throws -> [KnowledgeRoot] {
         struct Catalog: Decodable { let roots: [KnowledgeRoot] }
+        let catalog: Catalog = try await request("knowledge/roots")
+        guard Set(catalog.roots.map(\.id)).count == catalog.roots.count else { throw HubError.malformed }
+        return catalog.roots.filter { $0.current(in: verified) }
+    }
+}
+
+extension Workspace {
+    func standaloneRoots(_ key: KnowledgeCatalogKey) async -> [KnowledgeRoot]? {
+        guard key == KnowledgeCatalogKey(self, profile: key.profile) else { return nil }
+        let roots = await readResource(nil) { try await $0.savedRoots() }
+        return key == KnowledgeCatalogKey(self, profile: key.profile) ? roots : nil
+    }
+
+    package func knowledgeRoots(_ owner: Target) async -> [KnowledgeRoot]? {
         return await action(owner) { hub in
             _ = try self.knowledgeOwner(owner, hub: hub)
-            let catalog: Catalog = try await hub.request("knowledge/roots")
+            let roots = try await hub.savedRoots()
             _ = try self.knowledgeOwner(owner, hub: hub)
-            guard Set(catalog.roots.map(\.id)).count == catalog.roots.count else { throw HubError.malformed }
-            return catalog.roots.filter { $0.current(in: hub.verified) }
+            return roots
         }
     }
 

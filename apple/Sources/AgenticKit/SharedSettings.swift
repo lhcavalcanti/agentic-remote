@@ -2,7 +2,7 @@ import Foundation
 import OSLog
 
 package enum HubSetting: String, CaseIterable, Identifiable, Sendable {
-    case appearance, oracleResponseStyle, notificationScope, sessionSort
+    case appearance, oracleResponseStyle, notificationScope, sessionSort, statusline
     package var id: String { rawValue }
     package var options: [String] {
         switch self {
@@ -10,14 +10,16 @@ package enum HubSetting: String, CaseIterable, Identifiable, Sendable {
         case .oracleResponseStyle: ["balanced", "concise", "detailed"]
         case .notificationScope: ["all", "oracle", "off"]
         case .sessionSort: ["custom", "recent", "attention", "name"]
+        case .statusline: ["on", "off"]
         }
     }
     package func current(_ values: HubSettings.Values) -> String {
-        let value = switch self {
+        let value: String? = switch self {
         case .appearance: values.appearance
         case .oracleResponseStyle: values.oracleResponseStyle
         case .notificationScope: values.notificationScope
         case .sessionSort: values.sessionSort
+        case .statusline: values.statusline?["enabled"] == false ? "off" : "on"
         }
         return value ?? options[0]
     }
@@ -111,6 +113,18 @@ extension Hub {
             return try await patch("previewFeatures", previews) { $0.previewFeatures == previews }
         case .value(let key, let value):
             guard key.options.contains(value) else { throw HubError.invalidInput }
+            if key == .statusline {
+                // PATCH replaces the whole map, including items only the web client displays.
+                let items: Set<String> = ["enabled", "computer", "provider", "path", "status", "queue",
+                    "backgroundTasks", "sessionId", "model", "effort", "contextTier", "contextUsage",
+                    "mode", "permissions", "update"]
+                var line = base.values.statusline ?? [:]
+                guard items.isSuperset(of: line.keys) else { throw HubError.invalidInput }
+                line["enabled"] = value == "on"
+                let result = try await patch(key.rawValue, line) { $0.statusline == line }
+                guard line == base.values.statusline || result.revision > base.revision else { throw HubError.uncertain }
+                return result
+            }
             return try await patch(key.rawValue, value) { key.current($0) == value }
         case .folder(let computer, let path):
             guard try authorize(computer.id) == computer.lifecycleGeneration, Self.valid(path, limit: 4096),
@@ -140,13 +154,21 @@ extension Workspace {
         return settings
     }
 
-    package func changeSetting(_ edit: SharedEdit, base: HubSettings, epoch: UUID) async -> Bool {
+    package func changeSetting(_ edit: SharedEdit, base: HubSettings, epoch: UUID, owner: Target? = nil) async -> Bool {
         guard self.epoch == epoch, !busy else { return false }
-        let result = await action(nil) { hub in
+        let result = await action(owner) { hub in
             // Omit deviceId so even a newer edit from another Mac window wins a conflict.
             guard let current = try await hub.settings(), self.epoch == epoch else { throw HubError.settingsConflict }
+            if let owner {
+                guard self.selection == owner, self.stillPresent(owner) else { throw HubError.changed }
+                guard self.data.settings?.profileId == base.profileId, self.data.settings?.revision == base.revision
+                else { throw HubError.settingsConflict }
+            }
             guard current.profileId == base.profileId, current.revision == base.revision else {
                 self.data.settings = current
+                throw HubError.settingsConflict
+            }
+            if case .value(.statusline, _) = edit, current.values.statusline != base.values.statusline {
                 throw HubError.settingsConflict
             }
             do { return try await hub.update(edit, base: base) }
@@ -157,6 +179,10 @@ extension Workspace {
             }
         }
         guard let result, self.epoch == epoch else { return false }
+        if owner != nil {
+            guard let latest = data.settings, latest.profileId == result.profileId,
+                  latest.revision <= result.revision else { return false }
+        }
         data.settings = result
         return true
     }

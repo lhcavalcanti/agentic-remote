@@ -28,7 +28,7 @@ struct DictationPanel: View {
             case .failed: Notice(text: voice.issue)
             case .confirm:
                 if let locale = voice.locale {
-                    Picker("Language", selection: Binding(get: { locale }, set: voice.select)) {
+                    Picker("Language", selection: Binding(get: { locale }, set: { voice.select($0) })) {
                         ForEach(voice.languages, id: \.identifier) { language in
                             Text(Locale.current.localizedString(forIdentifier: language.identifier) ?? language.identifier)
                                 .tag(language)

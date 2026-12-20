@@ -135,20 +135,31 @@ extension Hub {
         }
         let latest = try await detail(row.key)
         guard row.matchesAction(latest, operation: action), try authorize(row.computerId) == owner.generation else { throw HubError.changed }
+        if case .dispatch = action {
+            // The owner compares exact text. Keep the original queue even when
+            // Swift considers a newer Unicode representation equivalent.
+            return SessionControls(row: row, provider: provider, background: tasks, generation: owner.generation)
+        }
         return SessionControls(row: latest, provider: provider, background: tasks, generation: owner.generation,
                                liveCommand: liveCommand)
     }
 
-    func dispatch(_ route: String, id: String, content: String, key: Key, generation: String) async throws {
+    func dispatch(_ route: String, original: Session.Queued, content: String, key: Key, generation: String) async throws {
         struct Outcome: Decodable {
             let promptId, outcome: String
             let attemptId, message: String?
             let restored: Bool?
             let session: Session?
         }
-        let result: Outcome = try await request(route + "/queue/\(Origin.encode(id))/dispatch",
-                                                body: JSONEncoder().encode(["content": content]), generation: generation)
-        guard result.promptId == id, result.attemptId.map(Self.validID) == true,
+        let body = try JSONEncoder().encode(["content": content, "expectedContent": original.content])
+        let result: Outcome
+        do {
+            result = try await request(route + "/queue/\(Origin.encode(original.id))/dispatch/confirmed",
+                                       body: body, generation: generation, conflictIsRefusal: true)
+        } catch HubError.response(404), HubError.response(405) {
+            throw LifecycleError.unsupported
+        }
+        guard result.promptId == original.id, result.attemptId.map(Self.validID) == true,
               result.session == nil || result.session?.key == key else { throw HubError.uncertain }
         if result.outcome == "refused", result.restored == true { throw LifecycleError.refused }
         guard result.outcome == "sent", let row = result.session, row.isOpen == true,
@@ -156,18 +167,25 @@ extension Hub {
         else { throw HubError.uncertain }
     }
 
-    func deletePermanently(_ key: Key, generation: String) async throws {
+    func deletePermanently(_ key: Key, generation: String, retainedOnly: Bool) async throws {
         guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         guard Self.validID(key.session) else { throw HubError.invalidInput }
         guard try authorize(key.computer) == generation else { throw HubError.changed }
         let path = "computers/\(Origin.encode(key.computer))/sessions/\(Origin.encode(key.session))"
-        let _: NoContent = try await request(path, generation: generation, method: "DELETE")
+        let _: NoContent = try await request(retainedOnly ? path + "/closed" : path, generation: generation,
+                                              method: "DELETE", conflictIsRefusal: retainedOnly)
     }
 }
 
 private enum LifecycleError: LocalizedError {
-    case refused
-    var errorDescription: String? { "The provider refused this rewrite. The original message is still queued." }
+    case refused, notRetained, unsupported
+    var errorDescription: String? {
+        switch self {
+        case .refused: "The provider refused this rewrite. The original message is still queued."
+        case .notRetained: "This session reopened or is no longer retained as closed. Nothing was deleted."
+        case .unsupported: "This action is unavailable. Update the hub and owning computer, then refresh before trying again."
+        }
+    }
 }
 
 package struct PreviousSession: Sendable, Identifiable {
@@ -196,10 +214,14 @@ extension Workspace {
         let snapshot = data
         let rows = await history(closed: closed)
         guard epoch == owner else { return [] }
+        return previousRows(rows, closed: closed, snapshot: snapshot)
+    }
+
+    private func previousRows(_ rows: [Session], closed: Bool, snapshot: Snapshot) -> [PreviousSession] {
         return rows.compactMap { row in
             guard let generation = snapshot.generation(row.computerId), data.generation(row.computerId) == generation,
                   data.current(row.computerId) else { return nil }
-            return PreviousSession(row: row, target: Target(epoch: owner, key: row.key, generation: generation), closed: closed)
+            return PreviousSession(row: row, target: Target(epoch: epoch, key: row.key, generation: generation), closed: closed)
         }
     }
 
@@ -232,14 +254,27 @@ extension Workspace {
               try hub.authorize(entry.id.computer) == entry.target.generation else { throw HubError.changed }
     }
 
-    package func deletePrevious(_ entry: PreviousSession, confirmed: Bool) async -> Bool {
+    package func deletePrevious(_ entry: PreviousSession, confirmed: Bool,
+                                refreshHistory: ([PreviousSession]) -> Void = { _ in }) async -> Bool {
         guard confirmed, canDeletePrevious(entry) else { return false }
         let target = entry.target
         let deleted: Void? = await action(nil) { hub in
             try await self.checkPrevious(entry, hub: hub)
             guard self.data.session(entry.id) == nil, !self.hasDraft(entry.id),
                   let generation = target.generation else { throw HubError.changed }
-            try await hub.deletePermanently(entry.id, generation: generation)
+            do {
+                try await hub.deletePermanently(entry.id, generation: generation, retainedOnly: true)
+            } catch HubError.response(404), HubError.response(405) {
+                throw LifecycleError.unsupported
+            } catch HubError.response(409) {
+                let snapshot = self.data
+                await self.refresh()
+                guard self.epoch == target.epoch else { throw HubError.stale }
+                let rows = try await hub.history(closed: entry.closed)
+                guard self.epoch == target.epoch else { throw HubError.stale }
+                refreshHistory(self.previousRows(rows, closed: entry.closed, snapshot: snapshot))
+                throw LifecycleError.notRetained
+            }
         }
         guard deleted != nil, epoch == target.epoch else { return false }
         await followReplacement(target, key: entry.id, removed: true)

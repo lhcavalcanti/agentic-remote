@@ -151,16 +151,17 @@ package final class Hub {
     func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
                                              generation: String? = nil, method: String? = nil,
                                              contentType: String = "application/json",
-                                             speechPin: SpeechModelPin? = nil) async throws -> Value {
+                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false) async throws -> Value {
         try await exchange(path, body: body, generation: generation, method: method,
-                           contentType: contentType, speechPin: speechPin, phoneAction: false)
+                           contentType: contentType, speechPin: speechPin, phoneAction: false, conflictIsRefusal: conflictIsRefusal)
     }
 
     // Only the typed message, launch and ordinary question methods below can opt into phone writes.
     private func exchange<Value: Decodable & Sendable>(_ path: String, body: Data?,
                                                        generation: String? = nil, method: String? = nil,
                                                        contentType: String = "application/json",
-                                                       speechPin: SpeechModelPin? = nil, phoneAction: Bool) async throws -> Value {
+                                                       speechPin: SpeechModelPin? = nil, phoneAction: Bool,
+                                                       conflictIsRefusal: Bool = false) async throws -> Value {
         guard !closed, !Task.isCancelled, let url = URL(string: address.absoluteString + "/api/" + path)
         else { throw HubError.stale }
         guard origin?.browserOnly != true || authenticatedTunnel else { throw HubError.unsupportedTunnel }
@@ -169,6 +170,7 @@ package final class Hub {
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("500", forHTTPHeaderField: "X-Transcript-Window")
+        request.setValue(generation, forHTTPHeaderField: "X-Agentic-Remote-Pairing-Generation")
         let write = body != nil || method != nil
         guard !write || policy == .desktop || (policy == .phone && phoneAction && method == nil) else {
             throw HubError.readOnly
@@ -191,7 +193,6 @@ package final class Hub {
             request.httpMethod = method ?? "POST"
             request.httpBody = body
             if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-            request.setValue(generation, forHTTPHeaderField: "X-Agentic-Remote-Pairing-Generation")
         }
         do {
             let call = HubCall(request, preview: Value.self == Preview.self)
@@ -214,7 +215,7 @@ package final class Hub {
                 if delivery {
                     let explicit = (try? JSONDecoder().decode(Refusal.self, from: bytes))?.uncertainDelivery
                     let refused = [400, 404, 405, 410, 413, 415, 422, 429].contains(http.statusCode) ||
-                        (http.statusCode == 409 && path.contains("/queue/") && path.hasSuffix("/dispatch"))
+                        (http.statusCode == 409 && conflictIsRefusal)
                     guard explicit == false || (explicit == nil && refused) else { throw HubError.uncertain }
                 }
                 throw HubError.response(http.statusCode)
@@ -335,12 +336,27 @@ package final class Hub {
         let receipt: Receipt?
     }
     package func detail(_ key: Key, tail: Bool = false, opening: Bool = false) async throws -> Session {
-        // Earlier nodes ignore passive=1 and can resume the session on a GET.
-        if policy != .desktop {
-            guard fresh, verified.canReadPassively(key.computer) else { throw HubError.passiveUnavailable }
+        // Desktop can show cached sessions, but old nodes ignore passive=1 and resume providers.
+        guard fresh, verified.supportsPassiveReads(key.computer), policy == .desktop || verified.current(key.computer)
+        else { throw HubError.passiveUnavailable }
+        if opening && policy == .desktop && !tail {
+            guard let generation = verified.generation(key.computer), Self.validID(generation), generation != "pending"
+            else { throw HubError.changed }
+            return try await readDetail(key, window: 500, opening: generation)
         }
-        let mark = opening && policy == .desktop && !tail ? "&opened=1" : ""
-        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)" + mark)
+        return try await readDetail(key, window: tail ? 32 : 500)
+    }
+
+    func acknowledgeNotifications(_ target: Target) async throws {
+        guard policy == .desktop, fresh, let key = target.key, let generation = target.generation,
+              Self.validID(generation), generation != "pending", verified.generation(key.computer) == generation,
+              verified.supportsPassiveReads(key.computer) else { throw HubError.changed }
+        _ = try await readDetail(key, window: 1, opening: generation)
+    }
+
+    private func readDetail(_ key: Key, window: Int, opening generation: String? = nil) async throws -> Session {
+        let mark = generation == nil ? "" : "&opened=1"
+        let response: Envelope = try await request(route(key) + "?passive=1&window=\(window)" + mark, generation: generation)
         guard response.session.key == key else { throw HubError.changed }
         return response.session
     }

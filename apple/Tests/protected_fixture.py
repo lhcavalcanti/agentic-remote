@@ -2,6 +2,7 @@
 from http.server import ThreadingHTTPServer
 from fixture import Handler, base
 import sys
+import json
 import subprocess
 import threading
 import time
@@ -37,6 +38,13 @@ class Protected(Handler):
         if self.server.mode == "resourceDenied" and self.path == base + "/s-1/workspace/file?path=outside.md":
             self.common()
             return self.reply(dict(error="Workspace browsing is restricted to the session folder"), 403)
+        if self.server.mode == "repairedOpen" and "opened=1" in self.path:
+            self.common()
+            self.server.acknowledgments += 1
+            self.check(self.path.startswith(base + "/s-2?") and "passive=1" in self.path, "wrong acknowledgment")
+            self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
+                       "signed acknowledgment omitted the displayed pairing")
+            return self.reply(dict(error="Pairing changed"), 409)
         if self.path == "/api/computers":
             if self.server.mode == "deadline" and self.server.snapshots:
                 time.sleep(20)
@@ -50,6 +58,13 @@ class Protected(Handler):
             if self.server.mode == "stale":
                 time.sleep(0.6)
         super().do_GET()
+
+    def do_PUT(self):
+        self.common()
+        self.check(self.server.mode == "repairedOpen" and self.path == "/api/last-opened-session", "unexpected PUT")
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.check(body == dict(computerId="forge", sessionId="s-2"), "wrong last-opened session")
+        return self.reply(dict(lastOpened=body))
 
     def do_POST(self):
         if self.path == "/fixture-login":
@@ -71,12 +86,15 @@ def run(mode, expected_writes):
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.mode, server.errors, server.writes = mode, [], []
         server.calls = server.snapshots = server.logins = 0
+        server.acknowledgments = 0
         threading.Thread(target=server.serve_forever, args=(0.03,), daemon=True).start()
         try:
             result = subprocess.run([sys.argv[1], server.origin, mode], timeout=35)
         finally:
             server.shutdown()
         expected_logins = 2 if mode == "success" else 1
+        if mode == "repairedOpen" and server.acknowledgments != 1:
+            server.errors.append("missing or repeated signed acknowledgment")
         if mode in ("wrongRole", "cancel") and server.calls:
             server.errors.append("API before sign-in")
         if result.returncode or server.errors or len(server.writes) != expected_writes or server.logins != expected_logins:
@@ -84,6 +102,6 @@ def run(mode, expected_writes):
         print(f"PASS signed native {mode} ({expected_writes} hub POST)", flush=True)
 
 
-for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "navigate", "expire", "redirect", "deadline",
+for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "repairedOpen", "navigate", "expire", "redirect", "deadline",
                             "forbidden", "resourceDenied", "expiredHTML", "badShape", "html502", "uncertain", "postRedirect"):
     run(case, {"success": 3, "uncertain": 1, "postRedirect": 1}.get(case, 0))

@@ -401,7 +401,9 @@ struct Composer: View {
             return true
         case "/clear": desk.sessionTool = .clear
         case "/restart": desk.sessionTool = .restart
-        case "/statusline", "/footer": desk.openPreferences("Interface")
+        case "/statusline", "/footer":
+            routeStatusline(question.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(), message: message)
+            return true
         case "/cwd":
             guard question.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 issue = "Use the web app to change the working folder. Use /cwd without a path to browse Knowledge."
@@ -419,6 +421,42 @@ struct Composer: View {
         }
         space.edit("", for: target)
         return true
+    }
+
+    private func routeStatusline(_ argument: String, message: String) {
+        func consume() {
+            issue = nil
+            space.edit(recalling == nil ? "" : saved, for: target)
+            recalling = nil
+        }
+        if argument.isEmpty || argument == "show" {
+            desk.openPreferences("Interface")
+            if desk.showSettings { consume() }
+            return
+        }
+        guard HubSetting.statusline.options.contains(argument) else {
+            issue = "Use /statusline on, /statusline off or /statusline show."
+            return
+        }
+        guard !space.isSample, desk.web == nil, !desk.guided, desk.offers.isEmpty,
+              space.address == desk.profile.address, let settings = space.data.settings else {
+            issue = "Connect to a hub with shared settings to change the status line."
+            return
+        }
+        let ticket = desk.session.ticket
+        let epoch = space.epoch
+        sending = true
+        Task {
+            defer { sending = false }
+            guard ticket == desk.session.ticket, visible, !marked, text == message, space.canSend(target) else { return }
+            let changed = await space.changeSetting(.value(.statusline, argument), base: settings, epoch: epoch, owner: target)
+            guard ticket == desk.session.ticket, visible, !marked, voice == nil, text == message else { return }
+            guard changed else {
+                issue = space.actionError ?? "The hub didn’t confirm the status line change. Your draft was kept."
+                return
+            }
+            consume()
+        }
     }
 }
 

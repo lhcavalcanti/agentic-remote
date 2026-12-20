@@ -38,7 +38,13 @@ struct Inspector: View {
             GeometryReader { bounds in
                 let size = bounds.size
                 let knowledge = layout.tab == .knowledge
-                let file = desk.library.file != nil || desk.library.loading || desk.library.selectedPath != nil
+                let target = desk.space.selection
+                let catalog = KnowledgeCatalogKey(desk.space, profile: desk.profile.id)
+                let scope = desk.library.scope
+                let current = (target != nil || catalog != nil) && catalog == desk.library.catalog &&
+                    (scope == nil || scope?.owner.target == target)
+                let file = current && scope?.canDisplay(desk.space) == true &&
+                    (desk.library.file != nil || desk.library.loading || desk.library.selectedPath != nil)
                 let reading = knowledge && file && !layout.browsingFiles
                 ZStack(alignment: .topLeading) {
                     OraclePane(desk: desk, focus: focus)
@@ -48,16 +54,21 @@ struct Inspector: View {
                             Button("Return to document", systemImage: "doc.text") { layout.browsingFiles = false }
                                 .buttonStyle(V2ButtonStyle(.quiet)).padding(.top, 6)
                         }
-                        if let target = desk.space.selection {
-                            ReadingFiles(library: desk.library, space: desk.space, target: target) {
+                        if current {
+                            ReadingFiles(library: desk.library, space: desk.space, target: target,
+                                         catalog: catalog, scope: scope) {
                                 layout.browsingFiles = false
                             }.id(target).sampleFrame("files")
+                        } else if desk.space.ready || desk.space.refreshing {
+                            ProgressView("Loading Knowledge…")
                         } else {
-                            ContentUnavailableView("Select a session", systemImage: "book")
+                            ContentUnavailableView("Connect to a hub to browse Knowledge", systemImage: "book")
                         }
                     }.pane(visible: knowledge && !reading, width: size.width, height: size.height)
-                    InlineReader(desk: desk, shown: reading && desk.knowledgeShown)
-                        .pane(visible: reading, width: size.width, height: size.height)
+                    if current {
+                        InlineReader(desk: desk, shown: reading && desk.knowledgeShown)
+                            .pane(visible: reading, width: size.width, height: size.height)
+                    }
                 }
             }
         }.background(p.panel).overlay(alignment: .leading) { Divider() }

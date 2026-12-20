@@ -11,7 +11,8 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
         try check(space.ready && space.data.sessions.isEmpty && space.selection == nil && space.detail == nil,
                   "Fixture must have an online hub and no selected session")
         let browser = KnowledgeBrowser()
-        await browser.activate(space: space, profile: UUID(), defaults: nil, visible: true)
+        let profile = UUID()
+        await browser.activate(space: space, profile: profile, defaults: nil, visible: true)
         try check(browser.rootName == "Library" && browser.rows.contains { $0.item?.path == "docs2" },
                   "Saved Knowledge root cannot be browsed with zero sessions")
         await browser.toggle("docs2")
@@ -20,6 +21,17 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
         await browser.open("docs2/note.md")
         try check(browser.file?.content == "preview-private-1" && space.selection == nil,
                   "Saved Knowledge file cannot be opened independently of sessions")
+        let before = try browser.scope.unwrap()
+        let priorCatalog = try browser.catalog.unwrap()
+        let root = try browser.roots.first.unwrap()
+        space.disconnect()
+        await space.connect(endpoint)
+        try check(!before.current(space), "Old reader accepted a new workspace epoch")
+        await browser.activate(space: space, profile: profile, defaults: nil, visible: true)
+        let after = try browser.scope.unwrap()
+        await browser.choose(root, in: priorCatalog)
+        try check(!before.canDisplay(space) && after.current(space) && after == browser.scope &&
+                  browser.file?.content == "preview-private-2", "Reconnecting revived a stale catalog interaction")
         return
     }
     let owner = try space.selection.unwrap()
@@ -52,6 +64,49 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
     let scope = try ReadingScope(space, owner, knowledge: true).unwrap()
     try check(browser.scope == scope && browser.rootPath == "/library/docs", "authoritative root not selected")
     switch mode {
+    case "catalog":
+        await browser.open("ref10.md")
+        space.returnToList()
+        await activate()
+        let catalog = try browser.catalog.unwrap()
+        let standalone = try browser.scope.unwrap()
+        try check(!space.data.sessions.isEmpty && space.selection == nil && browser.file == nil &&
+                  browser.rootPath == "/library" && browser.roots.map(\.id) == ["r", "saved"],
+                  "Unselected browser inherited a session position or offered an invalid root")
+        let root = try browser.roots.first.unwrap()
+        let other = try browser.roots.last.unwrap()
+        await browser.toggle("docs2")
+        await browser.search("note")
+        try check(browser.matches?.entries.map(\.path) == ["docs2/note.md"], "Catalog filter missed the open folder")
+        await browser.open("docs2/note.md")
+        let preview = try browser.file.unwrap()
+        try check(space.referenceProblem(preview, in: standalone) != nil &&
+                  !space.appendReference(preview, in: standalone, ask: true), "Catalog file targeted a draft")
+        let late = Task { await browser.open("slow.md") }
+        while !browser.loading { await Task.yield() }
+        await browser.choose(other, in: catalog)
+        await late.value
+        try check(browser.rootPath == "/library/canonical" && browser.file == nil && browser.expanded.isEmpty &&
+                  browser.rows.first?.item?.path == "other.md" && !standalone.current(space),
+                  "Root switch leaked old rows or a pending file")
+        await browser.open("other.md")
+        try check(browser.file?.content == "another-private-preview", "File request followed the wrong root")
+        await browser.choose(root, in: catalog)
+        try check(browser.file?.path == "docs2/note.md" && browser.expanded.contains("docs2") &&
+                  !standalone.current(space), "Returning to a root lost position or revived a retired scope")
+        let previous = try browser.scope.unwrap()
+        await browser.activate(space: space, profile: UUID(), defaults: nil, visible: true)
+        await browser.choose(other, in: catalog)
+        try check(browser.file == nil && browser.rootPath == "/library" && !previous.canDisplay(space),
+                  "Catalog state or a pending root choice crossed profiles")
+        await activate()
+        let oldPairing = try browser.scope.unwrap()
+        await space.refresh()
+        await activate()
+        await browser.choose(other, in: catalog)
+        try check(!oldPairing.canDisplay(space) && browser.scope?.current(space) == true &&
+                  browser.file == nil && browser.rootPath == "/library" && space.selection == nil,
+                  "A new pairing inherited an old document or root choice")
     case "aliases":
         let root = try await space.knowledgeRoots(owner).unwrap().first.unwrap()
         let picker = await space.knowledgeFolders(owner, root: root, path: ".")

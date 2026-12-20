@@ -5,7 +5,7 @@ import SwiftUI
 
 extension PhoneChecks {
     @MainActor static func filePreview(_ phone: PhoneModel, target: Target, mode: String) async throws {
-        let reader = ReaderWindow(phone, target: target)
+        let reader = try ReaderWindow(phone, target: target)
         defer { reader.close() }
         if mode != "knowledgeMarkdownImages" {
             try await reader.selectWorkspace()
@@ -60,8 +60,14 @@ private struct ReaderCheckFailure: Error, CustomStringConvertible {
     private let window: NSWindow
     private let host: NSView
 
-    init(_ phone: PhoneModel, target: Target) {
-        _ = NSApplication.shared
+    init(_ phone: PhoneModel, target: Target) throws {
+        let app = NSApplication.shared
+        if app.activationPolicy() != .prohibited { app.setActivationPolicy(.prohibited) }
+        guard app.activationPolicy() == .prohibited else {
+            throw ReaderCheckFailure("Unable to prohibit reader activation: \(app.activationPolicy().rawValue)")
+        }
+        // Request the lazy accessibility tree for this process only, without a system client.
+        app.accessibilitySetValue(true, forAttribute: .init(rawValue: "AXEnhancedUserInterface"))
         let refresh = PreviewRefresh()
         self.refresh = refresh
         let view = NSHostingView(rootView: SessionFiles(phone: phone, target: target)
@@ -70,8 +76,9 @@ private struct ReaderCheckFailure: Error, CustomStringConvertible {
         window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 610, height: 720),
                           styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
+        window.alphaValue = 0
+        window.setFrameOrigin(NSPoint(x: (NSScreen.screens.map(\.frame.minX).min() ?? 0) - window.frame.width, y: 0))
         window.contentView = view
-        window.makeKeyAndOrderFront(nil)
     }
 
     func close() { window.close() }
@@ -102,12 +109,13 @@ private struct ReaderCheckFailure: Error, CustomStringConvertible {
     }
 
     func has(_ label: String, role: NSAccessibility.Role? = nil) -> Bool {
-        elements.contains { (role == nil || $0.accessibilityRole() == role) && labels(of: $0).contains(label) }
+        elements.contains { (role == nil || $0.accessibilityRole?() == role) && labels(of: $0).contains(label) }
     }
 
-    func control(_ label: String) -> (any NSAccessibilityProtocol)? {
+    func control(_ label: String) -> AnyObject? {
         elements.first { element in
-            guard let role = element.accessibilityRole(), [.button, .radioButton, .link].contains(role) else { return false }
+            guard let role = element.accessibilityRole?(), [.button, .radioButton, .link].contains(role),
+                  element.isAccessibilityEnabled != nil, element.accessibilityPerformPress != nil else { return false }
             return labels(of: element).contains(label)
         }
     }
@@ -135,22 +143,30 @@ private struct ReaderCheckFailure: Error, CustomStringConvertible {
         return nil
     }
 
-    private var elements: [any NSAccessibilityProtocol] {
+    private var elements: [AnyObject] {
+        host.needsLayout = true
+        host.layoutSubtreeIfNeeded()
+        window.display()
+        precondition(!NSApp.isActive && !window.isKeyWindow && !window.isVisible)
+        // SwiftUI's lazy accessibility nodes implement the selectors but not NSAccessibilityProtocol.
         var pending: [Any] = [window, host]
         var seen = Set<ObjectIdentifier>()
-        var result = [any NSAccessibilityProtocol]()
+        var result = [AnyObject]()
         while let next = pending.popLast() {
-            guard let element = next as? any NSAccessibilityProtocol,
-                  seen.insert(ObjectIdentifier(element)).inserted else { continue }
+            let element = next as AnyObject
+            guard seen.insert(ObjectIdentifier(element)).inserted else { continue }
             result.append(element)
-            pending.append(contentsOf: element.accessibilityChildren() ?? [])
+            pending.append(contentsOf: element.accessibilityChildren?() ?? [])
         }
         return result
     }
 
-    private func labels(of element: any NSAccessibilityProtocol) -> [String] {
-        [element.accessibilityLabel(), element.accessibilityTitle(), element.accessibilityValue() as? String]
-            .compactMap { $0 }.filter { !$0.isEmpty }
+    private func labels(of element: AnyObject) -> [String] {
+        ["accessibilityLabel", "accessibilityTitle", "accessibilityValue"].compactMap { key in
+            guard let node = element as? NSObject, node.responds(to: NSSelectorFromString(key)) else { return nil }
+            let value = node.value(forKey: key)
+            return (value as? NSAttributedString)?.string ?? value as? String
+        }.filter { !$0.isEmpty }
     }
 }
 

@@ -32,11 +32,14 @@ class Browser(Handler):
         if s.mode == "offline" and url.path == "/api/sessions":
             return self.reply(dict(sessions=[session], answeredComputerIds=[] if s.snapshots == 2 else ["forge"],
                                    pairingGenerations={"forge":"gen-1"}))
-        generation = "gen-2" if s.mode == "pairing" and s.snapshots > 1 else "gen-1"
-        if s.mode == "pairing" and url.path == "/api/computers":
+        if s.mode == "catalog" and s.catalog and url.path.startswith(base + "/"):
+            self.check(False, "Catalog browser requested a session resource after deselection")
+            return self.reply({}, 404)
+        generation = "gen-2" if s.mode in ("pairing", "catalog") and s.snapshots > 1 else "gen-1"
+        if s.mode in ("pairing", "catalog") and url.path == "/api/computers":
             s.snapshots += 1
             return self.reply(dict(computers=[dict(machine, lifecycleGeneration=f"gen-{s.snapshots}")]))
-        if s.mode in ("replacement", "pairing") and url.path == "/api/sessions":
+        if s.mode in ("replacement", "pairing", "catalog") and url.path == "/api/sessions":
             rows = [session]
             if s.snapshots > 1 and s.mode == "replacement":
                 rows = [dict(session, id="s-2", replacedSessionIds=["s-1"])]
@@ -59,7 +62,21 @@ class Browser(Handler):
                                knowledgeBasePath="/library/canonical")
             return self.reply(dict(binding=binding))
         if url.path == "/api/knowledge/roots":
+            if s.mode == "catalog":
+                s.catalog = True
+                return self.reply(dict(roots=[
+                    dict(self.root, id="expired", lifecycleGeneration="old"),
+                    dict(self.root, lifecycleGeneration=generation),
+                    dict(self.saved, lifecycleGeneration=generation),
+                    dict(self.root, id="bad", path="relative"),
+                ]))
             return self.reply(dict(roots=[self.root]))
+        if s.mode == "catalog" and url.path.startswith("/api/knowledge/roots/saved/"):
+            if url.path.endswith("/file"):
+                self.check(args == {"path": ["other.md"]}, "wrong file or session base in second root")
+                return self.reply(dict(entry("other.md"), content="another-private-preview"))
+            self.check(args == {"path": ["."]}, "wrong folder or session base in second root")
+            return self.reply(dict(path=".", entries=[entry("other.md")]))
         if url.path == "/api/computers/forge/directories":
             self.check(args == {"path": ["/outside/home"], "scope": ["all"]}, "wrong picker scope")
             return self.reply(dict(path="/outside/home", parent="/outside",
@@ -72,7 +89,7 @@ class Browser(Handler):
         if url.path.startswith("/api/knowledge/roots/r/") or "/workspace" in url.path:
             path = args["path"][0]
             workspace = "/workspace" in url.path
-            if s.mode == "no-sessions":
+            if s.mode == "no-sessions" or s.catalog:
                 self.check(args == {"path": [path]}, "Standalone Knowledge was scoped to a session folder")
             elif not workspace:
                 # The delayed file request belongs to revision 1 even if it arrives after /computers.
@@ -148,11 +165,13 @@ class Browser(Handler):
 
 
 for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
-                             "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor", "no-sessions"]:
+                             "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor", "no-sessions",
+                             "catalog"]:
     with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"
         s.mode, s.errors, s.writes, s.snapshots = mode, [], [], 0
         s.folders, s.files = [], []
+        s.catalog = False
         threading.Thread(target=s.serve_forever, args=(.02,), daemon=True).start()
         try:
             result = subprocess.run([sys.argv[1], s.origin, "knowledge-browser-" + mode], timeout=20)

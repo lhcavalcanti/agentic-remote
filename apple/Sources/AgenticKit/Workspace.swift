@@ -80,7 +80,9 @@ package final class Workspace {
     private var acceptedTurn: AcceptedTurn?
     private var oracleReading = UUID()
     private var explicitlyOpened: Target?
-    private var markingRead: Target?
+    private var pendingOpen = false
+    private var activeOpens = 0
+    private var clearingUnread = false
     private var readUntil: ContinuousClock.Instant?
     @ObservationIgnored private var tasksUpdated: ContinuousClock.Instant?
     package var oracleVisible = false
@@ -96,7 +98,7 @@ package final class Workspace {
     func invalidateTasks() {
         tasksUpdated = nil
     }
-    package var recordingRead: Bool { markingRead == selection && selection != nil }
+    package var recordingRead: Bool { activeOpens > 0 || clearingUnread }
     var sideThreads = [Target: SideThread]()
     private var drafts = [Target: String]()
     private var deliveries = [Target: UUID]()
@@ -222,9 +224,6 @@ package final class Workspace {
         epoch = UUID()
         data = Snapshot()
         selection = nil
-        explicitlyOpened = nil
-        markingRead = nil
-        readUntil = nil
         clearDetail()
         oracle = nil
         lastRefresh = nil
@@ -512,6 +511,15 @@ package final class Workspace {
 
     // Preserve the snapshot and unsent work for copying, but revoke every request.
     package func pauseConnection(_ reason: String, challenge: Bool = true) {
+        // Closing the transport can race a POST. The pending flag disappears when
+        // its task unwinds, but the warning must survive edits and reconnection.
+        if hub?.policy == .desktop, !pending.isEmpty {
+            for target in pending {
+                uncertain.insert(target)
+                failures[target] = HubError.uncertain.localizedDescription
+            }
+            changedDraft(immediate: true)
+        }
         pausedDesktopAddress = hub?.policy == .desktop && !signedIn && !tunnelConnected ? address : nil
         if let profile = connectionProfile, let address = pausedDesktopAddress, let selection, let key = selection.key {
             resumeFocus = (profile, address, key, selection.generation)
@@ -529,6 +537,7 @@ package final class Workspace {
         hub = nil
         expiryWatch?.cancel()
         reading = UUID()
+        resetReading()
         refreshAgain = false
         endRefresh()
         deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
@@ -652,13 +661,20 @@ package final class Workspace {
         }
     }
 
-    private func clearDetail() {
+    func resetReading() {
         selectionVisit = UUID()
+        explicitlyOpened = nil
+        pendingOpen = false
+        activeOpens = 0
+        clearingUnread = false
+        readUntil = nil
+    }
+
+    private func clearDetail() {
+        resetReading()
         endHandoff()
         if voice?.target.key != nil { voice?.leave() }
         reading = UUID()
-        explicitlyOpened = nil
-        readUntil = nil
         detail = nil
         detailError = nil
         knowledge = nil
@@ -673,27 +689,43 @@ package final class Workspace {
         clearDetail()
     }
 
-    func recordReading(_ target: Target, opening: Bool) async {
-        guard let hub, let key = target.key, selection == target, ready, !acting,
-              markingRead != target else { return }
-        let clear = data.unread.contains(key.orderID)
+    private func recordReading(_ target: Target, opening: Bool) async {
+        guard let hub, let key = target.key, selection == target, ready,
+              opening || (!acting && !recordingRead) else { return }
+        let visit = selectionVisit
+        let clear = !clearingUnread && data.unread.contains(key.orderID)
         guard opening || clear else { return }
-        if opening { explicitlyOpened = target }
+        if opening {
+            activeOpens += 1
+            explicitlyOpened = target
+        }
+        if clear { clearingUnread = true }
+        defer {
+            if visit == selectionVisit {
+                if opening { activeOpens -= 1 }
+                if clear { clearingUnread = false }
+            }
+        }
         // Consume a read intent once. A later mark can be deliberate on another device.
-        readUntil = opening && readerVisible && !chatCovered && !clear ? .now + .seconds(15) : nil
-        markingRead = target
-        defer { if markingRead == target { markingRead = nil } }
+        readUntil = opening && readerVisible && !chatCovered && !clearingUnread ? .now + .seconds(15) : nil
         do {
             if clear {
                 let order = try await hub.changeOrder(key, field: "unread", value: false)
-                guard self.hub === hub, selection == target else { return }
+                guard self.hub === hub, visit == selectionVisit, selection == target else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
             if opening { try await hub.recordOpen(key) }
         } catch {
-            guard self.hub === hub, !reportAccess(error), selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
             else { Logger().notice("The hub did not acknowledge an automatic read.") }
+        }
+        guard opening, hub.policy == .desktop, self.hub === hub, visit == selectionVisit,
+              selection == target, stillPresent(target), detail?.key == key else { return }
+        do { try await hub.acknowledgeNotifications(target) }
+        catch {
+            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
+            actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"
         }
     }
 
@@ -767,10 +799,11 @@ package final class Workspace {
 
     package func loadSelection(opening: Bool = false) async {
         guard let hub, let selection, let key = selection.key else { return }
+        if opening { pendingOpen = true }
         let token = UUID()
         reading = token
         do {
-            let next = try await hub.detail(key, opening: opening)
+            let next = try await hub.detail(key)
             guard self.hub === hub, reading == token, self.selection == selection else { return }
             if uncertain.contains(selection), let id = deliveries[selection],
                let receipt = next.promptReceipts?.first(where: { $0.deliveryId == id.uuidString && $0.sessionId == key.session }),
@@ -785,10 +818,19 @@ package final class Workspace {
             detailError = nil
         } catch {
             guard self.hub === hub, !reportAccess(error), reading == token else { return }
+            pendingOpen = false
             detailError = error.localizedDescription
             return
         }
-        await reloadSessionPanel()
+        // A poll may supersede a slow open. Only the displayed response consumes its intent.
+        if pendingOpen {
+            pendingOpen = false
+            async let panel: Void = reloadSessionPanel(ifReading: token)
+            await recordReading(selection, opening: true)
+            await panel
+        } else {
+            await reloadSessionPanel()
+        }
     }
 
     package func showPanel(_ value: InspectorScope) async {
@@ -804,8 +846,8 @@ package final class Workspace {
         }
     }
 
-    private func reloadSessionPanel(force: InspectorScope = .none) async {
-        guard let hub, let key = selection?.key else { return }
+    private func reloadSessionPanel(force: InspectorScope = .none, ifReading expected: UUID? = nil) async {
+        guard expected == nil || expected == reading, let hub, let key = selection?.key else { return }
         let token = reading
         if inspector.contains(.knowledge) && (force.contains(.knowledge) || knowledge == nil || refreshing) {
           do {
@@ -863,11 +905,13 @@ package final class Workspace {
         }
     }
 
-    func readResource<Value: Sendable>(_ owner: Target, operation: (Hub) async throws -> Value) async -> Value? {
+    func readResource<Value: Sendable>(_ owner: Target?, operation: (Hub) async throws -> Value) async -> Value? {
         guard let hub, ready, selection == owner, !Task.isCancelled else { return nil }
+        let start = epoch, visit = selectionVisit
         do {
             let value = try await operation(hub)
-            guard self.hub === hub, selection == owner, ready, !Task.isCancelled else { return nil }
+            guard self.hub === hub, epoch == start, selectionVisit == visit, selection == owner,
+                  ready, !Task.isCancelled else { return nil }
             return value
         } catch {
             if self.hub === hub, !reportAccess(error), !Task.isCancelled {
@@ -1203,9 +1247,8 @@ package final class Workspace {
             detail.flatMap(data.capability)?.supportsLaunchIdentity == true
         deliveries[target] = phone || identifiedQueue ? delivery : nil
         pending.insert(target)
-        defer { pending.remove(target) }
         changedDraft(immediate: true)
-        guard draftWarning == nil else { return }
+        guard draftWarning == nil else { pending.remove(target); return }
         do {
             if let key = target.key {
                 let token = reading
@@ -1222,6 +1265,7 @@ package final class Workspace {
                 }
             }
             else { try await hub.ask(text, delegate: delegate, files: oracleFiles) }
+            pending.remove(target)
             guard self.hub === hub, target.epoch == epoch else { return }
             if target == oracleTarget { oracleFiles = [] }
             if draft(target) == text { drafts[target] = nil }
@@ -1229,7 +1273,10 @@ package final class Workspace {
             changedDraft(immediate: true)
             await refresh()
         } catch {
-            guard self.hub === hub, !reportAccess(error), target.epoch == epoch else { return }
+            guard self.hub === hub, !reportAccess(error), target.epoch == epoch else {
+                pending.remove(target)
+                return
+            }
             if target == selection, visit == selectionVisit { endHandoff() }
             failures[target] = error.localizedDescription
             if expectedForegroundTurnId != nil {

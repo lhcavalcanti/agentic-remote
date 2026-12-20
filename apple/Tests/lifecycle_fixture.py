@@ -30,11 +30,12 @@ cases = {
     "edit": ("PATCH", "/queue/item-2", {"content": "rewrite"}),
     "delete": delete, "wrongAck": delete,
     "history": ("DELETE", "/closed", None), "historyClosed": ("DELETE", "/closed", None),
-    "historyReopened": ("DELETE", "/closed", None),
+    "historyReopened": ("DELETE", "/closed", None), "historyLegacy": ("DELETE", "/closed", None),
+    "historyUncertain": ("DELETE", "/closed", None),
     "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
-    "wrongPrompt": dispatch, "gateway": dispatch,
-    "explicitOpen": None, "oldNodeRead": None,
+    "wrongPrompt": dispatch, "gateway": dispatch, "dispatchChanged": dispatch, "dispatchLegacy": dispatch,
+    "explicitOpen": None, "oldNodeRead": None, "lateOpen": None, "pollOpen": None,
 }
 cases.update(dict.fromkeys("historyChanged draft repaired stale switched archived interrupted seed livePrompt claude queuedClear "
                            "busyTask legacy noTmux tmuxTask tmuxUnavailable catalog runtimeBusy offlineProvider "
@@ -66,6 +67,25 @@ class Lifecycle(Handler):
         if self.path == "/api/sessions":
             rows = ([] if s.row is None else [s.row]) + [dict(session, id="s-2")]
             return self.reply(dict(sessions=rows, pairingGenerations={"forge": "gen-1"}, answeredComputerIds=["forge"]))
+        if mode in ("lateOpen", "pollOpen") and self.path.startswith(base + "/s-2?"):
+            self.common()
+            self.check("passive=1" in self.path, "provider activation")
+            if "opened=1" in self.path:
+                s.acks += 1
+                self.check(mode == "pollOpen" and s.opens == 1, "acknowledged before display")
+                self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "wrong pairing")
+                if not s.opens:
+                    time.sleep(.2)
+            elif mode == "pollOpen" and not s.started.is_set():
+                s.started.set()
+                self.check(s.superseded.wait(3), "poll did not supersede the open")
+            elif mode == "pollOpen":
+                s.superseded.set()
+                return self.reply(dict(session=dict(session, id="s-2", messages=[
+                    dict(id="updated", role="assistant", content="newest", createdAt=session["updatedAt"])])))
+            else:
+                time.sleep(.2)
+            return self.reply(dict(session=dict(session, id="s-2")))
         if self.path.startswith(current + "?") or self.path.startswith(base + "/new?"):
             s.reads += 1
             if mode == "explicitOpen":
@@ -103,11 +123,20 @@ class Lifecycle(Handler):
     def change(self):
         self.common()
         s, mode = self.server, self.server.mode
+        if mode == "pollOpen" and self.command == "PUT" and self.path == "/api/last-opened-session":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.check(body == dict(computerId="forge", sessionId="s-2"), "wrong last-opened session")
+            s.opens += 1
+            return self.reply(dict(lastOpened=body))
         self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "generation")
         raw = self.rfile.read(int(self.headers.get("Content-Length", 0)))
         body = json.loads(raw) if raw else None
         s.writes.append((self.command, self.path, body))
         if self.command == "DELETE":
+            if mode == "historyLegacy":
+                return self.reply({}, 404)
+            if mode == "historyUncertain":
+                return self.reply(dict(uncertainDelivery=True), 409)
             if mode == "historyReopened":
                 return self.reply(dict(error="The session is not retained as closed."), 409)
             if mode == "wrongAck":
@@ -118,6 +147,10 @@ class Lifecycle(Handler):
             self.end_headers()
             return
         if self.path.endswith(("/dispatch", "/dispatch/confirmed")):
+            if mode == "dispatchChanged":
+                return self.reply(dict(error="The queued prompt changed."), 409)
+            if mode == "dispatchLegacy":
+                return self.reply({}, 404)
             if mode == "gateway":
                 return self.reply({}, 502)
             outcome = mode if mode in ("refused", "uncertain") else "sent"
@@ -172,6 +205,8 @@ def run(mode):
         if mode == "interrupted": row.update(interruption=dict(detectedAt=session["updatedAt"], previousStatus="running"))
         if mode == "claimed": row.update(queuedDispatch=dict(state="uncertain"))
         if mode == "trusted": row.update(queuedPrompts=[queue[0], dict(queue[1], folderTrustRequestId="trust")])
+        server.acks = server.opens = 0
+        server.started, server.superseded = threading.Event(), threading.Event()
         threading.Thread(target=server.serve_forever, args=(.01,), daemon=True).start()
         try:
             subprocess.run([sys.argv[1], server.origin, "lifecycle-" + mode], timeout=12, check=True)
@@ -184,6 +219,8 @@ def run(mode):
             expected.append((method, path + suffix, body))
         if mode == "historyReopened":
             assert server.history >= 3, "a definite delete refusal did not refresh history"
+        if mode in ("lateOpen", "pollOpen"):
+            assert server.acks == server.opens == int(mode == "pollOpen"), "lost or duplicated read acknowledgment"
         if server.writes != expected or server.errors:
             raise AssertionError((mode, server.writes, server.errors))
         print("PASS lifecycle-" + mode, flush=True)

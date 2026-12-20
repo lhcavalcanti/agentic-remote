@@ -58,6 +58,11 @@ extension WebChecks {
         }
         precondition(space.ready && space.data.sessions.count == 2 && space.detail?.id == "s-1")
         precondition(space.oracle?.available == true && space.background?.runningCount == 1 && space.knowledge != nil)
+        if mode == "repairedOpen" {
+            await space.open(Key(computer: "forge", session: "s-2"))
+            precondition(space.ready && space.signedIn && space.detail?.id == "s-2" && space.actionError != nil)
+            return
+        }
         if mode == "resourceDenied" {
             space.edit("Keep signed draft", for: target)
             let file = await space.file(target, path: "outside.md", knowledge: false)

@@ -59,6 +59,7 @@ extension HubSetting {
         case .notificationScope: "Notification scope"
         case .oracleResponseStyle: "Oracle response style"
         case .sessionSort: "Session order"
+        case .statusline: "Status line"
         }
     }
 }

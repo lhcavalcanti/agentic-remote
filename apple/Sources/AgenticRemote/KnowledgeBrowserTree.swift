@@ -3,6 +3,7 @@ import SwiftUI
 
 struct KnowledgeBrowserTree: View {
     let library: KnowledgeBrowser
+    let space: Workspace
     let scope: ReadingScope
     let onOpen: (Directory.Item) -> Void
     @Environment(\.v2Scheme) private var scheme
@@ -12,6 +13,7 @@ struct KnowledgeBrowserTree: View {
     @LocalState private var restoring = true
     @LocalState private var requested: String?
     private var p: Palette { Palette(scheme) }
+    private var current: Bool { library.scope == scope && scope.current(space) }
 
     var body: some View {
         let rows = library.rows
@@ -31,7 +33,7 @@ struct KnowledgeBrowserTree: View {
             .sampleFrame("tree")
             .onScrollPhaseChange { _, phase in
                 if phase == .interacting { restoring = false }
-                if phase == .idle, let top, !restoring, library.scope == scope, !top.hasPrefix("/") {
+                if phase == .idle, let top, !restoring, current, !top.hasPrefix("/") {
                     library.treeTop = top
                 }
             }
@@ -95,8 +97,8 @@ struct KnowledgeBrowserTree: View {
         .sampleFrame("tree-\(item.name)")
         .contextMenu {
             if item.directory {
-                Button("Refresh folder") { Task { if library.scope == scope { await library.refreshFolder(item.path) } } }
-                Button("Show folder") { Task { if library.scope == scope { await library.showFolder(item.path) } } }
+                Button("Refresh folder") { Task { if current { await library.refreshFolder(item.path) } } }
+                Button("Show folder") { Task { if current { await library.showFolder(item.path) } } }
             } else { Button("Open file") { onOpen(item) } }
         }
         .help(knowledgePath(library.rootPath, item.path))
@@ -109,7 +111,7 @@ struct KnowledgeBrowserTree: View {
         HStack {
             Text(row.status ?? "").foregroundStyle(row.retry ? p.amber : p.muted).lineLimit(2)
             if row.retry {
-                Button("Retry") { Task { if library.scope == scope { await library.refreshFolder(row.path) } } }
+                Button("Retry") { Task { if current { await library.refreshFolder(row.path) } } }
                     .buttonStyle(.link).accessibilityLabel("Retry loading \(row.path)")
             }
         }.font(.caption).padding(.leading, inset(row)).padding(.vertical, 3)
@@ -128,8 +130,8 @@ struct KnowledgeBrowserTree: View {
     }
 
     private func perform(_ item: Directory.Item) {
-        guard scope == library.scope else { return }
-        if item.directory { Task { if scope == library.scope { await library.toggle(item.path) } } }
+        guard current else { return }
+        if item.directory { Task { if current { await library.toggle(item.path) } } }
         else { onOpen(item) }
     }
 

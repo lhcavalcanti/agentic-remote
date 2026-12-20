@@ -48,10 +48,16 @@ in the current sidebar order, respecting filters and collapsed groups.
 
 Use the matching hub for pairing-checked session actions and revision-checked
 **Run Now**. On older hubs these actions fail rather than retrying without
-the confirmation. **Steer** needs a running Copilot SDK turn identified by
+the confirmation. Deleting a closed session requires the owner to verify
+it is still closed. **Send Now** checks the original queued text before
+dispatching your edit. **Steer** needs a running Copilot SDK turn identified by
 the owning computer. When it is unavailable, use **Queue** if supported.
 Check delivery before discarding an unconfirmed Send Now attempt or
 resubmitting a failed prompt. Recovery does not replace the composer draft.
+Remote transcript reads require passive support (node 1.15.1 or later).
+Use `/statusline on` or `/statusline off` (`/footer` is an alias) to change
+the shared status line without replacing individual item preferences.
+With no session selected, open **Knowledge** to browse saved roots.
 
 For an optional offscreen UI check of Settings, Ask and the inspector, use
 the debug bundle and the nonactivating panel fixtures:
@@ -127,6 +133,9 @@ file and Knowledge previews and on-device dictation. It does not grant
 permissions or approve plans. Passive reads require current computers and
 remote nodes at 1.15.1 or later. Phone messages never steer an active turn
 or replace a terminal draft.
+Markdown previews load supported relative images only from the current
+workspace or Knowledge folder. If a refresh fails, retry it before
+inserting a path or asking about the file.
 
 ## Build inputs
 

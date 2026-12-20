@@ -54,6 +54,16 @@ package final class KnowledgeBookmarks {
     }
 }
 
+extension KnowledgeCatalogKey {
+    @MainActor var bookmark: String {
+        "Knowledge.1.\(profile).catalog." + KnowledgeBookmarks.digest([address.absoluteString])
+    }
+
+    @MainActor func position(_ root: KnowledgeRoot) -> String {
+        KnowledgeBookmarks.digest([root.id, root.computerId, pairings[root.computerId], root.path])
+    }
+}
+
 /// The live target includes the connection epoch. Persisted keys intentionally do not.
 struct KnowledgeContext: Equatable {
     let profile: UUID

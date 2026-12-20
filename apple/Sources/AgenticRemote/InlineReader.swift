@@ -11,6 +11,7 @@ struct InlineReader: View {
     private var library: KnowledgeBrowser { desk.library }
 
     var body: some View {
+        let reader = library.scope
         VStack(spacing: 0) {
             header
             Divider()
@@ -20,9 +21,10 @@ struct InlineReader: View {
                     Spacer()
                     Button("Retry") {
                         Task {
-                            if library.scope?.current(space) != true { await space.refresh() }
+                            guard let reader, reader == library.scope, reader.canDisplay(space) else { return }
+                            if !reader.current(space) { await space.refresh() }
                             else if library.selectedPath != nil { await library.refreshFile() }
-                            else { await space.loadSelection() }
+                            else if reader.owner.target != nil { await space.loadSelection() }
                         }
                     }.controlSize(.small)
                 }.padding(10)
@@ -35,8 +37,10 @@ struct InlineReader: View {
             } else {
                 VStack(spacing: 14) {
                     Image(systemName: "book").font(.largeTitle).foregroundStyle(p.green)
-                    Text(space.selection == nil ? "Select a session" : "Open a document").font(.title3.bold())
-                    if library.canGoBack { Button("Previous document") { Task { await library.back() } } }
+                    Text("Open a document").font(.title3.bold())
+                    if library.canGoBack {
+                        Button("Previous document") { Task { if reader == library.scope { await library.back() } } }
+                    }
                     Button("Show files", action: desk.showFiles)
                     if space.knowledge?.revision != nil && !space.isSample {
                         Button("Choose a session root…") { rootEditor = true }
@@ -121,7 +125,7 @@ private struct DocumentPane: View {
                     } else if patch && !library.source {
                         ScrollView { ReadingDiff(text: text).padding() }
                     } else {
-                        ReadingSource(text: text, library: library)
+                        ReadingSource(text: text, library: library, current: { displayable })
                     }
                 } else { BinaryPreview(file: file).id(library.edition).padding(12) }
             }.frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
@@ -154,14 +158,16 @@ private struct DocumentPane: View {
     private var toolbar: some View {
         HStack(spacing: 8) {
             if library.canGoBack {
-                Button("Back", systemImage: "arrow.left") { Task { await library.back() } }
+                Button("Back", systemImage: "arrow.left") { Task { if displayable { await library.back() } } }
                     .labelStyle(.iconOnly).help("Previous document")
                     .disabled(!valid && !library.canGoBackLocally)
             } else { Image(systemName: "doc.text").foregroundStyle(p.muted) }
             Text(verbatim: file.name).font(.headline).lineLimit(1).truncationMode(.middle)
                 .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).help(file.path)
             if markdown || patch || localDocument != nil {
-                V2Tabs(options: [false, true], selection: Binding(get: { library.source }, set: { library.source = $0 })) {
+                V2Tabs(options: [false, true], selection: Binding(get: { library.source }, set: {
+                    if displayable { library.source = $0 }
+                })) {
                     $0 ? "Source" : "Preview"
                 }.frame(width: 144).accessibilityLabel("Document view")
             }
@@ -177,10 +183,11 @@ private struct DocumentPane: View {
                     .accessibilityLabel("Outline").help("Document outline")
             }
             Menu {
-                Button("Refresh file", systemImage: "arrow.clockwise") { Task { await library.refreshFile() } }
+                Button("Refresh file", systemImage: "arrow.clockwise") { Task { if valid { await library.refreshFile() } } }
                     .disabled(!valid)
                 if let text = file.content {
                     Button("Copy contents", systemImage: "doc.on.doc") {
+                        guard displayable else { return }
                         let board = NSPasteboard.general
                         board.clearContents()
                         if !board.setString(text, forType: .string) { issue = "Could not copy text." }
@@ -229,6 +236,7 @@ private struct DocumentPane: View {
     }
 
     private func jump(_ heading: ReadingDocument.Heading) {
+        guard displayable else { return }
         library.source = false
         library.offset = Double(heading.id)
         library.anchor = heading.anchor
@@ -341,6 +349,7 @@ private struct DocumentPane: View {
 private struct ReadingSource: View {
     let text: String
     let library: KnowledgeBrowser
+    let current: () -> Bool
     @LocalState private var query = ""
     @LocalState private var lines = [Substring]()
     @LocalState private var matches = [Int]()
@@ -373,7 +382,7 @@ private struct ReadingSource: View {
                     }.scrollTargetLayout()
                 }.scrollPosition(id: $top, anchor: .top)
                     .onScrollPhaseChange { _, phase in
-                        if phase == .idle, let top { library.sourceLine = top }
+                        if phase == .idle, let top, current() { library.sourceLine = top }
                     }
             }.padding(12)
                 .task(id: Location(text: text, navigation: library.navigation)) {
@@ -398,7 +407,7 @@ private struct ReadingSource: View {
         }
     }
     private func move(_ step: Int, _ proxy: ScrollViewProxy) {
-        guard !matches.isEmpty else { return }
+        guard current(), !matches.isEmpty else { return }
         index = step == 0 ? 0 : (index + step + matches.count) % matches.count
         library.sourceLine = matches[index]
         proxy.scrollTo(matches[index], anchor: .center)

@@ -170,7 +170,7 @@ extension Hub {
             suffix = "/clear"
         case .deletePermanently(let confirmed):
             guard confirmed else { throw HubError.invalidInput }
-            try await deletePermanently(row.key, generation: generation)
+            try await deletePermanently(row.key, generation: generation, retainedOnly: row.retained)
             return ("", row.key)
         case .moveToTmux:
             guard controls.canMoveToTmux else { throw HubError.changed }
@@ -195,11 +195,12 @@ extension Hub {
             return ("", nil)
         case .edit(let id, _), .remove(let id), .dispatch(let id, _):
             guard Self.validID(id), controls.canEditQueue, let items = row.queuedPrompts,
-                  items.filter({ $0.id == id }).count == 1, items.first(where: { $0.id == id })?.folderTrustRequestId == nil
+                  items.filter({ $0.id == id }).count == 1, let original = items.first(where: { $0.id == id }),
+                  original.folderTrustRequestId == nil
             else { throw HubError.changed }
             if case .dispatch(_, let text) = action {
                 guard controls.canDispatch, Self.validProviderInput(text) else { throw HubError.invalidInput }
-                try await dispatch(route, id: id, content: text, key: row.key, generation: generation)
+                try await dispatch(route, original: original, content: text, key: row.key, generation: generation)
                 return ("", nil)
             }
             suffix = "/queue/" + Origin.encode(id)

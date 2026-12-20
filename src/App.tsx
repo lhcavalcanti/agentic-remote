@@ -537,6 +537,25 @@ function knowledgeExpansionKey(rootId: string, rootPath: string): string {
     : `${rootId}:${normalized}`
 }
 
+/** The child positions from `root` down to `element`, to find its twin in another copy of the same markup. */
+function childSteps(root: Element, element: Element): number[] {
+  const steps: number[] = []
+  let node = element
+  while (node !== root) {
+    const parent: HTMLElement | null = node.parentElement
+    if (!parent) break
+    steps.unshift(Array.prototype.indexOf.call(parent.children, node))
+    node = parent
+  }
+  return steps
+}
+
+function elementAtSteps(root: Element, steps: readonly number[]): Element | undefined {
+  let node: Element | undefined = root
+  for (const step of steps) node = node?.children[step]
+  return node
+}
+
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -4180,6 +4199,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const panelTrigger = useRef<HTMLButtonElement>(null)
   // Show side panel was pressed, and its selected tab takes the focus once shown.
   const panelTabFocusRequest = useRef(false)
+  // Show side panel was pressed while Oracle's availability was still loading.
+  const showPending = useRef(false)
   // An Oracle notification takes precedence over a remembered reader. While
   // the hub is still loading, don't start a Knowledge restore speculatively.
   const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
@@ -4202,7 +4223,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeEntryRef = useRef<HTMLElement>(undefined)
   const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
   // A file or control focused in the phone drawer's tree as the window widens.
-  const knowledgeTreeFocus = useRef<{ path?: string; label?: string }>(undefined)
+  const knowledgeTreeFocus = useRef<{ path?: string; steps?: number[] }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4999,12 +5020,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
         } else if (knowledgeMode !== 'hidden') {
           // The phone drawer's file tree moves into the side panel. The same
-          // file or control there takes the focus.
+          // file or control there takes the focus: a file by its path, any
+          // other control by its place in the tree's identical markup.
           const origin = document.activeElement
-          if (origin instanceof HTMLElement && origin.closest('.sidebar .sidebar-knowledge')) {
+          const tree = origin instanceof HTMLElement ? origin.closest('.sidebar .sidebar-knowledge') : null
+          if (origin instanceof HTMLElement && tree) {
             knowledgeTreeFocus.current = origin.dataset.knowledgePath !== undefined
               ? { path: origin.dataset.knowledgePath }
-              : { label: origin.getAttribute('aria-label') ?? undefined }
+              : { steps: childSteps(tree, origin) }
           }
         }
       }
@@ -5042,10 +5065,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeTreeFocus.current = undefined
     if (document.activeElement !== document.body) return
     const tree = document.querySelector('#knowledge-panel .sidebar-knowledge')
+    if (!tree) return
     const target = request.path !== undefined
-      ? tree?.querySelector<HTMLElement>(`[data-knowledge-path="${CSS.escape(request.path)}"]`)
-      : request.label ? tree?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(request.label)}"]`) : undefined
-    target?.focus({ preventScroll: true })
+      ? tree.querySelector(`[data-knowledge-path="${CSS.escape(request.path)}"]`)
+      : elementAtSteps(tree, request.steps ?? [])
+    if (!(target instanceof HTMLElement)) return
+    target.focus({ preventScroll: true })
+    // The side panel's tree is shorter than the drawer: show what has focus.
+    if (document.activeElement === target) target.scrollIntoView({ block: 'nearest' })
   }, [v2Desktop])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
@@ -10956,6 +10983,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function hideSidePanel(restoreFocus = true) {
     panelTabFocusRequest.current = false
+    showPending.current = false
     if (knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
@@ -10975,9 +11003,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function showSidePanel() {
     // Until the hub says Oracle is unavailable, Oracle's tab is the one to
     // reopen: the panel opens on it as soon as it loads.
-    selectPanelTab(closedPanel === 'knowledge' || oracleIndicator.unavailableReason ? 'knowledge' : 'oracle')
+    const knowledge = closedPanel === 'knowledge' || Boolean(oracleIndicator.unavailableReason)
+    showPending.current = !knowledge && !oracleIndicator.available
+    selectPanelTab(knowledge ? 'knowledge' : 'oracle')
     panelTabFocusRequest.current = true
   }
+  // If Oracle turns out unavailable, Knowledge becomes the chosen tab, so it
+  // stays open across the phone breakpoint like any tab the user picked.
+  const selectPanelTabRef = useRef(selectPanelTab)
+  selectPanelTabRef.current = selectPanelTab
+  useLayoutEffect(() => {
+    if (!showPending.current) return
+    if (oracleIndicator.available) showPending.current = false
+    else if (oracleIndicator.unavailableReason) {
+      showPending.current = false
+      selectPanelTabRef.current('knowledge')
+    }
+  }, [oracleIndicator.available, oracleIndicator.unavailableReason])
   useLayoutEffect(() => {
     if (!activeTab || !panelTabFocusRequest.current) return
     panelTabFocusRequest.current = false

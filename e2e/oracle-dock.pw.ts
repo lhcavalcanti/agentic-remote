@@ -788,6 +788,53 @@ test.describe('desktop v2 side panel', () => {
     } finally { fixture.assertHealthy() }
   })
 
+  // From a tall phone drawer into the shorter side panel tree.
+  async function toPhoneDrawerFiles(page: Page) {
+    await page.setViewportSize({ width: 961, height: 700 })
+    await page.getByRole('tab', { name: 'Knowledge' }).click()
+    await expect(page.locator('#knowledge-panel .workspace-preview__header strong').first())
+      .toHaveText('agent-workspace.md')
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.getByRole('button', { name: 'Back to files', exact: true }).click()
+    const drawer = page.locator('.sidebar .sidebar-knowledge')
+    await expect(drawer).toBeVisible()
+    return drawer
+  }
+
+  test('scrolls a focused Knowledge file into the side panel tree when the window widens', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const drawer = await toPhoneDrawerFiles(page)
+      await drawer.getByRole('treeitem', { name: /^reference/ }).click()
+      const drawerFile = drawer.getByRole('treeitem', { name: /session-context\.md/ })
+      await expect(drawerFile).toBeInViewport({ ratio: 1 })
+      await drawerFile.focus()
+      await page.setViewportSize({ width: 961, height: 700 })
+      const file = page.locator('#knowledge-panel').getByRole('treeitem', { name: /session-context\.md/ })
+      await expect(file).toBeFocused()
+      await expect.poll(() => file.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        const view = element.closest('.knowledge-tree')!.getBoundingClientRect()
+        return box.top >= view.top - 1 && box.bottom <= view.bottom + 1
+      })).toBe(true)
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps a focused Knowledge breadcrumb focused when the window widens', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const drawer = await toPhoneDrawerFiles(page)
+      const crumbs = drawer.getByRole('group', { name: 'Knowledge folder' }).getByRole('button')
+      const crumb = crumbs.first()
+      const name = (await crumb.textContent())!.trim()
+      await crumb.focus()
+      await expect(crumb).toBeFocused()
+      await page.setViewportSize({ width: 961, height: 700 })
+      await expect(page.locator('#knowledge-panel').getByRole('group', { name: 'Knowledge folder' })
+        .getByRole('button', { name, exact: true })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
   test('reopens the last-used Oracle tab when Show side panel is pressed while Oracle loads', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)
     try {
@@ -809,6 +856,36 @@ test.describe('desktop v2 side panel', () => {
       await expect(oracle).toHaveAttribute('aria-selected', 'true')
       await expect(oracle).toBeFocused()
       await expect(page.getByRole('tabpanel', { name: 'Knowledge' })).toBeHidden()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('opens and keeps Knowledge when Oracle turns out unavailable after Show side panel', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeVisible()
+      let release!: () => void
+      const answered = new Promise<void>((done) => { release = done })
+      await page.route((url) => url.pathname === '/api/manager', async (route) => {
+        await answered
+        await route.fulfill({ json: {
+          available: false, unavailableReason: 'Oracle is turned off on this hub.', status: 'offline',
+          messages: [], queued: 0, managedSessions: [],
+        } })
+      })
+      await page.reload()
+      await show.click()
+      release()
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      await expect(knowledge).toBeFocused()
+      await expect(page.locator('#knowledge-panel .workspace-preview__header strong').first())
+        .toHaveText('agent-workspace.md')
+      await page.setViewportSize({ width: 960, height: 700 })
+      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
 

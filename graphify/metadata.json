@@ -836,9 +836,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 311,
+  "communities": 303,
   "community_algorithm": "louvain-seed-42",
-  "edges": 33581,
+  "edges": 33582,
   "generator_fingerprint": "efc11db632e3c5e441643308ced6c7326b5b9a9b8aa9473b24ee5e05771dd834",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -969,7 +969,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
-    "e2e/oracle-dock.pw.ts": "86e117121e12b61fe3b2da58fb512f2234c577edc131c3b2f2ba9c234389a9ec",
+    "e2e/oracle-dock.pw.ts": "002befd5f8f2c5ee0af10fa67e94c4a88c56305894bf3d0273108e246174cb75",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -1069,8 +1069,8 @@
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-permission-chromium-linux.png": "3c3b779a3da087f3816b5891c42333ae6c63f3e28cba6cbf1133a3a0245e1b30",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-conversation-tmux-write-permission-chromium-linux.png": "e1187f0ad26a6715da64f043d0eaae00ccc08ad9f5c81601a182560f8870229b",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-close-session-light-chromium-linux.png": "dc038874c7743e6122ca6e72058d8ba572fb6566430d51ae99e013ead2064021",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-chromium-linux.png": "2f7dd550382f756eeccb3866e452d3b0389de6c34ff54c177c0f85de23c0b8b9",
-    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-many-folders-chromium-linux.png": "2959a4c4c9a187eec9208f0874b86ef40953a2557e3b06389f1f247b5ea6515b",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-chromium-linux.png": "a22f7e4268f74d3b83b1525f0e542c0c6e6598ea07e3844cc9cfa80fbdc90085",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-many-folders-chromium-linux.png": "e2ac6ed87f36885acc88704cb8be5da229bc397d46240ff44d2cc6601a2f5e1a",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-oracle-launcher-light-chromium-linux.png": "393e75f041a3dbef3d88d98f19200dfe828dac3618b86561ca5d0e8ee88fa681",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-oracle-panel-chromium-linux.png": "91f29c668dad0505c7eba87f3d6c102e784a909bbc5d11ad0c92dbbb796cbbd7",
     "e2e/ui-locks.pw.ts-snapshots/desktop-v2-sessions-header-chromium-linux.png": "8a1956bf3141960e08d9046f7325a902beb03248e37aad4675703eb653dc2c17",
@@ -1775,7 +1775,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "b8631ba1c97cc024e6654fdd65d28ee64be0a72ab17d45827d5c8ba547cc08a9",
-    "src/App.tsx": "a93fe9522f2fdefe7b5a55365e33cc1357af4fa8ac23b80d5e5fbd8dbcf0488c",
+    "src/App.tsx": "7b7130e4a53276b0a2c934423f368044b07b2fa583c5f844426cea63f6d72385",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -1785,7 +1785,7 @@
     "src/KnowledgeRootSelector.test.tsx": "817e7fdf9002ea5ed7c4869ef82a78627385729528699707daa79b0adf748f05",
     "src/KnowledgeRootSelector.tsx": "bf822308bd25c81dbfbc3de2ca99a95753c7bd8d360199bf9e00ad30225c76fc",
     "src/ManagerAssistant.test.tsx": "0cded738e7a606b350646867f36b2921f69e82e903864d3454e3b89dbd4e5b1c",
-    "src/ManagerAssistant.tsx": "5fbfc2dc6026f45f68f68528e983a4335312a6ec760a3d9df6a8646f82455ffc",
+    "src/ManagerAssistant.tsx": "df1366f22feb915a3765a1eba4b5899a0d97fc827c5af55640fce9ef37e4b7a5",
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
@@ -2079,7 +2079,7 @@
     "src/ui/v2/oracle.css": "9f00dba289b9956613566fe8dcee0521be699a9fe9ea3b95db703b694569389b",
     "src/ui/v2/sessions.css": "e308cfbb7189974a17b632bf6b342350954e9e6115456edbcb07c9de0b8a1edc",
     "src/ui/v2/settings.css": "e44ebdbc5572442e5884ad39a11d0886316ed48cfab83d3d8bb0aab3b3b3b55b",
-    "src/ui/v2/shell.css": "c354a05381dd74029fa1256a026201f641d433e97fe4c345a74812078fb802e7",
+    "src/ui/v2/shell.css": "6a72ca4e88a5250c108a86e2749e4026e0f16167e9c8718ef7b8c406288f9e4a",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
     "src/use-oracle-conversation.test.tsx": "6d9d1b1d60ba40e199673af5039372b77db1f9678e8137ddf1af7c5a11d2a8c0",
     "src/use-oracle-conversation.ts": "36121e79ebe630657c4c647bf522f621b2800e0ecc812d8b02981896b05f4d53",
@@ -2100,7 +2100,7 @@
     "vite.config.ts": "069044e57e42d466a50bf3fe1673364199356f95e41ec92eb19544231e333080"
   },
   "mode": "local-ast-only",
-  "nodes": 11487,
+  "nodes": 11488,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2525,13 +2525,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c0f45e9f5bd280173a966f666f0b36e1535bccf16499e5f448961ca262922405",
-    "communities.json": "4ab68edda1f732a78adde9ebfd29664ef8a979733f1131a0ab9054408ffa16c8",
-    "graph.html": "93bbbd82c3e2f565139bb870aa72d00b30f8cfa883982cb6cc5bca04251fba31",
-    "graph.json": "1f1703bf10ce503fc5bb9cff05f157d5a2c35de62c9fbe498e83d3d9a499effe"
+    "GRAPH_REPORT.md": "b4135788062c5dc425230aa38457c2c774e33ab8fe809c39ad08327c42cee579",
+    "communities.json": "cecbeddbb27c4acbf4fc33eada2e70d1be01fed3482b220dd385d7fbf241e168",
+    "graph.html": "eef5f0a52c7773c521534718e2105af8a460631b01e941427f55b0a609f6cc7c",
+    "graph.json": "feaf6c83f0ea5e8d82db818932b294797081cc574755df816237a9ebc3c4e913"
   },
   "schema_version": 1,
-  "source_commit": "75505db50826948573c00d303edd4ff3ff965d41",
-  "source_fingerprint": "ee1e4e17fe602616902c3f8efeeca58832b16b673a38f1d048b67b9378aafb94",
-  "working_tree_changes": []
+  "source_commit": "3e7d5519619174c9260c715e8812803810c867e3",
+  "source_fingerprint": "492fe97f52758ad17a17006bbc5adb9e8540e6afe87bd5a3fee903e9fa6fe4e0",
+  "working_tree_changes": [
+    "e2e/oracle-dock.pw.ts",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-chromium-linux.png",
+    "e2e/ui-locks.pw.ts-snapshots/desktop-v2-dialogs-new-session-many-folders-chromium-linux.png",
+    "src/App.tsx",
+    "src/ManagerAssistant.tsx",
+    "src/ui/v2/shell.css"
+  ]
 }

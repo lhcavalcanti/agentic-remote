@@ -222,23 +222,10 @@
     outline-offset: 1px;
   }
 
-  /* The side panel's divider reaches 16 px each side of the boundary below
-     the panel and conversation headers, whose controls sit closer. */
-  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer::before {
-    content: '';
-    position: absolute;
-    top: 64px;
-    bottom: 0;
-    left: -13px;
-    width: 32px;
-  }
-
-  @media (pointer: coarse) {
-    /* 44 px for a finger, still clear of Message Oracle and Send. */
-    :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer::before {
-      left: -20px;
-      width: 44px;
-    }
+  /* Beside the side panel the divider sits on the panel's edge, so the chat
+     keeps its scrollbar edge. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer {
+    right: calc(var(--knowledge-width) - 6px);
   }
 
   :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer:is(:hover, :focus-visible, [data-resizing='true'])::after {

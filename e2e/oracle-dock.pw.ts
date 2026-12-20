@@ -1,4 +1,4 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import type { DreamerSnapshot } from '../shared/dreamer'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { oracleLauncher } from './ui-scenes'
@@ -457,6 +457,54 @@ test.describe('desktop v2 side panel', () => {
     } finally { fixture.assertHealthy() }
   })
 
+  // The Oracle message at the top of the transcript's view.
+  function firstVisibleMessage(transcript: Locator) {
+    return transcript.evaluate((list) => {
+      const top = list.getBoundingClientRect().top
+      return [...list.querySelectorAll<HTMLElement>(':scope > li[data-oracle-message]')]
+        .find((item) => item.getBoundingClientRect().bottom > top + 1)?.dataset.oracleMessage
+    })
+  }
+
+  test('keeps a paused Oracle reader inside a reply that rewraps shorter', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 961, height: 700 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+      const reply = transcript.locator(':scope > li[data-oracle-message="dock-1"]')
+      // Four fifths into the reply, once the docked panel has settled.
+      let tall = 0
+      await expect(async () => {
+        tall = await reply.evaluate((item) => {
+          const list = item.parentElement!
+          const box = item.getBoundingClientRect()
+          list.scrollTop += box.top - list.getBoundingClientRect().top + box.height * 0.8
+          return box.height
+        })
+        expect(await firstVisibleMessage(transcript)).toBe('dock-1')
+      }).toPass()
+      await expect(page.locator('#oracle-panel .manager-transcript__follow')).toBeVisible()
+      await page.getByRole('textbox', { name: 'Message Oracle' }).focus()
+      await page.setViewportSize({ width: 960, height: 700 })
+      await expect(page.getByRole('dialog', { name: 'Oracle' })).toBeVisible()
+      expect(await reply.evaluate((item) => item.getBoundingClientRect().height)).toBeLessThan(tall * 0.8)
+      await expect.poll(() => firstVisibleMessage(transcript)).toBe('dock-1')
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('hands Oracle tab focus to the phone Oracle button', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 961, height: 700 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      await oracle.focus()
+      await expect(oracle).toBeFocused()
+      await page.setViewportSize({ width: 960, height: 700 })
+      await expect(page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle', exact: true })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
   for (const [from, to] of [[961, 960], [960, 961]] as const) {
     test(`keeps a paused Oracle reader on its message from ${from}px to ${to}px`, async ({ page, baseURL }) => {
       await page.setViewportSize({ width: from, height: 700 })
@@ -465,11 +513,7 @@ test.describe('desktop v2 side panel', () => {
         if (from === 960) await page.getByRole('navigation', { name: 'Phone navigation' })
           .getByRole('button', { name: 'Oracle', exact: true }).click()
         const transcript = page.getByRole('list', { name: 'Oracle conversation' })
-        const topMessage = () => transcript.evaluate((list) => {
-          const top = list.getBoundingClientRect().top
-          return [...list.querySelectorAll<HTMLElement>(':scope > li[data-oracle-message]')]
-            .find((item) => item.getBoundingClientRect().bottom > top + 1)?.dataset.oracleMessage
-        })
+        const topMessage = () => firstVisibleMessage(transcript)
         await transcript.locator(':scope > li[data-oracle-message="dock-1"]').evaluate((item) => {
           const list = item.parentElement!
           list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top
@@ -506,8 +550,7 @@ test.describe('desktop v2 side panel', () => {
   }
 
   test.describe('side panel divider', () => {
-    // The divider's painted stripe against the panel, and how far a pointer
-    // still lands on the divider either side of its centre, mid-transcript.
+    // The contrast of the divider's painted stripe against the panel.
     async function divider(page: Page) {
       return page.getByRole('separator', { name: 'Resize side panel' }).evaluate((resizer) => {
         const parse = (color: string) => {
@@ -531,15 +574,7 @@ test.describe('desktop v2 side panel', () => {
         const stripe = parse(getComputedStyle(resizer, '::after').backgroundColor)
         const painted = stripe.rgb.map((value, index) => value * stripe.alpha + under[index] * (1 - stripe.alpha))
         const [light, dark] = [luminance(painted), luminance(under)].sort((a, b) => b - a)
-        const box = resizer.getBoundingClientRect()
-        const x = box.left + box.width / 2
-        const y = window.innerHeight / 2
-        const reach = (direction: number) => {
-          let steps = 0
-          while (steps < 40 && document.elementFromPoint(x + direction * (steps + 1), y) === resizer) steps += 1
-          return steps
-        }
-        return { contrast: (light + 0.05) / (dark + 0.05), width: reach(-1) + reach(1) + 1 }
+        return { contrast: (light + 0.05) / (dark + 0.05) }
       })
     }
 
@@ -561,28 +596,19 @@ test.describe('desktop v2 side panel', () => {
       }
     }
 
-    test('shows a focus stripe and offers a 32px target clear of its neighbours in Light', async ({ page, baseURL }) => {
+    test('shows a 3:1 focus stripe in Light and leaves the chat its scrollbar edge', async ({ page, baseURL }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       const fixture = await launch(page, baseURL!, 'light')
       try {
         await page.getByRole('separator', { name: 'Resize side panel' }).focus()
         await expect.poll(async () => (await divider(page)).contrast).toBeGreaterThanOrEqual(3)
-        expect((await divider(page)).width).toBeGreaterThanOrEqual(32)
         await neighboursClear(page)
+        const chat = (await page.getByRole('main').boundingBox())!
+        expect(await page.getByRole('main').evaluate((main, point) =>
+          main.contains(document.elementFromPoint(point.x, point.y)), {
+          x: chat.x + chat.width - 1, y: chat.y + chat.height / 2,
+        })).toBe(true)
       } finally { fixture.assertHealthy() }
-    })
-
-    test.describe('on touch', () => {
-      test.use({ hasTouch: true, isMobile: true })
-
-      test('offers a 44px target clear of its neighbours', async ({ page, baseURL }) => {
-        await page.setViewportSize({ width: 961, height: 700 })
-        const fixture = await launch(page, baseURL!, 'light')
-        try {
-          expect((await divider(page)).width).toBeGreaterThanOrEqual(44)
-          await neighboursClear(page)
-        } finally { fixture.assertHealthy() }
-      })
     })
   })
 

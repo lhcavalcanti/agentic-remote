@@ -4961,7 +4961,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     subscribeDialogFrames,
     () => innermostDialogFrame() !== undefined,
   )
-  const dividerToPhone = useRef(false)
+  const phoneOracleFocus = useRef(false)
   const composingField = useRef<EventTarget | null>(null)
   useLayoutEffect(() => {
     const measureDesktop = () => {
@@ -4975,13 +4975,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         if (!desktop) {
           setOverlayOracleOpen(oracleFocused)
           const origin = document.activeElement
-          if (origin?.matches('.reader-resizer')) {
+          // The phone layout drops the divider and the panel's tabs. Their
+          // focus goes to the phone reader for Knowledge, or to the phone
+          // bar's Oracle button.
+          if (origin?.closest('.reader-resizer, #side-panel > .side-panel__header')) {
             if (knowledgeMode !== 'hidden') knowledgeFocusRequest.current = { opening: true, origin }
-            else dividerToPhone.current = true
-          } else if (knowledgeMode !== 'hidden' &&
-              origin?.closest('#side-panel > .side-panel__header, #knowledge-panel .sidebar-knowledge')) {
-            // The phone layout drops the panel's tabs and its file tree. Its
-            // reader's Back to files, or Show files, takes their focus.
+            else phoneOracleFocus.current = true
+          } else if (knowledgeMode !== 'hidden' && origin?.closest('#knowledge-panel .sidebar-knowledge')) {
+            // The file tree goes too. Its reader's Back to files, or Show
+            // files, takes the focus.
             knowledgeFocusRequest.current = { opening: true, origin }
           }
         }
@@ -5004,13 +5006,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [desktopLayout, knowledgeMode, modalOpen, settingsOpen, uiV2])
 
   useLayoutEffect(() => {
-    const fromDivider = dividerToPhone.current
-    dividerToPhone.current = false
+    const toPhoneOracle = phoneOracleFocus.current
+    phoneOracleFocus.current = false
     if (settingsOpen || modalOpen) return
     const active = document.activeElement
     if (sessionsCollapsed && active?.closest('.sidebar__body, .sidebar-resizer')) {
       sidebarRef.current?.querySelector<HTMLElement>('.v2-rail__primary [aria-label="Sessions"]')?.focus({ preventScroll: true })
-    } else if (v2Phone && fromDivider && active === document.body) {
+    } else if (v2Phone && toPhoneOracle && active === document.body) {
       document.querySelector<HTMLElement>('.v2-phone-nav [aria-controls="oracle-panel"]')?.focus({ preventScroll: true })
     }
   }, [modalOpen, sessionsCollapsed, settingsOpen, v2Phone])

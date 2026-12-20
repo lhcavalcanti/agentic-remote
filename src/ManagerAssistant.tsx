@@ -703,10 +703,10 @@ function messageOwner(control: HTMLElement) {
   return control.closest<HTMLElement>('[data-oracle-message]')?.dataset.oracleMessage
 }
 
-/** The message at the top of a transcript and how far into it the reader is. */
+/** The message at the top of a transcript and how far into it, as a share of its height. */
 interface ReadingAnchor {
   id: string
-  offset: number
+  fraction: number
 }
 
 function transcriptMessages(list: HTMLElement) {
@@ -714,19 +714,33 @@ function transcriptMessages(list: HTMLElement) {
 }
 
 function readingAnchor(list: HTMLElement): ReadingAnchor | undefined {
+  const items = transcriptMessages(list)
   const top = list.getBoundingClientRect().top
-  for (const item of transcriptMessages(list)) {
-    const box = item.getBoundingClientRect()
-    if (box.bottom > top) return { id: item.dataset.oracleMessage!, offset: top - box.top }
+  // Messages run top to bottom, so the first one still below the top is
+  // found by halving.
+  let low = 0
+  let high = items.length - 1
+  let found = -1
+  while (low <= high) {
+    const middle = (low + high) >> 1
+    if (items[middle].getBoundingClientRect().bottom > top) {
+      found = middle
+      high = middle - 1
+    } else {
+      low = middle + 1
+    }
   }
-  return undefined
+  if (found < 0) return undefined
+  const box = items[found].getBoundingClientRect()
+  return { id: items[found].dataset.oracleMessage!, fraction: box.height > 0 ? Math.max(0, (top - box.top) / box.height) : 0 }
 }
 
-/** Puts the anchored message back at the top, even where the text rewraps. */
+/** Puts the anchored message back at the top, as far into it as before, however it rewraps. */
 function restoreReadingAnchor(list: HTMLElement, anchor: ReadingAnchor) {
   const item = [...transcriptMessages(list)].find((entry) => entry.dataset.oracleMessage === anchor.id)
   if (!item) return false
-  list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top + anchor.offset
+  const box = item.getBoundingClientRect()
+  list.scrollTop += box.top - list.getBoundingClientRect().top + anchor.fraction * box.height
   return true
 }
 
@@ -926,8 +940,9 @@ export function ManagerAssistant({
   const embedded = panelHost !== undefined
   const visible = open && !covered
   const pausedOffset = useRef(0)
-  // A paused reader's place, taken just before the pane moves, and whether
-  // the transcript was last mounted in the side panel.
+  // Where a paused reader is, by message, as of their last scroll: by the
+  // time the pane moves, the window has already rewrapped the transcript.
+  // And whether the transcript was last mounted in the side panel.
   const layoutAnchor = useRef<ReadingAnchor | undefined>(undefined)
   const transcriptPaneEmbedded = useRef(embedded)
   // New text moves the transcript only while the reader is at its end.
@@ -962,7 +977,6 @@ export function ManagerAssistant({
     const moved = embedded !== transcriptPaneEmbedded.current
     transcriptPaneEmbedded.current = embedded
     const anchor = layoutAnchor.current
-    layoutAnchor.current = undefined
     if (followingRef.current || (!embedded && !moved)) followLatest()
     else if (!moved || !anchor || !restoreReadingAnchor(list, anchor)) list.scrollTop = pausedOffset.current
   }, [embedded, followLatest])
@@ -1373,8 +1387,6 @@ export function ManagerAssistant({
       },
       prepareLayoutChange: () => {
         layoutFocus.current = undefined
-        const list = listRef.current
-        layoutAnchor.current = list && !followingRef.current ? readingAnchor(list) : undefined
         const active = document.activeElement
         if (!openRef.current || !(active instanceof HTMLElement) || !panelRef.current?.contains(active)) return false
         const messageId = messageOwner(active)
@@ -1399,6 +1411,7 @@ export function ManagerAssistant({
     const list = listRef.current
     if (!list) return
     pausedOffset.current = list.scrollTop
+    layoutAnchor.current = readingAnchor(list)
     const revealedAt = revealedAtRef.current
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return

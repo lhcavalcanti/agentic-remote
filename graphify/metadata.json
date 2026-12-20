@@ -1079,7 +1079,7 @@
     "apple/Sources/AgenticKit/DevTunnel.swift": "796709f82d3cfe7c841533f496160707dbb319f698df6aacb57cc178fba6c22a",
     "apple/Sources/AgenticKit/DraftArchive.swift": "c4eda66a401a45cf6973414bc1a07e6abd6b1738ed4a85afbec86c9a7f19a2ff",
     "apple/Sources/AgenticKit/Events.swift": "eb38f6ae45053a79e3d1b3b9ba2a06d1eb0f61e4aefeb51a198e4b1ce3d78622",
-    "apple/Sources/AgenticKit/Hub.swift": "175b517eb7fb038b64571532b1c29e2be2aecd7613ddc6b271b0042d2f9496e8",
+    "apple/Sources/AgenticKit/Hub.swift": "96121d42c3b4b588cde674ad2e4cb69f3f2cd5fd49251dbb1f5de9cc5abd7037",
     "apple/Sources/AgenticKit/HubAdmin.swift": "0f646c3efffd3f01a2bdf7ab37a0927059819e88a7ee99ec6a0016f9bbce6441",
     "apple/Sources/AgenticKit/HubAdminHistory.swift": "d05ca642cb4d06cdb7434dd0ebb97c32d3d95ee9e37e2d984a48106c90954a13",
     "apple/Sources/AgenticKit/HubAdminScheduleForm.swift": "43b1290b8d85bb4b2b7bd48fa8662ce13ba3f337e215a47458acc562bd5245f6",
@@ -1198,7 +1198,7 @@
     "apple/Tests/Checks/Checks.swift": "8244026d6ae5ced32b8a9c041722e7be4569dd2ea2c384dfff5974d39f58b024",
     "apple/Tests/Checks/ComposerExtras.swift": "731702547a20bef190cee295c8147d4115d393a8ff87d943b2365a761dc375ed",
     "apple/Tests/Checks/ComputerAdmin.swift": "406e860099931326a40cf05b995c9d0b63c5e438592540398816fb16be5b490b",
-    "apple/Tests/Checks/DraftChecks.swift": "0069efa08e2d391f0b145927ad3c1776be8e18e9152f53bf830aeed4fe5a978d",
+    "apple/Tests/Checks/DraftChecks.swift": "bc7e565eb645fc9a925144d45a180d9ed0e27bbca78a738c6b36b69c499b49a7",
     "apple/Tests/Checks/Events.swift": "2385d27995dfe5347babd12357b1f99ef83789862f012283df638279742bce7e",
     "apple/Tests/Checks/HubAdmin.swift": "dda1c3551c7784dc281439b296cdb93b6af104b51ebce70efb8a6ae050fc06c8",
     "apple/Tests/Checks/KnowledgeBrowserChecks.swift": "b916acc0ab8d2fc7bf16de6928c6c3b2a468a7aa5224ee37c868e16f642181f2",
@@ -1222,7 +1222,7 @@
     "apple/Tests/computer_admin_fixture.py": "cab6987644a1a6c8d94e9cd48fc859ddaf8bdd7a6b83633854b4b27fdcfa5c0d",
     "apple/Tests/connected_fixture.py": "60d67766683057b76816126c2c2dc12c6a6f62fa94a9174efebf578edec5db1c",
     "apple/Tests/events_fixture.py": "2d58d4cf71b41bbbaff87aef3ea3ecf97d070c9e9f33293dd0ffab0fbe7f0d13",
-    "apple/Tests/fixture.py": "09041c3b3a8789b3ab8437aa1aaecdcf7264cdec972a0d3fe621b387fddde73f",
+    "apple/Tests/fixture.py": "9c1afe636c7ca0719689ba86a5df277c5ca039bd5f6cc7db130d7612a91e2da6",
     "apple/Tests/hub_admin_fixture.py": "4bbcc27c9e43cc3d42a6e466abd46fc9df7dd96695404ce907b18b28538d1928",
     "apple/Tests/knowledge_browser_fixture.py": "bdda62fa7f8e60212ea3918da06051732dcc5c9ef60c7a85c450025c370a115d",
     "apple/Tests/lifecycle_fixture.py": "8588f4320ef04e07e88cc70ea6dba8ca25b9b97d9d4ebe0ca64fbf3699b368cd",
@@ -2919,29 +2919,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d9c7ddc226f758b8464bc033e503b682b17b484b336f78689725362006e732da",
+    "GRAPH_REPORT.md": "c5ce61e987fac6633c98dab2959afca67beda6a9cf512c0be6786590b42f2f3b",
     "communities.json": "c3c4548c1685219d513b5b2be08e4493816f70c3f40d46cb6bdc4d5f13a7659b",
-    "graph.html": "f2d070a454ad663418c4e39330f7431fea67a0422dc07a6ba153c4d12be7998f",
-    "graph.json": "b297302cb735df5daaa87445d962f3de88bd5276cffd47815a1bf11e5e9defea"
+    "graph.html": "6c4174be4bf5671a9f5ac38cbdb378dc6d23cef9a6055c3970eebbb1796c2faa",
+    "graph.json": "4931d4cd656235655f1efe31d46673e36e9f8815b970bd352170fb5fa15855ba"
   },
   "schema_version": 1,
-  "source_commit": "d004c358867dbe7c38f7983b93cc7a6fe719685c",
-  "source_fingerprint": "ade14fe62188a7d3be8afd122ef87b3144be90a733524f8b913f789768f5d8e4",
+  "source_commit": "abfafd90d4df992aacaa867f558bcebad7f66d9d",
+  "source_fingerprint": "a03f1f4d773a7ac8c7fc695154130a9fe559c6a31f7ffb6433bea818b5a796b1",
   "working_tree_changes": [
-    "apple/README.md",
     "apple/Sources/AgenticKit/Hub.swift",
-    "apple/Sources/AgenticKit/KnowledgeRoots.swift",
-    "apple/Sources/AgenticKit/SessionActions.swift",
-    "apple/Sources/AgenticKit/Workspace.swift",
-    "apple/Sources/AgenticRemote/AgenticRemoteApp.swift",
-    "apple/Sources/HubWeb/ProfileSession.swift",
-    "apple/Sources/PhoneUI/PhoneModel.swift",
-    "apple/Sources/PhoneUI/PhoneRoot.swift",
     "apple/Tests/Checks/DraftChecks.swift",
-    "apple/Tests/Checks/KnowledgeBrowserChecks.swift",
-    "apple/Tests/fixture.py",
-    "apple/Tests/knowledge_browser_fixture.py",
-    "apple/Tests/parity_fixture.py",
-    "apple/iPhone/PhoneUITests.swift"
+    "apple/Tests/fixture.py"
   ]
 }

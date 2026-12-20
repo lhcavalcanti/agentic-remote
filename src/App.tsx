@@ -11021,6 +11021,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }, [oracleIndicator.available, oracleIndicator.unavailableReason])
   useLayoutEffect(() => {
+    // Show side panel asked for the desktop panel, not for the phone's reader.
+    if (v2Desktop) return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+  }, [v2Desktop])
+  useLayoutEffect(() => {
     if (!activeTab || !panelTabFocusRequest.current) return
     panelTabFocusRequest.current = false
     if (document.activeElement !== document.body) return

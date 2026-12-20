@@ -889,6 +889,37 @@ test.describe('desktop v2 side panel', () => {
     } finally { fixture.assertHealthy() }
   })
 
+  test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeVisible()
+      let release!: () => void
+      const answered = new Promise<void>((done) => { release = done })
+      await page.route((url) => url.pathname === '/api/manager', async (route) => {
+        await answered
+        await route.fulfill({ json: {
+          available: false, unavailableReason: 'Oracle is turned off on this hub.', status: 'offline',
+          messages: [], queued: 0, managedSessions: [],
+        } })
+      })
+      await page.reload()
+      await show.click()
+      await page.setViewportSize({ width: 960, height: 700 })
+      const message = page.getByRole('textbox', { name: 'Message', exact: true })
+      await message.click()
+      await page.keyboard.type('Still typing')
+      release()
+      await page.waitForTimeout(500)
+      await expect(message).toBeFocused()
+      await expect(message).toHaveValue('Still typing')
+      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
+    } finally { fixture.assertHealthy() }
+  })
+
   test.describe('side panel divider', () => {
     // The contrast of the divider's painted stripe against the panel, and how
     // wide a pointer still lands on it mid-transcript.

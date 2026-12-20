@@ -86,6 +86,7 @@ struct Preferences: View {
         let owner: HubOwner
         let settingsProfile: String?
         let settings: HubSettings?
+        let computers: [Computer]
         let choices: [SettingsComputer]
     }
     @LocalState private var lastCatalog: EditorCatalog?
@@ -116,7 +117,7 @@ struct Preferences: View {
         let previous = lastCatalog?.owner == owner ? lastCatalog : nil
         let settings = space.data.settings ?? (space.data.settingsTemporarilyUnavailable ? previous?.settings : nil)
         return EditorCatalog(owner: owner, settingsProfile: settings?.profileId ?? previous?.settingsProfile,
-                             settings: settings, choices: choices)
+                             settings: settings, computers: space.data.computers, choices: choices)
     }
     private var hasHub: Bool { hubOwner != nil }
     private var scheduler: Bool {
@@ -256,7 +257,7 @@ struct Preferences: View {
             }
             .overlay {
                 if let change = presentation.pending {
-                    SettingsConfirmation(change: change, space: space).id(change.id)
+                    SettingsConfirmation(change: change, space: space).id(change.id).sampleFrame("settingsConfirmation")
                 }
             }
         }
@@ -276,7 +277,15 @@ struct Preferences: View {
             presentation.schedulerSupported = nil
             show(.app)
         }
-        .onChange(of: space.lastRefresh, initial: true) { lastCatalog = editorCatalog }
+        .onChange(of: space.lastRefresh, initial: true) {
+            let catalog = editorCatalog
+            if let target = presentation.pending?.folderTarget,
+               catalog?.settingsProfile != lastCatalog?.settingsProfile ||
+               catalog?.choices.contains(where: { $0.id == target }) != true {
+                presentation.reset()
+            }
+            lastCatalog = catalog
+        }
         .onChange(of: space.data.settings?.revision) {
             lastCatalog = editorCatalog
             if presentation.pending?.requiresHub == true { presentation.reset() }
@@ -444,7 +453,7 @@ struct Preferences: View {
             }
             HubPreferences(desk: desk, page: selected, anchor: anchor,
                            settings: defaults || missingRoster ? catalog.settings : space.data.settings,
-                           choices: catalog.choices).id(catalog.settingsProfile).id(catalog.owner)
+                           computers: catalog.computers, choices: catalog.choices).id(catalog.settingsProfile).id(catalog.owner)
         }
     }
 
@@ -555,6 +564,7 @@ private struct HubPreferences: View {
     let page: SettingPage
     let anchor: SettingAnchor
     let settings: HubSettings?
+    let computers: [Computer]
     let choices: [SettingsComputer]
     @Environment(SettingsPresentation.self) private var presentation
     @LocalState private var savedRevision: Int?
@@ -588,8 +598,11 @@ private struct HubPreferences: View {
                     V2Card(title: "Starting folders", badge: "Synced") {
                         Text("Choose the initial path for new sessions on each computer. Existing sessions keep their working folders.")
                             .foregroundStyle(p.muted)
-                        ForEach(choices) { choice in
-                            FolderDefault(computer: choice.machine, settings: settings, epoch: epoch, confirm: confirm)
+                        // A listing timeout removes launch authority, not the pairing that owns an edit.
+                        ForEach(computers) { machine in
+                            let available = space.launchTarget(machine) != nil && !machine.options.isEmpty
+                            FolderDefault(computer: machine, available: available, settings: settings, epoch: epoch, confirm: confirm)
+                                .id(machine.lifecycleGeneration).disabled(!available)
                         }
                     }.disabled(space.data.settings == nil)
                 case .oracle:
@@ -643,15 +656,21 @@ private struct HubPreferences: View {
     }
 
     private func confirm(_ value: SharedConfirmation) {
+        var folderTarget: Target?
+        if case .folder(let machine, _) = value.edit {
+            guard let target = space.launchTarget(machine) else { return }
+            folderTarget = target
+        }
         presentation.pending = HubAdminConfirmation(title: "Update shared defaults?",
-            message: value.title, button: "Apply to hub") {
+            message: value.title, button: "Apply to hub", folderTarget: folderTarget) {
                 await apply(value.edit, settings: value.base, epoch: value.epoch)
             }
     }
 
     private func apply(_ edit: SharedEdit, settings: HubSettings, epoch: UUID) async {
         guard space.epoch == epoch, space.ready, !space.busy, !space.actionUncertain,
-              settings.revision == space.data.settings?.revision else { return }
+              settings.profileId == space.data.settings?.profileId, settings.revision == space.data.settings?.revision else { return }
+        if case .folder(let machine, _) = edit, space.launchTarget(machine) == nil { return }
         savedRevision = nil
         if await space.changeSetting(edit, base: settings, epoch: epoch), epoch == space.epoch {
             savedRevision = space.data.settings?.revision
@@ -689,6 +708,7 @@ private struct HubPreferences: View {
 
 private struct FolderDefault: View {
     let computer: Computer
+    let available: Bool
     let settings: HubSettings
     let epoch: UUID
     let confirm: (SharedConfirmation) -> Void
@@ -698,19 +718,28 @@ private struct FolderDefault: View {
     #if DEBUG
     @Environment(\.isEnabled) private var enabled
     #endif
+    private func review(_ path: String) {
+        guard available else { return }
+        confirm(SharedConfirmation(title: "Start new sessions in \(path) on \(computer.name) across this hub?",
+            edit: .folder(computer, path), base: original ?? settings, epoch: epoch))
+    }
     var body: some View {
+        if available || edit != nil { fields }
+    }
+    private var fields: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: computer.name).fontWeight(.medium)
+            if !available {
+                Text("Waiting for this computer. Your edit is read-only.").font(.caption)
+            }
             HStack {
                 TextField("Path on \(computer.name)", text: Binding(get: { edit ?? saved }, set: {
                     if original == nil { original = settings }
                     edit = $0
                 }))
                 let path = (edit ?? saved).trimmingCharacters(in: .whitespacesAndNewlines)
-                Button("Save…") {
-                    confirm(SharedConfirmation(title: "Start new sessions in \(path) on \(computer.name) across this hub?",
-                        edit: .folder(computer, path), base: original ?? settings, epoch: epoch))
-                }.disabled(path == saved || path.isEmpty || original?.revision != settings.revision)
+                Button("Save…") { review(path) }
+                    .disabled(path == saved || path.isEmpty || original?.revision != settings.revision)
             }
             if let original, original.revision != settings.revision, edit != saved {
                 Text("Hub settings changed. Review the current folder before saving.").font(.caption)
@@ -724,6 +753,9 @@ private struct FolderDefault: View {
             if ConnectedSweep.background {
                 WindowProbe(key: "folder.\(computer.id).\(edit == nil ? "saved" : enabled ? "edited" : "disabled")")
                     .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                        if event.object as? String == "reviewFolder.\(computer.id)", let edit, enabled {
+                            review(edit)
+                        }
                         guard event.object as? String == "editFolder" else { return }
                         original = settings
                         edit = "/field-notes/unsaved"

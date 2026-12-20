@@ -211,10 +211,18 @@ class Connected(Handler):
                 return self.reply({}, 404)
             if path == "/api/sessions" and phase == "offline":
                 return self.reply({}, 503)
-            repaired = phase in ("repaired", "repaired503", "newProfile")
-            if path == "/api/sessions" and (phase in ("mixed", "folders") or repaired):
-                return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
-                                       pairingGenerations={"forge": "gen-1", "atlas": "changed"}))
+            if phase == "removed":
+                if path == "/api/computers":
+                    return self.reply(dict(computers=[studio]))
+                if path == "/api/sessions":
+                    return self.reply(dict(sessions=[row for row in rows if row["computerId"] == "forge"],
+                                           answeredComputerIds=["forge"], pairingGenerations={"forge": "gen-1"}))
+            repaired = phase in ("repaired", "repaired503", "newProfile", "partialMatched", "afterMatch", "returned")
+            partial = phase in ("partial", "partialReview", "partialMatched")
+            if path == "/api/sessions" and (partial or phase in ("mixed", "folders") or repaired):
+                generation = "changed" if repaired or phase in ("mixed", "folders") else "gen-2"
+                return self.reply(dict(sessions=rows, answeredComputerIds=["forge"] if partial else ["forge", "atlas"],
+                                       pairingGenerations={"forge": "gen-1", "atlas": generation}))
             if path == "/api/computers" and repaired:
                 return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
             if path == "/api/knowledge/roots" and "recovered" in s.settings_phases:
@@ -263,11 +271,15 @@ class Connected(Handler):
         if path == "/api/session-order":
             return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], order={})))
         if path == "/api/settings":
-            profile = "replacement" if phase == "newProfile" else "synthetic"
-            return self.reply(dict(settings=dict(profileId=profile, revision=14, values=dict(
+            profile = "replacement" if "newProfile" in s.settings_phases else "synthetic"
+            folders = dict(forge=project)
+            if phase == "partialMatched":
+                folders["atlas"] = "/field-notes/unsaved"
+            revision = 14 + ("partialMatched" in s.settings_phases) + ("afterMatch" in s.settings_phases)
+            return self.reply(dict(settings=dict(profileId=profile, revision=revision, values=dict(
                 previewFeatures=dict(schedulerView=True) if s.workspace else None,
                 appearance="graphite", accent="violet", notificationScope="all", sessionSort="custom", oracleResponseStyle="balanced",
-                newSessionFolders=dict(forge=project), newSessionRuntimes=dict(copilot=dict(
+                newSessionFolders=folders, newSessionRuntimes=dict(copilot=dict(
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
@@ -469,7 +481,9 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                 expected = [dict(question=prior["question"]), followup, followup]
                 phases = ["offline", "online", "schedule503", "schedule404", "scheduleRestored", "mixed", "recovered"]
                 if appearance.endswith("-light"):
-                    phases += ["folders503", "foldersRestored", "folders", "repaired", "repaired503", "newProfile"]
+                    phases += ["folders503", "foldersRestored", "partial", "answered", "partialReview", "answeredAgain",
+                               "folders", "repaired", "repaired503", "newProfile", "partialMatched", "afterMatch",
+                               "removed", "returned"]
                 if s.settings_phases != phases or "PASS hub and Oracle draft retention" not in lines:
                     raise RuntimeError(("draft retention", s.settings_phases))
             if s.errors or required not in lines or s.writes != expected:

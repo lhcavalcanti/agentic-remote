@@ -100,6 +100,7 @@ const slowTests = [
   'server/notification-classifier.test.ts',
   'server/notification-store.test.ts',
   'server/parakeet-transcription.test.ts',
+  'server/phone-login-issuer.test.ts',
   'server/promotion-monitor.test.ts',
   'server/promotion-setup-execution.test.ts',
   'server/push-notification-service.test.ts',

@@ -5,6 +5,10 @@ import PhoneUI
 @main
 struct PhoneChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments[1] == "paired" {
+            try await pairedLoginChecks(issuer: CommandLine.arguments[2])
+            return
+        }
         let origin = try Origin(CommandLine.arguments[1])
         precondition(origin.url.host == "127.0.0.1" && origin.url.port != nil)
         let mode = CommandLine.arguments[2]
@@ -125,34 +129,27 @@ struct PhoneChecks {
         phone.finishSafari(phone.safari!)
         precondition(space.epoch == attempt && space.origin?.url == web.url)
         let url = "https://studio-4317.usw2.devtunnels.ms"
-        phone.connect(url)
+        phone.connect(url, inSafari: true)
         let old = phone.safari!
         phone.pick(personal)
         phone.finishSafari(old)
         precondition(space.address == nil && phone.safari == nil && phone.tunnelEntry == nil)
         phone.pick(work)
         phone.reconnect()
-        phone.finishSafari(phone.safari!)
         precondition(space.address == nil && !space.ready && phone.safari == nil)
         let entry = phone.tunnelEntry!
         let marker = "synthetic.fixture.only"
         let stored = store.data(forKey: "profiles")
-        phone.connectTunnel(entry, token: "not a grant\r\nHeader: example")
-        precondition(space.address == nil && phone.issue != nil)
-        phone.connectTunnel(entry, token: marker)
-        precondition(space.tunnelConnected && !space.ready && space.address?.absoluteString == url)
-        precondition(phone.tunnelEntry == nil && store.data(forKey: "profiles") == stored)
-        precondition(PhoneModel(store: store).space.address == nil)
-        phone.disconnect()
-        phone.connectTunnel(entry, token: marker)
-        precondition(!space.tunnelConnected && space.address == nil)
+        phone.connect(url, inSafari: true)
+        phone.finishSafari(phone.safari!)
+        precondition(!space.tunnelConnected && space.address == nil && phone.tunnelEntry == entry)
+        precondition(store.data(forKey: "profiles") == stored && PhoneModel(store: store).space.address == nil)
         phone.pick(personal)
+        precondition(phone.tunnelEntry == nil)
         phone.connect(url)
-        phone.connectTunnel(entry, token: marker)
-        precondition(space.address == nil)
+        precondition(phone.tunnelEntry != entry && space.address == nil)
         phone.connect("https://other-4317.usw2.devtunnels.ms")
-        phone.connectTunnel(entry, token: marker)
-        precondition(space.address == nil)
+        precondition(phone.tunnelEntry != entry && space.address == nil)
         for bad in ["https://studio.usw2.devtunnels.ms", "https://studio-4317.usw2.devtunnels.ms:9900",
                     "https://studio-4317.usw2.devtunnels.ms.example", "https://example.org"] {
             phone.connect(bad, inSafari: true)
@@ -369,7 +366,7 @@ struct PhoneChecks {
         saved.reconnect()
         precondition(saved.safari?.url.host == "personal.example" && saved.space.origin == nil)
         phone.connect("https://studio-443.usw2.devtunnels.ms")
-        precondition(space.address == nil && phone.safari?.url.host == "studio-443.usw2.devtunnels.ms")
+        precondition(space.address == nil && phone.safari == nil && phone.tunnelEntry != nil)
         let originalPage = phone.safari?.id
         phone.connect("https://studio-443.usw2.devtunnels.ms", inSafari: true)
         precondition(phone.safari?.id != originalPage && phone.safari?.url == phone.browserURL)
@@ -423,7 +420,7 @@ struct PhoneChecks {
         restored.pick(personal)
         restored.reconnect()
         precondition(restored.space.origin == nil && !restored.space.ready)
-        precondition(restored.safari?.url.host == "studio-443.usw2.devtunnels.ms")
+        precondition(restored.safari == nil && restored.tunnelEntry != nil)
         restored.forget()
         precondition(restored.browserURL == nil && restored.safari == nil)
         store.set(Data([0]), forKey: "profiles")

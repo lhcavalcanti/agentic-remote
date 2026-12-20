@@ -492,7 +492,7 @@ package final class Workspace {
             }
             flushDrafts()
             pauseConnection(origin?.tunnel == nil ? "This hub refused native access." :
-                            "Native access expired or was refused. Use Login to continue in Safari.")
+                            "Native access expired or was refused. Choose Login to reconnect this iPhone.")
             return true
         }
         if origin?.tunnel != nil {

@@ -1,4 +1,4 @@
-.PHONY: test app run phone-assets phone-check phone-build
+.PHONY: test app run phone-assets phone-check phone-login-check phone-build
 test:
 	swift build --product Checks
 	"$$(swift build --show-bin-path)/Checks" --layout
@@ -26,6 +26,10 @@ phone-assets:
 phone-check: phone-assets
 	swift build --product PhoneChecks
 	/usr/bin/python3 -B Tests/phone_fixture.py "$$(swift build --show-bin-path)/PhoneChecks"
+
+phone-login-check: phone-assets
+	swift build --product PhoneChecks
+	cd .. && APPLE_PHONE_CHECKS=1 node_modules/.bin/vitest run server/phone-login-issuer.test.ts server/phone-login.test.ts
 
 phone-build: phone-assets
 	xcodebuild -project iPhone/AgenticRemote.xcodeproj -scheme AgenticPhone \

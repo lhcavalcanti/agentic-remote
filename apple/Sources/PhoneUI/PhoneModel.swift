@@ -1,4 +1,5 @@
 import AgenticKit
+import CryptoKit
 import Foundation
 import Observation
 
@@ -38,6 +39,10 @@ package final class PhoneModel {
         fileprivate let epoch: UUID
     }
     private(set) var checkingSessions = false
+    private var loginAttempt: UUID?
+    private var browser: (any PhoneLoginBrowser)?
+    var loggingIn: Bool { loginAttempt != nil }
+    private let transport: URLProtocol.Type?
     private let store: UserDefaults
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
@@ -75,8 +80,9 @@ package final class PhoneModel {
         #endif
     }
 
-    package init(store: UserDefaults = .standard) {
+    package init(store: UserDefaults = .standard, transport: URLProtocol.Type? = nil) {
         self.store = store
+        self.transport = transport
         space.inspector = [.oracle, .knowledge]
         do { profiles = try Profiles.load(from: store) }
         catch { storageError = error.localizedDescription }
@@ -107,6 +113,7 @@ package final class PhoneModel {
     }
 
     func openSafari() {
+        cancelLogin()
         guard let url = browserURL else { issue = "Set a trusted HTTPS hub address first."; return }
         space.interruptVoice()
         issue = nil
@@ -124,18 +131,63 @@ package final class PhoneModel {
         beginNative(origin)
     }
 
-    @discardableResult
-    package func connectTunnel(_ entry: TunnelEntry, token: String) -> Bool {
-        guard tunnelEntry == entry, pendingChange == nil else { issue = ProfileError.stale.localizedDescription; return false }
-        guard !space.busy else { issue = ProfileError.busy.localizedDescription; return false }
-        do {
-            let grant = try TunnelGrant(entry.tunnel, data: Data(token.utf8))
-            beginNative(entry.tunnel.origin, grant: grant)
-            return true
-        } catch {
-            issue = "Enter only the connect token for this tunnel, without spaces or a prefix."
-            return false
+    package func cancelLogin() {
+        guard loggingIn else { return }
+        loginAttempt = nil
+        let active = browser
+        browser = nil
+        active?.cancel()
+    }
+
+    package func login<Key: HPKEDiffieHellmanPrivateKey>(
+        device: Key, issuer: String, browser: any PhoneLoginBrowser
+    ) async where Key.PublicKey == P256.KeyAgreement.PublicKey {
+        guard !loggingIn, !space.busy, pendingChange == nil, let entry = tunnelEntry else {
+            issue = ProfileError.stale.localizedDescription
+            return
         }
+        let attempt = UUID()
+        let deadline = ContinuousClock.now + .seconds(180)
+        loginAttempt = attempt
+        self.browser = browser
+        issue = nil
+        let timer = Task { [weak self] in
+            do { try await Task.sleep(until: deadline, clock: .continuous) } catch { return }
+            guard let self, self.loginAttempt == attempt else { return }
+            self.cancelLogin()
+            self.issue = "Login expired. Check that the hub supports phone pairing, then try again."
+        }
+        defer {
+            timer.cancel()
+            if loginAttempt == attempt {
+                loginAttempt = nil
+                self.browser = nil
+            }
+        }
+        func current() -> Bool {
+            loginAttempt == attempt && tunnelEntry == entry && !space.busy &&
+                pendingChange == nil && ContinuousClock.now < deadline
+        }
+        do {
+            let grant = try await PhoneLogin.authorize(entry.tunnel, device: device, issuer: issuer,
+                                                       browser: browser, current: current)
+            guard current(), !Task.isCancelled else { throw HubError.stale }
+            beginNative(entry.tunnel.origin, grant: grant)
+        } catch is CancellationError {
+            if loginAttempt == attempt { issue = "Login cancelled. No session was opened." }
+        } catch {
+            if loginAttempt == attempt {
+                issue = "Login could not be verified. Check that the hub supports native login and this phone is paired."
+            }
+        }
+    }
+
+    package func saveTunnel(_ address: String) {
+        guard let origin = try? Origin(address), origin.tunnel != nil else {
+            issue = "Enter the exact HTTPS Dev Tunnel address, including its port and region."
+            return
+        }
+        if profiles.active.origin != origin || space.isSample { request(.connect(origin, web: false)) }
     }
 
     func sessionsLoaded() {
@@ -154,6 +206,7 @@ package final class PhoneModel {
             issue = "Use a trusted HTTPS hub origin without a path, login, query or fragment. HTTP home hubs need a trusted HTTPS endpoint."
             return
         }
+        if origin.tunnel != nil && !inSafari { saveTunnel(input); return }
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
@@ -171,6 +224,7 @@ package final class PhoneModel {
     }
 
     private func request(_ change: Change, confirmed: Bool = false) {
+        cancelLogin()
         guard !space.busy else { issue = ProfileError.busy.localizedDescription; return }
         if !confirmed {
             if case .clearDrafts = change { pendingChange = change; return }
@@ -206,6 +260,7 @@ package final class PhoneModel {
             space.disconnect()
             profiles = next
             switch change {
+            case .connect(let origin, true) where origin.tunnel != nil: openSafari()
             case .connect, .reconnect: beginConnection()
             default: break
             }
@@ -219,6 +274,7 @@ package final class PhoneModel {
             issue = "Set a trusted HTTPS hub address first."
             return
         }
+        if origin.tunnel != nil { return }
         if usesSafari { openSafari(); return }
         beginNative(origin, afterLogin: false)
     }
@@ -227,7 +283,7 @@ package final class PhoneModel {
         issue = nil
         checkingSessions = afterLogin
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
-        let client = grant.map { Hub(grant: $0, policy: .phone) } ?? Hub(origin, policy: .phone)
+        let client = grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ?? Hub(origin, policy: .phone)
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
     }
 

@@ -211,7 +211,8 @@ The installed PWA uses the same web app and stays current with the hub.
 
 For developers, [native Mac and iPhone client sources](apple/README.md)
 are also available for local builds. They are not part of the web release
-or a binary distribution.
+or a binary distribution. Native iPhone login through a private Dev Tunnel
+requires [one-time pairing on the Linux or WSL hub](docs/phone-login.md).
 
 - **iPhone or iPad:** open the HTTPS hub URL in Safari, choose **Share → Add to
   Home Screen**, then launch Agentic Remote from the Home Screen.

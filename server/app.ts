@@ -25,6 +25,8 @@ import { createCliCanary } from './cli-canary.js'
 import { ComputerManager } from './computer-manager.js'
 import { ComputerRegistry } from './computer-registry.js'
 import { registerHubRoutes } from './hub-routes.js'
+import { registerPhoneLogin } from './phone-login.js'
+import type { PhoneLoginIssuer } from './phone-login-issuer.js'
 import { ManagerAgent } from './manager-agent.js'
 import { JournalRecorder, recordScheduleProposals } from './manager-journal.js'
 import { registerManagerRoutes } from './manager-routes.js'
@@ -138,6 +140,7 @@ import { isAudioOwnerBinding } from '../shared/audio-owners.js'
 export type ServerRole = 'hub' | 'node'
 
 export interface BuildAppOptions {
+  phoneLogin?: PhoneLoginIssuer
   service?: SessionService
   identity?: NodeIdentityStore
   manager?: ComputerManager
@@ -1074,6 +1077,7 @@ export async function buildApp(
       sessionCategoryStore,
       lastOpenedSessionStore,
     )
+    await registerPhoneLogin(app, options.phoneLogin)
     if (!notificationCenter && managerAgent) pushService.attachOracle(managerAgent)
     app.get('/api/features', async (_request, reply) => {
       reply.header('cache-control', 'no-store')

@@ -325,25 +325,53 @@ final class PhoneUITests: XCTestCase {
         #endif
     }
 
-    func testTunnelLoginIsPrimary() throws {
-        #if targetEnvironment(simulator)
-        continueAfterFailure = false
-        let app = XCUIApplication()
-        app.launch()
-        guard app.buttons["Set up a hub"].waitForExistence(timeout: 5) else {
-            throw XCTSkip("Requires a fresh simulator profile.")
-        }
-        app.buttons["Set up a hub"].tap()
-        let address = app.textFields["HTTPS hub URL"]
+    func testSavedTunnelSeparatesLoginFromWebAndPairing() throws {
+        let app = try demo("Settings")
+        let address = app.textFields["HTTPS hub URL"].firstMatch
         address.tap()
         address.typeText("https://sample-4317.usw2.devtunnels.ms")
-        XCTAssertTrue(app.buttons["Login"].waitForExistence(timeout: 5))
+        let save = app.buttons["Save tunnel"]
+        XCTAssertTrue(save.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Login"].exists)
+        XCTAssertFalse(app.buttons["Device pairing"].exists)
+        if !save.isHittable { app.swipeUp() }
+        save.tap()
+        // Check the choices without starting either browser or enrolling a device.
+        let login = app.buttons["Login"]
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open web"].exists)
         XCTAssertFalse(app.buttons["Save and connect"].exists)
-        XCTAssertFalse(app.buttons["Connect native sessions"].exists)
+        XCTAssertFalse(app.buttons["Sign in with Safari"].exists)
+        XCTAssertFalse(app.buttons["Advanced"].exists)
         XCTAssertFalse(app.secureTextFields.firstMatch.exists)
         capture(app, "Tunnel login")
-        // Never open an external tunnel from a UI test.
-        #endif
+        let pairing = app.buttons["Device pairing"]
+        if !pairing.isHittable { app.swipeUp() }
+        pairing.tap()
+        XCTAssertTrue(app.navigationBars["Device pairing"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Secure Enclave'"))
+            .firstMatch.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        app.buttons["Close"].tap()
+        app.buttons["Sessions"].tap()
+        XCTAssertTrue(login.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open web"].exists)
+        app.buttons["Settings"].tap()
+        address.tap()
+        address.typeText(":8443")
+        XCTAssertTrue(login.waitForNonExistence(timeout: 5))
+        XCTAssertFalse(pairing.exists)
+        XCTAssertTrue(app.buttons["Open web"].exists)
+        if !app.buttons["Personal"].isHittable { app.swipeDown() }
+        app.buttons["Personal"].tap()
+        XCTAssertTrue(app.buttons["Save and connect"].waitForExistence(timeout: 5))
+        XCTAssertFalse(login.exists)
+        XCTAssertFalse(pairing.exists)
+        app.buttons["Work"].tap()
+        let forget = app.buttons["Forget saved address"]
+        if !forget.isHittable { app.swipeUp() }
+        forget.tap()
+        XCTAssertTrue(forget.waitForNonExistence(timeout: 5))
     }
 
     func testTodayQuestionAndKnowledge() throws {

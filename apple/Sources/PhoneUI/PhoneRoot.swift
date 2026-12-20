@@ -23,6 +23,9 @@ public struct PhoneRoot: View {
     @PhoneState private var attention = AttentionTracker()
     @PhoneState private var attentionBanner = false
     @PhoneState private var showingConnectionError = false
+    #if os(iOS)
+    @PhoneState private var pairingCleanupFailed = false
+    #endif
     @AppStorage("phoneAppearance") private var appearance = Profile.Appearance.system
     @PhoneState private var typing = false
     @Environment(\.scenePhase) private var phase
@@ -184,6 +187,21 @@ public struct PhoneRoot: View {
                 phone.openSafari()
             }
         }
+        .onChange(of: phone.profiles.active) { old, current in
+            // Wait for the model's workspace confirmation and successful address removal.
+            guard old.id == current.id, current.address == nil,
+                  let tunnel = old.origin?.tunnel, PhonePairing.supported else { return }
+            phone.cancelLogin()
+            Task {
+                do { try await PhonePairing(profile: old.id, origin: tunnel.origin.url).forget() }
+                catch { pairingCleanupFailed = true }
+            }
+        }
+        .alert("Couldn’t remove the device pairing", isPresented: $pairingCleanupFailed) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Save the same tunnel in that profile and use Device pairing to forget the keys. Remove the iPhone public key on Linux too.")
+        }
         .fullScreenCover(item: $navigation.safari) { page in
             HubSafari(url: page.url) { phone.finishSafari(page) }.ignoresSafeArea()
         }
@@ -312,8 +330,12 @@ struct PhoneDock: View {
                                     Text("Refresh Sessions or check the connection in Settings before starting a session.")
                                 } else {
                                     Text("Connect to start a session").font(.title2.bold())
-                                    Text(phone.usesSafari ? "Choose Login in Settings to open your sessions in Safari." :
-                                         "Choose a profile and connect to its HTTPS hub in Settings.")
+                                    if phone.profiles.active.origin?.tunnel != nil {
+                                        Text("Choose Login in Settings to connect this iPhone to your tunnel.")
+                                    } else {
+                                        Text(phone.usesSafari ? "Open the hub in Safari from Settings." :
+                                             "Choose a profile and connect to its HTTPS hub in Settings.")
+                                    }
                                 }
                             }
                             Button { openSettings = true; launch = nil } label: {
@@ -396,12 +418,15 @@ private struct Welcome<Header: View>: View {
                     ConnectionIssue(phone: phone)
                     if let saved = phone.profiles.active.origin, saved.url.scheme == "https" {
                         Text(verbatim: saved.url.absoluteString).font(.footnote).foregroundStyle(theme.muted)
-                        if phone.usesSafari {
+                        if saved.tunnel != nil {
+                            SavedTunnel(phone: phone, settings: false)
+                        } else if saved.browserOnly {
+                            BrowserLink(phone: phone, title: "Open web", primary: true)
+                            SafariNote(browserOnly: true)
+                        } else if phone.usesSafari {
                             BrowserLink(phone: phone, title: "Login", primary: true)
-                            if !saved.browserOnly {
-                                Button("Retry native sessions") { phone.connect(saved.url.absoluteString) }.frame(minHeight: 44)
-                            }
-                            SafariNote(browserOnly: saved.browserOnly)
+                            Button("Retry native sessions") { phone.connect(saved.url.absoluteString) }.frame(minHeight: 44)
+                            SafariNote(browserOnly: false)
                         } else {
                             Button(action: phone.reconnect) {
                                 ActionLabel(title: "Connect to \(phone.profiles.active.name)", symbol: "network", primary: true)
@@ -436,72 +461,33 @@ private struct SafariNote: View {
     let browserOnly: Bool
     @Theme private var theme
     var body: some View {
-        Text(browserOnly ? "Login opens your sessions in Safari. If you’re already signed in, you can continue there." :
+        Text(browserOnly ? "Open web uses Safari only. For native Login, save the full HTTPS Dev Tunnel URL including its port and region." :
              "After Safari closes, the app checks the hub for native access. Your Safari login stays in the browser.")
             .font(.footnote).foregroundStyle(theme.muted)
     }
 }
 
-private struct TunnelAccess: View {
+private struct SavedTunnel: View {
     let phone: PhoneModel
-    let entry: PhoneModel.TunnelEntry
-    @PhoneState private var showing = false
+    let settings: Bool
 
     var body: some View {
-        DisclosureGroup("Advanced") {
-            Button { showing = true } label: {
-                ActionLabel(title: "Use an existing connect token", symbol: "key")
+        #if os(iOS)
+        if phone.loggingIn {
+            ProgressView("Signing in…")
+            Button("Cancel login", role: .cancel, action: phone.cancelLogin).frame(minHeight: 44)
+        } else if let entry = phone.tunnelEntry {
+            let pairing = PhonePairing(profile: phone.profiles.active.id, origin: entry.tunnel.origin.url)
+            TunnelAccess(phone: phone, entry: entry, pairing: pairing, settings: settings).id(pairing)
+        } else {
+            BrowserLink(phone: phone, title: "Open web")
+            if settings, phone.space.tunnelConnected {
+                Text("Disconnect to manage this iPhone’s pairing.").font(.footnote)
             }
-            .disabled(phone.space.busy)
         }
-        .sheet(isPresented: $showing) {
-            TunnelTokenForm(phone: phone, entry: entry)
-        }
-        .onChange(of: entry) { showing = false }
-    }
-}
-
-private struct TunnelTokenForm: View {
-    let phone: PhoneModel
-    let entry: PhoneModel.TunnelEntry
-    @PhoneState private var token = ""
-    @Environment(\.scenePhase) private var phase
-    @Environment(\.dismiss) private var dismiss
-    @Theme private var theme
-
-    var body: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    SourceTag(phone: phone)
-                    Text(verbatim: entry.tunnel.origin.url.absoluteString).font(.callout.monospaced())
-                    Text("Only for an existing connect-only token for this tunnel. Never enter your password or a host or management token.")
-                    SecureField("Connect token", text: $token)
-                        #if os(iOS)
-                        .textInputAutocapitalization(.never).keyboardType(.asciiCapable)
-                        #endif
-                        .autocorrectionDisabled().privacySensitive().modifier(Panel())
-                    Text("Used only for this tunnel, in memory. Disconnecting, switching profiles or quitting the app clears it.")
-                        .font(.footnote).foregroundStyle(theme.muted)
-                    if let error = phone.issue { Notice(text: error) }
-                    Button {
-                        let accepted = phone.connectTunnel(entry, token: token)
-                        token = ""
-                        if accepted { dismiss() }
-                    } label: {
-                        ActionLabel(title: "Login", symbol: "key", primary: true)
-                    }
-                    .disabled(token.isEmpty || phone.space.busy || entry != phone.tunnelEntry)
-                }.padding(20)
-            }
-            .background(theme.page).navigationTitle("Dev Tunnel access")
-            #if os(iOS)
-            .navigationBarTitleDisplayMode(.inline)
-            #endif
-            .toolbar { Button("Cancel") { token = ""; dismiss() } }
-        }
-        .onChange(of: phase) { if phase != .active { token = "" } }
-        .onDisappear { token = "" }
+        #else
+        BrowserLink(phone: phone, title: "Open web")
+        #endif
     }
 }
 
@@ -511,6 +497,7 @@ private struct PhoneSettings<Header: View>: View {
     @Environment(\.dynamicTypeSize) private var type
     @PhoneState private var draft = ""
     @FocusState private var editingAddress: Bool
+    @PhoneState private var confirmingForget = false
     @AppStorage("phoneAppearance") private var appearance = Profile.Appearance.system
     @AppStorage("phoneAccent") private var accent = Accent.agentic
     @Theme private var theme
@@ -518,6 +505,21 @@ private struct PhoneSettings<Header: View>: View {
     private func connect(web: Bool) {
         editingAddress = false
         phone.connect(draft, inSafari: web)
+    }
+
+    private func saveTunnel() {
+        editingAddress = false
+        phone.saveTunnel(draft)
+    }
+
+    private func forget() {
+        #if os(iOS)
+        if phone.profiles.active.origin?.tunnel != nil, PhonePairing.supported {
+            confirmingForget = true
+            return
+        }
+        #endif
+        phone.forget()
     }
 
     var body: some View {
@@ -547,38 +549,58 @@ private struct PhoneSettings<Header: View>: View {
                         #if os(iOS)
                         .textInputAutocapitalization(.never).keyboardType(.URL)
                         #endif
-                        .focused($editingAddress).submitLabel(.go).onSubmit { connect(web: preferSafari) }
+                        .disabled(phone.loggingIn)
+                        .focused($editingAddress).submitLabel(entered?.browserOnly == true ? .done : .go)
+                        .onSubmit {
+                            if entered?.tunnel != nil { saveTunnel() }
+                            else if entered?.browserOnly == true { editingAddress = false }
+                            else { connect(web: preferSafari) }
+                        }
                         .padding(.horizontal, 12).frame(minHeight: 48)
                         .background(theme.page, in: RoundedRectangle(cornerRadius: 12))
                         .accessibilityLabel("HTTPS hub URL")
                     ConnectionIssue(phone: phone)
                     if phone.space.refreshing { ProgressView("Reading hub…") }
-                    if !preferSafari {
-                        Button { connect(web: false) } label: {
-                            ActionLabel(title: "Save and connect", symbol: "arrow.right", primary: true)
+                    if entered?.tunnel != nil {
+                        if entered == phone.profiles.active.origin && !phone.space.isSample {
+                            SavedTunnel(phone: phone, settings: true)
+                        } else {
+                            Button(action: saveTunnel) {
+                                ActionLabel(title: "Save tunnel", symbol: "checkmark", primary: true)
+                            }
                         }
-                    }
-                    Button { connect(web: true) } label: {
-                        ActionLabel(title: preferSafari ? "Login" : "Sign in with Safari", symbol: "safari", primary: preferSafari)
-                    }
-                    SafariNote(browserOnly: entered?.browserOnly == true)
-                    if entered == phone.profiles.active.origin, let entry = phone.tunnelEntry {
-                        TunnelAccess(phone: phone, entry: entry)
-                    }
-                    if preferSafari && entered?.browserOnly == false {
-                        Button("Try native connection") { connect(web: false) }.frame(minHeight: 44)
+                    } else {
+                        if !preferSafari {
+                            Button { connect(web: false) } label: {
+                                ActionLabel(title: "Save and connect", symbol: "arrow.right", primary: true)
+                            }
+                        }
+                        Button { connect(web: true) } label: {
+                            let title = entered?.browserOnly == true ? "Open web" : preferSafari ? "Login" : "Sign in with Safari"
+                            ActionLabel(title: title, symbol: "safari", primary: preferSafari)
+                        }
+                        SafariNote(browserOnly: entered?.browserOnly == true)
+                        if preferSafari && entered?.browserOnly == false {
+                            Button("Try native connection") { connect(web: false) }.frame(minHeight: 44)
+                        }
                     }
                     if phone.space.origin != nil {
                         Button(action: phone.disconnect) {
                             ActionLabel(title: "Disconnect", symbol: "power")
                         }
                     }
-                    if entered == phone.profiles.active.origin, let url = phone.browserURL {
+                    if entered?.browserOnly == false, entered == phone.profiles.active.origin, let url = phone.browserURL {
                         Link("Open in default browser app", destination: url).frame(minHeight: 44)
                     }
                     if phone.profiles.active.address != nil {
-                        Button("Forget saved address", action: phone.forget)
-                            .foregroundStyle(theme.amber).frame(minHeight: 44)
+                        Button("Forget saved address", action: forget)
+                            .foregroundStyle(theme.amber).frame(minHeight: 44).disabled(phone.loggingIn)
+                            .alert("Forget this tunnel and its pairing?", isPresented: $confirmingForget) {
+                                Button("Forget", role: .destructive, action: phone.forget)
+                                Button("Cancel", role: .cancel) {}
+                            } message: {
+                                Text("This removes the device key and trusted issuer for this profile. Remove the iPhone public key on Linux too.")
+                            }
                     }
                 }
                 .modifier(Panel()).disabled(phone.storageError != nil)

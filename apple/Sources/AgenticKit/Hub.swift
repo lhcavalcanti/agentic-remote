@@ -69,15 +69,15 @@ package final class Hub {
     private var closed = false
     private var oracleAvailable = false
 
-    package init(_ origin: Origin, policy: Policy = .desktop) {
+    package init(_ origin: Origin, policy: Policy = .desktop, transport: URLProtocol.Type? = nil) {
         self.origin = origin
         self.policy = policy
         address = origin.url
-        connection = .direct(Self.directSession())
+        connection = .direct(Self.directSession(transport: transport))
     }
 
-    package convenience init(grant: TunnelGrant, policy: Policy = .desktop) {
-        self.init(grant.tunnel.origin, policy: policy)
+    package convenience init(grant: TunnelGrant, policy: Policy = .desktop, transport: URLProtocol.Type? = nil) {
+        self.init(grant.tunnel.origin, policy: policy, transport: transport)
         self.grant = grant
     }
 
@@ -95,8 +95,9 @@ package final class Hub {
         connection = .direct(Self.directSession())
     }
 
-    static func directSession(opened: (@MainActor @Sendable () -> Void)? = nil) -> URLSession {
+    static func directSession(transport: URLProtocol.Type? = nil, opened: (@MainActor @Sendable () -> Void)? = nil) -> URLSession {
         let config = URLSessionConfiguration.ephemeral
+        if let transport { config.protocolClasses = [transport] }
         config.timeoutIntervalForRequest = opened == nil ? 12 : 75
         config.timeoutIntervalForResource = opened == nil ? 255 : 86_400
         config.urlCache = nil

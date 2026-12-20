@@ -96,13 +96,25 @@ To run the tests in Xcode, select this scheme and an iPhone simulator
 with the software keyboard enabled, then choose **Product → Test**.
 
 Use a trusted HTTPS hub. Choose **Save and connect** for direct native API
-access. For a saved browser profile or Dev Tunnel, **Login** opens the web
-workspace in Safari without a token prompt. Safari does not transfer cookies
-or grant native access. On ordinary HTTPS hubs, closing Safari checks the
-original endpoint once for native access. **Advanced** optionally accepts an
-existing connect-only grant for the selected tunnel, held in memory only.
+access. On ordinary HTTPS hubs, closing Safari checks the original endpoint
+once for native access without transferring cookies.
+
+For a private Microsoft Dev Tunnel, **Save tunnel**, then use **Device pairing**
+with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
+step exchanges only public keys. It requires a passcode-protected iPhone and
+an explicitly enabled hub. **Login** uses the system browser for Microsoft
+sign-in, then asks you to confirm the paired phone. The app checks the
+encrypted response, keeps the connect grant in memory and opens **Sessions**
+after the native roster loads. **Open web** stays in Safari and never signs
+the native client in. A missing, older or disabled issuer cannot authorize a
+phone. Close the browser and check pairing rather than entering a token.
 Check outstanding deliveries after renewing access; the app does not replay writes.
 Only Debug simulator tests can opt into the synthetic phone workspace.
+
+With the root pnpm dependencies installed, `make phone-login-check` drives
+the Swift client and Fastify routes with temporary keys, a fake CLI and a
+synthetic roster. It substitutes the browser and network, not the grant
+protocol. It does not exercise Microsoft sign-in or Secure Enclave hardware.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

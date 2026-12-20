@@ -4171,6 +4171,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   })
   const [oracleHost, setOracleHost] = useState<HTMLDivElement | null>(null)
   const panelTrigger = useRef<HTMLButtonElement>(null)
+  // Show side panel was pressed, and its selected tab takes the focus once shown.
+  const panelTabFocusRequest = useRef(false)
   // An Oracle notification takes precedence over a remembered reader. While
   // the hub is still loading, don't start a Knowledge restore speculatively.
   const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
@@ -4192,6 +4194,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
   const knowledgeEntryRef = useRef<HTMLElement>(undefined)
   const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
+  // A file or control focused in the phone drawer's tree as the window widens.
+  const knowledgeTreeFocus = useRef<{ path?: string; label?: string }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4986,6 +4990,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // files, takes the focus.
             knowledgeFocusRequest.current = { opening: true, origin }
           }
+        } else if (knowledgeMode !== 'hidden') {
+          // The phone drawer's file tree moves into the side panel. The same
+          // file or control there takes the focus.
+          const origin = document.activeElement
+          if (origin instanceof HTMLElement && origin.closest('.sidebar .sidebar-knowledge')) {
+            knowledgeTreeFocus.current = origin.dataset.knowledgePath !== undefined
+              ? { path: origin.dataset.knowledgePath }
+              : { label: origin.getAttribute('aria-label') ?? undefined }
+          }
         }
       }
       setViewportWidth(window.innerWidth)
@@ -5016,6 +5029,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       document.querySelector<HTMLElement>('.v2-phone-nav [aria-controls="oracle-panel"]')?.focus({ preventScroll: true })
     }
   }, [modalOpen, sessionsCollapsed, settingsOpen, v2Phone])
+  useLayoutEffect(() => {
+    const request = knowledgeTreeFocus.current
+    if (!request || !v2Desktop) return
+    knowledgeTreeFocus.current = undefined
+    if (document.activeElement !== document.body) return
+    const tree = document.querySelector('#knowledge-panel .sidebar-knowledge')
+    const target = request.path !== undefined
+      ? tree?.querySelector<HTMLElement>(`[data-knowledge-path="${CSS.escape(request.path)}"]`)
+      : request.label ? tree?.querySelector<HTMLElement>(`[aria-label="${CSS.escape(request.label)}"]`) : undefined
+    target?.focus({ preventScroll: true })
+  }, [v2Desktop])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
     if (!signInExpired) {
@@ -10924,6 +10948,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function hideSidePanel(restoreFocus = true) {
+    panelTabFocusRequest.current = false
     if (knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
@@ -10941,11 +10966,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function showSidePanel() {
-    selectPanelTab(closedPanel === 'knowledge' || !oracleIndicator.available ? 'knowledge' : 'oracle')
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
-    })
+    // Until the hub says Oracle is unavailable, Oracle's tab is the one to
+    // reopen: the panel opens on it as soon as it loads.
+    selectPanelTab(closedPanel === 'knowledge' || oracleIndicator.unavailableReason ? 'knowledge' : 'oracle')
+    panelTabFocusRequest.current = true
   }
+  useLayoutEffect(() => {
+    if (!activeTab || !panelTabFocusRequest.current) return
+    panelTabFocusRequest.current = false
+    if (document.activeElement !== document.body) return
+    document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
+  }, [activeTab])
 
   function setOracleOpen(open: boolean) {
     if (!v2Desktop) setOverlayOracleOpen(open)

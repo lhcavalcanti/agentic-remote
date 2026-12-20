@@ -681,6 +681,48 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('keeps a Knowledge file focused when the window widens from the phone drawer', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 961, height: 700 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await page.getByRole('tab', { name: 'Knowledge' }).click()
+      await expect(page.locator('#knowledge-panel .workspace-preview__header strong').first())
+        .toHaveText('agent-workspace.md')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await page.getByRole('button', { name: 'Back to files', exact: true }).click()
+      const drawerFile = page.locator('.sidebar .sidebar-knowledge').getByRole('treeitem', { name: /release-checklist\.md/ })
+      await expect(drawerFile).toBeVisible()
+      await drawerFile.focus()
+      await expect(drawerFile).toBeFocused()
+      await page.setViewportSize({ width: 961, height: 700 })
+      await expect(page.locator('#knowledge-panel').getByRole('treeitem', { name: /release-checklist\.md/ })).toBeFocused()
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('reopens the last-used Oracle tab when Show side panel is pressed while Oracle loads', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeVisible()
+      let release!: () => void
+      const answered = new Promise<void>((done) => { release = done })
+      await page.route((url) => url.pathname === '/api/manager', async (route) => {
+        await answered
+        await route.fallback()
+      })
+      await page.reload()
+      await show.click()
+      await expect(page.getByRole('tabpanel', { name: 'Knowledge' })).toBeHidden()
+      release()
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      await expect(oracle).toBeFocused()
+      await expect(page.getByRole('tabpanel', { name: 'Knowledge' })).toBeHidden()
+    } finally { fixture.assertHealthy() }
+  })
+
   test.describe('side panel divider', () => {
     // The contrast of the divider's painted stripe against the panel, and how
     // wide a pointer still lands on it mid-transcript.

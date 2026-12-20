@@ -163,8 +163,47 @@ extension ConnectedSweep {
         responder.copy(nil)
         await settle()
         require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "lost unchanged offscreen excerpt")
-        window.setContentSize(.init(width: 1440, height: 2100))
+        func showReplies() async {
+            window.setContentSize(.init(width: 1440, height: 2500))
+            await waitFor("replies did not remount") {
+                responder.views.allObjects.contains { $0.window === window && $0.string == "-river old" }
+            }
+            await settle()
+        }
+        func changeOffscreen() async {
+            window.setContentSize(.init(width: 1440, height: 450))
+            await waitFor("reply did not retire") { WindowProbe.find("prose.1", in: body) == nil }
+            _ = await desk.space.history(closed: true)
+            await desk.space.refresh(automatic: true)
+        }
+        await showReplies()
+        drag(locate("-river", 1), locate("+river", 6))
+        require(copy("diff before append") == "river old\n+river", "wrong initial diff selection")
+        await changeOffscreen()
+        require(desk.space.detail?.messages[1].content.contains("+lower line") == true, "diff did not grow")
+        board.clearContents()
+        responder.copy(nil)
         await settle()
+        require(board.string(forType: .string) == "river old\n+river", "appending diff lines lost an unchanged excerpt")
+        await showReplies()
+        drag(locate("New streamed", 0), locate("The northern", 33))
+        require(copy("two replies").hasSuffix("The northern trail is open. Watch"), "second reply not selected")
+        await changeOffscreen()
+        let beforeEdit = board.changeCount
+        var refreshed = false
+        responder.copyExcerpt { source in
+            if !refreshed {
+                _ = await desk.space.history(closed: true)
+                await desk.space.refresh(automatic: true)
+                refreshed = true
+            }
+            return await ReadingDocument.parse(source, mode: .conversation)
+        }
+        await waitFor("no edit during parse") { refreshed && desk.space.detail?.messages.last?.content.hasPrefix("Closed") == true }
+        await settle()
+        require(board.changeCount == beforeEdit, "published deleted text from another selected reply")
+        await showReplies()
+        drag(locate("Bring", 2), locate("Keep the", 8))
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
         await waitFor("changed streaming text") {

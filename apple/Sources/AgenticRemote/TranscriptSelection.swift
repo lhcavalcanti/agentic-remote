@@ -187,18 +187,35 @@ final class TranscriptSelection: NSView {
         let patch: [ReadingPatch.Line]?
         let source: String?
         let range: NSRange
+    }
 
-        func matches(_ block: ReadingDocument.Block, path: [Int]) -> Bool {
+    // Record exactly the rendered ranges we serialize. A whole line between
+    // lazy diff endpoints has no partial range, but is still selected text.
+    private struct Excerpt {
+        let key: TranscriptKey
+        let text: String
+        let range: NSRange?
+        let line: Int?
+
+        func matches(_ document: ReadingDocument, patches: inout [Int: [Substring]]) -> Bool {
+            let index = key.block.block
+            guard document.blocks.indices.contains(index) else { return false }
+            let block = document.blocks[index]
             guard !block.divider, block.preview == nil else { return false }
-            if let patch {
-                return block.language != nil && String(block.text.characters) == patch.map(\.text).joined(separator: "\n")
-            }
             let value: String
-            if path.count == 3 {
-                let row = path[1], column = path[2]
+            if let line {
+                guard block.language != nil else { return false }
+                if patches[index] == nil {
+                    patches[index] = String(block.text.characters).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                }
+                guard let lines = patches[index], lines.indices.contains(line) else { return false }
+                value = String(lines[line])
+            } else if key.path.count == 3 {
+                let row = key.path[1], column = key.path[2]
                 guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return false }
                 value = String(block.table[row][column].characters)
             } else { value = String(block.text.characters) }
+            guard let range else { return value.utf8.elementsEqual(text.utf8) }
             guard let selected = Range(range, in: value) else { return false }
             return value[selected].utf8.elementsEqual(text.utf8)
         }
@@ -365,19 +382,35 @@ final class TranscriptSelection: NSView {
     }
 
     @objc func copy(_ sender: Any?) {
-        guard let session else { return }
+        guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if selectedAll { copySource(messages); return }
+        copyExcerpt { await ReadingDocument.parse($0, mode: .conversation) }
+    }
+
+    func copyExcerpt(parse: @escaping @MainActor (String) async -> ReadingDocument) {
+        guard let session else { return }
         guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
-        let live = Dictionary(session.messages.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
-        var changed = [String: [TranscriptKey: Slice]]()
+        let selectedIDs = Set(slices.keys.map(\.block.message))
+        func selectedMessages(_ session: Session) -> [String: Message] {
+            var result = [String: Message]()
+            for message in session.messages where selectedIDs.contains(message.id) { result[message.id] = message }
+            return result
+        }
+        let live = selectedMessages(session)
+        guard live.count == selectedIDs.count else { return }
+        var changed = Set<String>()
+        var excerpts = [String: [Excerpt]]()
         var text = ""
         let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
             guard let slice = slices[key] else { continue }
-            if let source = slice.source, let field = key.path.dropFirst().first, field >= 0,
-               live[key.block.message]?.content != source {
-                changed[key.block.message, default: [:]][key] = slice
+            let id = key.block.message
+            if let source = slice.source, let field = key.path.dropFirst().first, field >= 0 {
+                if live[id]?.content != source { changed.insert(id) }
+                if slice.patch == nil {
+                    excerpts[id, default: []].append(Excerpt(key: key, text: slice.text, range: slice.range, line: nil))
+                }
             }
             // A diff uses a nested lazy stack. Its selected interior is the
             // patch, not just the lines mounted in the 16-line viewport.
@@ -388,13 +421,18 @@ final class TranscriptSelection: NSView {
                     other?.block == key.block && other?.path.dropLast() == key.path.dropLast()
                 }
                 let lower = prior == nil ? line : samePatch(prior) ? (prior?.path.last ?? -1) + 1 : 0
+                func appendLine(_ row: ReadingPatch.Line) {
+                    text += "\n" + row.text
+                    excerpts[id, default: []].append(Excerpt(key: key, text: row.text, range: nil, line: row.id))
+                }
                 if lower < line {
-                    for row in patch[lower..<line] { text += "\n" + row.text }
+                    for row in patch[lower..<line] { appendLine(row) }
                 }
                 if index > 0 { text += "\n" }
                 text += slice.text
+                excerpts[id, default: []].append(Excerpt(key: key, text: slice.text, range: slice.range, line: line))
                 if next != nil, !samePatch(next) {
-                    for row in patch.dropFirst(line + 1) { text += "\n" + row.text }
+                    for row in patch.dropFirst(line + 1) { appendLine(row) }
                 }
                 continue
             }
@@ -405,25 +443,29 @@ final class TranscriptSelection: NSView {
             text += slice.text
         }
         guard !changed.isEmpty else { TranscriptClipboard.copy(text); return }
-        // Lazy rows may be absent during refresh. Reparse just the affected
-        // replies: a sibling edit is harmless, a deleted selection is not.
+        // A different selected reply may change while the parser is suspended.
+        // Publish only when every range agrees with one live session snapshot.
         publish { [weak self] in
-            for (id, excerpts) in changed {
-                guard let message = live[id], message.role == "assistant" else { return nil }
-                let document = await ReadingDocument.parse(message.content, mode: .conversation)
-                guard !Task.isCancelled else { return nil }
-                var checkedPatches = Set<Int>()
-                for (key, slice) in excerpts {
-                    let index = key.block.block
-                    if slice.patch != nil && !checkedPatches.insert(index).inserted { continue }
-                    guard document.blocks.indices.contains(index),
-                          slice.matches(document.blocks[index], path: key.path) else { return nil }
+            var snapshot = live
+            var pending = changed
+            while !Task.isCancelled {
+                for id in pending {
+                    guard let message = snapshot[id], message.role == "assistant", let ranges = excerpts[id] else { return nil }
+                    let document = await parse(message.content)
+                    var patches = [Int: [Substring]]()
+                    guard !Task.isCancelled, ranges.allSatisfy({ $0.matches(document, patches: &patches) }) else { return nil }
                 }
+                guard let current = self?.session else { return nil }
+                let latest = selectedMessages(current)
+                guard latest.count == selectedIDs.count else { return nil }
+                pending = selectedIDs.filter { id in
+                    latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content ||
+                        latest[id]?.activityResult != snapshot[id]?.activityResult
+                }
+                if pending.isEmpty { return text }
+                snapshot = latest
             }
-            guard let latest = self?.session, changed.keys.allSatisfy({ id in
-                latest.messages.first { $0.id == id }?.content == live[id]?.content
-            }) else { return nil }
-            return text
+            return nil
         }
     }
 

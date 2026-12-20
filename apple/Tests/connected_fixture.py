@@ -286,15 +286,21 @@ class Connected(Handler):
                     dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
                 for turn in turns:
                     turn["createdAt"] = "2026-09-04T16:20:00.000Z"
-                if s.step in (1, 2, 3):
+                if 1 <= s.step <= 5:
+                    addition = "+lower line\n" if s.step >= 3 else ""
+                    turns[1]["content"] += "\n\n```diff\n-river old\n+river new\n" + addition + "```"
+                    turns[-1]["content"] += "\n\nField update." * 24
+                if 1 <= s.step <= 6:
                     turns[1]["content"] += "\n\nNew streamed detail."
                     turns[1]["streaming"] = True
-                if s.step in (1, 2):
-                    turns[-1]["content"] += "\n\nField update." * 24
-                if s.step == 2:
+                if 2 <= s.step <= 5:
                     turns[1]["content"] = turns[1]["content"].replace("Pack a rain shell.", "Pack a jacket.")
                     turns[1]["content"] = turns[1]["content"].replace("map offline.", "map offline. Check the date.")
-                if s.step >= 3:
+                if s.step in (4, 5):
+                    turns[1]["content"] = turns[1]["content"].replace("Trail briefing", "Route briefing")
+                if s.step == 5:
+                    turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
+                if s.step >= 6:
                     turns[1]["content"] = turns[1]["content"].replace("water", "juice")
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,

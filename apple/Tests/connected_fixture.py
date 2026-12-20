@@ -199,14 +199,21 @@ class Connected(Handler):
         if s.workspace:
             if path == "/api/schedules":
                 return self.reply(dict(schedules=[]))
-            # The settings probe brackets one failed refresh with explicit catalog reads.
+            # Explicit history reads trigger a transport failure and mismatched rosters.
             if path == "/api/closed-sessions":
-                s.step = 1
+                s.step += 1
                 return self.reply(dict(sessions=[]))
-            if path == "/api/computers" and s.step in (1, 2):
+            if path == "/api/computers" and s.step in (1, 2, 4, 5, 7, 8):
                 s.step += 1
             if path == "/api/sessions" and s.step in (1, 2):
                 return self.reply({}, 503)
+            if path == "/api/sessions" and s.step in (4, 5, 7, 8, 9):
+                return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
+                                       pairingGenerations={"forge": "gen-1", "atlas": "changed"}))
+            if path == "/api/computers" and s.step == 9:
+                return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
+            if path == "/api/knowledge/roots" and s.step >= 6:
+                return self.reply(dict(roots=[]))
         # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
         if (s.follow or s.selection) and path == "/api/closed-sessions":
             s.step += 1
@@ -493,7 +500,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
             required = "PASS inactive panels and side questions" if background else "PASS docked tabs and inline side questions"
             if background:
                 expected = [dict(question=prior["question"]), followup, followup]
-                if s.step != 3 or "PASS hub and Oracle draft retention" not in lines:
+                if s.step != (9 if appearance.endswith("-light") else 6) or "PASS hub and Oracle draft retention" not in lines:
                     raise RuntimeError(("draft retention", s.step))
             if s.errors or required not in lines or s.writes != expected:
                 raise RuntimeError((s.errors, s.writes))

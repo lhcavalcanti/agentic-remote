@@ -311,12 +311,41 @@ extension ConnectedSweep {
         await space.refresh()
         await settle()
         require(space.ready && probe("scheduleDraft") === editor, "schedule draft lost on recovery")
+        _ = await space.history(closed: true)
+        await space.refresh()
+        await settle()
+        require(!space.ready && space.selection == nil && space.data.computers.isEmpty && space.choices.isEmpty,
+                "mixed roster exposed an actionable computer")
+        require(probe("disabledScheduleDraft") === editor, "mixed roster discarded or enabled the schedule draft")
+        await space.refresh()
+        await settle()
+        require(space.ready && probe("scheduleDraft") === editor, "mixed roster recovery replaced the schedule draft")
         await switchTo("Close")
         require(desk.showSettings, "unsaved schedule closed without confirmation")
+        if desk.scheme == .light {
+            desk.closeSettings()
+            await settle()
+            desk.openPreferences("Folders")
+            await waitFor("missing folder settings") { probe("folder.atlas.saved") != nil }
+            await switchTo("editFolder")
+            guard let local = probe("folder.forge.edited"), let remote = probe("folder.atlas.edited") else {
+                require(false, "missing folder edits"); return
+            }
+            _ = await space.history(closed: true)
+            await space.refresh()
+            await settle()
+            require(!space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.edited") === remote,
+                    "mixed roster discarded folder edits")
+            await space.refresh()
+            await settle()
+            require(space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.saved") != nil &&
+                    probe("folder.atlas.edited") == nil, "re-pair did not retire exactly the replaced folder edit")
+        }
         space.pauseConnection("Synthetic endpoint retired")
         await settle()
         require(space.oracleTarget == owner && space.address == nil && probe("scheduleDraft") == nil &&
-                probe("disabledScheduleDraft") == nil, "retired endpoint retained a schedule")
+                probe("disabledScheduleDraft") == nil && probe("folder.forge.edited") == nil &&
+                probe("folder.atlas.saved") == nil, "retired endpoint retained hub editors")
         if !failed { log("PASS hub and Oracle draft retention") }
     }
 

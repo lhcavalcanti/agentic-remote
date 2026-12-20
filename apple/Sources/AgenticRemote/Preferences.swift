@@ -58,6 +58,11 @@ enum SettingPage: String, CaseIterable, Identifiable {
 
 enum SettingAnchor: Hashable { case top, health, privacy, voice, webSpeech, audio, shortcuts, webAppearance, previews, devices }
 
+private struct SettingsComputer: Identifiable {
+    let id: Target
+    let machine: Computer
+}
+
 struct Preferences: View {
     let desk: Desk
     @Environment(\.v2Scheme) private var scheme
@@ -77,18 +82,40 @@ struct Preferences: View {
         let address: URL
         let computer, generation: String?
     }
-    // A failed refresh revokes writes, not ownership of an already loaded editor.
+    private struct EditorCatalog {
+        let owner: HubOwner
+        let settings: HubSettings?
+        let choices: [SettingsComputer]
+    }
+    @LocalState private var lastCatalog: EditorCatalog?
+
+    // A mixed roster clears the workspace's authority. Keep only the mounted
+    // editors' display inputs until this connection gets a coherent roster.
+    private var missingRoster: Bool { !space.ready && space.data.computers.isEmpty }
     private var hubOwner: HubOwner? {
         guard let address = space.address, address == desk.profile.address, space.lastRefresh != nil,
               !space.isSample, desk.web == nil, !desk.guided, desk.offers.isEmpty else { return nil }
+        if missingRoster {
+            guard let owner = lastCatalog?.owner, owner.profile == desk.profile.id,
+                  owner.epoch == space.epoch, owner.address == address else { return nil }
+            return owner
+        }
         let local = space.data.computers.first(where: \.isLocal)
         return HubOwner(profile: desk.profile.id, epoch: space.epoch, address: address,
                         computer: local?.id, generation: local?.lifecycleGeneration)
     }
+    private var editorCatalog: EditorCatalog? {
+        guard let owner = hubOwner else { return nil }
+        if missingRoster { return lastCatalog }
+        let choices = space.choices.compactMap { machine in
+            space.launchTarget(machine).map { SettingsComputer(id: $0, machine: machine) }
+        }
+        return EditorCatalog(owner: owner, settings: space.data.settings, choices: choices)
+    }
     private var hasHub: Bool { hubOwner != nil }
     private var scheduler: Bool {
-        hasHub && space.data.settings?.values.previewFeatures?["schedulerView"] == true &&
-            presentation.schedulerSupported != false
+        let settings = missingRoster ? lastCatalog?.settings : space.data.settings
+        return hasHub && settings?.values.previewFeatures?["schedulerView"] == true && presentation.schedulerSupported != false
     }
     private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func matches(_ page: SettingPage) -> [String] {
@@ -243,13 +270,16 @@ struct Preferences: View {
             presentation.schedulerSupported = nil
             show(.app)
         }
+        .onChange(of: space.lastRefresh, initial: true) { lastCatalog = editorCatalog }
         .onChange(of: space.data.settings?.revision) {
+            lastCatalog = editorCatalog
             if presentation.pending?.requiresHub == true { presentation.reset() }
         }
         .onChange(of: scheduler) {
             if hasHub && !scheduler && selected == .schedules && !dirty { show(.appearance, at: .previews) }
         }
         .onChange(of: hubOwner) { previous, _ in
+            lastCatalog = editorCatalog
             guard previous != nil else { return }
             presentation.schedulerSupported = nil
             if selected.hubOnly { show(.app) }
@@ -399,11 +429,12 @@ struct Preferences: View {
     }
 
     @ViewBuilder private var hubPreferences: some View {
-        if let owner = hubOwner {
+        if let catalog = editorCatalog {
             if !space.ready {
                 FluidNotice(text: "Hub unavailable. Shared settings are read-only until the connection recovers.")
             }
-            HubPreferences(desk: desk, page: selected, anchor: anchor).id(owner)
+            HubPreferences(desk: desk, page: selected, anchor: anchor, settings: catalog.settings,
+                           choices: catalog.choices).id(catalog.owner)
         }
     }
 
@@ -513,6 +544,8 @@ private struct HubPreferences: View {
     let desk: Desk
     let page: SettingPage
     let anchor: SettingAnchor
+    let settings: HubSettings?
+    let choices: [SettingsComputer]
     @Environment(SettingsPresentation.self) private var presentation
     @LocalState private var savedRevision: Int?
     @Environment(\.v2Scheme) private var scheme
@@ -531,21 +564,20 @@ private struct HubPreferences: View {
             if let savedRevision, savedRevision == space.data.settings?.revision {
                 Label("Saved to hub", systemImage: "checkmark.circle").foregroundStyle(p.green)
             }
-            if let settings = space.data.settings {
+            if let settings {
                 switch page {
                 case .appearance:
                     preference(.appearance, settings, epoch, explanation: "Shared by web clients. This Mac uses the appearance selected above.")
                         .id(SettingAnchor.webAppearance)
                 case .models:
                     preference(.sessionSort, settings, epoch, explanation: "Apply this order to the session list across the hub.")
-                    NewSessionDefaults(space: space, settings: settings, confirm: confirm)
+                    NewSessionDefaults(space: space, settings: settings, choices: choices, confirm: confirm)
                 case .folders:
                     V2Card(title: "Starting folders", badge: "Synced") {
                         Text("Choose the initial path for new sessions on each computer. Existing sessions keep their working folders.")
                             .foregroundStyle(p.muted)
-                        ForEach(space.choices) { machine in
-                            FolderDefault(computer: machine, settings: settings, epoch: epoch, confirm: confirm)
-                                .id(space.launchTarget(machine))
+                        ForEach(choices) { choice in
+                            FolderDefault(computer: choice.machine, settings: settings, epoch: epoch, confirm: confirm)
                         }
                     }
                 case .oracle:
@@ -588,11 +620,11 @@ private struct HubPreferences: View {
             case .appearance:
                 V2Card(title: "Preview features", badge: "Synced") {
                     SettingsDisclosure(title: "Optional panels", reveal: anchor == .previews) {
-                        HubReportSettings(space: space, page: page)
+                        HubReportSettings(space: space, page: page, revision: settings?.revision)
                     }
                 }.id(SettingAnchor.previews)
             case .app, .alerts, .schedules:
-                HubReportSettings(space: space, page: page).id(SettingAnchor.devices)
+                HubReportSettings(space: space, page: page, revision: settings?.revision).id(SettingAnchor.devices)
             case .folders: EmptyView()
             }
         }.disabled(space.busy || !space.ready || space.actionUncertain)
@@ -672,12 +704,25 @@ private struct FolderDefault: View {
         }.onChange(of: saved) {
             if edit?.trimmingCharacters(in: .whitespacesAndNewlines) == saved { edit = nil; original = nil }
         }.preference(key: SettingsEdits.self, value: edit != nil && edit != saved)
+        #if DEBUG
+        .background {
+            if ConnectedSweep.background {
+                WindowProbe(key: "folder.\(computer.id).\(edit == nil ? "saved" : "edited")")
+                    .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                        guard event.object as? String == "editFolder" else { return }
+                        original = settings
+                        edit = "/field-notes/unsaved"
+                    }
+            }
+        }
+        #endif
     }
 }
 
 private struct NewSessionDefaults: View {
     let space: Workspace
     let settings: HubSettings
+    let choices: [SettingsComputer]
     let confirm: (SharedConfirmation) -> Void
     @Environment(\.settingsPageVisible) private var visible
 
@@ -690,15 +735,14 @@ private struct NewSessionDefaults: View {
 
     var body: some View {
         let available = ["copilot", "claude"].compactMap { provider -> Catalog? in
-            guard let computer = space.choices.first(where: { $0.options.contains(provider) }),
-                  let target = space.launchTarget(computer) else { return nil }
-            return Catalog(provider: provider, target: target)
+            guard let choice = choices.first(where: { $0.machine.options.contains(provider) }) else { return nil }
+            return Catalog(provider: provider, target: choice.id)
         }
         V2Card(title: "New sessions", badge: "Synced") {
             Text("These defaults apply to new sessions. Current sessions don’t change.").foregroundStyle(.secondary)
             if available.isEmpty { Text("No responding provider.").foregroundStyle(.secondary) }
             ForEach(available, id: \.self) { catalog in
-                if let machine = space.choices.first(where: { space.launchTarget($0) == catalog.target }) {
+                if let machine = choices.first(where: { $0.id == catalog.target })?.machine {
                     Divider()
                     RuntimeDefaults(space: space, machine: machine, provider: catalog.provider, settings: settings,
                                     initialModels: models[catalog], confirm: confirm)

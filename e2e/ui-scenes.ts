@@ -144,7 +144,12 @@ async function openSessions(page: Page) {
     ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
     : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
-  await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
+  const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
+  // A docked side panel can collapse Sessions into the rail on a narrow desktop.
+  const rail = page.getByRole('navigation', { name: 'App navigation', exact: true })
+    .getByRole('button', { name: 'Sessions', exact: true })
+  if (!await sessions.isVisible() && await rail.isVisible()) await rail.click()
+  await expect(sessions).toBeVisible()
 }
 
 const fixtureAgo = (seconds: number) => new Date(Date.parse(FIXTURE_NOW) - seconds * 1_000).toISOString()

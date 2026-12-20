@@ -187,6 +187,8 @@ class Admin(Handler):
         body = self.rfile.read(int(self.headers.get("Content-Length", "0")))
         s.writes.append((self.command, self.path, json.loads(body) if body else None))
         if self.path == "/api/push/session-mute":
+            self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
+                       "mute omitted the confirmed pairing")
             return self.reply(dict(mutedSessions=["forge:s-1"] if s.mode == "mute" else []))
         if self.path == device_path:
             if s.mode == "badAck":

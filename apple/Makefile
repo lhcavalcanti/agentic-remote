@@ -1,17 +1,12 @@
 .PHONY: test app run phone-assets phone-check phone-login-check phone-build
 test:
 	swift build --product Checks
-	"$$(swift build --show-bin-path)/Checks" --layout
-	/usr/bin/python3 Tests/fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/parity_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/events_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/local_speech_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/hub_admin_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/lifecycle_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/reading_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/knowledge_browser_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/composer_extras_fixture.py "$$(swift build --show-bin-path)/Checks"
-	/usr/bin/python3 -B Tests/computer_admin_fixture.py "$$(swift build --show-bin-path)/Checks"
+	@checks="$$(swift build --show-bin-path)/Checks"; failed=0; \
+	"$$checks" --layout || failed=1; \
+	for fixture in fixture parity_fixture events_fixture local_speech_fixture hub_admin_fixture \
+			lifecycle_fixture reading_fixture knowledge_browser_fixture composer_extras_fixture computer_admin_fixture; do \
+		/usr/bin/python3 -B "Tests/$$fixture.py" "$$checks" || failed=1; \
+	done; exit "$$failed"
 	swift run LoginChecks
 	swift build --product WebChecks
 	/usr/bin/python3 Tests/web_fixture.py "$$(swift build --show-bin-path)/WebChecks"

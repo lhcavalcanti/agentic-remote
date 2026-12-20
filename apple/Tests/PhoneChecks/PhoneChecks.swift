@@ -69,6 +69,11 @@ struct PhoneChecks {
         guard let target = space.selection, let scope = ReadingScope(space, target, knowledge: true) else {
             fatalError("missing bound Knowledge")
         }
+        if ["workspaceRefresh", "workspaceMarkdownImages", "knowledgeMarkdownImages"].contains(mode) {
+            do { try await filePreview(phone, target: target, mode: mode) }
+            catch { print("FAIL \(mode): \(error)"); exit(1) }
+            return
+        }
         if ["expired", "expiredSend", "expiredCreate"].contains(mode) {
             let computer = space.choices[0]
             space.edit("Keep this draft", for: target)

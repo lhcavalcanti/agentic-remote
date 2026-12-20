@@ -94,6 +94,32 @@ struct Checks {
             try privateNetworkChecks()
         case "profileSwitch", "profileBusy", "profileSlow", "profileWarning":
             try await profileSwitches(endpoint, mode)
+        case "pauseSend":
+            let space = Workspace(sample: false)
+            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer {
+                space.disconnect()
+                try? FileManager.default.removeItem(at: directory)
+            }
+            let archive = DraftArchive(profile: UUID(), origin: endpoint.url, root: directory)
+            space.beginConnection(client: Hub(endpoint), archive: archive)
+            await space.refresh()
+            let target = try space.selection.unwrap()
+            space.edit("Hello", for: target)
+            let send = Task { await space.submit(target) }
+            let (_, started) = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/send-started"))
+            try check((started as? HTTPURLResponse)?.statusCode == 200, "message did not reach the fixture")
+            space.pauseConnection("Network changed")
+            _ = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/release-send"))
+            await send.value
+            space.edit("Edited draft", for: target)
+            try check(space.blocked(target) && space.failure(target) != nil, "the edited draft lost its delivery warning")
+            space.beginConnection(client: Hub(endpoint), archive: archive)
+            await space.refresh()
+            let reopened = try space.selection.unwrap()
+            try check(space.draft(reopened) == "Edited draft" && space.blocked(reopened),
+                      "reconnecting lost the unconfirmed delivery")
+            await space.submit(reopened)
         case "transient", "htmlWrite", "refused", "slowWrite", "createOverlap":
             let space = Workspace()
             await space.connect(endpoint)

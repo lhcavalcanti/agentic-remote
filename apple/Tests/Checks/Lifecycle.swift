@@ -3,6 +3,21 @@ import Foundation
 
 @MainActor
 func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
+    if mode == "explicitOpen" || mode == "oldNodeRead" {
+        let hub = Hub(endpoint)
+        defer { hub.close() }
+        _ = try await hub.snapshot()
+        let key = Key(computer: "forge", session: "s-1")
+        if mode == "oldNodeRead" {
+            do {
+                _ = try await hub.detail(key)
+                throw Failure(description: "an older node was read from desktop")
+            } catch HubError.passiveUnavailable {}
+        } else {
+            try check(try await hub.detail(key, opening: true).key == key, "explicit open failed")
+        }
+        return
+    }
     let space = Workspace(sample: false)
     space.inspector = .none
     await space.connect(endpoint)
@@ -10,10 +25,14 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     let owner = try space.selection.unwrap()
     let row = try space.detail.unwrap()
     if mode.hasPrefix("history") {
-        let entry = try await space.previous(closed: mode == "historyClosed").first.unwrap()
+        let entry = try await space.previous(closed: mode != "history").first.unwrap()
         try check(!(await space.deletePrevious(entry, confirmed: false)), "deleted without confirmation")
         let deleted = await space.deletePrevious(entry, confirmed: true)
-        try check(deleted == (mode != "historyChanged") && space.selection == owner, "history target drift")
+        try check(deleted == (mode != "historyChanged" && mode != "historyReopened") && space.selection == owner,
+                  "history target drift")
+        if mode == "historyReopened" {
+            try check(!space.actionUncertain && space.actionError != nil, "definite delete refusal became uncertain")
+        }
         return
     }
     let choice = RuntimeChoice(model: "model", reasoningEffort: "high", mode: "autopilot")

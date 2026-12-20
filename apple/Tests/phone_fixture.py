@@ -13,6 +13,12 @@ actions = {"interactive", "uncertain", "deniedSend", "expiredSend", "expiredCrea
            "question", "changed", "permission", "plan", "mcp", "queued",
            "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace", "archiveKeep", "archiveClear"}
 
+reader_scenarios = ("workspaceRefresh", "workspaceMarkdownImages", "knowledgeMarkdownImages")
+workspace = base + "/s-1/workspace"
+knowledge = "/api/knowledge/roots/notes"
+png = ("iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAPklEQVR4nO3OMQ0AIAwAsAnCD2Y4ufCE"
+       "t7lgS2hSAY2xZytRPhASEhKqHggJCb0OrXtaERISEqomJCT0XSgBgvVeeU2veS0AAAAASUVORK5CYII=")
+
 
 class PhoneHandler(Handler):
     def do_GET(self):
@@ -84,6 +90,11 @@ class PhoneHandler(Handler):
                         computerName="Forge", lifecycleGeneration="gen-1")
             return self.reply(dict(binding=dict(computerId="forge", sessionId="s-1", available=True,
                                                rootId="notes", root=root, rootPath="trips", revision=2)))
+        if mode in reader_scenarios:
+            owner = knowledge if mode == "knowledgeMarkdownImages" else workspace
+            listing = knowledge + "/entries" if owner == knowledge else workspace
+            if url.path in (listing, owner + "/file"):
+                return self.read_preview(url, listing, knowledge=owner == knowledge)
         if url.path.startswith("/api/knowledge/roots/notes/"):
             self.common()
             query = parse_qs(url.query)
@@ -94,6 +105,45 @@ class PhoneHandler(Handler):
             if url.path.endswith("/file") and query.get("path") == ["route.md"]:
                 return self.reply(dict(item, content="# North loop"))
         super().do_GET()
+
+    def read_preview(self, url, listing, *, knowledge):
+        self.common()
+        query = parse_qs(url.query)
+        path = query.get("path", [""])[0]
+        self.check(query == (dict(path=[path], basePath=["trips"]) if knowledge else dict(path=[path])),
+                   "incorrect reader scope: " + self.path)
+        if self.server.mode == "workspaceRefresh":
+            item = dict(name="refresh.md", path="refresh.md", kind="markdown")
+            if url.path == listing and path == ".":
+                return self.reply(dict(path=".", entries=[item]))
+            if url.path != listing and path == item["path"]:
+                self.server.preview_reads.append((url.path, path))
+                read = len(self.server.preview_reads)
+                if read == 2:
+                    return self.reply(dict(error="Synthetic preview refresh failure"), 503)
+                return self.reply(dict(item, content="# Initial preview" if read == 1 else "# Refreshed preview"))
+        else:
+            folder = dict(name="guides", path="guides", kind="directory")
+            item = dict(name="route.md", path="guides/route.md", kind="markdown")
+            if url.path == listing and path == ".":
+                return self.reply(dict(path=".", entries=[folder]))
+            if url.path == listing and path == folder["path"]:
+                return self.reply(dict(path=path, parent=".", entries=[item]))
+            if url.path != listing:
+                self.server.preview_reads.append((url.path, path))
+                if path == item["path"]:
+                    return self.reply(dict(item, content=f"""# Scoped pictures
+
+![External]({self.server.origin}/must-not-load.png)
+![Root-relative](/must-not-load.png)
+![Escaping](../../must-not-load.png)
+![Hidden](../.private/must-not-load.png)
+![Ridge map](../media/ridge.png)
+"""))
+                if path == "media/ridge.png":
+                    return self.reply(dict(name="ridge.png", path=path, kind="image", base64=png))
+        self.check(False, "unexpected scoped read: " + self.path)
+        return self.reply({}, 404)
 
     def refuse(self):
         self.server.errors.append("write: " + self.command + " " + self.path)
@@ -140,7 +190,7 @@ def check(binary, mode):
     with ThreadingHTTPServer(("127.0.0.1", 0), PhoneHandler) as server:
         server.mode = mode
         server.origin = "http://127.0.0.1:" + str(server.server_port)
-        server.errors, server.reads, server.writes = [], [], []
+        server.errors, server.reads, server.writes, server.preview_reads = [], [], [], []
         server.snapshots = 0
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
@@ -151,6 +201,12 @@ def check(binary, mode):
             thread.join()
         assert not server.errors, server.errors
         result.check_returncode()
+        if mode == "workspaceRefresh":
+            assert server.preview_reads == [(workspace + "/file", "refresh.md")] * 3, server.preview_reads
+        elif mode in ("workspaceMarkdownImages", "knowledgeMarkdownImages"):
+            owner = knowledge if mode == "knowledgeMarkdownImages" else workspace
+            assert set(server.preview_reads) == {(owner + "/file", "guides/route.md"),
+                                                 (owner + "/file", "media/ridge.png")}, server.preview_reads
         details = [path for path in server.reads if "/sessions/" in path]
         if mode in ("cached", "old", "missing", "offline", "prerelease"):
             assert not details, details
@@ -169,8 +225,23 @@ def check(binary, mode):
         print("PASS", mode, len(expected), "synthetic writes")
 
 
+def main(args):
+    scenarios = ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
+                 "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
+                 "networkRecovery", *sorted(actions), *reader_scenarios)
+    if not args or set(args[1:]) - set(scenarios):
+        raise SystemExit("usage: phone_fixture.py PHONE_CHECKS [SCENARIO ...]\n" + " ".join(scenarios))
+    binary, *selected = args
+    failed = []
+    for scenario in selected or scenarios:
+        try:
+            check(binary, scenario)
+        except (AssertionError, subprocess.SubprocessError) as error:
+            print(f"FAIL {scenario}: {error}", file=sys.stderr, flush=True)
+            failed.append(scenario)
+    if failed:
+        raise SystemExit("Failed phone scenarios: " + ", ".join(failed))
+
+
 if __name__ == "__main__":
-    for scenario in ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
-                     "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
-                     "networkRecovery", *sorted(actions)):
-        check(sys.argv[1], scenario)
+    main(sys.argv[1:])

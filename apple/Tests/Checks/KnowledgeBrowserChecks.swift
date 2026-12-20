@@ -4,8 +4,24 @@ import Foundation
 @MainActor
 func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
     let space = Workspace(sample: false)
+    if mode == "no-sessions" { space.inspector = .knowledge }
     await space.connect(endpoint)
     defer { space.disconnect() }
+    if mode == "no-sessions" {
+        try check(space.ready && space.data.sessions.isEmpty && space.selection == nil && space.detail == nil,
+                  "Fixture must have an online hub and no selected session")
+        let browser = KnowledgeBrowser()
+        await browser.activate(space: space, profile: UUID(), defaults: nil, visible: true)
+        try check(browser.rootName == "Library" && browser.rows.contains { $0.item?.path == "docs2" },
+                  "Saved Knowledge root cannot be browsed with zero sessions")
+        await browser.toggle("docs2")
+        try check(browser.rows.contains { $0.item?.path == "docs2/note.md" },
+                  "Saved Knowledge subfolder cannot be expanded without a session")
+        await browser.open("docs2/note.md")
+        try check(browser.file?.content == "preview-private-1" && space.selection == nil,
+                  "Saved Knowledge file cannot be opened independently of sessions")
+        return
+    }
     let owner = try space.selection.unwrap()
     if mode == "invalid" {
         let scope = try ReadingScope(space, owner, knowledge: true).unwrap()

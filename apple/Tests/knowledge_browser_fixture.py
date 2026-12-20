@@ -22,6 +22,13 @@ class Browser(Handler):
         s = self.server
         url = urlparse(self.path)
         args = parse_qs(url.query)
+        if s.mode == "no-sessions":
+            if url.path == "/api/sessions":
+                return self.reply(dict(sessions=[], answeredComputerIds=["forge"],
+                                       pairingGenerations={"forge": "gen-1"}))
+            if url.path.startswith(base + "/"):
+                self.check(False, "Standalone Knowledge requested a session resource")
+                return self.reply({}, 404)
         if s.mode == "offline" and url.path == "/api/sessions":
             return self.reply(dict(sessions=[session], answeredComputerIds=[] if s.snapshots == 2 else ["forge"],
                                    pairingGenerations={"forge":"gen-1"}))
@@ -65,7 +72,9 @@ class Browser(Handler):
         if url.path.startswith("/api/knowledge/roots/r/") or "/workspace" in url.path:
             path = args["path"][0]
             workspace = "/workspace" in url.path
-            if not workspace:
+            if s.mode == "no-sessions":
+                self.check(args == {"path": [path]}, "Standalone Knowledge was scoped to a session folder")
+            elif not workspace:
                 # The delayed file request belongs to revision 1 even if it arrives after /computers.
                 expected = "other" if s.mode == "binding" and s.snapshots > 1 and path != "slow.md" else "docs"
                 self.check(args.get("basePath") == [expected], "nested scope missing or stale")
@@ -139,7 +148,7 @@ class Browser(Handler):
 
 
 for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
-                             "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor"]:
+                             "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor", "no-sessions"]:
     with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"
         s.mode, s.errors, s.writes, s.snapshots = mode, [], [], 0

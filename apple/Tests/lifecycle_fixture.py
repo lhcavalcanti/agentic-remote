@@ -8,7 +8,7 @@ from fixture import Handler, ThreadingHTTPServer, base, machine, session
 
 queue = [dict(id=f"item-{i}", content=f"original {i}", createdAt=session["updatedAt"]) for i in (1, 2)]
 current = base + "/s-1"
-dispatch = ("POST", "/queue/item-2/dispatch", {"content": "rewrite"})
+dispatch = ("POST", "/queue/item-2/dispatch/confirmed", {"content": "rewrite", "expectedContent": "original 2"})
 clear = ("POST", "/clear", {})
 delete = ("DELETE", "", None)
 cases = {
@@ -28,10 +28,13 @@ cases = {
     "streamEdit": ("PATCH", "/queue/item-2", {"content": "rewrite"}),
     "streamReplace": None, "changedQueue": None,
     "edit": ("PATCH", "/queue/item-2", {"content": "rewrite"}),
-    "delete": delete, "wrongAck": delete, "history": delete, "historyClosed": delete,
+    "delete": delete, "wrongAck": delete,
+    "history": ("DELETE", "/closed", None), "historyClosed": ("DELETE", "/closed", None),
+    "historyReopened": ("DELETE", "/closed", None),
     "clear": clear, "legacyPairing": None, "wrongOwner": clear, "sameID": clear, "wrongLineage": clear,
     "sent": dispatch, "refused": dispatch, "uncertain": dispatch, "missingAttempt": dispatch,
     "wrongPrompt": dispatch, "gateway": dispatch,
+    "explicitOpen": None, "oldNodeRead": None,
 }
 cases.update(dict.fromkeys("historyChanged draft repaired stale switched archived interrupted seed livePrompt claude queuedClear "
                            "busyTask legacy noTmux tmuxTask tmuxUnavailable catalog runtimeBusy offlineProvider "
@@ -50,18 +53,27 @@ class Lifecycle(Handler):
             if mode != "legacy":
                 provider["supportsContextRecovery"] = True
             generation = "gen-2" if mode == "repaired" and s.snapshots > 1 else "gen-1"
-            return self.reply(dict(computers=[dict(machine, providers=[provider], lifecycleGeneration=generation)]))
+            version = "1.15.0" if mode == "oldNodeRead" else "1.15.1"
+            return self.reply(dict(computers=[dict(machine, providers=[provider], lifecycleGeneration=generation, version=version)]))
         if self.path in ("/api/history", "/api/closed-sessions"):
             s.history += 1
             previous = dict(session, id="old", isOpen=False, closedAt=session["updatedAt"], revision=1)
             if mode == "historyChanged" and s.history > 1:
                 previous.update(isOpen=True, revision=2)
+            if mode == "historyReopened" and s.writes:
+                return self.reply(dict(sessions=[]))
             return self.reply(dict(sessions=[previous]))
         if self.path == "/api/sessions":
             rows = ([] if s.row is None else [s.row]) + [dict(session, id="s-2")]
             return self.reply(dict(sessions=rows, pairingGenerations={"forge": "gen-1"}, answeredComputerIds=["forge"]))
         if self.path.startswith(current + "?") or self.path.startswith(base + "/new?"):
             s.reads += 1
+            if mode == "explicitOpen":
+                self.check("opened=1" in self.path, "explicit open omitted the acknowledgment")
+                self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
+                           "explicit open omitted the selected pairing")
+            if mode == "oldNodeRead":
+                self.check(False, "desktop touched a node that ignores passive reads")
             if mode == "switched" and s.reads > 1:
                 time.sleep(.15)
             if mode == "stale" and s.reads > 1:
@@ -96,6 +108,8 @@ class Lifecycle(Handler):
         body = json.loads(raw) if raw else None
         s.writes.append((self.command, self.path, body))
         if self.command == "DELETE":
+            if mode == "historyReopened":
+                return self.reply(dict(error="The session is not retained as closed."), 409)
             if mode == "wrongAck":
                 return self.reply({})
             if mode == "delete":
@@ -103,7 +117,7 @@ class Lifecycle(Handler):
             self.send_response(204)
             self.end_headers()
             return
-        if self.path.endswith("/dispatch"):
+        if self.path.endswith(("/dispatch", "/dispatch/confirmed")):
             if mode == "gateway":
                 return self.reply({}, 502)
             outcome = mode if mode in ("refused", "uncertain") else "sent"
@@ -168,11 +182,20 @@ def run(mode):
             method, suffix, body = cases[mode]
             path = base + "/old" if mode.startswith("history") else current
             expected.append((method, path + suffix, body))
+        if mode == "historyReopened":
+            assert server.history >= 3, "a definite delete refusal did not refresh history"
         if server.writes != expected or server.errors:
             raise AssertionError((mode, server.writes, server.errors))
         print("PASS lifecycle-" + mode, flush=True)
 
 
 if __name__ == "__main__":
+    failed = []
     for case in sys.argv[2:] or cases:
-        run(case)
+        try:
+            run(case)
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failed.append(case)
+            print(f"FAIL lifecycle-{case}: {error}", file=sys.stderr, flush=True)
+    if failed:
+        sys.exit("Failed lifecycle cases: " + ", ".join(failed))

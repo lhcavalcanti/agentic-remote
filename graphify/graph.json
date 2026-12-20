@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "9b30422895fea15a001cdf2c97d2dfeff3ed4403",
+  "built_at_commit": "3cb4c5dc50c6b90d5b3266eaa682237179376e96",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -12143,7 +12143,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1038",
+      "source_location": "L1059",
       "target": "e2e_oracle_dock_pw_chatedgeclear",
       "weight": 1.0
     },
@@ -12154,7 +12154,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L982",
+      "source_location": "L1003",
       "target": "e2e_oracle_dock_pw_divider",
       "weight": 1.0
     },
@@ -12165,7 +12165,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1144",
+      "source_location": "L1165",
       "target": "e2e_oracle_dock_pw_dreamerwithtasks",
       "weight": 1.0
     },
@@ -12176,7 +12176,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1267",
+      "source_location": "L1288",
       "target": "e2e_oracle_dock_pw_expectdockedinsidewindow",
       "weight": 1.0
     },
@@ -12187,7 +12187,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L608",
+      "source_location": "L622",
       "target": "e2e_oracle_dock_pw_firstvisiblemessage",
       "weight": 1.0
     },
@@ -12220,7 +12220,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1016",
+      "source_location": "L1037",
       "target": "e2e_oracle_dock_pw_neighboursclear",
       "weight": 1.0
     },
@@ -12231,7 +12231,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L714",
+      "source_location": "L728",
       "target": "e2e_oracle_dock_pw_nextframes",
       "weight": 1.0
     },
@@ -12253,7 +12253,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L644",
+      "source_location": "L658",
       "target": "e2e_oracle_dock_pw_phoneroundtrip",
       "weight": 1.0
     },
@@ -12264,7 +12264,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L706",
+      "source_location": "L720",
       "target": "e2e_oracle_dock_pw_readershare",
       "weight": 1.0
     },
@@ -12286,7 +12286,7 @@
       "relation": "contains",
       "source": "e2e_oracle_dock_pw",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L848",
+      "source_location": "L862",
       "target": "e2e_oracle_dock_pw_tophonedrawerfiles",
       "weight": 1.0
     },
@@ -12516,7 +12516,7 @@
       "relation": "calls",
       "source": "e2e_oracle_dock_pw_phoneroundtrip",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L667",
+      "source_location": "L681",
       "target": "e2e_oracle_dock_pw_firstvisiblemessage",
       "weight": 1.0
     },
@@ -12528,7 +12528,7 @@
       "relation": "calls",
       "source": "e2e_oracle_dock_pw_phoneroundtrip",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L646",
+      "source_location": "L660",
       "target": "e2e_oracle_dock_pw_launch",
       "weight": 1.0
     },
@@ -308821,7 +308821,7 @@
       "relation": "contains",
       "source": "src_app",
       "source_file": "src/App.tsx",
-      "source_location": "L3063",
+      "source_location": "L3064",
       "target": "src_app_focusleftwithreader",
       "weight": 1.0
     },
@@ -399777,7 +399777,7 @@
       "label": "chatEdgeClear()",
       "norm_label": "chatedgeclear()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1038"
+      "source_location": "L1059"
     },
     {
       "_callable": true,
@@ -399789,7 +399789,7 @@
       "label": "divider()",
       "norm_label": "divider()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L982"
+      "source_location": "L1003"
     },
     {
       "_origin": "ast",
@@ -399800,7 +399800,7 @@
       "label": "dreamerWithTasks",
       "norm_label": "dreamerwithtasks",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1144"
+      "source_location": "L1165"
     },
     {
       "_callable": true,
@@ -399812,7 +399812,7 @@
       "label": "expectDockedInsideWindow()",
       "norm_label": "expectdockedinsidewindow()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1267"
+      "source_location": "L1288"
     },
     {
       "_callable": true,
@@ -399824,7 +399824,7 @@
       "label": "firstVisibleMessage()",
       "norm_label": "firstvisiblemessage()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L608"
+      "source_location": "L622"
     },
     {
       "_callable": true,
@@ -399860,7 +399860,7 @@
       "label": "neighboursClear()",
       "norm_label": "neighboursclear()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L1016"
+      "source_location": "L1037"
     },
     {
       "_callable": true,
@@ -399872,7 +399872,7 @@
       "label": "nextFrames()",
       "norm_label": "nextframes()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L714"
+      "source_location": "L728"
     },
     {
       "_callable": true,
@@ -399896,7 +399896,7 @@
       "label": "phoneRoundTrip()",
       "norm_label": "phoneroundtrip()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L644"
+      "source_location": "L658"
     },
     {
       "_callable": true,
@@ -399908,7 +399908,7 @@
       "label": "readerShare()",
       "norm_label": "readershare()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L706"
+      "source_location": "L720"
     },
     {
       "_callable": true,
@@ -399932,7 +399932,7 @@
       "label": "toPhoneDrawerFiles()",
       "norm_label": "tophonedrawerfiles()",
       "source_file": "e2e/oracle-dock.pw.ts",
-      "source_location": "L848"
+      "source_location": "L862"
     },
     {
       "_origin": "ast",
@@ -504811,7 +504811,7 @@
       "label": "focusLeftWithReader()",
       "norm_label": "focusleftwithreader()",
       "source_file": "src/App.tsx",
-      "source_location": "L3063"
+      "source_location": "L3064"
     },
     {
       "_callable": true,

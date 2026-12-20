@@ -191,12 +191,18 @@ function credential(action: 'encrypt' | 'decrypt', input: Buffer) {
   return runCommand(creds, args, input)
 }
 
+// Non-root systemd-creds can delegate selection to the system service. Only
+// allow its user-scoped host formats (systemd src/shared/creds-util.h).
+const scopedHostFormats = new Set([
+  '55b9ed1d38594d43a8319d2ebb332ac6', // CRED_AES256_GCM_BY_HOST_SCOPED
+  'ef4ac13679a9480ea7db68897f9f165d', // CRED_AES256_GCM_BY_HOST_AND_TPM2_HMAC_SCOPED
+  'adbc4ca3efb64201ba881b6f2e4095ea', // CRED_AES256_GCM_BY_HOST_AND_TPM2_HMAC_WITH_PK_SCOPED
+])
+
 function checkedCiphertext(text: string) {
   const encrypted = Buffer.from(text, 'base64')
-  // systemd's CRED_AES256_GCM_BY_HOST_SCOPED envelope. Never accept a null
-  // key, a system-wide credential, or a plaintext fallback.
   requireValid(encrypted.toString('base64') === text &&
-    encrypted.subarray(0, 16).toString('hex') === '55b9ed1d38594d43a8319d2ebb332ac6')
+    scopedHostFormats.has(encrypted.subarray(0, 16).toString('hex')))
   return text
 }
 

@@ -1,7 +1,8 @@
 import type { ExecFileOptions } from 'node:child_process'
 import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
 import { unlink, writeFile } from 'node:fs/promises'
-import { resolve } from 'node:path'
+import { tmpdir } from 'node:os'
+import { dirname, resolve } from 'node:path'
 import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
 import { once } from 'node:events'
@@ -83,9 +84,8 @@ const details = { tunnelId: 'test-work.usw2', ports: [port] }
 const user = { status: 'Logged in', ...account }
 const acl = { accessControlEntries: [{ type: 'Anonymous', isDeny: true }] }
 const marker = 'synthetic.fixture.only'
-const ciphertext = Buffer.concat([
-  Buffer.from('55b9ed1d38594d43a8319d2ebb332ac6', 'hex'), Buffer.alloc(256),
-]).toString('base64')
+const credentialEnvelope = (id: string) => Buffer.concat([Buffer.from(id, 'hex'), Buffer.alloc(256)]).toString('base64')
+const ciphertext = credentialEnvelope('55b9ed1d38594d43a8319d2ebb332ac6')
 
 function point(key: KeyObject) {
   const { x, y } = key.export({ format: 'jwk' })
@@ -97,7 +97,7 @@ function reply(value: unknown) {
 }
 
 async function fakeCli(overrides: Partial<Record<'account' | 'show' | 'acl' | 'port' | 'token', string>> = {}): Promise<PhoneGrantProfile> {
-  fixture.cli = resolve(`server/phone-login-issuer-${randomUUID()}.ts`)
+  fixture.cli = resolve(tmpdir(), `phone-login-issuer-${randomUUID()}.sh`)
   const script = `#!/bin/sh
 set -eu
 test "$HOME" = /home/fixture
@@ -199,7 +199,7 @@ describe('trusted Dev Tunnels CLI', () => {
     await expect(verifiedPhoneGrant({ ...profile, cliSha256: '0'.repeat(64) })).rejects.toThrow()
     for (const [path, metadata] of [
       [fixture.cli, { uid: 1977 }], [fixture.cli, { link: true }], [fixture.cli, { mode: 0o775 }],
-      [resolve('server'), { mode: 0o777 }], [resolve('.'), { uid: 1977 }],
+      [dirname(fixture.cli), { mode: 0o777 }], [dirname(fixture.cli), { uid: 1977 }],
     ] as const) {
       fixture.permissions.clear()
       fixture.permissions.set(path, metadata)
@@ -285,22 +285,40 @@ describe('operator profile and host credentials', () => {
     await expect(preflightPhoneLogin()).rejects.toThrow()
   })
 
-  it('probes scoped systemd encryption before generating keys or running the CLI', async () => {
+  it.each([
+    ['host', ciphertext],
+    ['host plus TPM', credentialEnvelope('ef4ac13679a9480ea7db68897f9f165d')],
+    ['host plus TPM with policy', credentialEnvelope('adbc4ca3efb64201ba881b6f2e4095ea')],
+  ])('probes scoped %s encryption and loads the corresponding operator profile', async (_mode, envelope) => {
+    const config = await configure()
     fixture.credential.mockReturnValueOnce({ status: 1, stdout: Buffer.alloc(0), stderr: 'unsupported --user' })
     await expect(checkPhoneCredentials()).rejects.toThrow(/^Phone login unavailable$/)
     let probe = Buffer.alloc(0)
     fixture.credential.mockImplementation((_tool, args: string[], options) => {
       if (args.includes('encrypt')) {
         probe = options.input
-        return { status: 0, stdout: Buffer.from(ciphertext) }
+        return { status: 0, stdout: Buffer.from(envelope) }
       }
       expect(args).toContain('decrypt')
-      expect(options.input.toString()).toBe(ciphertext)
+      expect(options.input.toString()).toBe(envelope)
       return { status: 0, stdout: probe }
     })
     await checkPhoneCredentials()
     expect(probe.toString()).toBe('agentic-remote phone login probe')
+    fixture.json = JSON.stringify({ ...config, issuerCredential: envelope })
+    fixture.credential.mockReturnValueOnce({ status: 0, stdout: issuer.privateKey.export({ type: 'pkcs8', format: 'der' }) })
+    expect((await loadPhoneLoginIssuer())?.issuerKey.equals(issuer.privateKey)).toBe(true)
     expect(fixture.calls).toHaveLength(0)
+  })
+
+  it('rejects system-wide host, unscoped TPM, null and unknown envelopes before decryption', async () => {
+    const config = await configure()
+    for (const id of ['5a1c6a86df9d4096b1d5a65e0862f19a', '93a894094874449090caf2fc93cab553',
+      '058469daf6f54324800549da0f8ea2fb', '00000000000000000000000000000000']) {
+      fixture.json = JSON.stringify({ ...config, issuerCredential: credentialEnvelope(id) })
+      await expect(loadPhoneLoginIssuer()).rejects.toThrow()
+    }
+    expect(fixture.credential).not.toHaveBeenCalled()
   })
 
   it('decrypts only through a named systemd user credential, then honors operator revocation', async () => {

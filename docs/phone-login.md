@@ -19,7 +19,9 @@ changes its ID or origin will need a new configuration and pairing.
 ## Prerequisites
 
 - Use a Linux filesystem, a non-root hub account and systemd 256 or newer
-  with working `systemd-creds --user` host encryption. On WSL, systemd must
+  with working `systemd-creds --user` host encryption. The system service
+  may also bind the user credential to a TPM, with or without a public-key
+  policy. All three forms still require the same user and host. On WSL, systemd must
   be running in the distribution. If unavailable, leave login disabled.
   User credentials protect data at rest, **not** against other processes as
   that user or root. Do not run untrusted workers under the hub account.

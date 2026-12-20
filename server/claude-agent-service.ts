@@ -1479,9 +1479,10 @@ export class ClaudeAgentService
     )
   }
 
-  async deleteRetainedSession(sessionId: string): Promise<boolean> {
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
     return this.serializeLifecycle(sessionId, async () => {
-      if (!this.store.isClosed(sessionId)) return this.store.wasSessionRemoved(sessionId)
+      const currentClosure = this.store.inspect(sessionId, (session) => session.closedAt)
+      if (!currentClosure || currentClosure !== closedAt) return this.store.wasSessionRemoved(sessionId)
       this.resourceObservations.delete(sessionId)
       await this.deleteSerialized(sessionId, true)
       return true

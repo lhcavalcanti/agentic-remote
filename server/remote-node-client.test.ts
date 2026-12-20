@@ -62,11 +62,12 @@ it('refuses retained deletion on a legacy node without changing ordinary DELETE'
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
   const node = client('http://127.0.0.1:4317')
   try {
-    await expect(node.deleteRetainedSession('retained session')).rejects.toMatchObject({
+    await expect(node.deleteRetainedSession('retained session', '2026-12-20T08:00:00.000Z')).rejects.toMatchObject({
       statusCode: 409, message: expect.stringContaining('Nothing was deleted.'),
     })
+
     expect(fetch).toHaveBeenCalledExactlyOnceWith(
-      'http://127.0.0.1:4317/node-api/sessions/retained%20session/closed',
+      'http://127.0.0.1:4317/node-api/sessions/retained%20session/closed?closedAt=2026-12-20T08%3A00%3A00.000Z',
       expect.objectContaining({ method: 'DELETE' }),
     )
     fetch.mockResolvedValueOnce(Response.json({ ok: true }))
@@ -75,6 +76,19 @@ it('refuses retained deletion on a legacy node without changing ordinary DELETE'
       'http://127.0.0.1:4317/node-api/sessions/open%20session',
       expect.objectContaining({ method: 'DELETE' }),
     )
+  } finally {
+    node.stop()
+  }
+})
+
+it('allows revision-guarded retained deletion through a stopping launch fence', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ok: true }))
+  const node = new RemoteNodeClient({
+    id: 'paired-node', name: 'Synthetic paired node', baseUrl: 'http://127.0.0.1:4317', token: 'fixture-node-token',
+  }, undefined, undefined, new Set(['retained']))
+  try {
+    await expect(node.deleteRetainedSession('retained', '2026-12-20T08:00:00.000Z')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledOnce()
   } finally {
     node.stop()
   }

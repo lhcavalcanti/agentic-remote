@@ -56,6 +56,8 @@ export type ShortcutDefinition = {
   id: ShortcutId
   label: string
   binding: ShortcutBinding
+  /** Disabled in this layout, but still reserved in shared device preferences. */
+  hidden?: boolean
 }
 
 export function binding(

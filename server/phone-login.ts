@@ -10,6 +10,7 @@ const statePattern = /^[A-Za-z0-9_-]{43}$/
 const callback = 'agenticremote-login://phone/'
 const text = new TextEncoder()
 const lifetime = 120_000
+const maxAttempts = 32
 type Attempt = { nonce: string; deadline: number; approval?: string }
 
 function unavailable(reply: FastifyReply, status: number) {
@@ -58,7 +59,13 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         return unavailable(reply, 400)
       }
       for (const [key, attempt] of attempts) if (now() >= attempt.deadline) attempts.delete(key)
-      if (attempts.size >= 32 || attempts.has(state)) return unavailable(reply, 429)
+      if (attempts.has(state)) return unavailable(reply, 429)
+      if (attempts.size >= maxAttempts) {
+        // Abandoned challenges cannot reserve space or displace device-confirmed consent.
+        const abandoned = [...attempts].find(([, attempt]) => !attempt.approval)
+        if (!abandoned) return unavailable(reply, 429)
+        attempts.delete(abandoned[0])
+      }
       const attempt = { nonce: id(), deadline: now() + lifetime }
       attempts.set(state, attempt)
       return reply.code(302).header('location', await seal('challenge', state, '', attempt.nonce)).send()

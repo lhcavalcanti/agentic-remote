@@ -162,12 +162,16 @@ extension Hub {
         else { throw HubError.uncertain }
     }
 
-    func deletePermanently(_ key: Key, generation: String, retainedOnly: Bool) async throws {
+    func deletePermanently(_ key: Key, generation: String, retainedOnly: Bool, closedAt: String? = nil) async throws {
         guard supportsPairedSessionWrites else { throw HubError.pairingGuardUnavailable }
         guard Self.validID(key.session) else { throw HubError.invalidInput }
         guard try authorize(key.computer) == generation else { throw HubError.changed }
-        let path = "computers/\(Origin.encode(key.computer))/sessions/\(Origin.encode(key.session))"
-        let _: NoContent = try await request(retainedOnly ? path + "/closed" : path, generation: generation,
+        var path = "computers/\(Origin.encode(key.computer))/sessions/\(Origin.encode(key.session))"
+        if retainedOnly {
+            guard let closedAt, !closedAt.isEmpty else { throw HubError.changed }
+            path += "/closed?closedAt=\(Origin.encode(closedAt))"
+        }
+        let _: NoContent = try await request(path, generation: generation,
                                               method: "DELETE", conflictIsRefusal: retainedOnly)
     }
 }
@@ -257,7 +261,7 @@ extension Workspace {
             guard self.data.session(entry.id) == nil, !self.hasDraft(entry.id),
                   let generation = target.generation else { throw HubError.changed }
             do {
-                try await hub.deletePermanently(entry.id, generation: generation, retainedOnly: true)
+                try await hub.deletePermanently(entry.id, generation: generation, retainedOnly: true, closedAt: entry.row.closedAt)
             } catch HubError.response(409) {
                 let snapshot = self.data
                 await self.refresh()

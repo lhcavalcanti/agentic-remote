@@ -8,6 +8,7 @@ struct HubAdminConfirmation: Identifiable {
     let button: String
     var destructive = false
     var requiresHub = true
+    var folderTarget: Target?
     let perform: @MainActor () async -> Void
 }
 

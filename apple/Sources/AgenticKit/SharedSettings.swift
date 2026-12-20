@@ -52,7 +52,7 @@ package struct HubSettings: Decodable, Sendable {
         package let newSessionFolders: [String: String]?
         package let newSessionRuntimes: [String: Runtime]?
     }
-    let profileId: String
+    package let profileId: String
     package let revision: Int
     package let values: Values
 
@@ -76,13 +76,17 @@ extension Hub {
     private struct Reply: Decodable { let settings: HubSettings; var conflicts: [String]? }
 
     func settings() async throws -> HubSettings? {
+        try await readSettings().settings
+    }
+
+    func readSettings() async throws -> (settings: HubSettings?, temporarilyUnavailable: Bool) {
         do {
             let response: Reply = try await request("settings")
             guard !response.settings.profileId.isEmpty, response.settings.revision >= 0 else { throw HubError.malformed }
-            return response.settings
-        } catch HubError.response(404), HubError.response(503), HubError.malformed {
+            return (response.settings, false)
+        } catch let error as HubError where [.response(404), .response(503), .malformed].contains(error) {
             Logger().notice("Compatible revisioned hub preferences are unavailable. Shared edits are disabled.")
-            return nil
+            return (nil, error == .response(503))
         }
     }
 

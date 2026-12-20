@@ -314,8 +314,12 @@ extension ConnectedSweep {
                 require(false, "settings fixture failed at \(phase): \(error.localizedDescription)"); return
             }
             await space.refresh()
-            if phase == "folders" { await space.refresh(automatic: true) }
+            if phase == "folders" || phase == "folders503" { await space.refresh(automatic: true) }
             await settle()
+            if phase.hasSuffix("503") {
+                require(space.ready && space.data.settings == nil && space.data.current("forge") && space.data.current("atlas"),
+                        "settings failure was not isolated from the roster")
+            }
         }
         desk.openPreferences("Scheduler")
         await waitFor("schedule list not loaded") { probe("settingsHealth") != nil && !space.busy }
@@ -326,6 +330,12 @@ extension ConnectedSweep {
         require(!space.ready && probe("disabledScheduleDraft") === editor, "offline schedule lost or enabled")
         await refresh("online")
         require(space.ready && probe("scheduleDraft") === editor, "schedule draft lost on recovery")
+        await refresh("schedule503")
+        require(probe("disabledScheduleDraft") === editor, "settings 503 discarded or enabled the schedule draft")
+        await refresh("schedule404")
+        require(probe("disabledScheduleDraft") === editor, "missing settings were treated as a replacement profile")
+        await refresh("scheduleRestored")
+        require(probe("scheduleDraft") === editor, "settings recovery replaced the schedule draft")
         await refresh("mixed")
         require(!space.ready && space.selection == nil && space.data.computers.isEmpty && space.choices.isEmpty,
                 "mixed roster exposed an actionable computer")
@@ -343,17 +353,66 @@ extension ConnectedSweep {
             guard let local = probe("folder.forge.edited"), let remote = probe("folder.atlas.edited") else {
                 require(false, "missing folder edits"); return
             }
+            await refresh("folders503")
+            require(probe("folder.forge.disabled") === local && probe("folder.atlas.disabled") === remote,
+                    "settings 503 discarded or enabled folder edits")
+            await refresh("foldersRestored")
+            require(probe("folder.forge.edited") === local && probe("folder.atlas.edited") === remote,
+                    "settings recovery replaced folder edits")
+            await refresh("partial")
+            for _ in 0..<2 {
+                await space.refresh(automatic: true)
+                await settle()
+                require(space.ready && space.data.current("forge") && !space.data.current("atlas") &&
+                        space.data.generation("atlas") == "gen-2" && space.choices.map(\.id) == ["forge"] &&
+                        space.data.computers.first(where: { $0.id == "atlas" }).flatMap(space.launchTarget) == nil,
+                        "partial roster granted launch authority")
+                require(probe("folder.forge.edited") === local && probe("folder.atlas.disabled") === remote,
+                        "partial roster lost the paired draft or disabled the healthy computer")
+            }
+            await refresh("answered")
+            require(probe("folder.atlas.edited") === remote, "same pairing did not resume its folder edit")
+            await switchTo("editFolder")
+            await switchTo("reviewFolder.atlas")
+            require(probe("settingsConfirmation") != nil, "missing folder confirmation")
+            await refresh("partialReview")
+            require(probe("settingsConfirmation") == nil, "pending confirmation outlived the answering computer")
+            require(probe("folder.forge.edited") === local && probe("folder.atlas.disabled") === remote,
+                    "drafts unavailable after invalidating the confirmation")
+            await refresh("answeredAgain")
+            require(probe("folder.atlas.edited") === remote && probe("settingsConfirmation") == nil,
+                    "recovery lost the draft or revived the confirmation")
             await refresh("folders")
-            require(!space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.edited") === remote,
+            require(!space.ready && probe("folder.forge.disabled") === local && probe("folder.atlas.disabled") === remote,
                     "mixed roster discarded folder edits")
             await refresh("repaired")
             require(space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.saved") != nil &&
                     probe("folder.atlas.edited") == nil, "re-pair did not retire exactly the replaced folder edit")
+            await refresh("repaired503")
+            require(probe("folder.forge.disabled") === local, "second settings failure lost the local edit")
+            await refresh("newProfile")
+            require(space.ready && probe("folder.forge.saved") != nil && probe("folder.forge.edited") == nil,
+                    "a replacement settings profile inherited the original edit")
+            await switchTo("editFolder")
+            await refresh("partialMatched")
+            await refresh("afterMatch")
+            require(probe("folder.atlas.saved") != nil && probe("folder.atlas.edited") == nil,
+                    "a draft already saved elsewhere resurfaced after the computer answered")
+            await switchTo("editFolder")
+            require(probe("folder.forge.edited") != nil, "no edit before disconnect")
+            await refresh("removed")
+            require(space.ready && probe("folder.forge.edited") != nil && probe("folder.atlas.edited") == nil &&
+                    probe("folder.atlas.disabled") == nil && probe("folder.atlas.saved") == nil,
+                    "removed computer kept its folder editor")
+            await refresh("returned")
+            require(probe("folder.atlas.saved") != nil && probe("folder.atlas.edited") == nil,
+                    "removed computer's edit resurfaced")
         }
         space.pauseConnection("Synthetic endpoint retired")
         await settle()
         require(space.oracleTarget == owner && space.address == nil && probe("scheduleDraft") == nil &&
                 probe("disabledScheduleDraft") == nil && probe("folder.forge.edited") == nil &&
+                probe("folder.forge.disabled") == nil && probe("folder.atlas.edited") == nil &&
                 probe("folder.atlas.saved") == nil, "retired endpoint retained hub editors")
         if !failed { log("PASS hub and Oracle draft retention") }
     }

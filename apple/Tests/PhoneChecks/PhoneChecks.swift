@@ -1,6 +1,7 @@
 import AgenticKit
 import Foundation
-import PhoneUI
+import SwiftUI
+@testable import PhoneUI
 
 @main
 struct PhoneChecks {
@@ -25,6 +26,7 @@ struct PhoneChecks {
         let suite = "local.reader-checks." + UUID().uuidString
         let store = UserDefaults(suiteName: suite)!
         defer { store.removePersistentDomain(forName: suite) }
+        if mode == "success" { checkOrbitAccent(store) }
         let phone = PhoneModel(store: store)
         let space = phone.space
         let client = Hub(origin, policy: mode == "reader" ? .reader : .phone)
@@ -113,6 +115,19 @@ struct PhoneChecks {
         }
         space.disconnect()
         precondition(!scope.current(space) && space.oracle == nil && phone.transcriptID == nil)
+    }
+
+    @MainActor static func checkOrbitAccent(_ store: UserDefaults) {
+        store.set("Violet", forKey: "phoneAccent")
+        defer { store.removeObject(forKey: "phoneAccent") }
+        for scheme in [ColorScheme.light, .dark] {
+            let tile = OrbitTile().defaultAppStorage(store).environment(\.colorScheme, scheme)
+            guard let image = ImageRenderer(content: tile).cgImage else { fatalError("could not render the orbit tile") }
+            let bitmap = NSBitmapImageRep(cgImage: image)
+            var pixel = [Int](repeating: 0, count: bitmap.samplesPerPixel)
+            bitmap.getPixel(&pixel, atX: image.width / 2, y: image.height / 2)
+            precondition(pixel.prefix(3) == [173, 146, 255], "expected bright Violet on the orbit tile, got \(pixel)")
+        }
     }
 
     @MainActor static func phoneSignIn() async throws {

@@ -118,6 +118,16 @@ struct WindowProbe: NSViewRepresentable {
         await settle(660)
     }
 
+    static func checkBrandAccent(_ desk: Desk) {
+        // The connected fixture supplies Violet. The center dot is solid even at rail size.
+        let tile = BrandTile().v2Appearance(desk).environment(\.colorScheme, desk.scheme ?? .dark)
+        guard let image = ImageRenderer(content: tile).cgImage else { require(false, "could not render the brand tile"); return }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var pixel = [Int](repeating: 0, count: bitmap.samplesPerPixel)
+        bitmap.getPixel(&pixel, atX: image.width / 2, y: image.height / 2)
+        require(pixel.prefix(3) == [173, 146, 255], "expected synced Violet on the brand tile, got \(pixel)")
+    }
+
     static func scrollToBottom(_ key: String, footer: String, in window: NSWindow) async {
         guard let node = WindowProbe.find(key, in: window.contentView),
               let scroll = node.enclosingScrollView, let doc = scroll.documentView else {
@@ -192,6 +202,7 @@ struct WindowProbe: NSViewRepresentable {
             exit(failed ? 86 : 0)
         }
         if ProcessInfo.processInfo.environment["SYNTHETIC_UI_WORKSPACE"] == "1" {
+            checkBrandAccent(desk)
             await workspace(desk, window: window, target: target)
             exit(failed ? 86 : 0)
         }

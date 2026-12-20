@@ -949,6 +949,9 @@ export function ManagerAssistant({
   // is not the reader moving, and may arrive after the pane rewrapped again.
   const anchoredAtRef = useRef<number | undefined>(undefined)
   const transcriptResize = useRef<ResizeObserver | undefined>(undefined)
+  // The classic UI keeps its own resizing behavior.
+  const previewRef = useRef(preview)
+  useEffect(() => { previewRef.current = preview }, [preview])
   const restoreLayoutAnchor = useCallback((list: HTMLElement) => {
     const anchor = layoutAnchor.current
     if (!anchor || !restoreReadingAnchor(list, anchor)) return false
@@ -989,15 +992,15 @@ export function ManagerAssistant({
     const moved = embedded !== transcriptPaneEmbedded.current
     transcriptPaneEmbedded.current = embedded
     if (followingRef.current || (!embedded && !moved)) followLatest()
-    else if (!moved || !restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
+    else if (!restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
     if (typeof ResizeObserver === 'undefined') return
-    // The pane can settle at its width after it moves, and a divider drag
-    // rewraps it too: a paused reader stays where they were.
+    // In v2 the pane can settle at its width after it moves, and the shared
+    // panel is resized under it: a paused reader stays where they were.
     let width = list.clientWidth
     const observer = new ResizeObserver(() => {
       const previous = width
       width = list.clientWidth
-      if (previous && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
+      if (previewRef.current && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
     })
     observer.observe(list)
     transcriptResize.current = observer
@@ -1435,7 +1438,9 @@ export function ManagerAssistant({
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
     anchoredAtRef.current = undefined
-    if (anchoredAt === undefined || Math.abs(list.scrollTop - anchoredAt) >= 1) layoutAnchor.current = readingAnchor(list)
+    // Putting a paused reader back is neither a new place nor a return to the end.
+    if (anchoredAt !== undefined && Math.abs(list.scrollTop - anchoredAt) < 1) return
+    layoutAnchor.current = readingAnchor(list)
     const revealedAt = revealedAtRef.current
     revealedAtRef.current = undefined
     if (revealedAt !== undefined && Math.abs(list.scrollTop - revealedAt) < 1) return

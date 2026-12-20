@@ -557,6 +557,73 @@ test.describe('desktop v2 side panel', () => {
     } finally { await browser.close() }
   })
 
+  // How far into a message the transcript's top is, as a share of its height.
+  function readerShare(reply: Locator) {
+    return reply.evaluate((item) => {
+      const list = item.parentElement!
+      const box = item.getBoundingClientRect()
+      return (list.getBoundingClientRect().top - box.top) / box.height
+    })
+  }
+
+  function nextFrames(page: Page) {
+    return page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+  }
+
+  test('returns a paused Oracle reader to their message after the panel is resized on Knowledge', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+      const reply = transcript.locator(':scope > li[data-oracle-message="dock-1"]')
+      await expect(async () => {
+        await reply.evaluate((item) => {
+          const list = item.parentElement!
+          const box = item.getBoundingClientRect()
+          list.scrollTop += box.top - list.getBoundingClientRect().top + box.height * 0.8
+        })
+        expect(Math.abs(await readerShare(reply) - 0.8)).toBeLessThan(0.02)
+      }).toPass()
+      await nextFrames(page)
+      const tabs = page.getByRole('tablist', { name: 'Side panel' })
+      await tabs.getByRole('tab', { name: 'Knowledge' }).click()
+      await expect(page.getByRole('tree')).toBeVisible()
+      const resize = page.getByRole('separator', { name: 'Resize side panel' })
+      for (let step = 0; step < 4; step += 1) await resize.press('Shift+ArrowLeft')
+      await expect(resize).toHaveAttribute('aria-valuenow', '516')
+      await tabs.getByRole('tab', { name: 'Oracle' }).click()
+      await expect(transcript).toBeVisible()
+      await nextFrames(page)
+      expect(await firstVisibleMessage(transcript)).toBe('dock-1')
+      expect(Math.abs(await readerShare(reply) - 0.8)).toBeLessThan(0.02)
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('keeps a paused Oracle reader paused when widening brings the end within reach', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    try {
+      const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+      const follow = page.locator('#oracle-panel .manager-transcript__follow')
+      const distance = () => transcript.evaluate((list) => list.scrollHeight - list.scrollTop - list.clientHeight)
+      // 100 px above the end: past the 48 px that still counts as following.
+      await expect(async () => {
+        await transcript.evaluate((list) => { list.scrollTop = list.scrollHeight - list.clientHeight - 100 })
+        await expect(follow).toBeVisible({ timeout: 500 })
+      }).toPass()
+      await nextFrames(page)
+      const resize = page.getByRole('separator', { name: 'Resize side panel' })
+      let nearest = await distance()
+      for (let step = 0; step < 24 && nearest > 48; step += 1) {
+        await resize.press('ArrowLeft')
+        await nextFrames(page)
+        nearest = Math.min(nearest, await distance())
+        await expect(follow).toBeVisible()
+      }
+      expect(nearest).toBeLessThanOrEqual(48)
+      await nextFrames(page)
+      await expect(follow).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
   test('hands Oracle tab focus to the phone Oracle button', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 961, height: 700 })
     const fixture = await launch(page, baseURL!)
@@ -953,6 +1020,31 @@ for (const viewport of [
     }
   })
 }
+
+test('leaves the classic docked Oracle reader scroll offset alone while resizing', async ({ page }, testInfo) => {
+  await page.setViewportSize({ width: 1280, height: 800 })
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', manager: longConversation(), preserveStorageOnReload: true,
+  })
+  try {
+    await page.goto('/')
+    await openDockedOracle(page)
+    const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+    await transcript.locator(':scope > li[data-oracle-message="dock-1"]').evaluate((item) => {
+      const list = item.parentElement!
+      const box = item.getBoundingClientRect()
+      list.scrollTop += box.top - list.getBoundingClientRect().top + box.height * 0.8
+    })
+    const frames = () => page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+    await frames()
+    const before = await transcript.evaluate((list) => list.scrollTop)
+    expect(before).toBeGreaterThan(0)
+    const resize = page.getByRole('separator', { name: 'Resize Oracle' })
+    for (let step = 0; step < 4; step += 1) await resize.press('Shift+ArrowLeft')
+    await frames()
+    expect(await transcript.evaluate((list) => list.scrollTop)).toBe(before)
+  } finally { fixture.assertHealthy() }
+})
 
 // The panel takes its width from the conversation, which can be left as
 // narrow as 360px; its header and status line must still fit in that column.

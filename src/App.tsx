@@ -11365,26 +11365,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // restore still on its way is abandoned rather than allowed to land on
     // top of that choice.
     cancelKnowledgeRestore()
-    if (expandedKnowledge.includes(path)) {
-      setExpandedKnowledge((current) => collapseKnowledgeFolder(current, path))
-      // Following the collapse keeps the breadcrumb pointing at something the
-      // tree still shows.
-      if (knowledgePath === path || knowledgePath.startsWith(`${path}/`)) {
-        setKnowledgePath(
-          knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath,
-        )
-      }
-      return
-    }
-    // In the desktop side panel the expanded branch becomes the current
-    // folder, so a file still being read is abandoned, as when a folder is
-    // opened, rather than allowed to arrive over it.
-    if (v2Desktop && knowledgeLoadingRef.current) {
+    const collapsing = expandedKnowledge.includes(path)
+    // An expanded branch becomes the current folder. Following a collapse
+    // keeps the breadcrumb pointing at something the tree still shows.
+    const folder = !collapsing
+      ? path
+      : knowledgePath === path || knowledgePath.startsWith(`${path}/`)
+        ? knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath
+        : knowledgePath
+    // In the desktop side panel, moving the current folder abandons a file
+    // still being read, as opening a folder does, rather than letting it
+    // arrive over the new one.
+    if (v2Desktop && folder !== knowledgePath && knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
     }
+    setKnowledgePath(folder)
+    if (collapsing) {
+      setExpandedKnowledge((current) => collapseKnowledgeFolder(current, path))
+      return
+    }
     setExpandedKnowledge((current) => expandKnowledgeFolder(current, path))
-    setKnowledgePath(path)
     if (!knowledgeFolders[path]?.listing) {
       await loadKnowledgeFolder(rootId, path)
     }

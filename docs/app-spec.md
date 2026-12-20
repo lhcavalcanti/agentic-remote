@@ -2950,11 +2950,11 @@ people sharing a hub share its profile. See
   tree when the window widens.
 - Switching to Oracle MUST let a pending Knowledge file selection finish
   without changing focus. Closing the panel, changing session or root, or
-  navigating elsewhere in Knowledge, including expanding another branch,
-  MUST invalidate that pending read. A section link that finishes loading
-  while Knowledge is hidden scrolls to its heading once Knowledge shows. The
-  heading takes focus only if focus has not moved elsewhere since the link
-  was followed.
+  navigating elsewhere in Knowledge, including expanding another branch or
+  collapsing the current one, MUST invalidate that pending read. A section
+  link that finishes loading while Knowledge is hidden scrolls to its
+  heading once Knowledge shows. The heading takes focus only if focus has
+  not moved elsewhere since the link was followed.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full

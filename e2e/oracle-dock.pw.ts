@@ -332,6 +332,52 @@ test.describe('desktop v2 side panel', () => {
     }
   })
 
+  for (const collapsing of ['the current branch', 'another branch'] as const) {
+    test(`${collapsing === 'the current branch' ? 'abandons' : 'keeps'} a pending Knowledge file when collapsing ${collapsing}`, async ({ page, baseURL }) => {
+      const fixture = await launch(page, baseURL!)
+      const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+      const folder = page.getByRole('group', { name: 'Knowledge folder' })
+      const handbook = page.getByRole('treeitem', { name: 'handbook' })
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+        url.searchParams.get('path') === 'handbook/release-checklist.md'
+      try {
+        await page.getByRole('tab', { name: 'Knowledge' }).click()
+        await expect(title).toHaveText('agent-workspace.md')
+        await expect(folder.getByRole('button', { name: 'handbook' })).toHaveAttribute('aria-current', 'true')
+        if (collapsing === 'another branch') {
+          await page.getByRole('treeitem', { name: 'reference' }).click()
+          await expect(folder.getByRole('button', { name: 'reference' })).toHaveAttribute('aria-current', 'true')
+        }
+        await page.route(checklist, async (route) => {
+          await gate
+          await route.fallback()
+        }, { times: 1 })
+        const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+        await Promise.all([
+          page.waitForRequest((req) => checklist(new URL(req.url()))),
+          page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
+        ])
+        await handbook.click()
+        await expect(handbook).toHaveAttribute('aria-expanded', 'false')
+        release()
+        await (await response).finished()
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+        if (collapsing === 'the current branch') {
+          await expect(folder.getByRole('button', { name: 'Field notes' })).toHaveAttribute('aria-current', 'true')
+          await expect(title).toHaveText('agent-workspace.md')
+        } else {
+          await expect(folder.getByRole('button', { name: 'reference' })).toHaveAttribute('aria-current', 'true')
+          await expect(title).toHaveText('release-checklist.md')
+        }
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   for (const arrival of ['on Oracle', 'after returning'] as const) {
     test(arrival === 'on Oracle'
       ? 'shows a linked section that finished loading on the Oracle tab once Knowledge returns'

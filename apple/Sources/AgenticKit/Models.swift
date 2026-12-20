@@ -144,6 +144,7 @@ package struct Snapshot: Sendable {
     package var categoryRevision = -1
     package var collapsedShows = "attention-unread"
     package var settings: HubSettings?
+    package internal(set) var settingsTemporarilyUnavailable = false
     package var sessionAlerts: Bool { (settings?.values.notificationScope ?? "all") == "all" }
     package var manualOrder: Bool { (settings?.values.sessionSort ?? "custom") == "custom" }
     var lastOpened: Key?

@@ -200,19 +200,24 @@ class Connected(Handler):
                     return self.reply(dict(supported=True, tasks=[], runningCount=0))
         if s.workspace and path == base + "/s-3":
             return self.reply(dict(session=rows[2]))
+        phase = s.settings_phases[-1] if s.settings_phases else None
         if s.workspace:
             if path == "/api/schedules":
                 return self.reply(dict(schedules=[]))
             # Reads, including the background poll's extra catalog fetch, never advance the fixture.
-            phase = s.settings_phases[-1] if s.settings_phases else None
+            if path == "/api/settings" and phase in ("schedule503", "folders503", "repaired503"):
+                return self.reply({}, 503)
+            if path == "/api/settings" and phase == "schedule404":
+                return self.reply({}, 404)
             if path == "/api/sessions" and phase == "offline":
                 return self.reply({}, 503)
-            if path == "/api/sessions" and phase in ("mixed", "folders", "repaired"):
+            repaired = phase in ("repaired", "repaired503", "newProfile")
+            if path == "/api/sessions" and (phase in ("mixed", "folders") or repaired):
                 return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
                                        pairingGenerations={"forge": "gen-1", "atlas": "changed"}))
-            if path == "/api/computers" and phase == "repaired":
+            if path == "/api/computers" and repaired:
                 return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
-            if path == "/api/knowledge/roots" and phase in ("recovered", "folders", "repaired"):
+            if path == "/api/knowledge/roots" and "recovered" in s.settings_phases:
                 return self.reply(dict(roots=[]))
         if s.follow:
             # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
@@ -258,7 +263,8 @@ class Connected(Handler):
         if path == "/api/session-order":
             return self.reply(dict(sessionOrder=dict(revision=1, unread=["atlas:s-6"], order={})))
         if path == "/api/settings":
-            return self.reply(dict(settings=dict(profileId="synthetic", revision=14, values=dict(
+            profile = "replacement" if phase == "newProfile" else "synthetic"
+            return self.reply(dict(settings=dict(profileId=profile, revision=14, values=dict(
                 previewFeatures=dict(schedulerView=True) if s.workspace else None,
                 appearance="graphite", accent="violet", notificationScope="all", sessionSort="custom", oracleResponseStyle="balanced",
                 newSessionFolders=dict(forge=project), newSessionRuntimes=dict(copilot=dict(
@@ -461,9 +467,9 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
             required = "PASS inactive panels and side questions" if background else "PASS docked tabs and inline side questions"
             if background:
                 expected = [dict(question=prior["question"]), followup, followup]
-                phases = ["offline", "online", "mixed", "recovered"]
+                phases = ["offline", "online", "schedule503", "schedule404", "scheduleRestored", "mixed", "recovered"]
                 if appearance.endswith("-light"):
-                    phases += ["folders", "repaired"]
+                    phases += ["folders503", "foldersRestored", "folders", "repaired", "repaired503", "newProfile"]
                 if s.settings_phases != phases or "PASS hub and Oracle draft retention" not in lines:
                     raise RuntimeError(("draft retention", s.settings_phases))
             if s.errors or required not in lines or s.writes != expected:

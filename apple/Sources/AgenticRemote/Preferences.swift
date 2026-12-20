@@ -84,6 +84,7 @@ struct Preferences: View {
     }
     private struct EditorCatalog {
         let owner: HubOwner
+        let settingsProfile: String?
         let settings: HubSettings?
         let choices: [SettingsComputer]
     }
@@ -110,7 +111,12 @@ struct Preferences: View {
         let choices = space.choices.compactMap { machine in
             space.launchTarget(machine).map { SettingsComputer(id: $0, machine: machine) }
         }
-        return EditorCatalog(owner: owner, settings: space.data.settings, choices: choices)
+        // A settings-only 503 leaves the roster live. Retain display values, not
+        // computer targets. A missing profile isn't evidence of a replacement.
+        let previous = lastCatalog?.owner == owner ? lastCatalog : nil
+        let settings = space.data.settings ?? (space.data.settingsTemporarilyUnavailable ? previous?.settings : nil)
+        return EditorCatalog(owner: owner, settingsProfile: settings?.profileId ?? previous?.settingsProfile,
+                             settings: settings, choices: choices)
     }
     private var hasHub: Bool { hubOwner != nil }
     private var scheduler: Bool {
@@ -430,11 +436,15 @@ struct Preferences: View {
 
     @ViewBuilder private var hubPreferences: some View {
         if let catalog = editorCatalog {
+            let defaults = selected == .models || selected == .folders
             if !space.ready {
                 FluidNotice(text: "Hub unavailable. Shared settings are read-only until the connection recovers.")
+            } else if defaults && space.data.settings == nil && catalog.settings != nil {
+                FluidNotice(text: "Shared settings are temporarily unavailable. Your edits are read-only until settings refresh.")
             }
-            HubPreferences(desk: desk, page: selected, anchor: anchor, settings: catalog.settings,
-                           choices: catalog.choices).id(catalog.owner)
+            HubPreferences(desk: desk, page: selected, anchor: anchor,
+                           settings: defaults || missingRoster ? catalog.settings : space.data.settings,
+                           choices: catalog.choices).id(catalog.settingsProfile).id(catalog.owner)
         }
     }
 
@@ -571,7 +581,9 @@ private struct HubPreferences: View {
                         .id(SettingAnchor.webAppearance)
                 case .models:
                     preference(.sessionSort, settings, epoch, explanation: "Apply this order to the session list across the hub.")
+                        .disabled(space.data.settings == nil)
                     NewSessionDefaults(space: space, settings: settings, choices: choices, confirm: confirm)
+                        .disabled(space.data.settings == nil)
                 case .folders:
                     V2Card(title: "Starting folders", badge: "Synced") {
                         Text("Choose the initial path for new sessions on each computer. Existing sessions keep their working folders.")
@@ -579,7 +591,7 @@ private struct HubPreferences: View {
                         ForEach(choices) { choice in
                             FolderDefault(computer: choice.machine, settings: settings, epoch: epoch, confirm: confirm)
                         }
-                    }
+                    }.disabled(space.data.settings == nil)
                 case .oracle:
                     preference(.oracleResponseStyle, settings, epoch, explanation: "How Oracle responds across this hub.")
                 case .alerts:
@@ -683,6 +695,9 @@ private struct FolderDefault: View {
     @LocalState private var edit: String?
     @LocalState private var original: HubSettings?
     private var saved: String { settings.values.newSessionFolders?[computer.id] ?? "" }
+    #if DEBUG
+    @Environment(\.isEnabled) private var enabled
+    #endif
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: computer.name).fontWeight(.medium)
@@ -707,7 +722,7 @@ private struct FolderDefault: View {
         #if DEBUG
         .background {
             if ConnectedSweep.background {
-                WindowProbe(key: "folder.\(computer.id).\(edit == nil ? "saved" : "edited")")
+                WindowProbe(key: "folder.\(computer.id).\(edit == nil ? "saved" : enabled ? "edited" : "disabled")")
                     .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
                         guard event.object as? String == "editFolder" else { return }
                         original = settings
@@ -749,9 +764,9 @@ private struct NewSessionDefaults: View {
                 }
             }
         }.disabled(loading)
-            .task(id: visible ? available : []) {
+            .task(id: visible && space.data.settings != nil ? available : []) {
                 // Workspace serializes actions. Read the two catalogs in sequence, only on this page.
-                guard visible, !available.isEmpty else { return }
+                guard visible, space.data.settings != nil, !available.isEmpty else { return }
                 loading = true
                 defer { loading = false }
                 for catalog in available where models[catalog] == nil {

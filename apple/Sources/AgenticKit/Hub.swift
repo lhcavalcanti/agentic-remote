@@ -298,7 +298,7 @@ package final class Hub {
             }
             var next = Snapshot(computers: computers, sessions: list.sessions.filter { $0.isOpen != false }, authority: authority)
             if catalog {
-                next.settings = try await settings()
+                (next.settings, next.settingsTemporarilyUnavailable) = try await readSettings()
                 let groups = try await categories()
                 next.categories = groups.categories
                 next.categoryRevision = groups.revision
@@ -307,6 +307,7 @@ package final class Hub {
                 catalogDate = .now
             } else {
                 next.settings = verified.settings
+                next.settingsTemporarilyUnavailable = verified.settingsTemporarilyUnavailable
                 next.categories = verified.categories
                 next.categoryRevision = verified.categoryRevision
                 next.collapsedShows = verified.collapsedShows

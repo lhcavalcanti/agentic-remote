@@ -8788,6 +8788,92 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  describe('guarded steering', () => {
+    async function startTurn() {
+      const directory = path.resolve(`.steer-sdk-test-${randomUUID()}`)
+      await mkdir(directory, { mode: 0o700 })
+      directories.push(directory)
+      vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ROOTS', directory)
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined, async () => [],
+      )
+      await service.start()
+      const { id } = await service.createSession(directory, false)
+      const first = await service.sendMessage(id, 'Start')
+      const expectedForegroundTurnId = first.foregroundTurnId!
+      expect(expectedForegroundTurnId).toEqual(expect.any(String))
+      expect(service.getSession(id)?.foregroundTurnId).toBe(expectedForegroundTurnId)
+      return { service, session: client.session, id, input: { content: 'Guide', expectedForegroundTurnId } }
+    }
+
+    it('does not start a new prompt or steer a successor when the listing still shows the first turn', async () => {
+      const { service, session, id, input } = await startTurn()
+      session.resolveSessionIdle()
+      await service['sdkPromptRuns'].get(id)
+      expect(service.getSession(id)?.status).toBe('idle')
+      expect(service.getSession(id)?.foregroundTurnId).toBeUndefined()
+      await expect(service.steerMessage(id, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      await service['sdkQueueWakeups'].get(id)
+      const next = await service.sendMessage(id, 'Next')
+      await expect(service.steerMessage(id, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      expect(session.sentPrompts).toEqual(['Start', 'Next'])
+      await service.steerMessage(id, { ...input, expectedForegroundTurnId: next.foregroundTurnId! })
+      expect(session.sentPrompts).toEqual(['Start', 'Next', 'Guide'])
+      session.resolveSessionIdle()
+    })
+
+    it.each(['end event', 'SDK completion'] as const)('refuses %s during follow-up preparation and retracts the unsent rows', async (end) => {
+      const { service, session, id, input } = await startTurn()
+      const prepare = service.store.beginSdkFollowUp.bind(service.store)
+      vi.spyOn(service.store, 'beginSdkFollowUp').mockImplementationOnce(async (...args) => {
+        const prepared = await prepare(...args)
+        if (end === 'end event') {
+          session.emit({ id: randomUUID(), type: 'assistant.turn_end', timestamp: new Date().toISOString(),
+            parentId: null, data: {} } as SessionEvent)
+        } else {
+          session.resolvePrompt()
+        }
+        return prepared
+      })
+      await expect(service.steerMessage(id, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      expect(service.getSession(id)?.foregroundTurnId).toBeUndefined()
+      expect(service.getSession(id)?.messages.some((row) => row.content === 'Guide')).toBe(false)
+      expect(session.sentPrompts).toEqual(['Start'])
+      session.resolveSessionIdle()
+      await service['sdkPromptRuns'].get(id)
+      expect(service.getSession(id)?.status).toBe('idle')
+    })
+
+    it('never falls through to terminal typing or a deferred queue if ownership changes', async () => {
+      const { service, session, id, input } = await startTurn()
+      vi.mocked(TmuxTerminalSessionController.prototype.send).mockClear()
+      vi.mocked(TmuxTerminalSessionController.prototype.has).mockResolvedValue(true)
+      await expect(service.steerMessage(id, input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      expect(TmuxTerminalSessionController.prototype.send).not.toHaveBeenCalled()
+      expect(service.getSession(id)?.queuedPrompts ?? []).toEqual([])
+      expect(session.sentPrompts).toEqual(['Start'])
+      session.resolveSessionIdle()
+    })
+
+    it('settles the last accepted response if a second steer loses its target while being saved', async () => {
+      const { service, session, id, input } = await startTurn()
+      const steered = await service.steerMessage(id, input)
+      const prepare = service.store.beginSdkFollowUp.bind(service.store)
+      vi.spyOn(service.store, 'beginSdkFollowUp').mockImplementationOnce(async (...args) => {
+        const prepared = await prepare(...args)
+        session.resolveSessionIdle()
+        return prepared
+      })
+      await expect(service.steerMessage(id, { content: 'Late', expectedForegroundTurnId: steered.foregroundTurnId! }))
+        .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+      expect(session.sentPrompts).toEqual(['Start', 'Guide'])
+      await service['sdkPromptRuns'].get(id)
+      expect(service.getSession(id)?.status).toBe('idle')
+    })
+  })
+
   it('steers an active SDK turn with an immediate follow-up prompt', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -8934,8 +9020,8 @@ describe('AgentService deletion', () => {
           (message) => message.id === secondAssistant,
         ),
       ).toMatchObject({ streaming: false })
+      expect(service.store.get(created.id)?.status).toBe('idle')
     })
-    expect(service.store.get(created.id)?.status).toBe('idle')
     // Nothing is watching once the turn has ended, so the session is not left
     // holding a tracker -- and through it an SDK session -- for good.
     expect(service['sdkFollowUpTrackers'].has(created.id)).toBe(false)

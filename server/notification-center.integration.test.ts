@@ -184,17 +184,21 @@ describe('hub notification center', () => {
 
   it('read-all is filter scoped; active session reads and explicit opens mark only that computer/session read', async () => {
     const { runtime, emit, list } = await hub('on')
-    for (const id of ['one', 'two', 'three']) {
+    for (const id of ['one', 'two', 'three', 'four']) {
       emit({ type: 'session.upserted', session: session(id) })
       emit({ type: 'session.upserted', session: { ...session(id), status: 'idle' } })
     }
     await list()
     expect((await runtime.app.inject({ method: 'POST', url: '/api/notifications/read-all?sessionId=one&computerId=computer', headers: trusted })).statusCode).toBe(200)
-    expect(await list('?unread=true')).toHaveLength(2)
+    expect(await list('?unread=true')).toHaveLength(3)
     vi.spyOn(runtime.manager!, 'readSession').mockResolvedValue(session('two'))
     vi.spyOn(runtime.manager!, 'getSession').mockResolvedValue(session('two'))
     vi.spyOn(runtime.manager!, 'activateSession').mockResolvedValue(session('three'))
     expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/two?passive=1', headers: trusted })).statusCode).toBe(200)
+    expect(await list('?unread=true')).toHaveLength(3)
+    vi.mocked(runtime.manager!.readSession).mockResolvedValueOnce(session('four'))
+    expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/four?passive=1&opened=1', headers: trusted })).statusCode).toBe(200)
+    expect(runtime.manager!.getSession).not.toHaveBeenCalled()
     expect(await list('?unread=true')).toHaveLength(2)
     expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/two', headers: trusted })).statusCode).toBe(200)
     expect(await list('?unread=true')).toHaveLength(1)

@@ -622,19 +622,10 @@ export async function registerSessionKnowledgeRoutes(
     async deleteSession(computerId, sessionId) {
       const generation = generationFor(computerId)
       const validate = registrationGuard(computerId, generation)
-      const epoch = generation.epochs.get(sessionId) ?? 0
-      const lookup = await manager.lookupSessionMetadata(computerId, sessionId)
       validate()
-      if ((generation.epochs.get(sessionId) ?? 0) !== epoch) {
-        throw new SessionKnowledgeReferenceError('Session changed while checking deletion. Reload and retry.', 409)
-      }
-      if (lookup.session) {
-        // Do not swallow provider/transport/deletion failures. A retry can skip
-        // DELETE only when both passive inventories positively prove absence.
-        await manager.deleteSession(computerId, sessionId)
-      } else if (!lookup.activeAuthoritative || !lookup.historyAuthoritative) {
-        throw new SessionKnowledgeReferenceError('Session absence could not be verified. Reconnect the owning computer and retry deletion.', 503)
-      }
+      // Reopening can move a session between the passive inventories while
+      // they are read. Only a successful delete by its owner permits cleanup.
+      await manager.deleteSession(computerId, sessionId)
       validate()
       markRemoved(generation, sessionId)
       await finalizeLifecycleBinding(computerId, sessionId, validate)

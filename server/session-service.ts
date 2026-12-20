@@ -34,6 +34,14 @@ import type { StartupPhases } from './startup-phases.js'
 import type { LaunchReconciliation, TerminationAcknowledgement } from '../shared/launch-identity.js'
 import type { SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 
+export async function deleteRetainedSession(service: SessionService, sessionId: string): Promise<void> {
+  // The expiry path checks whether the session is still closed inside the
+  // owner's lifecycle queue. An explicit delete doesn't wait for the deadline.
+  if (!await service.deleteExpiredClosedSession?.(sessionId, Infinity)) {
+    throw Object.assign(new Error('The session is not retained as closed. Nothing was deleted.'), { statusCode: 409 })
+  }
+}
+
 export interface SessionService {
   providers(): AgentProviderCapability[]
   /** Starts the provider, labelling its awaited startup phases on `phases`. */

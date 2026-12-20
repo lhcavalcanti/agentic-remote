@@ -800,24 +800,27 @@ export async function registerHubRoutes(
   app.get<{ Params: SessionParams; Querystring: { passive?: string; opened?: string } }>(
     '/api/computers/:computerId/sessions/:sessionId',
     async (request) => {
+      const { computerId, sessionId } = request.params
+      const opened = request.query.opened === '1'
+      const assertPairing = opened ? requestPairingGuard(computerId,
+        request.headers['x-agentic-remote-pairing-generation'] ??
+        manager.listComputers().find(({ id }) => id === computerId)?.lifecycleGeneration) : undefined
+      assertPairing?.()
       // `?window=` asks for only the latest messages, as the browser does;
       // without it the whole transcript is read, as before.
       const options = sessionReadOptions(request.query)
       const asked = options ? [options] : []
       const session = request.query.passive === '1'
-        ? await manager.readSession(
-          request.params.computerId,
-          request.params.sessionId,
-          ...asked,
-        )
-        : await manager.getSession(
-          request.params.computerId,
-          request.params.sessionId,
-          ...asked,
-        )
+        ? await manager.readSession(computerId, sessionId, ...asked)
+        : await manager.getSession(computerId, sessionId, ...asked)
       // An explicit reader can acknowledge notifications without resuming a provider.
-      if (request.query.passive !== '1' || request.query.opened === '1') {
-        await markSessionNotificationsRead(request.params.computerId, request.params.sessionId)
+      if (opened) {
+        await manager.withComputerPairingExclusive(computerId, async () => {
+          assertPairing?.()
+          await markSessionNotificationsRead(computerId, sessionId)
+        })
+      } else if (request.query.passive !== '1') {
+        await markSessionNotificationsRead(computerId, sessionId)
       }
       return { session }
     },
@@ -1470,8 +1473,7 @@ export async function registerHubRoutes(
     },
   )
 
-  // Recoverable: the owning computer keeps the session to reopen. DELETE
-  // below stays the permanent delete existing clients rely on.
+  // Recoverable: the owning computer keeps the session to reopen.
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/close',
     async (request) => ({
@@ -1485,13 +1487,16 @@ export async function registerHubRoutes(
   app.delete<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId',
     async (request, reply) => {
-      const computerId = pairedComputer(request)
-      const { sessionId } = request.params
-      if (sessionKnowledgeLifecycle) {
-        await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId)
-      } else {
-        await manager.deleteSession(computerId, sessionId)
+      const { computerId, sessionId } = request.params
+      const deleteCurrent = async () => {
+        pairedComputer(request)
+        if (sessionKnowledgeLifecycle) {
+          await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId)
+        } else {
+          await manager.deleteSession(computerId, sessionId)
+        }
       }
+      await (manager.withComputerPairingExclusive?.(computerId, deleteCurrent) ?? deleteCurrent())
       return reply.code(204).send()
     },
   )

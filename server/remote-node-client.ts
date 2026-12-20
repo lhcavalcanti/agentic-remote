@@ -1066,10 +1066,15 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
   }
 
   async deleteSession(sessionId: string): Promise<void> {
-    await this.request(
-      `/node-api/sessions/${encodeURIComponent(sessionId)}`,
-      { method: 'DELETE' },
-    )
+    try {
+      // Never send the old unguarded DELETE to a node during a rolling upgrade.
+      await this.request(`/node-api/sessions/${encodeURIComponent(sessionId)}/closed`, { method: 'DELETE' })
+    } catch (error) {
+      if (error instanceof RemoteNodeRequestError && error.statusCode === 404) {
+        throw new RemoteNodeRequestError('This computer must be updated before deleting a retained session. Nothing was deleted.', 409)
+      }
+      throw error
+    }
   }
 
   async closeSession(sessionId: string): Promise<SessionDetail> {
@@ -1308,7 +1313,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
       // Stop intent remains authoritative even if the request/response was lost.
       // Only reads, metadata-only rename, and further teardown may cross it.
-      const teardown = ['cancel', 'cancel-with-ack', 'close'].includes(session[2] || '')
+      const teardown = ['cancel', 'cancel-with-ack', 'close'].includes(session[2] || '') ||
+        (session[2] === 'closed' && init.method === 'DELETE')
       const metadataOrDelete = !session[2] && ['PATCH', 'DELETE'].includes(init.method)
       if (!teardown && !metadataOrDelete) {
         throw new RemoteNodeRequestError('The launch is stopping; no work may dispatch until cancellation is resolved.', 409, undefined, false)

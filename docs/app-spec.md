@@ -2929,7 +2929,9 @@ people sharing a hub share its profile. See
   focus between the two composers. Session **Ask** stays above the session
   composer (§3.6), independent of both tabs.
 - The tabs MUST share a browser-local width (388 px by default, 340 px
-  minimum), with the reader's resize controls (§8.3). Reserve 360 px for
+  minimum), with the reader's resize controls (§8.3). The divider's target
+  is 32 px wide (44 px for touch) inside the panel's leading edge and MUST
+  NOT cover the chat's scrollbar or a panel control. Reserve 360 px for
   chat, collapsing Sessions to its rail first. If both surfaces cannot fit,
   show one with a way back. Hiding and reopening restores the selected tab.
   Arrow keys, Home and End switch tabs without moving focus into a composer.

@@ -222,10 +222,38 @@
     outline-offset: 1px;
   }
 
-  /* Beside the side panel the divider sits on the panel's edge, so the chat
-     keeps its scrollbar edge. */
+  /* Beside the side panel the divider keeps an empty strip along the panel's
+     edge: a 32 px target with a mouse, or 44 px by touch, that covers neither
+     the chat's scrollbar nor any panel control. The panel's controls start
+     9 px in, so it pads them past the strip. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) {
+    --v2-divider-reach: 32px;
+  }
+
+  @media (pointer: coarse) {
+    :root[data-ui="v2"] .workspace--docked:has(> .side-panel) {
+      --v2-divider-reach: 44px;
+    }
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .side-panel {
+    padding-left: calc(var(--v2-divider-reach) - 8px);
+    border-left: 1px solid var(--border);
+  }
+
+  /* The panel draws one edge at the divider, so the strip reads as part of
+     the panel rather than a gap beside it. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .side-panel :is(.side-panel__header, .manager-panel, .knowledge-panel) {
+    border-left: 0;
+  }
+
   :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer {
-    right: calc(var(--knowledge-width) - 6px);
+    right: calc(var(--knowledge-width) - var(--v2-divider-reach));
+    width: var(--v2-divider-reach);
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer::after {
+    left: 0;
   }
 
   :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer:is(:hover, :focus-visible, [data-resizing='true'])::after {

@@ -518,13 +518,13 @@ export class ProviderSessionService
     return this.serviceFor(sessionId).deleteSession(sessionId)
   }
 
-  async deleteRetainedSession(sessionId: string): Promise<boolean> {
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
     for (const service of [this.copilot, this.claude]) {
-      if (owns(service, sessionId)) return await service.deleteRetainedSession?.(sessionId) ?? false
+      if (owns(service, sessionId)) return await service.deleteRetainedSession?.(sessionId, closedAt) ?? false
     }
     // Neither provider has a live record; only its durable retirement can acknowledge a retry.
-    return await this.copilot.deleteRetainedSession?.(sessionId) ||
-      await this.claude.deleteRetainedSession?.(sessionId) || false
+    return await this.copilot.deleteRetainedSession?.(sessionId, closedAt) ||
+      await this.claude.deleteRetainedSession?.(sessionId, closedAt) || false
   }
 
   async closeSession(sessionId: string): Promise<SessionDetail> {

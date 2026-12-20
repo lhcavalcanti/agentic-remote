@@ -59,7 +59,7 @@ interface RegistrationGeneration {
 
 export interface SessionKnowledgeLifecycle {
   replacementCarrier(computerId: string): (previousSessionId: string, session: ManagedSession) => Promise<void>
-  deleteSession(computerId: string, sessionId: string, retainedOnly?: boolean): Promise<void>
+  deleteSession(computerId: string, sessionId: string, closedAt?: string): Promise<void>
   removedComputerCleanup(computerId: string): () => Promise<void>
   rootRemoved(rootId: string): Promise<void>
 }
@@ -619,14 +619,14 @@ export async function registerSessionKnowledgeRoutes(
       return (previousSessionId, session) => reconcileReplacement(computerId, generation, session.id,
         [...new Set([...(session.replacedSessionIds ?? []), previousSessionId])])
     },
-    async deleteSession(computerId, sessionId, retainedOnly = false) {
+    async deleteSession(computerId, sessionId, closedAt) {
       const generation = generationFor(computerId)
       const validate = registrationGuard(computerId, generation)
-      if (retainedOnly) {
+      if (closedAt !== undefined) {
         validate()
         // A reopen can move a row between passive inventories. The owner
         // must confirm deletion or its durable retirement, not mere absence.
-        await manager.deleteRetainedSession(computerId, sessionId)
+        await manager.deleteRetainedSession(computerId, sessionId, closedAt)
       } else {
         const epoch = generation.epochs.get(sessionId) ?? 0
         const lookup = await manager.lookupSessionMetadata(computerId, sessionId)

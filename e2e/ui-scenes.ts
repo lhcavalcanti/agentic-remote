@@ -135,7 +135,7 @@ export interface UIScene {
 }
 
 export function oracleLauncher(page: Page) {
-  return page.locator('.oracle-bubble:visible, .v2-phone-nav__action[aria-controls="oracle-panel"]:visible')
+  return page.locator('.oracle-bubble:visible, .v2-phone-nav__action[aria-controls="oracle-panel"]:visible, .app-shell[data-ui="v2"] .shell-rail [aria-controls="oracle-panel"]:visible')
 }
 
 async function openSessions(page: Page) {
@@ -144,7 +144,12 @@ async function openSessions(page: Page) {
     ? phoneNav.getByRole('button', { name: 'Sessions', exact: true })
     : page.getByRole('button', { name: 'Open sessions', exact: true })
   if (await toggle.isVisible()) await toggle.click()
-  await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })).toBeVisible()
+  const sessions = page.getByRole('navigation', { name: 'Sessions', exact: true })
+  // A docked side panel can collapse Sessions into the rail on a narrow desktop.
+  const rail = page.getByRole('navigation', { name: 'App navigation', exact: true })
+    .getByRole('button', { name: 'Sessions', exact: true })
+  if (!await sessions.isVisible() && await rail.isVisible()) await rail.click()
+  await expect(sessions).toBeVisible()
 }
 
 const fixtureAgo = (seconds: number) => new Date(Date.parse(FIXTURE_NOW) - seconds * 1_000).toISOString()
@@ -965,6 +970,7 @@ export function createUIScenes(
         await expect(dialog.getByRole('button', { name: 'Create session', exact: true })).toBeEnabled()
         await expect(dialog.getByText('Loading', { exact: false })).toHaveCount(0)
       } else if (name === 'v2-oracle-launcher-light') {
+        if (page.viewportSize()!.width > 960) await page.getByRole('button', { name: 'Hide side panel' }).click()
         const launcher = oracleLauncher(page)
         await expect(launcher).toHaveAccessibleName('Oracle, working')
         await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
@@ -974,8 +980,8 @@ export function createUIScenes(
         } })
         await expect(launcher).toHaveAccessibleName('Oracle, working, new reply')
       } else if (name === 'v2-oracle-panel') {
-        await oracleLauncher(page).click()
-        await expect(page.getByRole('dialog', { name: 'Oracle', exact: true }))
+        if (page.viewportSize()!.width <= 960) await oracleLauncher(page).click()
+        await expect(page.locator('#oracle-panel'))
           .toContainText('Review the recovery checklist on Studio')
       } else if (name === 'oracle-panel' || name === 'oracle-schedule-approval') {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()

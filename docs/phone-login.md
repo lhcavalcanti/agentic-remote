@@ -33,8 +33,11 @@ changes its ID or origin will need a new configuration and pairing.
   parent directory must be root-owned and not group- or world-writable.
   Do not use Windows interop, `devtunnel.exe` or a path under `/mnt`.
 - The hub account must already be signed in as the private tunnel’s owner.
-  Locally confirm `devtunnel user show --json` and
-  `agentic-remote doctor --tunnel ID.CLUSTER`. Require exactly one HTTP,
+  Use the issuer preflight below as the deciding check. `devtunnel user show --json`
+  and `agentic-remote doctor --tunnel ID.CLUSTER` are useful diagnostics, but
+  some CLI builds emit valid account JSON on stderr. The issuer accepts it
+  when stdout is empty, so a doctor failure alone does not rule out those builds.
+  Require exactly one HTTP,
   HTTPS or auto port matching `PORT`, and empty or deny-only tunnel **and**
   port ACLs. Never enable anonymous access. Configure the exact HTTPS origin
   in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` for

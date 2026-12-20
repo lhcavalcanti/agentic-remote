@@ -47,8 +47,127 @@
     grid-template-columns: var(--v2-navigation-width) minmax(0, 1fr);
   }
 
-  :root[data-ui="v2"] .app-shell--rail.app-shell--oracle-docked {
-    grid-template-columns: var(--v2-navigation-width) minmax(0, 1fr) var(--oracle-panel-width);
+  :root[data-ui="v2"] .app-shell--rail[data-sessions-collapsed] {
+    --v2-navigation-width: var(--v2-rail-width);
+  }
+
+  :root[data-ui="v2"] .app-shell[data-sessions-collapsed] > .sidebar {
+    border-right: 0;
+  }
+
+  :root[data-ui="v2"] .app-shell[data-sessions-collapsed] :is(.sidebar__body, .sidebar-resizer) {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .side-panel:not([hidden]) {
+    container: inspector / inline-size;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    min-width: 0;
+    min-height: 0;
+    background: var(--panel);
+  }
+
+  :root[data-ui="v2"] .side-panel__header,
+  :root[data-ui="v2"] .side-panel__header [role="tablist"],
+  :root[data-ui="v2"] .side-panel__header [role="tab"] {
+    display: flex;
+    align-items: center;
+  }
+
+  :root[data-ui="v2"] .side-panel__header {
+    padding: var(--app-content-safe-area-top) var(--space-2) 0;
+    border-bottom: 1px solid var(--border);
+    border-left: 1px solid var(--border);
+  }
+
+  :root[data-ui="v2"] .side-panel__header [role="tablist"] {
+    flex: 1;
+  }
+
+  :root[data-ui="v2"] .side-panel__header [role="tab"] {
+    height: max(44px, var(--target-min));
+    gap: var(--space-2);
+    padding: 0 var(--space-3);
+    color: var(--muted-strong);
+    border: 0;
+    background: transparent;
+    font-size: var(--font-size-sm);
+    font-weight: var(--font-weight-semibold);
+    cursor: pointer;
+  }
+
+  :root[data-ui="v2"] .side-panel__header [role="tab"]:hover {
+    background: var(--panel-soft);
+  }
+
+  :root[data-ui="v2"] .side-panel__header [aria-selected="true"] {
+    color: var(--text);
+    box-shadow: inset 0 -2px var(--accent-foreground);
+  }
+
+  :root[data-ui="v2"] .side-panel__header .icon-button,
+  :root[data-ui="v2"] .side-panel .sidebar-knowledge__add {
+    width: var(--target-min);
+    height: var(--target-min);
+  }
+
+  :root[data-ui="v2"] .side-panel__header button:focus-visible {
+    outline: 2px solid var(--focus-ring);
+    outline-offset: -2px;
+  }
+
+  :root[data-ui="v2"] .side-panel > [role="tabpanel"] {
+    min-width: 0;
+    min-height: 0;
+  }
+
+  :root[data-ui="v2"] .side-panel .manager-panel {
+    width: 100%;
+    height: 100%;
+    z-index: auto;
+  }
+
+  :root[data-ui="v2"] .side-panel .sidebar-knowledge {
+    flex: 0 1 clamp(260px, 36%, 360px);
+    min-height: min(150px, 40%);
+    border-top: 0;
+    border-bottom: 1px solid var(--border);
+  }
+
+  :root[data-ui="v2"] .side-panel .sidebar-knowledge__heading {
+    padding: var(--space-1) var(--space-3) 0;
+  }
+
+  :root[data-ui="v2"] .side-panel .knowledge-tree {
+    overscroll-behavior: contain;
+  }
+
+  @container inspector (min-width: 600px) {
+    :root[data-ui="v2"] .knowledge-panel:not([hidden]) {
+      display: grid;
+      grid-template-columns: minmax(240px, 30%) minmax(0, 1fr);
+      grid-template-rows: auto minmax(0, 1fr);
+    }
+
+    :root[data-ui="v2"] .sidebar-knowledge {
+      grid-row: 1 / -1;
+      border-right: 1px solid var(--border);
+    }
+
+    :root[data-ui="v2"] .knowledge-panel__body {
+      grid-column: 2;
+      grid-row: 2;
+    }
+  }
+
+  /* At its narrowest, beside a touch-sized divider strip, the tabs give up
+     some padding so the header's 44 px buttons keep their room. */
+  @container inspector (max-width: 330px) {
+    :root[data-ui="v2"] .side-panel__header [role="tab"] {
+      padding-inline: var(--space-2);
+    }
   }
 
   :root[data-ui="v2"] .app-shell--rail > .sidebar-resizer {
@@ -111,9 +230,57 @@
     outline: 2px solid var(--focus-ring);
     outline-offset: 1px;
   }
+
+  /* Beside the side panel the divider keeps an empty strip along the panel's
+     edge: a 32 px target with a mouse, or 44 px by touch, that covers neither
+     the chat's scrollbar nor any panel control. The panel's controls start
+     9 px in, so it pads them past the strip. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) {
+    --v2-divider-reach: 32px;
+  }
+
+  @media (pointer: coarse) {
+    :root[data-ui="v2"] .workspace--docked:has(> .side-panel) {
+      --v2-divider-reach: 44px;
+    }
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .side-panel {
+    padding-left: calc(var(--v2-divider-reach) - 8px);
+    border-left: 1px solid var(--border);
+  }
+
+  /* The panel draws one edge at the divider, so the strip reads as part of
+     the panel rather than a gap beside it. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .side-panel :is(.side-panel__header, .manager-panel, .knowledge-panel) {
+    border-left: 0;
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer {
+    right: calc(var(--knowledge-width) - var(--v2-divider-reach));
+    width: var(--v2-divider-reach);
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer::after {
+    left: 0;
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer:is(:hover, :focus-visible, [data-resizing='true'])::after {
+    background: var(--focus-ring);
+  }
 }
 
 @media (max-width: 960px) {
+  /* Let React hand off focus before the phone rules hide the desktop
+     divider or the chat beside Oracle. */
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .conversation:not([hidden]) {
+    display: grid;
+  }
+
+  :root[data-ui="v2"] .workspace--docked:has(> .side-panel) > .reader-resizer:focus {
+    display: block;
+  }
+
   :root[data-ui="v2"] .app-shell {
     --v2-phone-nav-height: 62px;
     --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));

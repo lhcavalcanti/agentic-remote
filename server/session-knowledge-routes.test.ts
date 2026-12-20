@@ -108,9 +108,9 @@ class FakeManager extends EventEmitter<{ event: [HubEvent] }> {
     this.history = this.history.filter((entry) => entry.computerId !== computerId || entry.id !== sessionId)
     this.emit('event', { type: 'session.removed', computerId, sessionId })
   })
-  deleteRetainedSession = vi.fn(async (computerId: string, sessionId: string) => {
+  deleteRetainedSession = vi.fn(async (computerId: string, sessionId: string, closedAt: string) => {
     if (this.removedSessions.has(JSON.stringify([computerId, sessionId]))) return
-    if (!this.history.some((entry) => entry.computerId === computerId && entry.id === sessionId && entry.closedAt)) {
+    if (!this.history.some((entry) => entry.computerId === computerId && entry.id === sessionId && entry.closedAt === closedAt)) {
       throw Object.assign(new Error('The session is not retained as closed.'), { statusCode: 409 })
     }
     await this.deleteSession(computerId, sessionId)
@@ -1559,7 +1559,8 @@ describe('session Knowledge routes', () => {
     const { manager, directory, root } = context
     await context.put(root.id)
     if (retained) manager.retainForDeletion('hub', 'one')
-    const url = `/api/computers/hub/sessions/one${retained ? '/closed' : ''}`
+    const closedAt = encodeURIComponent(session('hub', 'one').updatedAt)
+    const url = `/api/computers/hub/sessions/one${retained ? `/closed?closedAt=${closedAt}` : ''}`
     vi.mocked(rename).mockRejectedValueOnce(new Error('metadata rename refused'))
     const failed = await context.app.inject({
       method: 'DELETE', url, headers: trusted,
@@ -1589,7 +1590,7 @@ describe('session Knowledge routes', () => {
     const { app, manager, put, root, store } = await fixture()
     await put(root.id)
     const response = await app.inject({
-      method: 'DELETE', url: '/api/computers/hub/sessions/one/closed', headers: trusted,
+      method: 'DELETE', url: `/api/computers/hub/sessions/one/closed?closedAt=${encodeURIComponent(session('hub', 'one').updatedAt)}`, headers: trusted,
     })
     expect(response.statusCode).toBe(409)
     expect(manager.sessions).toContainEqual(expect.objectContaining({ id: 'one', computerId: 'hub' }))

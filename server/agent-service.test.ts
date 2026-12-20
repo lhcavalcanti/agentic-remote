@@ -16591,13 +16591,35 @@ describe('AgentService recoverable close', () => {
     expect(store.get(created.id)).toMatchObject({ isOpen: true })
   })
 
+  it('refuses a retained delete confirmed before the session reopened and closed again', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-reclosed-'))
+    let now = Date.now()
+    const store = new SessionStore(path.join(directory, 'state'), () => now)
+    const { service, client } = await closableService({ directory, store })
+    const { id } = await service.createSession(tmpdir(), false)
+    const first = await service.closeSession(id)
+    await service.activateSession(id)
+    now += 1_000
+    await store.addMessage(id, { id: 'later', role: 'user', content: 'Keep this new work', createdAt: new Date(now).toISOString() })
+    const second = await service.closeSession(id)
+    expect(second.closedAt).not.toBe(first.closedAt)
+
+    await expect(deleteRetainedSession(service, id, first.closedAt!)).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: false,
+    })
+    expect(store.get(id)).toMatchObject({ closedAt: second.closedAt, messages: [expect.objectContaining({ id: 'later' })] })
+    expect(client.deletedSessionIds).toEqual([])
+    await deleteRetainedSession(service, id, second.closedAt!)
+    expect(client.deletedSessionIds).toEqual([id])
+  })
+
   it('refuses permanent deletion behind a reopen in the owner lifecycle queue', async () => {
     const { service, store, client } = await closableService()
     const { id } = await service.createSession(tmpdir(), false)
-    await service.closeSession(id)
+    const closed = await service.closeSession(id)
 
     const reopening = service.activateSession(id)
-    await expect(deleteRetainedSession(service, id)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(deleteRetainedSession(service, id, closed.closedAt!)).rejects.toMatchObject({ statusCode: 409 })
     await reopening
 
     expect(store.get(id)).toMatchObject({ isOpen: true })
@@ -16607,13 +16629,13 @@ describe('AgentService recoverable close', () => {
   it('acknowledges a retained delete retry from its durable retirement record without deleting twice', async () => {
     const { directory, service, client } = await closableService()
     const { id } = await service.createSession(tmpdir(), false)
-    await service.closeSession(id)
-    await deleteRetainedSession(service, id)
+    const closed = await service.closeSession(id)
+    await deleteRetainedSession(service, id, closed.closedAt!)
     expect(client.deletedSessionIds).toEqual([id])
     await service.stop()
 
     const restarted = await closableService({ directory })
-    await expect(deleteRetainedSession(restarted.service, id)).resolves.toBeUndefined()
+    await expect(deleteRetainedSession(restarted.service, id, closed.closedAt!)).resolves.toBeUndefined()
     expect(restarted.client.deletedSessionIds).toEqual([])
   })
 
@@ -16623,7 +16645,7 @@ describe('AgentService recoverable close', () => {
     const previousId = randomUUID()
     const replacement = await store.create({ ...current, id: randomUUID(), replacedSessionIds: [previousId] })
 
-    await expect(deleteRetainedSession(service, previousId)).rejects.toMatchObject({ statusCode: 409 })
+    await expect(deleteRetainedSession(service, previousId, current.updatedAt)).rejects.toMatchObject({ statusCode: 409 })
     expect(store.get(replacement.id)?.replacedSessionIds).toEqual([previousId])
     expect(client.deletedSessionIds).toEqual([])
   })

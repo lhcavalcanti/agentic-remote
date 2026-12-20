@@ -4978,6 +4978,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           if (origin?.matches('.reader-resizer')) {
             if (knowledgeMode !== 'hidden') knowledgeFocusRequest.current = { opening: true, origin }
             else dividerToPhone.current = true
+          } else if (knowledgeMode !== 'hidden' &&
+              origin?.closest('#side-panel > .side-panel__header, #knowledge-panel .sidebar-knowledge')) {
+            // The phone layout drops the panel's tabs and its file tree. Its
+            // reader's Back to files, or Show files, takes their focus.
+            knowledgeFocusRequest.current = { opening: true, origin }
           }
         }
       }

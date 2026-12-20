@@ -64,11 +64,11 @@ async function openDockedOracle(page: Page) {
 test.describe('desktop v2 side panel', () => {
   test.use({ viewport: { width: 1440, height: 900 }, hasTouch: false })
 
-  async function launch(page: Page, baseUrl: string) {
+  async function launch(page: Page, baseUrl: string, appearance?: 'light') {
     const state = createWorkspaceFixtureState()
     state.settings.values.previewFeatures = { uiV2: true }
     const fixture = await setupWorkspaceFixture(page, {
-      baseUrl, knowledgeMode: 'hidden', manager: longConversation(), state, preserveStorageOnReload: true,
+      baseUrl, knowledgeMode: 'hidden', manager: longConversation(), state, preserveStorageOnReload: true, appearance,
     })
     const computers = structuredClone(fixtureComputers)
     for (const provider of computers[0].providers ?? []) {
@@ -455,6 +455,135 @@ test.describe('desktop v2 side panel', () => {
       await oracle.click()
       await expect(transcript.getByRole('button', { name: 'Keep it' })).toBeInViewport()
     } finally { fixture.assertHealthy() }
+  })
+
+  for (const [from, to] of [[961, 960], [960, 961]] as const) {
+    test(`keeps a paused Oracle reader on its message from ${from}px to ${to}px`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: from, height: 700 })
+      const fixture = await launch(page, baseURL!)
+      try {
+        if (from === 960) await page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Oracle', exact: true }).click()
+        const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+        const topMessage = () => transcript.evaluate((list) => {
+          const top = list.getBoundingClientRect().top
+          return [...list.querySelectorAll<HTMLElement>(':scope > li[data-oracle-message]')]
+            .find((item) => item.getBoundingClientRect().bottom > top + 1)?.dataset.oracleMessage
+        })
+        await transcript.locator(':scope > li[data-oracle-message="dock-1"]').evaluate((item) => {
+          const list = item.parentElement!
+          list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top
+        })
+        await expect(page.locator('#oracle-panel .manager-transcript__follow')).toBeVisible()
+        await expect.poll(topMessage).toBe('dock-1')
+        const editor = page.getByRole('textbox', { name: 'Message Oracle' })
+        await editor.focus()
+        await page.setViewportSize({ width: to, height: 700 })
+        await expect(page.getByRole(to > 960 ? 'tabpanel' : 'dialog', { name: 'Oracle' })).toBeVisible()
+        await expect(editor).toBeFocused()
+        await expect.poll(topMessage).toBe('dock-1')
+        await expect(page.locator('#oracle-panel .manager-transcript__follow')).toBeVisible()
+      } finally { fixture.assertHealthy() }
+    })
+  }
+
+  for (const target of ['tab', 'file'] as const) {
+    test(`hands focus from the Knowledge ${target} to the phone reader`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 961, height: 700 })
+      const fixture = await launch(page, baseURL!)
+      try {
+        const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+        await knowledge.click()
+        await expect(page.locator('#knowledge-panel .workspace-preview__header strong').first())
+          .toHaveText('agent-workspace.md')
+        const control = target === 'tab' ? knowledge : page.getByRole('treeitem', { name: /agent-workspace\.md/ })
+        await control.focus()
+        await expect(control).toBeFocused()
+        await page.setViewportSize({ width: 390, height: 844 })
+        await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toBeFocused()
+      } finally { fixture.assertHealthy() }
+    })
+  }
+
+  test.describe('side panel divider', () => {
+    // The divider's painted stripe against the panel, and how far a pointer
+    // still lands on the divider either side of its centre, mid-transcript.
+    async function divider(page: Page) {
+      return page.getByRole('separator', { name: 'Resize side panel' }).evaluate((resizer) => {
+        const parse = (color: string) => {
+          const srgb = color.match(/color\(srgb ([\d.]+) ([\d.]+) ([\d.]+)(?: \/ ([\d.]+))?\)/)
+          if (srgb) return { rgb: srgb.slice(1, 4).map((value) => Number(value) * 255), alpha: Number(srgb[4] ?? 1) }
+          const values = color.match(/[\d.]+/g)!.map(Number)
+          return { rgb: values.slice(0, 3), alpha: values[3] ?? 1 }
+        }
+        const luminance = (rgb: number[]) => {
+          const [r, g, b] = rgb.map((value) => {
+            const channel = value / 255
+            return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+          })
+          return 0.2126 * r + 0.7152 * g + 0.0722 * b
+        }
+        let backdrop = 'rgba(0, 0, 0, 0)'
+        for (let element: Element | null = document.getElementById('side-panel'); element && parse(backdrop).alpha === 0; element = element.parentElement) {
+          backdrop = getComputedStyle(element).backgroundColor
+        }
+        const under = parse(backdrop).rgb
+        const stripe = parse(getComputedStyle(resizer, '::after').backgroundColor)
+        const painted = stripe.rgb.map((value, index) => value * stripe.alpha + under[index] * (1 - stripe.alpha))
+        const [light, dark] = [luminance(painted), luminance(under)].sort((a, b) => b - a)
+        const box = resizer.getBoundingClientRect()
+        const x = box.left + box.width / 2
+        const y = window.innerHeight / 2
+        const reach = (direction: number) => {
+          let steps = 0
+          while (steps < 40 && document.elementFromPoint(x + direction * (steps + 1), y) === resizer) steps += 1
+          return steps
+        }
+        return { contrast: (light + 0.05) / (dark + 0.05), width: reach(-1) + reach(1) + 1 }
+      })
+    }
+
+    // The point of each control nearest the divider still belongs to it.
+    async function neighboursClear(page: Page) {
+      const controls = [
+        page.getByRole('tab', { name: 'Oracle' }),
+        page.getByRole('button', { name: 'Session actions', exact: true }),
+        page.getByRole('textbox', { name: 'Message Oracle' }),
+        page.getByRole('main').getByRole('button', { name: 'Send message', exact: true }),
+      ]
+      const resizer = await page.getByRole('separator', { name: 'Resize side panel' }).boundingBox()
+      const centre = resizer!.x + resizer!.width / 2
+      for (const control of controls) {
+        const box = (await control.boundingBox())!
+        const x = box.x > centre ? box.x + 1 : box.x + box.width - 1
+        expect(await control.evaluate((element, point) =>
+          element.contains(document.elementFromPoint(point.x, point.y)), { x, y: box.y + box.height / 2 })).toBe(true)
+      }
+    }
+
+    test('shows a focus stripe and offers a 32px target clear of its neighbours in Light', async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const fixture = await launch(page, baseURL!, 'light')
+      try {
+        await page.getByRole('separator', { name: 'Resize side panel' }).focus()
+        await expect.poll(async () => (await divider(page)).contrast).toBeGreaterThanOrEqual(3)
+        expect((await divider(page)).width).toBeGreaterThanOrEqual(32)
+        await neighboursClear(page)
+      } finally { fixture.assertHealthy() }
+    })
+
+    test.describe('on touch', () => {
+      test.use({ hasTouch: true, isMobile: true })
+
+      test('offers a 44px target clear of its neighbours', async ({ page, baseURL }) => {
+        await page.setViewportSize({ width: 961, height: 700 })
+        const fixture = await launch(page, baseURL!, 'light')
+        try {
+          expect((await divider(page)).width).toBeGreaterThanOrEqual(44)
+          await neighboursClear(page)
+        } finally { fixture.assertHealthy() }
+      })
+    })
   })
 
   test('keeps Source through the phone breakpoint and room for expanded reading with a wide sidebar', async ({ page, baseURL }) => {

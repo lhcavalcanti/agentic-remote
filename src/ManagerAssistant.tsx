@@ -703,6 +703,33 @@ function messageOwner(control: HTMLElement) {
   return control.closest<HTMLElement>('[data-oracle-message]')?.dataset.oracleMessage
 }
 
+/** The message at the top of a transcript and how far into it the reader is. */
+interface ReadingAnchor {
+  id: string
+  offset: number
+}
+
+function transcriptMessages(list: HTMLElement) {
+  return list.querySelectorAll<HTMLElement>(':scope > li[data-oracle-message]')
+}
+
+function readingAnchor(list: HTMLElement): ReadingAnchor | undefined {
+  const top = list.getBoundingClientRect().top
+  for (const item of transcriptMessages(list)) {
+    const box = item.getBoundingClientRect()
+    if (box.bottom > top) return { id: item.dataset.oracleMessage!, offset: top - box.top }
+  }
+  return undefined
+}
+
+/** Puts the anchored message back at the top, even where the text rewraps. */
+function restoreReadingAnchor(list: HTMLElement, anchor: ReadingAnchor) {
+  const item = [...transcriptMessages(list)].find((entry) => entry.dataset.oracleMessage === anchor.id)
+  if (!item) return false
+  list.scrollTop += item.getBoundingClientRect().top - list.getBoundingClientRect().top + anchor.offset
+  return true
+}
+
 /** Lets the rest of the app hand Oracle a prompt, as `/oracle` does. */
 export interface OracleControl {
   ask(text: string, options: { answerOnly: boolean }): Promise<void>
@@ -899,6 +926,10 @@ export function ManagerAssistant({
   const embedded = panelHost !== undefined
   const visible = open && !covered
   const pausedOffset = useRef(0)
+  // A paused reader's place, taken just before the pane moves, and whether
+  // the transcript was last mounted in the side panel.
+  const layoutAnchor = useRef<ReadingAnchor | undefined>(undefined)
+  const transcriptPaneEmbedded = useRef(embedded)
   // New text moves the transcript only while the reader is at its end.
   const followingRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
@@ -923,12 +954,17 @@ export function ManagerAssistant({
     list.scrollTop = list.scrollHeight
     revealedAtRef.current = !followingRef.current && list.scrollTop !== from ? list.scrollTop : undefined
   }, [])
-  // Changing tabs is not a new conversation. Keep a paused reader's place.
+  // Changing tabs is not a new conversation, and neither is the pane moving
+  // between the side panel and the phone sheet. Keep a paused reader's place.
   const transcriptRef = useCallback((list: HTMLOListElement | null) => {
     listRef.current = list
     if (!list) return
-    if (embedded && !followingRef.current) list.scrollTop = pausedOffset.current
-    else followLatest()
+    const moved = embedded !== transcriptPaneEmbedded.current
+    transcriptPaneEmbedded.current = embedded
+    const anchor = layoutAnchor.current
+    layoutAnchor.current = undefined
+    if (followingRef.current || (!embedded && !moved)) followLatest()
+    else if (!moved || !anchor || !restoreReadingAnchor(list, anchor)) list.scrollTop = pausedOffset.current
   }, [embedded, followLatest])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLElement>(null)
@@ -1337,6 +1373,8 @@ export function ManagerAssistant({
       },
       prepareLayoutChange: () => {
         layoutFocus.current = undefined
+        const list = listRef.current
+        layoutAnchor.current = list && !followingRef.current ? readingAnchor(list) : undefined
         const active = document.activeElement
         if (!openRef.current || !(active instanceof HTMLElement) || !panelRef.current?.contains(active)) return false
         const messageId = messageOwner(active)

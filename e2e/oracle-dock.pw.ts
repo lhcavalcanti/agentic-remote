@@ -332,8 +332,8 @@ test.describe('desktop v2 side panel', () => {
     }
   })
 
-  for (const collapsing of ['the current branch', 'another branch'] as const) {
-    test(`${collapsing === 'the current branch' ? 'abandons' : 'keeps'} a pending Knowledge file when collapsing ${collapsing}`, async ({ page, baseURL }) => {
+  for (const collapsing of ['the current branch', 'another branch', 'all folders'] as const) {
+    test(`${collapsing === 'another branch' ? 'keeps' : 'abandons'} a pending Knowledge file when collapsing ${collapsing}`, async ({ page, baseURL }) => {
       const fixture = await launch(page, baseURL!)
       const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
       const folder = page.getByRole('group', { name: 'Knowledge folder' })
@@ -359,12 +359,16 @@ test.describe('desktop v2 side panel', () => {
           page.waitForRequest((req) => checklist(new URL(req.url()))),
           page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
         ])
-        await handbook.click()
+        if (collapsing === 'all folders') {
+          await page.getByRole('button', { name: 'Collapse all folders' }).click()
+        } else {
+          await handbook.click()
+        }
         await expect(handbook).toHaveAttribute('aria-expanded', 'false')
         release()
         await (await response).finished()
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-        if (collapsing === 'the current branch') {
+        if (collapsing !== 'another branch') {
           await expect(folder.getByRole('button', { name: 'Field notes' })).toHaveAttribute('aria-current', 'true')
           await expect(title).toHaveText('agent-workspace.md')
         } else {

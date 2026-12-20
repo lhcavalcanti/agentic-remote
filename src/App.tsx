@@ -11373,14 +11373,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : knowledgePath === path || knowledgePath.startsWith(`${path}/`)
         ? knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath
         : knowledgePath
-    // In the desktop side panel, moving the current folder abandons a file
-    // still being read, as opening a folder does, rather than letting it
-    // arrive over the new one.
-    if (v2Desktop && folder !== knowledgePath && knowledgeLoadingRef.current) {
-      knowledgeRequest.current += 1
-      setKnowledgeLoading(false)
-    }
-    setKnowledgePath(folder)
+    moveKnowledgeFolder(folder)
     if (collapsing) {
       setExpandedKnowledge((current) => collapseKnowledgeFolder(current, path))
       return
@@ -11448,10 +11441,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeRestoreStartedKey.current = undefined
   }
 
+  // In the desktop side panel, moving the current folder abandons a file
+  // still being read, as opening a folder does, rather than letting it
+  // arrive over the new one.
+  function moveKnowledgeFolder(folder: string) {
+    if (v2Desktop && folder !== knowledgePath && knowledgeLoadingRef.current) {
+      knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
+    }
+    setKnowledgePath(folder)
+  }
+
   function collapseKnowledgeTree() {
     cancelKnowledgeRestore()
     setExpandedKnowledge([])
-    setKnowledgePath(knowledgeRootPath)
+    moveKnowledgeFolder(knowledgeRootPath)
   }
 
   async function refreshKnowledgeFolder(path = knowledgePath) {

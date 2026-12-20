@@ -61,6 +61,9 @@ vi.mock('node:child_process', async (load) => {
         return { stdin }
       }
       if (file !== fixture.cli) throw new Error('Unexpected executable')
+      // The fast worker inserts its tmux shim at spawn. Check the issuer's
+      // exact PATH here and record failures even when the test expects rejection.
+      expect.soft(options.env?.PATH).toBe('/usr/bin:/bin')
       const minted = fixture.calls.some(([command]) => command === 'token')
       fixture.calls.push(args)
       const env = { ...options.env, TEST_MINTED: String(minted) }
@@ -101,7 +104,6 @@ async function fakeCli(overrides: Partial<Record<'account' | 'show' | 'acl' | 'p
   const script = `#!/bin/sh
 set -eu
 test "$HOME" = /home/fixture
-test "$PATH" = /usr/bin:/bin
 test "$PWD" = /
 test -z "\${AGENTIC_REMOTE_PHONE_LOGIN_CONFIG-}\${DOTNET_STARTUP_HOOKS-}"
 case "$*" in

@@ -99,6 +99,10 @@ import Foundation
         }
         try check(created && space.selection?.key?.session == "new" && space.draft(launch).isEmpty,
                   "valid creation not accepted")
+        if mode == "archiveEarlyMoved" {
+            try check(space.data.session(try space.selection.unwrap().key.unwrap())?.cwd == "/workspace/subfolder",
+                      "the Create reply replaced the newer working directory")
+        }
         try check(space.draft(try space.selection.unwrap()) == "Only for the first session", "missing first draft")
         return
     }

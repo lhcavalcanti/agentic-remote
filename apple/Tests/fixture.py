@@ -16,7 +16,7 @@ session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="c
                status="idle", updatedAt="2026-12-17T18:31:00Z", messages=[])
 message = dict(id="m-1", role="assistant", content="Ready.", createdAt=session["updatedAt"])
 base = "/api/computers/forge/sessions"
-overlap = {"archiveEarly", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
+overlap = {"archiveEarly", "archiveEarlyMoved", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -74,7 +74,8 @@ class Handler(BaseHTTPRequestHandler):
             if mode in overlap and self.server.snapshots > 1:
                 self.check(self.server.posted.wait(5), "launch never started")
                 row = dict(session, id="new")
-                if mode == "archiveEarly": row["launchId"] = self.server.launch
+                if mode in ("archiveEarly", "archiveEarlyMoved"): row["launchId"] = self.server.launch
+                if mode == "archiveEarlyMoved": row["cwd"] = "/workspace/subfolder"
                 if mode == "archiveConflict": row["launchId"] = "other-launch"
                 rows.append(row)
             if mode == "archiveLaunch" and self.server.snapshots == 2:
@@ -195,7 +196,7 @@ def run(mode, writes):
 cases = {case: 0 for case in ["html", "401", "403", "307", "bad", "cached", "replaced",
                                "mismatch", "slow", "switchHub", "transient", "sampleCount"]}
 cases.update(archiveOnly=0,archiveDelivered=1,archiveUncertain=1,hiddenStart=0,archiveDamaged=0,archiveOrphan=0)
-cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlySummary=1, archiveEarlyLegacy=1,
+cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved=1, archiveEarlySummary=1, archiveEarlyLegacy=1,
              archiveConflict=1, archiveLegacy=2, archiveDefaults=1,
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,

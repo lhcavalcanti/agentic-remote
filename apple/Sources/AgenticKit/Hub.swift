@@ -419,16 +419,16 @@ package final class Hub {
                                                   phoneAction: !terminal && runtime.mode == "interactive")
         let created = result.session
         guard created.computerId == computer.id, Self.validID(created.id),
+              created.provider == nil || created.provider == provider,
               verified.generation(computer.id) == generation, !prior.contains(where: { $0.key == created.key }),
               runtime.mode != "autopilot" || created.runtime?.mode == "autopilot",
               created.launchId == nil || created.launchId == input.launchId
         else { throw HubError.uncertain }
-        // The hub announces a new session before replying to Create. Summaries
-        // and legacy owners can omit launch IDs; a conflicting ID is never OK.
+        // The roster may already reflect a later folder or execution mode.
+        // Match the new key on this pairing and reject conflicting launch IDs.
         if let polled = verified.session(created.key) {
             guard polled.launchId == nil || polled.launchId == input.launchId,
-                  polled.cwd == created.cwd, polled.provider == created.provider,
-                  polled.executionMode == created.executionMode else { throw HubError.uncertain }
+                  polled.provider == nil || polled.provider == provider else { throw HubError.uncertain }
         }
         return created
     }

@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `c4e27c715f2d6629da292f2368391713b4b49874c454d55c4c999256a66db9be`
+Snapshot: `b7aded03ecdd1260e5074ec578fb2b0da364c8e30a841f6dda63d1dabc4d8d1d`
 
-Source checkout: `6f8935cecfc9fa46fa251e84f1a2af953cebe08f`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `e764f34c448721a52742d9c83b4b8f68d0fd9d26`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -1640,6 +1640,7 @@ _Questions this graph is uniquely positioned to answer:_
 - `.github/skills/frontend-design/references/evidence-and-review.md`
 - `.github/skills/frontend-design/references/motion-and-performance.md`
 - `.github/skills/frontend-design/references/product-workspaces.md`
+- `.github/workflows/apple-check.yml`
 - `.github/workflows/light-check.yml`
 - `.gitignore`
 - `.superpowers/sdd/2026-10-16-oracle-conversation-mode/task-10-report.md`

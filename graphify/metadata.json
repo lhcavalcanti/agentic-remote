@@ -1053,6 +1053,7 @@
     ".github/skills/frontend-design/references/evidence-and-review.md": "e47ad2baeda6f5bbde659fe65230047eac1a0bcddbb2e1c404849bdda39799c0",
     ".github/skills/frontend-design/references/motion-and-performance.md": "049f8acfda7a13c9aed056f4de43276b102fa0a6f49769408a16d8b9a4cf2b1e",
     ".github/skills/frontend-design/references/product-workspaces.md": "519350b7a3b72449abf44be54e21ae8702c0172317881cf5958fa40c83c23526",
+    ".github/workflows/apple-check.yml": "e3c94e7a764a2cf0c08ee89b86d5ca791d51d9a27d7dac2d7f9b0ad40d7ba0f2",
     ".github/workflows/light-check.yml": "4e91195f5390eb8d454c96dc14f6b9fd4ea8df85e836e411060f7d02efe594ca",
     ".gitignore": "b4880167586d0b59633db90e9c656e8cfdfce739b6d4f234bcecb7317257b76b",
     ".oxlintrc.json": "07c58c79b4cf22b23a6f2b8179b11b19c52ac01e0045111dec7a66522e6428b5",
@@ -2523,6 +2524,7 @@
     ".github/skills/frontend-design/references/evidence-and-review.md",
     ".github/skills/frontend-design/references/motion-and-performance.md",
     ".github/skills/frontend-design/references/product-workspaces.md",
+    ".github/workflows/apple-check.yml",
     ".github/workflows/light-check.yml",
     ".gitignore",
     ".superpowers/sdd/2026-10-16-oracle-conversation-mode/task-10-report.md",
@@ -2945,18 +2947,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7ecc42b85da5b31ac946a15ca5f4ee9b61d9556f17ae95de039943d5f540164d",
+    "GRAPH_REPORT.md": "7d7c645d571b27ad2106032cb5c1d51479133413bf5ff4e10e1d00c6758428a3",
     "communities.json": "2f5951c152df46b7eb251fde57599d0b70e9c48b2fe6066486d4d6a631066acc",
-    "graph.html": "48808ebb02c8ea3a5db45232c361e7c8a6e97030be393a138854fb2f078ef061",
-    "graph.json": "406725a74bf1ed0bd6cdc7b80789c5b88894b4b518bfa8abe765de11571ea1e9"
+    "graph.html": "8b9529e1f11972d0a7ec2812849bc22c58d0132c6eb7a1bdfcdcfb1c8e600c64",
+    "graph.json": "1d52b9f8131a43cc56cbffd2ada15a25ba0fd80443dca0da86bf08749cbb4a81"
   },
   "schema_version": 1,
-  "source_commit": "6f8935cecfc9fa46fa251e84f1a2af953cebe08f",
-  "source_fingerprint": "c4e27c715f2d6629da292f2368391713b4b49874c454d55c4c999256a66db9be",
-  "working_tree_changes": [
-    "server/hub-routes.ts",
-    "server/multi-node.test.ts",
-    "server/node-routes.ts",
-    "server/queued-prompt-input.ts"
-  ]
+  "source_commit": "e764f34c448721a52742d9c83b4b8f68d0fd9d26",
+  "source_fingerprint": "b7aded03ecdd1260e5074ec578fb2b0da364c8e30a841f6dda63d1dabc4d8d1d",
+  "working_tree_changes": []
 }

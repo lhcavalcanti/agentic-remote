@@ -116,6 +116,8 @@ class Handler(BaseHTTPRequestHandler):
             if "opened" in parse_qs(url.query):
                 self.check(mode != "profileReading", "slow detail acknowledged notifications before display")
                 if mode == "profileReopen":
+                    self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
+                               "notification acknowledgment omitted the displayed pairing")
                     self.server.acknowledgments += 1
             if mode == "profileReading" and sid == "s-2":
                 time.sleep(0.35)

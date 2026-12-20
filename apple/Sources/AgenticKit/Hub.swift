@@ -169,6 +169,7 @@ package final class Hub {
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         request.setValue("500", forHTTPHeaderField: "X-Transcript-Window")
+        request.setValue(generation, forHTTPHeaderField: "X-Agentic-Remote-Pairing-Generation")
         let write = body != nil || method != nil
         guard !write || policy == .desktop || (policy == .phone && phoneAction && method == nil) else {
             throw HubError.readOnly
@@ -191,7 +192,6 @@ package final class Hub {
             request.httpMethod = method ?? "POST"
             request.httpBody = body
             if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
-            request.setValue(generation, forHTTPHeaderField: "X-Agentic-Remote-Pairing-Generation")
         }
         do {
             let call = HubCall(request, preview: Value.self == Preview.self)
@@ -346,9 +346,12 @@ package final class Hub {
 
     // The hub acknowledges notifications after a read finishes. Never attach
     // that side effect to the slow transcript fetch that precedes display.
-    func acknowledgeNotifications(_ key: Key) async throws {
+    func acknowledgeNotifications(_ target: Target) async throws {
         guard policy == .desktop else { throw HubError.readOnly }
-        let response: Envelope = try await request(route(key) + "?passive=1&window=1&opened=1")
+        guard let key = target.key, let generation = target.generation, generation != "pending",
+              Self.validID(generation), generation.utf8.count <= 200, verified.generation(key.computer) == generation
+        else { throw HubError.changed }
+        let response: Envelope = try await request(route(key) + "?passive=1&window=1&opened=1", generation: generation)
         guard response.session.key == key else { throw HubError.changed }
     }
 

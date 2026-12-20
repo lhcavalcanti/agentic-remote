@@ -713,7 +713,7 @@ package final class Workspace {
         }
         guard opening, hub.policy == .desktop, self.hub === hub, visit == readingVisit,
               selection == target, stillPresent(target), detail?.key == key else { return }
-        do { try await hub.acknowledgeNotifications(key) }
+        do { try await hub.acknowledgeNotifications(target) }
         catch {
             guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"

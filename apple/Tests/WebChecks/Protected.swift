@@ -65,6 +65,11 @@ extension WebChecks {
             try await connectedProfiles(model, target: target, direct: Origin(CommandLine.arguments[3]))
             return
         }
+        if mode == "repairedOpen" {
+            await space.open(Key(computer: "forge", session: "s-2"))
+            precondition(space.ready && space.signedIn && space.detail?.id == "s-2" && space.actionError != nil)
+            return
+        }
         if mode == "resourceDenied" {
             space.edit("Keep signed draft", for: target)
             let file = await space.file(target, path: "outside.md", knowledge: false)

@@ -378,10 +378,12 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
-  for (const arrival of ['on Oracle', 'after returning'] as const) {
+  for (const arrival of ['on Oracle', 'after returning', 'then Preview'] as const) {
     test(arrival === 'on Oracle'
       ? 'shows a linked section that finished loading on the Oracle tab once Knowledge returns'
-      : 'leaves focus on the Knowledge tab when a linked section arrives after returning from Oracle', async ({ page, baseURL }) => {
+      : arrival === 'after returning'
+        ? 'leaves focus on the Knowledge tab when a linked section arrives after returning from Oracle'
+        : 'leaves focus on Preview when a linked section drawn behind Oracle shows', async ({ page, baseURL }) => {
       const fixture = await launch(page, baseURL!)
       const knowledge = page.getByRole('tab', { name: 'Knowledge' })
       const reader = page.locator('#knowledge-panel')
@@ -421,16 +423,28 @@ test.describe('desktop v2 side panel', () => {
         }
         release()
         await (await response).finished()
-        if (arrival === 'on Oracle') {
+        if (arrival !== 'after returning') {
           // The document is drawn while Knowledge is hidden, and given frames to settle.
           await expect(title).toHaveText('release-checklist.md')
           await expect(reader.getByRole('link', { name: 'workspace field guide', includeHidden: true })).toBeAttached()
           await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
           await expect(editor).toBeFocused()
-          await knowledge.click()
+        }
+        if (arrival === 'on Oracle') await knowledge.click()
+        if (arrival === 'then Preview') {
+          // Back on Knowledge, the reader moves to Preview before the section is shown.
+          // React shows the pane within a few microtasks; the section waits for a later frame.
+          await page.evaluate(async () => {
+            document.getElementById('tab-knowledge')!.click()
+            const pane = document.getElementById('pane-knowledge')!
+            for (let tick = 0; tick < 20 && pane.hidden; tick += 1) await Promise.resolve()
+            ;[...document.querySelectorAll<HTMLElement>('#knowledge-panel button')]
+              .find((button) => button.textContent?.trim() === 'Preview')!.focus()
+          })
         }
         await expect(reader.getByRole('heading', { name: 'Recovery' })).toBeInViewport()
-        await expect(knowledge).toBeFocused()
+        await expect(arrival === 'then Preview' ? reader.getByRole('button', { name: 'Preview', exact: true }) : knowledge)
+          .toBeFocused()
       } finally {
         release()
         fixture.assertHealthy()
@@ -968,11 +982,18 @@ test.describe('desktop v2 side panel', () => {
       const message = page.getByRole('textbox', { name: 'Message', exact: true })
       await message.click()
       await page.keyboard.type('Still typing')
+      const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/manager')
       release()
-      await page.waitForTimeout(500)
+      await (await response).finished()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
       await expect(message).toBeFocused()
       await expect(message).toHaveValue('Still typing')
       await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
+      // The answer is in: back on the desktop the panel shows Knowledge, and typing keeps its place.
+      await page.setViewportSize({ width: 1280, height: 800 })
+      await expect(page.getByRole('tab', { name: 'Knowledge' })).toHaveAttribute('aria-selected', 'true')
+      await expect(message).toBeFocused()
+      await expect(message).toHaveValue('Still typing')
     } finally { fixture.assertHealthy() }
   })
 

@@ -3057,13 +3057,13 @@ function knowledgeTreeVisible(node: HTMLElement): boolean {
 }
 
 /**
- * Whether focus is still where following a link leaves it: in the reader, or
- * on the panel or page around it, not on a control the user has moved to.
+ * Whether focus is still where following a link leaves it: in the document,
+ * or on the reader, panel or page around it. Not on a control the user has
+ * moved to since, such as Preview or a tab.
  */
 function focusLeftWithReader(content: HTMLElement | null): boolean {
-  const reader = content?.closest('.knowledge-reader')
   const active = document.activeElement
-  return !reader || !active || reader.contains(active) || active.contains(reader)
+  return !content || !active || content.contains(active) || active.contains(content)
 }
 
 function KnowledgeReader({

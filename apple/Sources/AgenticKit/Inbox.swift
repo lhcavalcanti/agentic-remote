@@ -129,12 +129,10 @@ extension Workspace {
     }
 
     package func open(_ key: Key) async {
-        guard let visit = readingVisit, !acting, data.session(key) != nil else { return }
+        guard readingVisit != nil, !acting, data.session(key) != nil else { return }
         select(key)
-        guard !isSample, let target = selection else { return }
-        await loadSelection()
-        guard visit == readingVisit, selection == target, detail != nil, detailError == nil else { return }
-        await recordReading(target, opening: true)
+        guard !isSample else { return }
+        await loadSelection(opening: true)
     }
 
     package func markUnread(_ target: Target) async -> Bool {

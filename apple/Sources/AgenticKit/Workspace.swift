@@ -81,7 +81,9 @@ package final class Workspace {
     private var acceptedTurn: AcceptedTurn?
     private var oracleReading = UUID()
     private var explicitlyOpened: Target?
-    private var markingRead: Target?
+    private var pendingOpen = false
+    private var activeOpens = 0
+    private var clearingUnread = false
     private var readUntil: ContinuousClock.Instant?
     @ObservationIgnored private var tasksUpdated: ContinuousClock.Instant?
     package var oracleVisible = false
@@ -94,12 +96,21 @@ package final class Workspace {
     private func updateReadingIntent() {
         readUntil = readerVisible && !chatCovered && explicitlyOpened != nil ? .now + .seconds(15) : nil
     }
+
+    private func resetReading() {
+        if readingVisit != nil { readingVisit = UUID() }
+        explicitlyOpened = nil
+        pendingOpen = false
+        activeOpens = 0
+        clearingUnread = false
+        readUntil = nil
+    }
+
     #if os(macOS)
     package func setProfileVisible(_ visible: Bool) {
         readingVisit = visible ? UUID() : nil
         guard !visible else { return }
-        explicitlyOpened = nil
-        markingRead = nil
+        resetReading()
         readerVisible = false
         oracleVisible = false
         chatCovered = true
@@ -112,7 +123,7 @@ package final class Workspace {
     func invalidateTasks() {
         tasksUpdated = nil
     }
-    package var recordingRead: Bool { markingRead == selection && selection != nil }
+    package var recordingRead: Bool { activeOpens > 0 || clearingUnread }
     var sideThreads = [Target: SideThread]()
     private var drafts = [Target: String]()
     private var deliveries = [Target: UUID]()
@@ -238,9 +249,6 @@ package final class Workspace {
         epoch = UUID()
         data = Snapshot()
         selection = nil
-        explicitlyOpened = nil
-        markingRead = nil
-        readUntil = nil
         clearDetail()
         oracle = nil
         lastRefresh = nil
@@ -545,6 +553,7 @@ package final class Workspace {
         hub = nil
         expiryWatch?.cancel()
         reading = UUID()
+        resetReading()
         refreshAgain = false
         endRefresh()
         deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
@@ -673,8 +682,7 @@ package final class Workspace {
         endHandoff()
         if voice?.target.key != nil { voice?.leave() }
         reading = UUID()
-        explicitlyOpened = nil
-        readUntil = nil
+        resetReading()
         detail = nil
         detailError = nil
         knowledge = nil
@@ -689,16 +697,25 @@ package final class Workspace {
         clearDetail()
     }
 
-    func recordReading(_ target: Target, opening: Bool) async {
-        guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready, !acting,
-              markingRead != target else { return }
-        let clear = data.unread.contains(key.orderID)
+    private func recordReading(_ target: Target, opening: Bool) async {
+        guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready,
+              opening || (!acting && !recordingRead) else { return }
+        // A pending automatic clear already owns the unread PUT, not a later explicit open.
+        let clear = !clearingUnread && data.unread.contains(key.orderID)
         guard opening || clear else { return }
-        if opening { explicitlyOpened = target }
+        if opening {
+            activeOpens += 1
+            explicitlyOpened = target
+        }
+        if clear { clearingUnread = true }
+        defer {
+            if visit == readingVisit {
+                if opening { activeOpens -= 1 }
+                if clear { clearingUnread = false }
+            }
+        }
         // Consume a read intent once. A later mark can be deliberate on another device.
-        readUntil = opening && readerVisible && !chatCovered && !clear ? .now + .seconds(15) : nil
-        markingRead = target
-        defer { if visit == readingVisit && markingRead == target { markingRead = nil } }
+        readUntil = opening && readerVisible && !chatCovered && !clearingUnread ? .now + .seconds(15) : nil
         do {
             if clear {
                 let order = try await hub.changeOrder(key, field: "unread", value: false)
@@ -788,8 +805,9 @@ package final class Workspace {
         return true
     }
 
-    package func loadSelection() async {
+    package func loadSelection(opening: Bool = false) async {
         guard let hub, let selection, let key = selection.key else { return }
+        if opening { pendingOpen = true }
         let token = UUID()
         reading = token
         do {
@@ -808,8 +826,16 @@ package final class Workspace {
             detailError = nil
         } catch {
             guard self.hub === hub, !reportAccess(error), reading == token else { return }
+            pendingOpen = false
             detailError = error.localizedDescription
             return
+        }
+        // A poll can supersede an open's fetch. Only the response that actually
+        // displays this selection consumes the visit's explicit reading intent.
+        if pendingOpen {
+            pendingOpen = false
+            await recordReading(selection, opening: true)
+            guard self.hub === hub, reading == token else { return }
         }
         await reloadSessionPanel()
     }

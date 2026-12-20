@@ -141,6 +141,35 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let old = try space.selection.unwrap()
+    if scenario == "profilePolling" {
+        let key = Key(computer: "forge", session: "s-2")
+        space.readerVisible = true
+        let opening = Task { await space.open(key) }
+        for _ in 0..<100 where space.selection?.key != key { try await Task.sleep(for: .milliseconds(5)) }
+        try check(space.selection?.key == key && space.detail == nil, "initial transcript did not suspend")
+        await space.refresh(automatic: true)
+        await opening.value
+        try check(space.detail?.messages.last?.content == "newest" && space.actionError == nil,
+                  "superseded open replaced the transcript accepted from polling")
+        return
+    }
+    if scenario == "profileAutoOpen" || scenario == "profileRepeatOpen" {
+        let key = try old.key.unwrap()
+        space.readerVisible = true
+        let automatic = scenario == "profileAutoOpen"
+        if automatic { await space.open(key) }
+        let first = Task {
+            if automatic { await space.refresh(automatic: true) }
+            else { await space.open(key) }
+        }
+        for _ in 0..<100 where !space.recordingRead { try await Task.sleep(for: .milliseconds(5)) }
+        try check(space.recordingRead, "reading position update did not suspend")
+        await space.open(key)
+        await first.value
+        try check(!space.recordingRead && !space.data.unread.contains(key.orderID) && space.actionError == nil,
+                  "reopen interrupted the previous read")
+        return
+    }
     if scenario == "profileReopen" {
         let key = try old.key.unwrap()
         space.readerVisible = true

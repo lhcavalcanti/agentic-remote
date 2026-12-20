@@ -17,6 +17,7 @@ session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="c
 message = dict(id="m-1", role="assistant", content="Ready.", createdAt=session["updatedAt"])
 base = "/api/computers/forge/sessions"
 overlap = {"archiveEarly", "archiveEarlyMoved", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
+profile_opens = dict(profileReopen=1, profilePolling=1, profileAutoOpen=2, profileRepeatOpen=2)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -91,6 +92,8 @@ class Handler(BaseHTTPRequestHandler):
                                    answeredComputerIds=[] if mode == "cached" else ["forge"],
                                    pairingGenerations={"forge": "gen-2" if mode == "replaced" else "gen-1"}))
         if path == "/api/session-order":
+            if mode in ("profileAutoOpen", "profileRepeatOpen") and not self.server.writes:
+                return self.reply(dict(sessionOrder=dict(revision=1, unread=[], order={})))
             if mode == "profileReading":
                 return self.reply(dict(sessionOrder=dict(revision=1, unread=["forge:s-2"], order={})))
             if mode == "hiddenStart": return self.reply(dict(sessionOrder=dict(revision=1,hidden=["forge:s-1"],order={})))
@@ -115,10 +118,18 @@ class Handler(BaseHTTPRequestHandler):
             sid = path.split("/")[-1]
             if "opened" in parse_qs(url.query):
                 self.check(mode != "profileReading", "slow detail acknowledged notifications before display")
-                if mode == "profileReopen":
+                if mode in profile_opens:
                     self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
                                "notification acknowledgment omitted the displayed pairing")
                     self.server.acknowledgments += 1
+            elif mode == "profilePolling" and sid == "s-2":
+                if not self.server.posted.is_set():
+                    self.server.posted.set()
+                    self.check(self.server.polled.wait(2), "poll never superseded the detail")
+                else:
+                    self.server.polled.set()
+                    time.sleep(0.25)
+                    return self.reply(dict(session=dict(session, id=sid, messages=[dict(message, content="newest")])))
             if mode == "profileReading" and sid == "s-2":
                 time.sleep(0.35)
             if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
@@ -145,20 +156,26 @@ class Handler(BaseHTTPRequestHandler):
         self.reply({}, 404)
 
     def do_PUT(self):
-        if self.server.mode == "profileReopen":
+        if self.server.mode in profile_opens:
             self.common()
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
             self.server.writes.append(self.path)
+            if self.path == "/api/last-opened-session":
+                sid = "s-2" if self.server.mode == "profilePolling" else "s-1"
+                self.check(body == dict(computerId="forge", sessionId=sid), "wrong last-opened session")
+                if self.server.mode == "profileRepeatOpen" and len(self.server.writes) == 1:
+                    time.sleep(0.35)
+                return self.reply(dict(lastOpened=body))
             if self.path == "/api/session-order/forge/s-1":
                 self.check(body == {"unread": False}, "wrong unread mutation")
-                if len(self.server.writes) == 1:
-                    self.check(self.server.posted.wait(2), "stale unread write blocked the new visit")
-                    return self.reply({}, 409)
-                self.server.posted.set()
+                if self.server.mode == "profileReopen":
+                    if len(self.server.writes) == 1:
+                        self.check(self.server.posted.wait(2), "stale unread write blocked the new visit")
+                        return self.reply({}, 409)
+                    self.server.posted.set()
+                else:
+                    time.sleep(0.35)
                 return self.reply(dict(sessionOrder=dict(revision=2, unread=[], order={})))
-            if self.path == "/api/last-opened-session":
-                self.check(body == dict(computerId="forge", sessionId="s-1"), "wrong last-opened session")
-                return self.reply(dict(lastOpened=body))
         self.check(False, "unexpected read or selection write: " + self.path)
         self.reply({}, 400)
 
@@ -217,8 +234,10 @@ def run(mode, writes):
             subprocess.run([sys.argv[1], server.origin, mode], check=True, timeout=25)
         finally:
             server.shutdown()
-        if mode == "profileReopen" and (server.acknowledgments != 1 or server.writes.count("/api/last-opened-session") != 1):
-            server.errors.append("only the fresh visit should record the open and acknowledge notifications")
+        if mode in profile_opens:
+            opens = profile_opens[mode]
+            if server.acknowledgments != opens or server.writes.count("/api/last-opened-session") != opens:
+                server.errors.append(("missing or repeated explicit open", server.acknowledgments, opens))
         if server.errors or len(server.writes) != writes:
             raise RuntimeError((mode, server.errors, server.writes))
         print(f"PASS {mode} ({writes} writes)", flush=True)
@@ -232,7 +251,7 @@ cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved
              archiveLegacyTmux=0, archiveSidePause=0)
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
-             privateLAN=0, profileReading=0, profileReopen=3)
+             privateLAN=0, profileReading=0, profileReopen=3, profilePolling=1, profileAutoOpen=3, profileRepeatOpen=2)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

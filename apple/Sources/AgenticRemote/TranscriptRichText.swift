@@ -1,13 +1,118 @@
 import AgenticKit
 import SwiftUI
 
+struct TranscriptText: NSViewRepresentable {
+    let fragment: TranscriptFragment
+    let text: AttributedString
+    let size: CGFloat
+    var path = [0]
+    var separator = "\n\n"
+    var bold = false
+    var mono = false
+    var color: Color?
+    var height: CGFloat?
+    var lines = 0
+    var alignment: NSTextAlignment = .natural
+    var tap: (() -> Void)?
+    @Environment(\.openURL) private var openURL
+    @Environment(\.v2Scheme) private var scheme
+
+    func makeNSView(context: Context) -> TranscriptTextView {
+        let view = TranscriptTextView(frame: .zero)
+        view.isEditable = false
+        view.isSelectable = true
+        view.drawsBackground = false
+        view.isVerticallyResizable = false
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.widthTracksTextView = true
+        view.linkTextAttributes = [:]
+        return view
+    }
+
+    func updateNSView(_ view: TranscriptTextView, context: Context) {
+        let group = fragment.selection
+        if view.selection !== group {
+            view.selection?.views.remove(view)
+            view.selection = group
+            group.views.add(view)
+        }
+        view.order = [fragment.row, fragment.call] + path
+        view.messageID = fragment.id
+        view.separator = separator
+        view.tap = tap
+        view.open = { [openURL] url in openURL(url) }
+        view.textContainer?.maximumNumberOfLines = lines
+        view.textContainer?.lineBreakMode = lines == 0 ? .byWordWrapping : .byTruncatingTail
+        let value = rendered
+        if !view.attributedString().isEqual(to: value) {
+            view.highlight(nil)
+            view.textStorage?.setAttributedString(value)
+            view.invalidateIntrinsicContentSize()
+        }
+        group.restore(view)
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: TranscriptTextView, context: Context) -> CGSize? {
+        let width = max(1, proposal.width ?? .greatestFiniteMagnitude)
+        let line = height ?? size * 1.55
+        let bounds = nsView.attributedString().boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let measured = max(line, bounds.height)
+        return CGSize(width: min(width, ceil(bounds.width)), height: ceil(lines > 0 ? min(line * CGFloat(lines), measured) : measured))
+    }
+
+    private var rendered: NSAttributedString {
+        let p = Palette(scheme)
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.minimumLineHeight = height ?? size * 1.55
+        paragraph.maximumLineHeight = paragraph.minimumLineHeight
+        paragraph.alignment = alignment
+        let result = NSMutableAttributedString()
+        for run in text.runs {
+            let intent = run.inlinePresentationIntent ?? []
+            let weight: NSFont.Weight = bold || intent.contains(.stronglyEmphasized) ? .bold : .regular
+            let code = intent.contains(.code)
+            var font = mono || code ? NSFont.monospacedSystemFont(ofSize: code ? size * 0.88 : size, weight: weight) :
+                NSFont.systemFont(ofSize: size, weight: weight)
+            if intent.contains(.emphasized) { font = NSFontManager.shared.convert(font, toHaveTrait: .italicFontMask) }
+            var attrs: [NSAttributedString.Key: Any] = [
+                .font: font, .paragraphStyle: paragraph,
+                .foregroundColor: NSColor(code || run.link != nil ? p.green : color ?? p.text),
+                .baselineOffset: (paragraph.minimumLineHeight - font.ascender + font.descender) / 2
+            ]
+            if code { attrs[.backgroundColor] = NSColor(p.raised) }
+            if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
+            if let link = run.link {
+                attrs[.link] = link
+                attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            }
+            result.append(NSAttributedString(string: String(text[run.range].characters), attributes: attrs))
+        }
+        return result
+    }
+}
+
 struct TranscriptInline: View {
     let text: AttributedString
     let size: CGFloat
+    var path = [0]
+    var separator = "\n\n"
+    var bold = false
+    var color: Color?
+    var height: CGFloat?
+    var alignment: NSTextAlignment = .natural
+    @Environment(\.transcriptFragment) private var fragment
     @Environment(\.v2Scheme) private var scheme
 
     var body: some View {
-        Text(styled).font(.system(size: size)).fixedSize(horizontal: false, vertical: true)
+        if let fragment {
+            TranscriptText(fragment: fragment, text: text, size: size, path: path, separator: separator,
+                           bold: bold, color: color, height: height, alignment: alignment)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            Text(styled).font(.system(size: size)).fixedSize(horizontal: false, vertical: true)
+        }
     }
 
     private var styled: AttributedString {
@@ -101,7 +206,9 @@ struct TranscriptTable: View {
                     ForEach(block.table[row].indices, id: \.self) { column in
                         let alignment = block.tableAlignments[column]
                         let placement: Alignment = alignment == .right ? .trailing : alignment == .center ? .center : .leading
-                        TranscriptInline(text: block.table[row][column], size: size)
+                        TranscriptInline(text: block.table[row][column], size: size, path: [row, column],
+                                         separator: column == 0 ? "\n" : "\t", bold: header,
+                                         alignment: alignment == .right ? .right : alignment == .center ? .center : .left)
                             .fontWeight(header ? .bold : nil)
                             .monospacedDigit()
                             .multilineTextAlignment(alignment == .right ? .trailing : alignment == .center ? .center : .leading)

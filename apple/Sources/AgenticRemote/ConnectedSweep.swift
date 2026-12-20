@@ -187,6 +187,10 @@ struct WindowProbe: NSViewRepresentable {
             await navigation(desk, window: window, target: target)
             exit(failed ? 86 : 0)
         }
+        if background && ProcessInfo.processInfo.environment["SYNTHETIC_UI_SELECTION"] == "1" {
+            await selection(desk, window: window, target: target)
+            exit(failed ? 86 : 0)
+        }
         if measuringSpacing {
             await spacing(desk, window: window)
             exit(failed ? 86 : 0)
@@ -564,6 +568,9 @@ struct WindowProbe: NSViewRepresentable {
         desk.space.edit(draft, for: target)
         desk.openOracle()
         window.setContentSize(.init(width: 1440, height: 850))
+        await waitFor("tall reply viewport") {
+            WindowProbe.find("chatDocument", in: window.contentView)?.enclosingScrollView?.documentView != nil
+        }
         guard let scroll = WindowProbe.find("chatDocument", in: window.contentView)?.enclosingScrollView,
               let body = scroll.documentView else { require(false, "no tall reply"); return }
         func heading(_ number: Int) -> String { "heading.Segment \(number): trail inspection" }
@@ -603,7 +610,10 @@ struct WindowProbe: NSViewRepresentable {
         await visit(window, "first", 1440, 850, fixed: ["send", "oracleSend"])
         require(offset(heading(1)).map { (0...300).contains($0) } == true, "unable to reach first segment")
         require(WindowProbe.find("mermaidReady", in: body) == nil, "distant reply diagram remained mounted")
-        await click("latestReply", in: window)
+        if background {
+            require(WindowProbe.find("latestReply", in: window.contentView) != nil, "missing Latest")
+            await switchTo("latestReply")
+        } else { await click("latestReply", in: window) }
         await waitFor("Latest did not restore the reply tail") {
             offset("Heading.text.1.1") != nil && WindowProbe.find("mermaidReady", in: body) != nil
         }

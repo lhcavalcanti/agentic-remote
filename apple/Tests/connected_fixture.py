@@ -196,11 +196,17 @@ class Connected(Handler):
                     return self.reply(dict(supported=True, tasks=[], runningCount=0))
         if s.workspace and path == base + "/s-3":
             return self.reply(dict(session=rows[2]))
+        # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
+        if (s.follow or s.selection) and path == "/api/closed-sessions":
+            s.step += 1
+            return self.reply(dict(sessions=[]))
+        if s.selection and path == base + "/s-1/messages":
+            self.check(parse_qs(url.query) == dict(before=["3"], beforeId=["m0"], limit=["100"]), "wrong page")
+            return self.reply(dict(messagesStart=0, messagesTotal=7, messages=[
+                dict(message, id="old", role="user", content="**First**\n" + "earlier\n" * 340 + "  END\n"),
+                dict(message, id="control", role="user", appGenerated=True, content="Generated context"),
+                dict(message, id="diff", content="```diff\n@@ -1 +1 @@\n-old\n+new\n```")]))
         if s.follow:
-            # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
-            if path == "/api/closed-sessions":
-                s.step += 1
-                return self.reply(dict(sessions=[]))
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], messages=follow_messages(s, False))))
@@ -233,6 +239,9 @@ class Connected(Handler):
         if path == "/api/computers":
             return self.reply(dict(computers=[studio, atlas]))
         if path == "/api/sessions":
+            if s.selection:
+                return self.reply(dict(sessions=[dict(rows[0], title="Trail handoff", revision=1 + s.step), *rows[1:]],
+                                       answeredComputerIds=["forge", "atlas"], pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
             return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
                                    pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
         if path == "/api/last-opened-session":
@@ -246,6 +255,23 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.selection:
+                turns = [
+                    dict(message, id="m0", role="user", content="Check the Cedar Loop route before departure."),
+                    dict(message, id="m1", content="## Trail briefing\n\nBring **water** and a [map](https://example.org/map)."
+                         "\n\nKeep the map offline.\n\n- Pack a rain shell.\n- Check the bridge.\n\n"
+                         "| Route | Distance |\n| --- | --- |\n| Cedar | 3.5 km |\n\n```sh\ntrail check\ntrail save\n```"),
+                    dict(message, id="tool:route", role="activity", activityKind="tool", activityStatus="completed",
+                         content="Read · Route notes", activityResult="Bridge checked.\nNo closures."),
+                    dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
+                for turn in turns:
+                    turn["createdAt"] = "2026-09-04T16:20:00.000Z"
+                if s.step:
+                    turns[1]["content"] += "\n\nNew streamed detail."
+                    turns[1]["streaming"] = True
+                offset = 3 if s.step else 0
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
+                                                    messagesStart=offset, messagesTotal=offset + len(turns))))
             if s.spacing:
                 return self.reply(dict(session=dict(rows[0], messages=activity_messages())))
             if s.tables:
@@ -336,7 +362,7 @@ class Connected(Handler):
 
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
-    assert appearance in ("dark", "light", "keys", "speech", "pointer", "workspace-dark", "workspace-light",
+    assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -353,6 +379,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.step, s.local_turns = 0, {True: [], False: []}
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.spacing = appearance.startswith("spacing-")
+        s.selection = appearance.startswith("selection-")
         s.navigation = appearance.startswith("navigation-")
         s.away = threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
@@ -379,7 +406,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                 subprocess.run(["codesign", "--verify", "--strict", "--deep", str(fixture_app)], check=True)
             else:
                 fixture_app = preview
-            background = s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
+            background = s.selection or s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
             if s.workspace and not background and os.getenv("EXCLUSIVE_PREVIEW") != "1":
                 raise RuntimeError("Use panels-dark / panels-light for background checks. Full workspace menus require an exclusive desktop.")
             subprocess.run(["open", "-n", "-W", *(["-g"] if background else []),
@@ -396,7 +423,8 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_SPEECH=" + str(int(appearance == "speech")),
                             "--env", "SYNTHETIC_UI_POINTER=" + str(int(s.pointer)),
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
-                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing)),
+                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
+                            "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)
@@ -419,6 +447,10 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         (dest / "layout.log").write_text("\n".join(lines) + "\n")
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
+        if s.selection:
+            if s.errors or s.writes or "PASS transcript selection" not in lines:
+                raise RuntimeError((s.errors, s.writes))
+            continue
         if s.navigation:
             expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
             if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:

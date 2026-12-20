@@ -361,6 +361,7 @@ struct MainWindow: View {
                 }
                 Text(verbatim: subtitle).font(.system(size: 12)).foregroundStyle(p.muted).truncationMode(.middle)
             }.lineLimit(1).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).help(subtitle)
+                .contextMenu { TranscriptClipboard.SessionValueActions(space: space, owner: space.selection) }
             if !desk.inspectorShown || compact {
                 headerAction("Show inspector", "sidebar.right", wide: false, action: desk.toggleInspector)
                     .sampleFrame("showInspector")

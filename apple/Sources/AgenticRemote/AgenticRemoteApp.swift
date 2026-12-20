@@ -4,7 +4,7 @@ import AgenticKit
 import HubWeb
 import LoginKit
 
-enum Focus: Hashable { case search, session, side, oracle }
+enum Focus: Hashable { case search, session, transcript, side, oracle }
 
 @Observable @MainActor
 final class Desk {
@@ -207,7 +207,7 @@ final class Desk {
         }
         switch target {
         case .search: layout.railShown = true; layout.page = .sessions
-        case .session, .side: showChat()
+        case .session, .side, .transcript: showChat()
         case .oracle: layout.select(.oracle)
         default: break
         }

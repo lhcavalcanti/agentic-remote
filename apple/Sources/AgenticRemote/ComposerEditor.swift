@@ -129,7 +129,11 @@ struct ComposerEditor: NSViewRepresentable {
                       (editor.window?.firstResponder === editor) == active else { return }
                 let parent = coordinator.parent
                 if active { parent.focus.wrappedValue = parent.field }
-                else if parent.focus.wrappedValue == parent.field { parent.focus.wrappedValue = nil }
+                // SwiftUI may not have committed the new focus yet. Clearing it
+                // here would resign the transcript immediately after a drag.
+                else if parent.focus.wrappedValue == parent.field, !(editor.window?.firstResponder is TranscriptSelection) {
+                    parent.focus.wrappedValue = nil
+                }
             }
         }
         scroll.documentView = editor

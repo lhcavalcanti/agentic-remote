@@ -59,6 +59,7 @@ struct Conversation: View {
                         ChatStatusView(line: line, tone: session.tone(Palette(scheme))) {
                             desk.showTasks = true
                         }
+                        .contextMenu { TranscriptClipboard.SessionValueActions(space: space, owner: space.selection) }
                     }
                     if let target = space.selection {
                         if !aside, let queued = session.queuedPrompts, !queued.isEmpty {
@@ -132,7 +133,7 @@ struct Conversation: View {
                     }.defaultScrollAnchor(.center, for: .alignment)
                 } else {
                     Transcript(messages: messages, name: detail.engine, older: finding ? 0 : detail.messagesStart ?? 0,
-                               space: space, target: space.selection, localSend: localSend)
+                               space: space, target: space.selection, localSend: localSend, focus: focus)
                 }
             }
         } else if space.detailError == nil {
@@ -180,9 +181,11 @@ struct Transcript: View {
     var target: Target?
     var newestFirst = false
     var localSend: UUID?
+    var focus: FocusState<Focus?>.Binding?
     @LocalState private var follow = true
     @LocalState private var revealedConfirmation: String?
     @LocalState private var position = ScrollPosition(idType: Item.ID.self)
+    @LocalState private var selection = TranscriptSelection()
     @LocalState private var documents = [String: (source: String, role: String, document: ReadingDocument)]()
     @Environment(\.v2Scheme) private var scheme
     @Environment(\.v2Density) private var density
@@ -231,6 +234,13 @@ struct Transcript: View {
         Button("Latest", systemImage: "arrow.down", action: followLatest)
             .buttonStyle(V2ButtonStyle())
             .accessibilityLabel("Scroll to latest")
+            #if DEBUG
+            .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                if ConnectedSweep.background && ConnectedSweep.tallReply && !oracle && event.object as? String == "latestReply" {
+                    followLatest()
+                }
+            }
+            #endif
     }
 
     var body: some View {
@@ -243,8 +253,11 @@ struct Transcript: View {
                     Button("Load earlier messages · \(older) remaining") { Task { await space.earlier(target) } }
                         .buttonStyle(.link).disabled(space.busy || !space.ready).padding(.bottom, gap)
                 }
-                ForEach(rows) { item in
-                    entry(item).padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
+                ForEach(rows.enumerated(), id: \.element.id) { index, item in
+                    entry(item)
+                        .environment(\.transcriptFragment, !oracle && target != nil ?
+                            TranscriptFragment(selection: selection, row: index, id: item.row.id) : nil)
+                        .padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {
                     MessageText(text: streaming, markdown: true, oracle: true, mode: .conversation)
@@ -259,6 +272,12 @@ struct Transcript: View {
                 if ConnectedSweep.measuringTranscript { WindowProbe(key: oracle ? "oracleDocument" : "chatDocument") }
             }
             #endif
+        }
+        .background {
+            if !oracle, let space, let target, let focus {
+                TranscriptResponder(selection: selection, space: space, target: target, messages: messages, focus: focus)
+                    .focused(focus, equals: .transcript)
+            }
         }
         .defaultScrollAnchor(newestFirst ? .top : .bottom, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
@@ -318,12 +337,19 @@ struct Transcript: View {
         let user = message.role == "user"
         return HStack(spacing: 7) {
             if oracle && !user { PixelFace(status: "idle", size: 32) }
-            Text(user ? "You" : oracle ? "Oracle" : name)
+            TranscriptInline(text: AttributedString(user ? "You" : oracle ? "Oracle" : name),
+                             size: density.size(12), path: [-2], bold: true, color: p.muted, height: density.size(15))
                 .fontWeight(.semibold).help(user ? "You" : name)
             if user, let state = message.deliveryState ?? message.state { Text(state.capitalized).lineLimit(1) }
             if message.streaming == true { ProgressView().controlSize(.mini) }
             Spacer(minLength: 2)
-            TimeLabel(stamp: message.createdAt).monospacedDigit().fixedSize()
+            if !oracle, target != nil, let date = (try? Date(message.createdAt, strategy: .iso8601.time(includingFractionalSeconds: true))) ??
+                (try? Date(message.createdAt, strategy: .iso8601)) {
+                let stamp = Calendar.current.isDateInToday(date) ? date.formatted(date: .omitted, time: .shortened) :
+                    date.formatted(.dateTime.month(.abbreviated).day())
+                TranscriptInline(text: AttributedString(stamp), size: density.size(12), path: [-1], separator: "\n",
+                                 color: p.muted, height: density.size(15)).fixedSize()
+            } else { TimeLabel(stamp: message.createdAt).monospacedDigit().fixedSize() }
         }.font(.system(size: density.size(12))).foregroundStyle(p.muted)
             #if DEBUG
             .background {

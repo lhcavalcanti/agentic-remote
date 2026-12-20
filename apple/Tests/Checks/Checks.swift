@@ -137,12 +137,21 @@ struct Checks {
                 await space.refresh()
                 try check(space.ready && space.draft(target) == "Hello", "did not recover")
             } else if mode == "slowWrite" {
+                let sending = Task { await space.submit(target) }
+                let signals = URLSession(configuration: .ephemeral)
+                defer { signals.invalidateAndCancel() }
+                let (_, started) = try await signals.data(from: endpoint.url.appending(path: "fixture/send-started"))
+                try check((started as? HTTPURLResponse)?.statusCode == 200, "long write did not reach the fixture")
                 let before = space.lastRefresh
                 let polling = Task { await space.poll { true } }
                 defer { polling.cancel() }
-                let sending = Task { await space.submit(target) }
-                try await Task.sleep(for: .seconds(11))
+                let deadline = ContinuousClock.now + .seconds(17)
+                while space.sending(target) && space.lastRefresh == before && .now < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
                 try check(space.sending(target) && space.lastRefresh != before, "passive refresh stopped during POST")
+                let (_, released) = try await signals.data(from: endpoint.url.appending(path: "fixture/release-send"))
+                try check((released as? HTTPURLResponse)?.statusCode == 200, "could not release the long write")
                 await sending.value
                 try check(!space.blocked(target) && space.draft(target).isEmpty, "long write timed out")
             } else {

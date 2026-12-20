@@ -299,24 +299,62 @@ extension ConnectedSweep {
                 "unrelated Oracle action targeted a queue draft")
 
         func probe(_ key: String) -> NSView? { WindowProbe.find(key, in: window.contentView) }
+        guard let endpoint, let origin = URL(string: endpoint), origin == space.address else {
+            require(false, "missing settings fixture"); return
+        }
+        let signals = URLSession(configuration: .ephemeral)
+        defer { signals.invalidateAndCancel() }
+        func refresh(_ phase: String) async {
+            do {
+                let (_, response) = try await signals.data(from: origin.appending(path: "fixture/settings/\(phase)"))
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    require(false, "settings fixture refused \(phase)"); return
+                }
+            } catch {
+                require(false, "settings fixture failed at \(phase): \(error.localizedDescription)"); return
+            }
+            await space.refresh()
+            if phase == "folders" { await space.refresh(automatic: true) }
+            await settle()
+        }
         desk.openPreferences("Scheduler")
         await waitFor("schedule list not loaded") { probe("settingsHealth") != nil && !space.busy }
         await switchTo("newSchedule")
         await switchTo("editSchedule")
         guard let editor = probe("scheduleDraft") else { require(false, "no edited schedule"); return }
-        _ = await space.history(closed: true)
-        await space.refresh()
-        await settle()
+        await refresh("offline")
         require(!space.ready && probe("disabledScheduleDraft") === editor, "offline schedule lost or enabled")
-        await space.refresh()
-        await settle()
+        await refresh("online")
         require(space.ready && probe("scheduleDraft") === editor, "schedule draft lost on recovery")
+        await refresh("mixed")
+        require(!space.ready && space.selection == nil && space.data.computers.isEmpty && space.choices.isEmpty,
+                "mixed roster exposed an actionable computer")
+        require(probe("disabledScheduleDraft") === editor, "mixed roster discarded or enabled the schedule draft")
+        await refresh("recovered")
+        require(space.ready && probe("scheduleDraft") === editor, "mixed roster recovery replaced the schedule draft")
         await switchTo("Close")
         require(desk.showSettings, "unsaved schedule closed without confirmation")
+        if desk.scheme == .light {
+            desk.closeSettings()
+            await settle()
+            desk.openPreferences("Folders")
+            await waitFor("missing folder settings") { probe("folder.atlas.saved") != nil }
+            await switchTo("editFolder")
+            guard let local = probe("folder.forge.edited"), let remote = probe("folder.atlas.edited") else {
+                require(false, "missing folder edits"); return
+            }
+            await refresh("folders")
+            require(!space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.edited") === remote,
+                    "mixed roster discarded folder edits")
+            await refresh("repaired")
+            require(space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.saved") != nil &&
+                    probe("folder.atlas.edited") == nil, "re-pair did not retire exactly the replaced folder edit")
+        }
         space.pauseConnection("Synthetic endpoint retired")
         await settle()
         require(space.oracleTarget == owner && space.address == nil && probe("scheduleDraft") == nil &&
-                probe("disabledScheduleDraft") == nil, "retired endpoint retained a schedule")
+                probe("disabledScheduleDraft") == nil && probe("folder.forge.edited") == nil &&
+                probe("folder.atlas.saved") == nil, "retired endpoint retained hub editors")
         if !failed { log("PASS hub and Oracle draft retention") }
     }
 

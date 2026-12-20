@@ -1053,7 +1053,7 @@
     ".github/skills/frontend-design/references/evidence-and-review.md": "e47ad2baeda6f5bbde659fe65230047eac1a0bcddbb2e1c404849bdda39799c0",
     ".github/skills/frontend-design/references/motion-and-performance.md": "049f8acfda7a13c9aed056f4de43276b102fa0a6f49769408a16d8b9a4cf2b1e",
     ".github/skills/frontend-design/references/product-workspaces.md": "519350b7a3b72449abf44be54e21ae8702c0172317881cf5958fa40c83c23526",
-    ".github/workflows/apple-check.yml": "e3c94e7a764a2cf0c08ee89b86d5ca791d51d9a27d7dac2d7f9b0ad40d7ba0f2",
+    ".github/workflows/apple-check.yml": "460141a6711c7e1356b235723e5534cd830108e53033ac0dde47a04726449b05",
     ".github/workflows/light-check.yml": "4e91195f5390eb8d454c96dc14f6b9fd4ea8df85e836e411060f7d02efe594ca",
     ".gitignore": "b4880167586d0b59633db90e9c656e8cfdfce739b6d4f234bcecb7317257b76b",
     ".oxlintrc.json": "07c58c79b4cf22b23a6f2b8179b11b19c52ac01e0045111dec7a66522e6428b5",
@@ -2947,13 +2947,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7d7c645d571b27ad2106032cb5c1d51479133413bf5ff4e10e1d00c6758428a3",
+    "GRAPH_REPORT.md": "4eaeb871d9f3137278fb20fba393c0eb3198347cd9667dff340ea68ec6183184",
     "communities.json": "2f5951c152df46b7eb251fde57599d0b70e9c48b2fe6066486d4d6a631066acc",
-    "graph.html": "8b9529e1f11972d0a7ec2812849bc22c58d0132c6eb7a1bdfcdcfb1c8e600c64",
-    "graph.json": "1d52b9f8131a43cc56cbffd2ada15a25ba0fd80443dca0da86bf08749cbb4a81"
+    "graph.html": "912a690f7449bd8fd6263c820ac900fb81add896f23f8196d23b0ddf2734a89a",
+    "graph.json": "75f80a4ba9dd602f758eb9203c33923b32ccc9a1931fd5d465584917c118de2a"
   },
   "schema_version": 1,
-  "source_commit": "e764f34c448721a52742d9c83b4b8f68d0fd9d26",
-  "source_fingerprint": "b7aded03ecdd1260e5074ec578fb2b0da364c8e30a841f6dda63d1dabc4d8d1d",
+  "source_commit": "541d5742dd076e10032d28a12de4750d361e6a2a",
+  "source_fingerprint": "129f273959efd5f135dd69eb840a2e38bc73b460dbf8edb9baea52ad3046831e",
   "working_tree_changes": []
 }

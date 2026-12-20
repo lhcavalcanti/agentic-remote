@@ -8,6 +8,7 @@ import type {
   BackgroundTaskSnapshot,
   DirectoryListing,
   ConfigureRuntimeInput,
+  DispatchConfirmedQueuedPromptInput,
   ProviderRuntimeOptions,
   RuntimeOptions,
   RuntimeReasoningEffort,
@@ -38,6 +39,20 @@ export async function deleteRetainedSession(service: SessionService, sessionId: 
   if (!await service.deleteRetainedSession?.(sessionId)) {
     throw Object.assign(new Error('The session is not retained as closed. Nothing was deleted.'), { statusCode: 409 })
   }
+}
+
+export function dispatchConfirmedQueuedPromptOnOwner(
+  service: SessionService,
+  sessionId: string,
+  promptId: string,
+  input: DispatchConfirmedQueuedPromptInput,
+): Promise<QueuedPromptDispatchResult> {
+  const provider = service.getSession(sessionId)?.provider || 'copilot'
+  if (!service.dispatchConfirmedQueuedPrompt || !service.providers().some((capability) =>
+    capability.id === provider && capability.supportsQueuedPromptDispatch === true)) {
+    throw Object.assign(new Error('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.'), { statusCode: 409 })
+  }
+  return service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
 }
 
 export interface SessionService {
@@ -115,6 +130,11 @@ export interface SessionService {
     sessionId: string,
     promptId: string,
     content: string,
+  ): Promise<QueuedPromptDispatchResult>
+  dispatchConfirmedQueuedPrompt?(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
   ): Promise<QueuedPromptDispatchResult>
   steerMessage?(sessionId: string, input: SteerMessageInput): Promise<SessionDetail>
   sendMessage(

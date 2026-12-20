@@ -80,6 +80,22 @@ it('refuses retained deletion on a legacy node without changing ordinary DELETE'
   }
 })
 
+it('does not fall back to legacy queued dispatch when the node lacks the confirmation route', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  const node = client('http://127.0.0.1:4317')
+  const input = { expectedContent: '  original row\n', content: '  edited text\n' }
+  try {
+    await expect(async () => node.dispatchConfirmedQueuedPrompt('session', 'queued/id', input))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:4317/node-api/sessions/session/queue/queued%2Fid/dispatch/confirmed',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+  } finally {
+    node.stop()
+  }
+})
+
 it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
   const url = await listen((_request, response) => response.writeHead(500).end())
   const sockets = new WebSocketServer({ server: servers.at(-1)! })

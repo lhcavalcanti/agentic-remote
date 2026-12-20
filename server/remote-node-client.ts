@@ -22,6 +22,8 @@ import type {
   BackgroundTask,
   BackgroundTaskSnapshot,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
+  DispatchQueuedPromptInput,
   ExecuteCommandInput,
   NodeInfo,
   PermissionReplyInput,
@@ -745,15 +747,32 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
-  async dispatchQueuedPrompt(
+  dispatchQueuedPrompt(
     sessionId: string,
     promptId: string,
     content: string,
   ): Promise<QueuedPromptDispatchResult> {
+    return this.requestQueuedDispatch(sessionId, promptId, 'dispatch', { content })
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.requestQueuedDispatch(sessionId, promptId, 'dispatch/confirmed', input)
+  }
+
+  private async requestQueuedDispatch(
+    sessionId: string,
+    promptId: string,
+    route: 'dispatch' | 'dispatch/confirmed',
+    input: DispatchQueuedPromptInput | DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
     try {
       const result = await this.request<QueuedPromptDispatchResult>(
-        `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(promptId)}/dispatch`,
-        { method: 'POST', body: JSON.stringify({ content }) },
+        `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(promptId)}/${route}`,
+        { method: 'POST', body: JSON.stringify(input) },
         30_000,
       )
       if (
@@ -769,6 +788,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (error) {
       if (error instanceof RemoteNodeRequestError &&
         (this.verificationRefusals.has(error) || DEFINITE_DISPATCH_REFUSALS.has(error.statusCode))) {
+        if (route === 'dispatch/confirmed' && !this.verificationRefusals.has(error) &&
+          (error.statusCode === 404 || error.statusCode === 405)) {
+          throw new RemoteNodeRequestError('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.', 409)
+        }
         throw error
       }
       return {

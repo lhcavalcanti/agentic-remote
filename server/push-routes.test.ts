@@ -23,6 +23,37 @@ afterEach(async () => {
 })
 
 describe('push device routes', () => {
+  it('refuses a session mute if the confirmed pairing changes before the write', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'push-mute-pairing-'))
+    directories.push(directory)
+    const push = new PushNotificationService(directory)
+    await push.initialize()
+    const app = Fastify({ logger: false })
+    let generation = 'selected'
+    const manager = {
+      computerPairingGeneration: (computerId: string) => computerId === 'worker' ? generation : undefined,
+      withComputerPairingExclusive: async <T>(computerId: string, operation: () => Promise<T>) => {
+        expect(computerId).toBe('worker')
+        generation = 'replacement'
+        return operation()
+      },
+    }
+    try {
+      await registerPushRoutes(app, push, manager)
+      const mute = (expected?: string, muted = true) => app.inject({
+        method: 'PUT', url: '/api/push/session-mute',
+        headers: expected ? { 'x-agentic-remote-pairing-generation': expected } : undefined,
+        payload: { computerId: 'worker', sessionId: 'session', muted },
+      })
+      expect((await mute('selected')).statusCode).toBe(409)
+      expect(push.settings().mutedSessions).toEqual([])
+      expect((await mute('replacement')).json().mutedSessions).toEqual(['worker:session'])
+      expect((await mute(undefined, false)).json().mutedSessions).toEqual([])
+    } finally {
+      await app.close()
+    }
+  })
+
   it('returns redacted inventory and keeps revoke idempotent against stale refresh', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'push-routes-test-'))
     directories.push(directory)

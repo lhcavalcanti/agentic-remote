@@ -16,6 +16,7 @@ import type {
   ComputerSummary,
   CreateSessionInput,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
   ExecuteCommandInput,
   HubEvent,
   ManagedSession,
@@ -1211,6 +1212,27 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       throw Object.assign(new Error('Update the owning runtime to dispatch queued edits.'), { statusCode: 409 })
     }
     const result = await service.dispatchQueuedPrompt(sessionId, promptId, content)
+    return {
+      ...result,
+      session: result.session ? managedSession(result.session, computer) : undefined,
+    }
+  }
+
+  async dispatchConfirmedQueuedPrompt(
+    computerId: string,
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<ManagedQueuedPromptDispatchResult> {
+    const computer = this.requireComputer(computerId)
+    const service = computerId === this.identity.info.id
+      ? this.localService
+      : this.requireClient(computerId)
+    if (!service.dispatchConfirmedQueuedPrompt || !computer.providers?.some((provider) =>
+      provider.supportsQueuedPromptDispatch === true)) {
+      throw Object.assign(new Error('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.'), { statusCode: 409 })
+    }
+    const result = await service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
     return {
       ...result,
       session: result.session ? managedSession(result.session, computer) : undefined,

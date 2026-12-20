@@ -520,6 +520,18 @@ class FakeSessionService extends EventEmitter implements SessionService {
     return { outcome: 'sent', promptId, attemptId: randomUUID(), session: structuredClone(session) }
   }
 
+  async dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: { expectedContent: string; content: string },
+  ): Promise<QueuedPromptDispatchResult> {
+    const prompt = this.sessions.get(sessionId)?.queuedPrompts?.find((entry) => entry.id === promptId)
+    if (prompt?.content !== input.expectedContent) {
+      throw Object.assign(new Error('Queued prompt changed'), { statusCode: 409 })
+    }
+    return this.dispatchQueuedPrompt(sessionId, promptId, input.content)
+  }
+
   async sendMessage(sessionId: string, content: string): Promise<SessionDetail> {
     const session = this.sessions.get(sessionId)
     if (!session) {
@@ -4374,7 +4386,7 @@ describe('queued dispatch routing', () => {
     const queued = {
       ...session('queued-session', 'Queued'),
       queuedPrompts: ['first', 'middle/id', 'last'].map((id) => ({
-        id, content: `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
+        id, content: id === 'middle/id' ? '  original middle\n' : `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
       })),
       queuedCount: 3,
     }
@@ -4427,6 +4439,71 @@ describe('queued dispatch routing', () => {
       throw error
     }
   }
+
+  it('routes exact confirmations through the hub to the local or paired queue owner', async () => {
+    const { hub, remote, remoteService, localService, remoteComputerId, original, close } = await routingFixture()
+    const expectedContent = '  original middle\n'
+    const content = '  exact rewrite\n    preserve indentation\n'
+    const nodeUrl = '/node-api/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed'
+    try {
+      const unauthorized = await remote.app.inject({
+        method: 'POST', url: nodeUrl, payload: { expectedContent, content },
+      })
+      expect(unauthorized.statusCode).toBe(401)
+      for (const [computerId, owner] of [
+        [hub.identity.info.id, localService],
+        [remoteComputerId, remoteService],
+      ] as const) {
+        const dispatch = vi.spyOn(owner, 'dispatchQueuedPrompt')
+        const url = `/api/computers/${computerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`
+        const stale = await hub.app.inject({
+          method: 'POST', url, payload: { expectedContent: 'original middle', content },
+        })
+        expect(stale.statusCode).toBe(409)
+        expect(owner.getSession('queued-session')?.queuedPrompts).toEqual(original.queuedPrompts)
+        expect(dispatch).not.toHaveBeenCalled()
+
+        const confirmed = await hub.app.inject({
+          method: 'POST', url, payload: { expectedContent, content },
+        })
+        expect(confirmed.statusCode).toBe(200)
+        expect(confirmed.json()).toMatchObject({
+          outcome: 'sent', promptId: 'middle/id',
+          session: { computerId, queuedPrompts: [original.queuedPrompts[0], original.queuedPrompts[2]] },
+        })
+        expect(dispatch).toHaveBeenCalledExactlyOnceWith('queued-session', 'middle/id', content)
+      }
+    } finally {
+      await close()
+    }
+  })
+
+  it('rejects invalid confirmation payloads at the hub and the authenticated node', async () => {
+    const { hub, remote, remoteService, remoteComputerId, close } = await routingFixture()
+    const dispatch = vi.spyOn(remoteService, 'dispatchConfirmedQueuedPrompt')
+    try {
+      for (const payload of [
+        { content: 'rewrite' },
+        { expectedContent: 'a'.repeat(200_001), content: 'rewrite' },
+        { expectedContent: '  original middle\n', content: ' \t\n' },
+      ]) {
+        const hubResponse = await hub.app.inject({
+          method: 'POST',
+          url: `/api/computers/${remoteComputerId}/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed`,
+          payload,
+        })
+        expect(hubResponse.statusCode).toBe(400)
+        const nodeResponse = await remote.app.inject({
+          method: 'POST', url: '/node-api/sessions/queued-session/queue/middle%2Fid/dispatch/confirmed',
+          headers: { authorization: `Bearer ${remote.identity.token}` }, payload,
+        })
+        expect(nodeResponse.statusCode).toBe(400)
+      }
+      expect(dispatch).not.toHaveBeenCalled()
+    } finally {
+      await close()
+    }
+  })
 
   it('routes typed outcomes and exact rewritten content through the authenticated hub-to-node chain', async () => {
     const { hub, remote, remoteService, localService, remoteComputerId, original, close } = await routingFixture()

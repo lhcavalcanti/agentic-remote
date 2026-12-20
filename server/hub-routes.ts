@@ -3,6 +3,7 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
+import { dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
 import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -157,14 +158,6 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
-})
-
-const updateQueuedPromptSchema = z.object({
-  // The same shape a message has to take. Without it a whitespace-only edit
-  // became a generic server error, and an edit could hold more than any
-  // message was ever allowed to.
-  content: z.string().max(200_000)
-    .refine((content) => content.trim().length > 0, 'Message cannot be blank'),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -1274,6 +1267,19 @@ export async function registerHubRoutes(
         request.params.sessionId,
         request.params.promptId,
         input.content,
+      )
+    },
+  )
+
+  app.post<{ Params: SessionParams & { promptId: string } }>(
+    '/api/computers/:computerId/sessions/:sessionId/queue/:promptId/dispatch/confirmed',
+    async (request) => {
+      const input = dispatchConfirmedQueuedPromptSchema.parse(request.body)
+      return manager.dispatchConfirmedQueuedPrompt(
+        pairedComputer(request),
+        request.params.sessionId,
+        request.params.promptId,
+        input,
       )
     },
   )

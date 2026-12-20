@@ -1097,7 +1097,7 @@ export async function buildApp(
       dreamerService,
       dreamerUnavailable ?? 'Dreamer is unavailable on this hub.',
     )
-    await registerPushRoutes(app, pushService)
+    await registerPushRoutes(app, pushService, manager)
     if (hostTelemetry) {
       const localTelemetry = hostTelemetry
       const computers = manager

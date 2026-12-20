@@ -23,6 +23,7 @@ import type {
   AgentProviderCapability,
   BackgroundTaskSnapshot,
   ConfigureRuntimeInput,
+  DispatchConfirmedQueuedPromptInput,
   PendingUserInput,
   ProviderRuntimeOptions,
   RemovedQueuedPrompt,
@@ -2724,10 +2725,25 @@ export class ClaudeAgentService
     return result
   }
 
-  async dispatchQueuedPrompt(
+  dispatchQueuedPrompt(
     sessionId: string,
     promptId: string,
     content: string,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { promptId, content })
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { ...input, promptId })
+  }
+
+  private async dispatchQueuedPromptTarget(
+    sessionId: string,
+    target: QueuedDispatchTarget,
   ): Promise<QueuedPromptDispatchResult> {
     if (this.admissions.launchBlocked(sessionId)) throw queueConflict('The launch is stopping; no queued work can dispatch.')
     if (this.stopped || this.deletingSessions.has(sessionId)) {
@@ -2739,6 +2755,8 @@ export class ClaudeAgentService
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
+    // A refused confirmation must not start a new automatic drain.
+    let resumeQueue = target.expectedContent === undefined
     try {
       const result = await this.serializeQueue(sessionId, async () => {
         const current = await this.store.readAfterWrites(sessionId)
@@ -2759,7 +2777,7 @@ export class ClaudeAgentService
         assertIdle(current)
         return this.queuedDispatches.run(
           sessionId,
-          { promptId, content } satisfies QueuedDispatchTarget,
+          target,
           async (queuedContent, command) =>
             this.normalizeQueuedContent(queuedContent, command),
           (prompt, delivery) => this.dispatchQueued(
@@ -2769,6 +2787,7 @@ export class ClaudeAgentService
         )
       })
       if (!result) throw queueConflict('The named queued prompt was not dispatched.')
+      resumeQueue = true
       if (result.outcome !== 'sent') {
         this.publishError(sessionId, new Error(result.message))
       }
@@ -2778,7 +2797,8 @@ export class ClaudeAgentService
       releaseDispatch()
       const current = this.store.get(sessionId)
       if (current?.queuedPrompts?.length && current.status === 'idle' &&
-          !current.failedPrompt && !current.queuedDispatch) {
+          !current.failedPrompt && !current.queuedDispatch &&
+          (resumeQueue || this.drainRequested.has(sessionId))) {
         this.wakeQueue(sessionId)
       }
     }

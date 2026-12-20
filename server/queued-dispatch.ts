@@ -10,6 +10,7 @@ import { assertSessionNotRetained, type SessionStore } from './session-store.js'
 export interface QueuedDispatchTarget {
   promptId: string
   content: string
+  expectedContent?: string
 }
 
 export function queueConflict(message: string): Error {
@@ -304,6 +305,10 @@ export class QueuedDispatches {
       if (target) throw queueConflict('Queued prompt not found. Your rewritten text has not been sent.')
       return undefined
     }
+    const expectedContent = target?.expectedContent ?? original.content
+    if (original.content !== expectedContent) {
+      throw queueConflict('The queued prompt changed since it was selected. Nothing was sent.')
+    }
     if (original.folderTrustRequestId) {
       if (target) throw queueConflict('Folder trust must be granted before dispatching this message.')
       return undefined
@@ -344,7 +349,7 @@ export class QueuedDispatches {
           if (
             session.queuedDispatch || session.failedPrompt ||
             !session.queuedPrompts?.some((entry) =>
-              entry.id === original.id && entry.content === original.content &&
+              entry.id === original.id && entry.content === expectedContent &&
               entry.createdAt === original.createdAt && entry.command === original.command &&
               !entry.folderTrustRequestId)
           ) {

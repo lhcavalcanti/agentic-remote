@@ -9,6 +9,7 @@ import type {
   BackgroundTaskSnapshot,
   ConfigureRuntimeInput,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
   ProviderRuntimeOptions,
   RuntimeReasoningEffort,
   RemovedQueuedPrompt,
@@ -28,7 +29,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionExchange,
 } from '../shared/contracts.js'
-import type { SessionService } from './session-service.js'
+import { dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -337,6 +338,14 @@ export class ProviderSessionService
       throw Object.assign(new Error('Update the owning runtime to dispatch queued edits.'), { statusCode: 409 })
     }
     return service.dispatchQueuedPrompt(sessionId, promptId, content)
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return dispatchConfirmedQueuedPromptOnOwner(this.serviceFor(sessionId), sessionId, promptId, input)
   }
 
   updateQueuedPrompt(

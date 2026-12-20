@@ -376,7 +376,7 @@ struct MainWindow: View {
                 }
                 if !space.isSample {
                     headerAction("Read later", "bookmark", wide: width >= 760, action: desk.markUnread)
-                        .disabled(space.busy || space.recordingRead || !space.ready)
+                        .disabled(!space.canMarkUnread)
                 }
                 headerAction("New session", "plus", wide: false, action: desk.start).disabled(!space.ready)
                 if !space.isSample {
@@ -606,7 +606,7 @@ struct Sidebar: View {
                 }
                 if selected {
                     Button("Mark Unread and Return to List", systemImage: "envelope.badge", action: desk.markUnread)
-                        .disabled(space.busy || !space.ready)
+                        .disabled(!space.canMarkUnread)
                 }
                 let hidden = space.data.order.hidden?.contains(row.key.orderID) == true
                 Button(hidden ? "Unhide Session" : "Hide Session", systemImage: hidden ? "eye" : "eye.slash") {

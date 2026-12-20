@@ -18,7 +18,7 @@ message = dict(id="m-1", role="assistant", content="Ready.", createdAt=session["
 base = "/api/computers/forge/sessions"
 overlap = {"archiveEarly", "archiveEarlyMoved", "archiveEarlySummary", "archiveEarlyLegacy", "archiveConflict"}
 profile_opens = dict(profileReopen=1, profilePolling=1, profileAutoOpen=2, profileRepeatOpen=2,
-                     profileReadLater=0, profilePanel=1)
+                     profileReadLater=0, profileBlockedLater=1, profilePanel=1)
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -131,7 +131,7 @@ class Handler(BaseHTTPRequestHandler):
                     self.server.polled.set()
                     time.sleep(0.25)
                     return self.reply(dict(session=dict(session, id=sid, messages=[dict(message, content="newest")])))
-            if mode == "profileReading" and sid == "s-2":
+            if mode in ("profileReading", "profileBlockedLater") and sid == "s-2" and "opened" not in url.query:
                 time.sleep(0.35)
             if mode == "profileReadLater" and sid == "s-2":
                 self.check(self.server.posted.wait(2), "no pending Read Later")
@@ -171,7 +171,7 @@ class Handler(BaseHTTPRequestHandler):
                 self.check(self.server.polled.wait(2), "inspector blocked on Read Later")
                 return self.reply(dict(sessionOrder=dict(revision=2, unread=["forge:s-2"], order={})))
             if self.path == "/api/last-opened-session":
-                sid = "s-2" if self.server.mode in ("profilePolling", "profilePanel") else "s-1"
+                sid = "s-2" if self.server.mode in ("profilePolling", "profilePanel", "profileBlockedLater") else "s-1"
                 self.check(body == dict(computerId="forge", sessionId=sid), "wrong last-opened session")
                 if self.server.mode == "profilePanel":
                     self.check(self.server.polled.wait(0.8), "reading position blocked the inspector")
@@ -264,7 +264,7 @@ cases.update(archiveErased=1, archiveLaunch=2, archiveEarly=1, archiveEarlyMoved
 cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, refused=1,
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
              privateLAN=0, profileReading=0, profileReopen=3, profilePolling=1, profileAutoOpen=3, profileRepeatOpen=2,
-             profileReadLater=1, profilePanel=1)
+             profileReadLater=1, profilePanel=1, profileBlockedLater=1)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

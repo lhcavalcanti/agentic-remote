@@ -141,17 +141,27 @@ func profileSwitches(_ endpoint: Origin, _ scenario: String) async throws {
         try await Task.sleep(for: .milliseconds(10))
     }
     let old = try space.selection.unwrap()
-    if scenario == "profileReadLater" || scenario == "profilePanel" {
+    if ["profileReadLater", "profileBlockedLater", "profilePanel"].contains(scenario) {
         let key = Key(computer: "forge", session: "s-2")
         space.readerVisible = true
+        let blocked = scenario == "profileBlockedLater"
+        if blocked {
+            let _: Void? = await space.action(nil) { _ in throw HubError.uncertain }
+            try check(space.actionUncertain, "missing unresolved action")
+        }
         let opening = Task { await space.open(key) }
-        if scenario == "profileReadLater" {
+        if scenario != "profilePanel" {
             for _ in 0..<100 where space.selection?.key != key { try await Task.sleep(for: .milliseconds(5)) }
             let target = try space.selection.unwrap()
             try check(target.key == key && space.detail == nil, "transcript finished before Read Later")
-            try check(await space.markUnread(target), "Read Later was rejected")
+            try check(await space.markUnread(target) != blocked, "incorrect Read Later admission")
             await opening.value
-            try check(space.selection == nil && space.data.unread.contains(key.orderID), "opening undid Read Later")
+            if blocked {
+                try check(space.selection == target && space.detail?.key == key && space.actionUncertain,
+                          "blocked Read Later discarded the open or the delivery warning")
+            } else {
+                try check(space.selection == nil && space.data.unread.contains(key.orderID), "opening undid Read Later")
+            }
         } else {
             await opening.value
             try check(space.detail?.key == key && space.knowledge != nil && space.background != nil &&

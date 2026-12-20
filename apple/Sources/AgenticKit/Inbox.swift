@@ -135,8 +135,12 @@ extension Workspace {
         await loadSelection(opening: true)
     }
 
+    package var canMarkUnread: Bool {
+        readingVisit != nil && selection?.key != nil && ready && !busy && !actionUncertain && !recordingRead
+    }
+
     package func markUnread(_ target: Target) async -> Bool {
-        guard target == selection, let key = target.key, !acting, !recordingRead else { return false }
+        guard canMarkUnread, target == selection, let key = target.key else { return false }
         // Read Later supersedes the open even if its transcript is still loading.
         resetReading()
         guard await setOrder(key, field: "unread", value: true), selection == target else { return false }

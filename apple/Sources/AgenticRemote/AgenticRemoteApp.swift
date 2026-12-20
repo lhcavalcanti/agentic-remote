@@ -224,7 +224,7 @@ final class Desk {
     func start() { guard !showSettings, !showPrevious, profilePrompt == nil else { return }; reveal(); newSession = true }
     func showNeeds() { search = ""; filter = .needs; reveal(.search) }
     func markUnread() {
-        guard let target = space.selection, !space.recordingRead else { return }
+        guard space.canMarkUnread, let target = space.selection else { return }
         let ticket = session.ticket
         Task.immediate { [space] in
             if ticket == session.ticket, await space.markUnread(target), ticket == session.ticket {
@@ -624,7 +624,7 @@ struct AgenticRemoteApp: App {
                     .disabled(desk.browserURL == nil || !desk.offers.isEmpty)
                 if desk.web == nil && !desk.guided && desk.offers.isEmpty && !desk.showSettings && desk.profilePrompt == nil {
                     Button("Mark Unread and Return to List", action: desk.markUnread).keyboardShortcut("u", modifiers: [.shift, .command])
-                        .disabled(desk.space.selection == nil || desk.space.busy || desk.space.recordingRead || !desk.space.ready)
+                        .disabled(!desk.space.canMarkUnread)
                     Button("Search Sessions") { desk.reveal(.search) }.keyboardShortcut("f")
                     Button("Needs You", action: desk.showNeeds)
                     Button("Focus Message") { desk.reveal(.session) }.keyboardShortcut("l")

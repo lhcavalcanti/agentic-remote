@@ -93,7 +93,8 @@ struct Checks {
         case "privateLAN":
             try privateNetworkChecks()
         case "profileSwitch", "profileBusy", "profileSlow", "profileWarning", "profileReading", "profileReopen",
-             "profilePolling", "profileAutoOpen", "profileRepeatOpen", "profileReadLater", "profilePanel":
+             "profilePolling", "profileAutoOpen", "profileRepeatOpen", "profileReadLater", "profilePanel",
+             "profileBlockedLater":
             try await profileSwitches(endpoint, mode)
         case "transient", "htmlWrite", "refused", "slowWrite", "createOverlap":
             let space = Workspace()

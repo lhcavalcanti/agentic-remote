@@ -63,7 +63,8 @@ struct MessageText: View {
             guard parsed?.source != source else { return }
             #if DEBUG
             if ConnectedSweep.background, fragment?.block.message == "pending-middle" {
-                await ConnectedSweep.waitFor("release delayed Markdown") { !ConnectedSweep.holdMiddle }
+                await ConnectedSweep.waitFor("release delayed Markdown") { Task.isCancelled || !ConnectedSweep.holdMiddle }
+                guard !Task.isCancelled else { return }
             }
             #endif
             let document = await ReadingDocument.parse(source.text, mode: source.mode)

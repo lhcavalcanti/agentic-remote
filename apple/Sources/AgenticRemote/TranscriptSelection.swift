@@ -297,8 +297,23 @@ final class TranscriptSelection: NSView {
                 guard source.retains(view.key.block.block, in: document) else { return false }
             default: return false
             }
-            guard let selected = Range(range, in: view.string) else { return false }
-            return view.string[selected].utf8.elementsEqual(text.utf8)
+            return matches(view.string)
+        }
+
+        func matches(_ value: String) -> Bool {
+            guard let selected = Range(range, in: value) else { return false }
+            return value[selected].utf8.elementsEqual(text.utf8)
+        }
+
+        func ownsPatch(_ lines: [ReadingPatch.Line], at index: Int, in document: ReadingDocument?) -> Bool {
+            guard let document, document.blocks.indices.contains(index), source.retains(index, in: document) else { return false }
+            let block = document.blocks[index]
+            guard block.language != nil, block.preview == nil else { return false }
+            let code = String(block.text.characters)
+            // The line parser is asynchronous too. A new document can still
+            // be displaying rows from the previous version of the fence.
+            return matches(code) && code.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .elementsEqual(lines) { $0.utf8.elementsEqual($1.text.utf8) }
         }
     }
 
@@ -428,17 +443,24 @@ final class TranscriptSelection: NSView {
     private func select(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) {
         guard !view.source.excluded else { view.highlight(nil); return }
         let key = view.key
+        if let lines = view.patch, case .message(_, let document) = view.source {
+            let parent = TranscriptKey(block: key.block, path: Array(key.path.dropLast()))
+            if let saved = slices[parent] {
+                // Keep the original whole block for copy-time validation until
+                // the mounted patch proves it still contains the selection.
+                guard saved.ownsPatch(lines, at: key.block.block, in: document) else {
+                    view.highlight(nil)
+                    return
+                }
+                slices.removeValue(forKey: parent)
+            }
+        }
         let length = view.visibleLength
         let lower = key == first.key ? min(length, first.offset) : 0
         let upper = key == last.key ? min(length, last.offset) : length
         let range = NSRange(location: lower, length: max(0, upper - lower))
         view.highlight(range)
         let part = (view.string as NSString).substring(with: range)
-        // Once a diff mounts, the line slices own the entire patch, including
-        // unmounted lines. Retire the provisional whole-code slice.
-        if view.patch != nil, case .message = view.source {
-            slices.removeValue(forKey: TranscriptKey(block: key.block, path: Array(key.path.dropLast())))
-        }
         slices[key] = Slice(text: part, separator: view.separator, patch: view.patch,
                             source: view.source, range: range)
     }

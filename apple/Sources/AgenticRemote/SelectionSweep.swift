@@ -576,6 +576,43 @@ extension ConnectedSweep {
                 require(copy("tall remount") == pasted, "mounting delayed diff duplicated its text")
             }
         }
+        for label in ["Replace", "Append", "Restyle"] {
+            holdMiddle = true
+            await nextSurvey()
+            await waitFor("missing delayed diff endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            drag(reverse ? right : left, reverse ? left : right)
+            board.clearContents()
+            responder.copy(nil)
+            await waitFor("delayed diff snapshot not selected") { board.string(forType: .string)?.contains("+original") == true }
+            let original = board.string(forType: .string) ?? ""
+            require(original.contains("\(label)\n-same first line\n+original") && field("-same first line") == nil,
+                    "diff lines mounted before the snapshot")
+            await nextSurvey()
+            require(field("-same first line") == nil, "diff mounted before refresh")
+            holdMiddle = false
+            await waitFor("refreshed diff not mounted") { field("-same first line") != nil }
+            await settle()
+            let revision = board.changeCount
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                    "refreshed diff lost the Copy responder")
+            await settle(150)
+            let keyboard = board.changeCount == revision ? nil : board.string(forType: .string)
+            let beforeMenu = board.changeCount
+            choose("Copy", menu(at: locate("First endpoint.", 8)))
+            await settle(150)
+            let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
+            log("TRANSFER \(label) reverse=\(reverse) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            if label == "Replace" {
+                require(field("+replacement")?.selectedRange().length == 0 &&
+                        field("-same first line")?.selectedRange().length == 0, "replacement diff inherited highlight")
+                require(board.changeCount == revision, "replacement diff transferred to copy")
+            } else {
+                let expected = label == "Append" ? original.replacingOccurrences(of: "+original", with: "+original\n+extension") : original
+                require(keyboard == expected && context == expected, "changed or duplicated \(label) diff excerpt")
+                require(field("+original")?.selectedRange().length == 9, "original diff lost selection")
+            }
+        }
         await nextSurvey()
         desk.reveal(.session)
         await settle()

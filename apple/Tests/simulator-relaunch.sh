@@ -56,7 +56,7 @@ run() {
     done
     if ! grep "PASS $step" "$result"; then
         grep -E '^(PASS|FAIL) phone-' "$result" || true
-        grep -E '^phone-(login|replace|restore): profile=' "$output" || true
+        grep -E '^phone-(login|replace|restore): profile=|^FAIL ' "$output" || true
         xcrun simctl spawn "$sim" log show --last 45s --style compact \
             --predicate "process == 'Relaunch'" | tail -12
         exit 1
@@ -91,8 +91,11 @@ run phone-login "${2:-}"
 if [[ -n "${2:-}" ]]; then
     build "$PWD" 2
     xcrun simctl install "$sim" "$app"
+    run phone-legacy-locked
+else
+    run phone-replace
 fi
-for step in phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
+for step in phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
     run "$step"
 done
 for step in phone-login phone-uncertain phone-blocked phone-clean phone-login phone-other-issuer \
@@ -104,13 +107,21 @@ if [[ "${3:-}" == rollback ]]; then
     # Reuse only the driver; link the old libraries without changing them.
     cp -R "$app" "$root/Current.app"
     build "${2:?Specify the built legacy apple directory}" 1 "$PWD"
-    for operation in logout commit commit-logout tombstone; do
+    for operation in legacy-locked switch logout commit commit-logout tombstone; do
         echo "CASE rollback-$operation"
         # Isolate scenarios, but keep the same container through all four launches.
         xcrun simctl uninstall "$sim" "$id"
         xcrun simctl install "$sim" "$app"
         run phone-login "$2"
         xcrun simctl install "$sim" "$root/Current.app"
+        if [[ "$operation" == legacy-locked || "$operation" == switch ]]; then
+            run "phone-$operation"
+            xcrun simctl install "$sim" "$app"
+            if [[ "$operation" == legacy-locked ]]; then run phone-restore; else run phone-denied; fi
+            xcrun simctl install "$sim" "$root/Current.app"
+            run phone-clean
+            continue
+        fi
         run phone-restore
         if [[ "$operation" == tombstone ]]; then run phone-logout; fi
         xcrun simctl install "$sim" "$app"

@@ -332,7 +332,8 @@ private struct LockedIndex: LockedRecords {
         throw ProfileError.unavailable
     }
     let store = UserDefaults.standard
-    let switchIssuer = step.hasSuffix("-other-issuer")
+    let legacy = step.hasSuffix("-legacy-locked")
+    let switchIssuer = step.hasSuffix("-other-issuer") || legacy
     let returning = step.hasSuffix("-locked-return") || step.hasSuffix("-locked-session")
     let replacing = step.hasSuffix("-replace") || switchIssuer || returning
     let accessOnly = step.hasSuffix("-temporary")
@@ -349,7 +350,7 @@ private struct LockedIndex: LockedRecords {
         if accessOnly || step.hasSuffix("-locked-session") { $0 = .init(scenario: "no-refresh", clientID: "public-c") }
         if interrupted { $0.scenario = "held-rotated" }
     }
-    let vault: (any LoginVault)? = returning ? LockedIndex() : replacing ? LockedVault() : nil
+    let vault: (any LoginVault)? = returning || legacy ? LockedIndex() : replacing ? LockedVault() : nil
     let logins = NativeLogins(defaults: store, vault: vault)
     let phone = PhoneModel(store: store, transport: AccessFixture.self, logins: logins)
     phone.space.inspector = .none
@@ -474,6 +475,16 @@ private struct LockedIndex: LockedRecords {
     }
     let runs = AccessFixture.run.withLock { $0 }
     let configured = try Profiles.load(from: store).active
+    if legacy {
+        guard let priorPointer, store.string(forKey: "nativeLogin.v1.\(configured.id)") == priorPointer,
+              !space.ready, logins.warning != nil, runs.registrations == 0, runs.grants == 0, runs.refreshes == 0,
+              runs.rosterAttempts == 0, runs.writes == 0 else {
+            print("FAIL \(step) replacement started before legacy protection")
+            throw HubError.stale
+        }
+        print("PASS \(step) replacement deferred before provider access")
+        return
+    }
     if returning {
         logins.retryStorage()
         guard let priorPointer, store.string(forKey: "nativeLogin.v1.\(configured.id)") == priorPointer,
@@ -695,7 +706,9 @@ import SwiftUI
                 AccessFixture.run.withLock { $0 = .init(scenario: "different-issuer", clientID: "public-b") }
                 other.connect(hubURL)
                 await other.refreshConnection()
-                precondition(other.space.ready)
+                if other.space.ready || AccessFixture.run.withLock({ $0.grants != 0 || $0.rosterAttempts != 0 }) {
+                    failures.append("unverified format started an interactive sign-in")
+                }
                 vault.rejectControl = false
             } else {
                 await connect("public-b", "different-issuer")
@@ -750,6 +763,7 @@ import SwiftUI
         await next.restore()
         if next.space.origin != nil { await next.refreshConnection() }
         let allowed = scenario.hasSuffix("-return") || scenario == "retry-away" || scenario == "locked-roundtrip" ||
+            scenario == "unavailable-away" ||
             scenario == "reject-candidate" || scenario == "held-rejection"
         if next.space.ready != allowed || AccessFixture.run.withLock({ $0.refreshes != (allowed ? 1 : 0) || $0.writes != 0 }) {
             failures.append("\(scenario) wrong registration on restart")
@@ -854,7 +868,11 @@ import SwiftUI
     vault.locked = true
     vault.rejectIndexWrite = true
     let unknown = NativeLogins(defaults: defaults, vault: vault)
-    try await connect(first, store: unknown, scenario: "different-issuer")
+    do {
+        try await connect(first, store: unknown, scenario: "different-issuer")
+        preconditionFailure("started a replacement for an unverified slot")
+    } catch HubError.stale {}
+    AccessFixture.run.withLock { precondition($0.rosterAttempts == 0 && $0.grants == 0) }
     vault.locked = false
     vault.rejectIndexWrite = false
     let reopened = NativeLogins(defaults: defaults, vault: vault)
@@ -919,7 +937,15 @@ import SwiftUI
         let preserved = vault.records
         vault.changes = []
         vault.rejectSave = true
-        try await connect("public-b", using: scenario == "issuer-change" ? "different-issuer" : "")
+        if scenario == "legacy" {
+            do {
+                try await connect("public-b")
+                preconditionFailure("contacted the provider before protecting the legacy record")
+            } catch HubError.stale {}
+            AccessFixture.run.withLock { precondition($0.rosterAttempts == 0 && $0.grants == 0) }
+        } else {
+            try await connect("public-b", using: scenario == "issuer-change" ? "different-issuer" : "")
+        }
         if scenario == "repeat" { try await connect("public-c") }
         logins.retryStorage()
         if ["legacy-mismatch", "interrupted"].contains(scenario) {

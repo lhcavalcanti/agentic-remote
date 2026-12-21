@@ -103,6 +103,9 @@ or account switch for the newer app. Otherwise, upgrading again can reopen
 the previously saved account.
 
 Older builds that support saved sign-ins cannot read a migrated credential.
+Before replacing a legacy sign-in, the app protects the existing record in
+the new format. If it can't do that, unlock the device and choose Connect
+again. The previous sign-in stays intact and no replacement has started.
 Disconnecting or replacing the saved login there prevents this build from
 silently reopening the old account. If the records disagree, including a
 new login after a previous disconnect, verify the account and choose

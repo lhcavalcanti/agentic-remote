@@ -24,7 +24,9 @@ for platform in mac phone; do
     sign "${1:-$checks}" 1
     "$app/Contents/MacOS/Relaunch" --cold "$platform-login"
     sign "$checks" 2
-    for step in replace restore commit temporary reopen interrupt blocked blocked; do
+    first=replace
+    if [[ -n "${1:-}" ]]; then first=legacy-locked; fi
+    for step in "$first" restore commit temporary reopen interrupt blocked blocked; do
         "$app/Contents/MacOS/Relaunch" --cold "$platform-$step" || { failed=1; break; }
     done
     "$app/Contents/MacOS/Relaunch" --cold "$platform-clean"
@@ -46,6 +48,21 @@ if [[ -n "${2:-}" ]]; then
         -Xcc "-fmodule-map-file=$2/.build/out/Intermediates.noindex/GeneratedModuleMaps/CNativeASR.modulemap" \
         -I "$previous" "$previous"/{AgenticKit,HubWeb,PhoneUI,LoginKit,CNativeASR}.o \
         -lc++ -larchive Tests/LoginChecks/{LoginChecks,ManagedChecks,BrowserChecks}.swift -o "$driver"
+    for step in legacy-locked switch; do
+        echo "CASE rollback-before-migration-$step"
+        sign "$1" 1
+        "$app/Contents/MacOS/Relaunch" --cold mac-login
+        sign "$checks" 2
+        "$app/Contents/MacOS/Relaunch" --cold "mac-$step"
+        sign "$driver" 1
+        if [[ "$step" == legacy-locked ]]; then
+            "$app/Contents/MacOS/Relaunch" --cold mac-restore || failed=1
+        else
+            "$app/Contents/MacOS/Relaunch" --cold mac-denied || failed=1
+        fi
+        sign "$checks" 2
+        "$app/Contents/MacOS/Relaunch" --cold mac-clean
+    done
     for operation in logout commit commit-logout tombstone untouched legacy-read interrupted; do
         echo "CASE rollback-$operation"
         sign "$1" 1

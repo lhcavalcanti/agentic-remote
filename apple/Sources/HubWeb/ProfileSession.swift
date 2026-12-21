@@ -266,7 +266,11 @@ package final class ProfileSession {
     }
 
     private func startNative(_ client: Hub, interactive: Bool = false) {
-        logins?.remember(client, profile: active)
+        guard logins?.remember(client, profile: active) != false else {
+            space.disconnect()
+            current.restoreError = logins?.warning
+            return
+        }
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket

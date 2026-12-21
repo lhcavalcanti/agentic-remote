@@ -413,7 +413,11 @@ package final class PhoneModel {
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
         let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
             Hub(origin, policy: .phone, transport: transport)
-        if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
+        if interactive || grant != nil, logins?.remember(client, profile: profiles.active) == false {
+            checkingSessions = false
+            issue = logins?.warning
+            return
+        }
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id, restoreFocus: !tabChosen)
         if interactive, let managedBrowser {
             let profile = profiles.active.id

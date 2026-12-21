@@ -51,24 +51,30 @@ package struct DevicePrompt {
             let instruction = String(line) + (index + 1 < lines.count ? "\n" : "")
             guard let match = instruction.firstMatch(of: /\b[Cc]ode(?: is)?[: ]+\s*([A-Z0-9-]+)(?:\s|\.\s)/),
                   provider.accepts(code: String(match.1)) else { continue }
-            var context = instruction
-            if !line.contains("://") {
-                if index > 0, lines[index - 1].contains("://"),
-                   lines[index - 1].localizedCaseInsensitiveContains("open") ||
-                   lines[index - 1].localizedCaseInsensitiveContains("browse to") {
-                    context = String(lines[index - 1]) + "\n"
-                } else if index + 1 < lines.count, lines[index + 1].contains("://") {
-                    context = String(lines[index + 1]) + (index + 2 < lines.count ? "\n" : "")
+            if line.contains("://") {
+                guard hasVerificationPage(in: instruction) else { continue }
+            } else {
+                // Either adjacent line may be a warning. The second half can arrive in a later read.
+                let previous = index > 0 ? String(lines[index - 1]) + "\n" : ""
+                let hasDirective = previous.localizedCaseInsensitiveContains("open") ||
+                    previous.localizedCaseInsensitiveContains("browse to")
+                if !hasDirective || !hasVerificationPage(in: previous) {
+                    guard index + 1 < lines.count else { continue }
+                    let next = String(lines[index + 1]) + (index + 2 < lines.count ? "\n" : "")
+                    guard hasVerificationPage(in: next) else { continue }
                 }
             }
-            guard let page = context.firstMatch(of: /(?:^|\s|\()(https:\/\/[^\s]+)\s/) else { continue }
-            let url = page.1.trimmingCharacters(in: CharacterSet(charactersIn: ".,:)"))
-            guard url == provider.verificationPage.absoluteString ||
-                    (provider == .entra && url == "https://www.microsoft.com/devicelogin") else { throw LoginIssue.prompt }
             delivered = true
             buffer = Data()
             return String(match.1)
         }
         return nil
+    }
+
+    private func hasVerificationPage(in instruction: String) -> Bool {
+        guard let page = instruction.firstMatch(of: /(?:^|\s|\()(https:\/\/[^\s]+)\s/) else { return false }
+        let url = page.1.trimmingCharacters(in: CharacterSet(charactersIn: ".,:)"))
+        return url == provider.verificationPage.absoluteString ||
+            (provider == .entra && url == "https://www.microsoft.com/devicelogin")
     }
 }

@@ -42,10 +42,22 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         }
         precondition(received == [code])
         let banner = "CLI update: https://example.org/news\n"
+        let warning = "Warning: open https://example.org/help for details.\n"
+        let codeFirst = warning + "Your one-time code: \(code)\n"
+        var split = DevicePrompt(provider: provider)
+        let partial: String?
+        do { partial = try split.consume(Data(codeFirst.utf8)) }
+        catch LoginIssue.prompt {
+            print("FAIL rejected a code-first prompt before its verification page arrived")
+            exit(1)
+        }
+        let verified = try split.consume(Data("Open \(page)\n".utf8))
+        precondition(partial == nil && verified == code)
         for instruction in [banner + line, "Open \(page). Enter the code: \(code).\n",
                             "Open \(page)\nEnter the code \(code) to continue.\n",
                             "Open \(page)\nEnter the code: \(code)\n" + banner,
                             "Browse to \(page)\nand enter the code: \(code)\n" + banner,
+                            codeFirst + "Open \(page)\n",
                             "Your one-time code: \(code)\nOpen \(page)\n"] {
             var parser = DevicePrompt(provider: provider)
             guard (try? parser.consume(Data(instruction.utf8))) == code else {
@@ -54,6 +66,8 @@ func browserChecks(_ grant: TunnelGrant) async throws {
             }
         }
         for invalid in [line.replacingOccurrences(of: page, with: provider == .github ? microsoft : github),
+                        codeFirst + "Open https://example.org/login\n",
+                        "Open https://example.org/login and enter the code \(code) to continue.\nOpen \(page)\n",
                         "Help: \(page)\nOpen https://example.org/login and enter the code \(code) to continue.\n",
                         line.replacingOccurrences(of: page, with: page + "?next=other"),
                         line.replacingOccurrences(of: page, with: "https://example.org/\(page)"),

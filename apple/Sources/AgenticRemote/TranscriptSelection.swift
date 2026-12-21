@@ -284,6 +284,16 @@ final class TranscriptSelection: NSView {
     private struct Span {
         let first, last: Endpoint
 
+        func range(for key: TranscriptKey, length: Int) -> NSRange {
+            let lower = key == first.key ? min(length, first.offset) : 0
+            let upper = key == last.key ? min(length, last.offset) : length
+            return NSRange(location: lower, length: max(0, upper - lower))
+        }
+
+        func containsWholeBlock(_ block: Transcript.BlockID) -> Bool {
+            !(first.key.isBody && block == first.key.block) && block != last.key.block
+        }
+
         func blocks(in document: ReadingDocument, message id: String) -> ArraySlice<ReadingDocument.Block>? {
             let start = first.key.block.message == id ? first.key.block.block : 0
             let end = last.key.block.message == id ? (last.key.isBody ? last.key.block.block + 1 : 0) : document.blocks.count
@@ -296,6 +306,12 @@ final class TranscriptSelection: NSView {
         let patch: [ReadingPatch.Line]?
         let source: TranscriptSource
         let range: NSRange
+
+        @MainActor static func captured(_ view: TranscriptTextView, range: NSRange? = nil) -> Self {
+            let selection = range ?? NSRange(location: 0, length: view.visibleLength)
+            return Self(text: (view.string as NSString).substring(with: selection), separator: view.separator,
+                        patch: view.patch, source: view.source, range: selection)
+        }
 
         @MainActor func stillSelected(in view: TranscriptTextView) -> Bool {
             switch (source, view.source) {
@@ -394,7 +410,7 @@ final class TranscriptSelection: NSView {
             return next == nil ? text : String(value[selected.lowerBound...])
         }
     }
-    private var anchor: Endpoint?
+    private var anchor: (point: Endpoint, field: Slice)?
     private var span: Span?
     private var slices = [TranscriptKey: Slice]()
     private var pendingBodies = [String: Task<Void, Never>]()
@@ -450,7 +466,8 @@ final class TranscriptSelection: NSView {
             guard let self, !Task.isCancelled else { return }
             guard visit.current else { clear(); return }
             pendingBodies.removeValue(forKey: id)
-            includeBody(id, source: source, document: document, represented: [])
+            let represented = Set(slices.keys.filter(\.isBody).map(\.block))
+            includeBody(id, source: source, document: document, represented: represented)
             for view in views.allObjects where view.window === window && view.key.block.message == id {
                 restore(view)
             }
@@ -459,10 +476,10 @@ final class TranscriptSelection: NSView {
 
     private func includeBody(_ id: String, source: String, document: ReadingDocument,
                              represented: Set<Transcript.BlockID>) {
-        guard let selected = span?.blocks(in: document, message: id) else { return }
+        guard let span, let selected = span.blocks(in: document, message: id) else { return }
         for block in selected where !block.divider && block.preview == nil {
             let blockID = Transcript.BlockID(message: id, block: block.id)
-            guard !represented.contains(blockID) else { continue }
+            guard span.containsWholeBlock(blockID), !represented.contains(blockID) else { continue }
             func record(_ value: AttributedString, path: [Int], separator: String) {
                 let key = TranscriptKey(block: blockID, path: path)
                 let text = String(value.characters)
@@ -509,10 +526,10 @@ final class TranscriptSelection: NSView {
             view.highlight(nil)
             return
         }
-        select(view, from: span.first, to: span.last)
+        select(view, in: span)
     }
 
-    private func select(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) {
+    private func select(_ view: TranscriptTextView, in span: Span) {
         guard !view.source.excluded else { view.highlight(nil); return }
         let key = view.key
         if view.patch != nil, case .message = view.source {
@@ -521,14 +538,12 @@ final class TranscriptSelection: NSView {
             guard pendingBodies[key.block.message] == nil else { view.highlight(nil); return }
             slices.removeValue(forKey: key.patchParent)
         }
-        let length = view.visibleLength
-        let lower = key == first.key ? min(length, first.offset) : 0
-        let upper = key == last.key ? min(length, last.offset) : length
-        let range = NSRange(location: lower, length: max(0, upper - lower))
+        let range = span.range(for: key, length: view.visibleLength)
         view.highlight(range)
-        let part = (view.string as NSString).substring(with: range)
-        slices[key] = Slice(text: part, separator: view.separator, patch: view.patch,
-                            source: view.source, range: range)
+        slices[key] = .captured(view, range: range)
+        if let point = anchor?.point, point.key == key, view.patch != nil {
+            anchor = (point, .captured(view))
+        }
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
@@ -546,7 +561,9 @@ final class TranscriptSelection: NSView {
         if clicks >= 2 {
             range = view.selectionRange(forProposedRange: range, granularity: clicks == 2 ? .selectByWord : .selectByParagraph)
         }
-        anchor = Endpoint(key: view.key, offset: range.location)
+        // A single click has no selected slice yet. Keep the field that
+        // supplied the insertion point, not a reference to its lazy view.
+        anchor = (Endpoint(key: view.key, offset: range.location), .captured(view))
         if range.length > 0 { extend(to: view, offset: NSMaxRange(range)) }
     }
 
@@ -637,16 +654,20 @@ final class TranscriptSelection: NSView {
     }
 
     private func extend(to endpoint: TranscriptTextView, offset: Int) {
-        guard let anchor else { return }
+        guard let (anchor, field) = anchor else { return }
         let end = Endpoint(key: endpoint.key, offset: offset)
         let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
         let (first, last) = forward ? (anchor, end) : (end, anchor)
         guard let start = order[first.key.block], let finish = order[last.key.block] else { return }
         let mounted = views.allObjects.filter { $0.window === window }
+        let loading = loadingPatches.values.filter { block, owner in
+            guard case .message(let source, _?) = owner else { return false }
+            return messages.contains { $0.id == block.message && $0.content == source && $0.appGenerated != true }
+        }
         if start != finish {
             // Never silently skip a lazy gap (for example Shift-click after a
             // distant scroll). Keep the previous range until the gap is covered.
-            let known = Set(mounted.map(\.key.block)).union(slices.keys.map(\.block)).union(loadingPatches.values.map(\.0))
+            let known = Set(mounted.map(\.key.block)).union(slices.keys.map(\.block)).union(loading.map(\.0))
             guard blocks[start...finish].allSatisfy(known.contains) else { return }
         }
         func includes(_ key: TranscriptKey) -> Bool {
@@ -655,26 +676,40 @@ final class TranscriptSelection: NSView {
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
         export?.cancel()
-        span = Span(first: first, last: last)
+        let span = Span(first: first, last: last)
+        self.span = span
         slices = slices.filter { includes($0.key) }
+        // Recompute the anchor from the original field on every extension,
+        // including a reversal over a previously selected partial line.
+        let range = span.range(for: anchor.key, length: field.range.length)
+        slices[anchor.key] = Slice(text: (field.text as NSString).substring(with: range),
+                                   separator: field.separator, patch: field.patch, source: field.source, range: range)
+        // A deliberate extension can reach a line appended since the click.
+        // Only the anchored part must come from the earlier revision.
+        let anchorStart = Endpoint(key: anchor.key, offset: range.location)
+        let anchorEnd = Endpoint(key: anchor.key, offset: NSMaxRange(range))
         for (id, task) in pendingBodies where id == last.key.block.message ||
             !slices.keys.contains(where: { $0.block.message == id && !$0.isBody }) {
             task.cancel()
             pendingBodies.removeValue(forKey: id)
         }
         for view in mounted {
-            if includes(view.key) { select(view, from: first, to: last) }
-            else { view.highlight(nil) }
+            guard includes(view.key) else { view.highlight(nil); continue }
+            if field.patch != nil, view.key.samePatch(as: anchor.key),
+               !field.ownsPatch(view, from: anchorStart, to: anchorEnd) {
+                view.highlight(nil)
+                continue
+            }
+            select(view, in: span)
         }
         // Later prose can be selectable while a different block in the
         // same reply is still waiting for its first line.
         let represented = Set(slices.keys.filter(\.isBody).map(\.block))
         var captured = Set<String>()
-        for (block, owner) in loadingPatches.values {
+        for (block, owner) in loading {
             let id = block.message
             guard let index = order[block], (start...finish).contains(index), !represented.contains(block),
                   pendingBodies[id] == nil, case .message(let source, let document?) = owner,
-                  messages.contains(where: { $0.id == id && $0.content == source && $0.appGenerated != true }),
                   captured.insert(id).inserted else { continue }
             includeBody(id, source: source, document: document, represented: represented)
         }
@@ -722,7 +757,8 @@ final class TranscriptSelection: NSView {
         }
         let excluded = Set(session.messages.filter { $0.appGenerated == true }.map(\.id))
         let keys = slices.keys.filter { !excluded.contains($0.block.message) }.sorted { before($0, $1) }
-        guard !keys.isEmpty, keys.allSatisfy({ messageIndex($0) != nil }) else { return }
+        guard keys.first == span.first.key, keys.last == span.last.key,
+              keys.allSatisfy({ messageIndex($0) != nil }) else { return }
         let bodyBlocks = Set(keys.filter(\.isBody).map(\.block))
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.

@@ -893,6 +893,61 @@ extension ConnectedSweep {
         require(field("-common first")?.selectedRange().length == 0 && field("+different held")?.selectedRange().length == 0,
                 "new leading diff adopted the original selection")
         await checkExcerpt("replaced leading", at: locate("Same ending.", 2), expected: nil)
+        func shiftClick(_ location: NSPoint) {
+            guard let view = body.hitTest(body.superview!.convert(location, from: nil)) as? TranscriptTextView else {
+                require(false, "missing shift target")
+                return
+            }
+            view.mouseDown(with: event(.leftMouseDown, location, flags: .shift))
+            view.mouseUp(with: event(.leftMouseUp, location, flags: .shift))
+        }
+        let anchorText = "+🌲 café trail"
+        for step in [72, 74, 76, 78] {
+            await nextSurvey()
+            await waitFor("missing original anchor") { field(anchorText) != nil }
+            let origin = locate(anchorText, 9)
+            require(field(anchorText)?.offset(origin) == 9, "wrong UTF-16 anchor")
+            let revision = board.changeCount
+            drag(origin, step == 74 ? locate(anchorText, 11) : nil)
+            if step == 74 { require(copy("initial partial") == "tr", "wrong initial partial selection") }
+            holdPatch = true
+            for next in (step + 1)...(step == 78 ? 80 : step + 1) {
+                holdMiddle = true
+                await nextSurvey()
+                holdMiddle = false
+                await waitFor("no later prose during remount") { field("Later prose \(next).") != nil }
+                require(field("-prefix") == nil, "anchor was mounted during refresh")
+            }
+            if step != 74 { require(board.changeCount == revision, "anchor click wrote before extension") }
+            let endpoint = reverse ? "First endpoint." : "Later prose"
+            shiftClick(locate(endpoint, reverse ? 6 : 5))
+            let context = locate(endpoint, reverse ? 8 : 2)
+            let suffix = step == 78 ? "\n+streamed" : ""
+            let wanted = reverse ? "endpoint.\n\nCopilot SDK\n\(lastStamp())\n-prefix\n+🌲 café " :
+                "trail\n+tail\(suffix)\n\nLater"
+            await checkExcerpt("anchor pending \(step)", at: context, expected: step == 76 ? nil : wanted)
+            holdPatch = false
+            let current = step == 76 ? "+changed destination" : anchorText
+            await waitFor("missing remounted anchor") { field(current) != nil }
+            if step == 76 {
+                require(field(current)?.selectedRange().length == 0, "changed anchor inherited selection")
+            } else {
+                let expected = reverse ? NSRange(location: 0, length: 9) : NSRange(location: 9, length: 5)
+                require(field(current)?.selectedRange() == expected, "anchor did not retain its exact range")
+                require(field(reverse ? "+tail" : "-prefix")?.selectedRange().length == 0, "excluded line highlighted")
+            }
+            await checkExcerpt("anchor mounted \(step)", at: locate(endpoint, reverse ? 8 : 2),
+                               expected: step == 76 ? nil : wanted)
+            if step == 72 {
+                shiftClick(locate(anchorText, reverse ? 4 : 11))
+                require(copy("anchor narrow") == (reverse ? "café " : "tr"), "narrowed Unicode endpoint mismatch")
+            } else if step == 78 {
+                shiftClick(locate("+streamed", 4))
+                require(field("+streamed")?.selectedRange() == NSRange(location: 0, length: 4),
+                        "extension to appended row lost its endpoint")
+                await checkExcerpt("anchor extended", at: locate(anchorText, 10), expected: "trail\n+tail\n+str")
+            }
+        }
         await nextSurvey()
         desk.reveal(.session)
         await settle()

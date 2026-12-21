@@ -363,11 +363,15 @@ class Connected(Handler):
                         calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
-                if 23 <= s.step <= 71:
+                if 23 <= s.step <= 80:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
                                   25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
                                       "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
+                    elif s.step >= 72:
+                        line = "+changed destination" if s.step == 77 else "+🌲 café trail"
+                        tail = "+tail\n+streamed" if s.step == 80 else "+tail"
+                        middle = f"```diff\n-prefix\n{line}\n{tail}\n```\n\nLater prose {s.step}."
                     elif s.step >= 70:
                         update = "+original held" if s.step == 70 else "+different held"
                         middle = f"```diff\n-common first\n{update}\n```\n\nSame ending."

@@ -58,6 +58,9 @@ package final class Hub {
     private var grant: TunnelGrant?
     private var login: (current: () -> Bool, open: ManagedBrowser)?
     private var access: ManagedAccess?
+    private(set) var transport: URLProtocol.Type?
+    var lease: LoginLease?
+    var restoring = false
     let feed = EventFeed()
     package var authenticatedTunnel: Bool { grant != nil }
     var signedIn: Bool {
@@ -74,6 +77,7 @@ package final class Hub {
     package init(_ origin: Origin, policy: Policy = .desktop, transport: URLProtocol.Type? = nil) {
         self.origin = origin
         self.policy = policy
+        self.transport = transport
         address = origin.url
         connection = .direct(Self.directSession(transport: transport))
     }
@@ -115,6 +119,14 @@ package final class Hub {
         login = (current, open)
     }
 
+    func resume(_ saved: Renewal, lease: LoginLease) async throws {
+        guard let origin else { throw HubError.invalidOrigin }
+        let manager = ManagedAccess(origin: origin, transport: transport, lease: lease)
+        access = manager
+        do { try await manager.restore(saved) }
+        catch { close(); throw error }
+    }
+
     package func eventRequest(replacing rejected: String? = nil) async throws -> URLRequest {
         guard !closed, !signedIn, origin?.browserOnly != true || authenticatedTunnel,
               var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { throw HubError.stale }
@@ -123,7 +135,8 @@ package final class Hub {
         var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 75)
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
-        try grant?.authorizeEvents(&request)
+        do { try grant?.authorizeEvents(&request) }
+        catch { lease?.revoke(); throw error }
         try await access?.authorize(&request, replacing: rejected)
         return request
     }
@@ -174,12 +187,17 @@ package final class Hub {
             }
             guard !closed, !Task.isCancelled, request.httpMethod == "GET" else { return result }
             if let invitation, let origin, result.1.statusCode == 401 || ManagedAccess.accessRedirect(result.1) {
-                let manager = ManagedAccess(origin: origin, network: network)
+                let manager = ManagedAccess(origin: origin, transport: transport, lease: lease)
                 access = manager
                 try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
             } else if let access, ManagedAccess.bearerChallenge(result.1) {
+                if restoring, roster, catalogDate == nil {
+                    // The first restored request already used a freshly renewed grant.
+                    lease?.revoke()
+                    throw HubError.managedRefused
+                }
                 // An explicit session open acknowledges notifications even on a passive GET.
                 guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
                       parts.queryItems?.contains(where: { $0.name == "opened" }) != true else { return result }
@@ -188,7 +206,9 @@ package final class Hub {
             } else {
                 return result
             }
-            return try await send(request)
+            let retry = try await send(request)
+            if !closed, ManagedAccess.bearerChallenge(retry.1) { lease?.revoke() }
+            return retry
         case .signed(let channel):
             return try await channel.perform(call)
         }
@@ -255,6 +275,10 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
+                if lease != nil {
+                    if ![401, 403].contains(http.statusCode) { throw HubError.offline }
+                    if access == nil || http.statusCode == 403 { lease?.revoke() }
+                }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
             }
@@ -283,7 +307,11 @@ package final class Hub {
             guard !closed, !Task.isCancelled else { throw HubError.stale }
             return value
         } catch let error as HubError {
-            if error.endsConnection { close(); throw error }
+            if error.endsConnection {
+                if !closed, error == .access, grant != nil { lease?.revoke() }
+                close()
+                throw error
+            }
             if error == .guardedActionUnavailable { throw error }
             if case .response = error { throw error }
             if delivery { throw HubError.uncertain }
@@ -359,6 +387,13 @@ package final class Hub {
                 next.collapsedShows = verified.collapsedShows
             }
             next.apply(order.sessionOrder)
+            guard !closed, !Task.isCancelled else { throw HubError.stale }
+            if let lease, !lease.verified {
+                lease.verified = true
+                if let access { lease.commit(access.renewal.map(NativeAuthorization.managed)) }
+                else if let grant { lease.commit(grant.saved) }
+                else { lease.commit(.direct) }
+            }
             verified = next
             expiry = .now + .seconds(45)
             return verified

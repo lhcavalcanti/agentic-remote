@@ -16,7 +16,7 @@ enum Page: String, CaseIterable {
 }
 
 public struct PhoneRoot: View {
-    @PhoneState private var phone = PhoneModel()
+    @PhoneState private var phone = PhoneModel(logins: NativeLogins(defaults: .standard))
     #if os(iOS)
     @PhoneState private var loginAnchor = LoginAnchor.Reference()
     #endif
@@ -93,6 +93,7 @@ public struct PhoneRoot: View {
             if attentionBanner && !(type.isAccessibilitySize && page == .oracle) {
                 requestBanner
             }
+            if let warning = phone.loginWarning { Notice(text: warning) }
             if page != .settings, space.lastRefresh != nil, let error = space.error,
                !(type.isAccessibilitySize && page == .oracle) {
                 Notice(text: "Showing the last snapshot. " + error)
@@ -244,6 +245,13 @@ public struct PhoneRoot: View {
                 space.conversation.stop()
             }
             if next != .inactive { foreground = next == .active }
+        }
+        .task(id: foreground ? space.epoch : nil) {
+            guard foreground else { return }
+            while !Task.isCancelled {
+                await phone.restore()
+                do { try await Task.sleep(for: .seconds(15)) } catch { return }
+            }
         }
         .task(id: connection) {
             guard foreground, space.origin != nil else { return }
@@ -412,8 +420,9 @@ private struct Welcome<Header: View>: View {
                 Text("Agentic Remote").font(.title.bold())
                 Text("Start a session, send a message or see what needs you across your computers.")
                     .foregroundStyle(theme.muted).multilineTextAlignment(.center)
-                if phone.space.refreshing {
-                    ProgressView("Reading hub…")
+                if phone.space.refreshing || phone.reconnecting || phone.space.resuming {
+                    ProgressView(phone.reconnecting || phone.space.resuming ? "Reconnecting to the hub…" : "Reading hub…")
+                    if phone.reconnecting || phone.space.resuming { ConnectionIssue(phone: phone) }
                     Button("Disconnect", action: phone.disconnect).frame(minHeight: 44)
                 } else {
                     ConnectionIssue(phone: phone)
@@ -583,7 +592,7 @@ private struct PhoneSettings<Header: View>: View {
                         }.disabled(phone.space.refreshing)
                         SafariNote(browserOnly: entered?.browserOnly == true)
                     }
-                    if phone.space.origin != nil {
+                    if phone.space.origin != nil || phone.reconnecting {
                         Button(action: phone.disconnect) {
                             ActionLabel(title: "Disconnect", symbol: "power")
                         }

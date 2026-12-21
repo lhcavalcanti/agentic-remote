@@ -20,6 +20,12 @@ package final class ProfileSession {
     private let defaults: UserDefaults?
     private let archiveRoot: URL?
     private let transport: URLProtocol.Type?
+    private let logins: NativeLogins?
+    package var cachedTunnel: NativeLogins.CachedTunnel?
+    package private(set) var reconnecting = false
+    package private(set) var restoreError: String?
+    package var loginWarning: String? { logins?.warning }
+    private var restoring: Ticket?
     package var managedBrowser: ManagedBrowser?
     private var profiles: Profiles
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
@@ -32,10 +38,12 @@ package final class ProfileSession {
     package var active: Profile { profiles.active }
     package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch) }
 
-    package init(defaults: UserDefaults?, archiveRoot: URL? = nil, transport: URLProtocol.Type? = nil) {
+    package init(defaults: UserDefaults?, archiveRoot: URL? = nil, transport: URLProtocol.Type? = nil,
+                 logins: NativeLogins? = nil) {
         self.defaults = defaults
         self.archiveRoot = archiveRoot
         self.transport = transport
+        self.logins = logins
         let loaded: Profiles
         do {
             loaded = try defaults.map(Profiles.load) ?? Profiles()
@@ -45,6 +53,29 @@ package final class ProfileSession {
         }
         profiles = loaded
         space = Workspace(sample: loaded.active.address == nil)
+    }
+
+    package func restore() async {
+        guard let logins, storageError == nil else { return }
+        logins.retryStorage()
+        guard web == nil, guide == nil, !space.isSample, space.address == nil, space.handoffOrigin == nil,
+              space.lastRefresh == nil, logins.hasLogin(active.id), restoring != ticket else { return }
+        let owner = ticket
+        restoring = owner
+        reconnecting = true
+        defer { if restoring == owner { restoring = nil } }
+        do {
+            let client = try await logins.restore(active, policy: .desktop, transport: transport, cached: cachedTunnel)
+            guard ticket == owner, !Task.isCancelled else { client?.close(); return }
+            reconnecting = false
+            restoreError = nil
+            if let client { startNative(client) }
+        } catch {
+            guard ticket == owner, !Task.isCancelled else { return }
+            reconnecting = logins.hasLogin(active.id)
+            restoreError = reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
+                "Native sign-in is no longer available. Check your account and choose Connect."
+        }
     }
 
     package func enableAlerts(_ authorize: () async throws -> Bool) async throws -> Bool {
@@ -124,7 +155,9 @@ package final class ProfileSession {
                 case .native: alreadyConnected = space.origin == origin && !space.signedIn && space.ready
                 }
             }
-            if alreadyConnected { reset = false }
+            if alreadyConnected && active.mode == next.active.mode && active.tunnelProvider == next.active.tunnelProvider {
+                reset = false
+            }
         }
         if reset && space.busy { throw ProfileError.busy }
         let restoresSide = connect == .native && next.active.lan.map {
@@ -147,6 +180,19 @@ package final class ProfileSession {
         }
         if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
         if persist, let defaults { try next.save(to: defaults) }
+        if remove || (active.id == next.active.id && (active.address != next.active.address ||
+            active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)) {
+            logins?.forget(active.id)
+        }
+        if reset {
+            reconnecting = false
+            restoreError = nil
+            restoring = nil
+            switch action {
+            case .disconnect, .sample, .openWeb, .signIn: logins?.forget(active.id)
+            default: break
+            }
+        }
         let key = active.id == next.active.id && space.handoffOrigin == next.active.origin ? space.handoffKey : nil
         if persist { profiles = next }
         guard reset else { return true }
@@ -179,6 +225,7 @@ package final class ProfileSession {
     }
 
     private func startNative(_ client: Hub, interactive: Bool = false) {
+        logins?.remember(client, profile: active)
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket

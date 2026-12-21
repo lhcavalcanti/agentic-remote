@@ -50,8 +50,30 @@ authentication, and requires a positive numeric `expires_in` rather than
 guessing the lifetime of an opaque token.
 Discovery alone cannot confirm the redirect allowlist or user entitlement.
 
-Grants stay in memory for that connection. Connect retries one initial
-roster timeout; background polls never start sign-in. The client uses the
+### Reopening native Sessions
+
+Connect once after upgrading from a build that kept sign-in only in memory.
+After a successful native roster load, reopening the app or selecting that
+profile reconnects to its exact HTTPS origin without opening a browser.
+Computers and Sessions are fetched again, not cached. A previous selection
+is restored passively only when the hub confirms the same computer pairing
+and open session. No notification is acknowledged or pending write retried.
+Unlock the device or restore the network to let a pending reconnect continue.
+**Disconnect** stops automatic reconnect for that profile. Removing it or
+changing its address, mode or provider also clears that sign-in. Private HTTP
+still needs fresh approval; WebKit and Safari sessions are separate.
+
+For Managed OAuth, only the issuer, public client ID and refresh token are
+saved. The app checks the hub challenge and issuer metadata again on startup,
+and replaces rotated refresh tokens before using the new access token.
+An interrupted rotation, invalid grant or a provider that does not issue a
+refresh token can require a new Connect. The iPhone uses non-synchronizing,
+device-only Keychain storage. On Mac the sandbox stores a Secure Enclave
+sealed record excluded from backup, like encrypted drafts. Ad hoc Mac builds
+have no data-protection Keychain entitlement; classic Keychain access can
+prompt after a signing change. There is no plaintext fallback.
+
+Connect retries one initial roster timeout; background polls never start sign-in. The client uses the
 hub origin as the OAuth resource and refreshes expiring grants for API and
 live updates. If the event connection alone is refused after renewal,
 the app keeps polling the API and retries live updates on a new grant.
@@ -99,14 +121,18 @@ one-time code shown in the app on the provider's verification page. Some
 organizations restrict device codes. No browser or provider is substituted
 on failure. The CLI account is shared across profiles; the app doesn't
 sign you out on a refusal or change your Mac's default browser.
+Automatic reconnect uses only the helper's cached mode. It verifies the
+same provider and account before and after requesting a fresh connect
+grant. The app saves an account fingerprint, never the CLI token. If the CLI
+cannot identify the account, use Connect explicitly.
 
 **Open Web App** does not sign in to native Sessions. Other HTTPS gateways
 may redirect to GitHub or Microsoft in the app's private WebKit session;
 they require that session to verify the hub and enable **Use Native**.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
-through **Option-Command-9** in saved profile order. Switching profiles does
-not automatically connect. **Command-1** through **Command-9** open sessions
+through **Option-Command-9** in saved profile order. A saved address by
+itself never starts a connection. **Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
 
 Use the matching hub for pairing-checked session actions and revision-checked
@@ -177,8 +203,11 @@ with the [Linux or WSL hub operator](../docs/phone-login.md). This one-time
 step exchanges only public keys. It requires a passcode-protected iPhone and
 an explicitly enabled hub. **Login** uses the system browser for Microsoft
 sign-in, then asks you to confirm the paired phone. The app checks the
-encrypted response, keeps the connect grant in memory and opens **Sessions**
-after the native roster loads. **Open web** stays in Safari and never signs
+encrypted response and opens **Sessions** after the native roster loads.
+The approved grant can be reused on this paired phone for at most one hour,
+subject to provider expiry or refusal. **Login** and operator approval are
+still required for a new grant. **Disconnect** removes the saved grant but
+keeps pairing. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.
 Entering a direct HTTPS hub from a tunnel profile creates a separate
@@ -197,6 +226,13 @@ protocol. It does not exercise Microsoft sign-in or Secure Enclave hardware.
 models and the Mac Dev Tunnel path. These checks use synthetic provider
 responses and inspect the actual event upgrade requests; they do not open
 external browsers, contact a real issuer or test a live Access WebSocket.
+
+`bash Tests/relaunch.sh` uses an isolated, nonactivating ad hoc Mac sandbox
+and changes the signature between synthetic login and relaunch. After
+`make phone-build`, `bash Tests/simulator-relaunch.sh <iOS-runtime-identifier>`
+creates and deletes a dedicated simulator for a separate signed test host.
+It checks device-only Keychain persistence across process termination, not
+physical-device pairing or the production callback.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

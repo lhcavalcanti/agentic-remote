@@ -126,6 +126,7 @@ package final class Workspace {
     package var address: URL? { hub?.address }
     package var signedIn: Bool { hub?.signedIn == true }
     package var tunnelConnected: Bool { hub?.authenticatedTunnel == true }
+    package var resuming: Bool { hub?.restoring == true && lastRefresh == nil }
     package var oracleTarget: Target { Target(epoch: epoch, key: nil, generation: nil) }
     package var ready: Bool { isSample || (lastRefresh != nil && error == nil && hub?.fresh == true) }
     package var needs: [Session] { data.sessions.filter(\.needsYou) }
@@ -378,7 +379,8 @@ package final class Workspace {
     }
 
     package func followEvents() async {
-        guard let client = hub, !client.signedIn else { return }
+        // URLProtocol can intercept HTTP, but not URLSession's WebSocket transport.
+        guard let client = hub, !client.signedIn, client.transport == nil else { return }
         let run = UUID()
         eventRun = run
         var backoff = 2
@@ -616,15 +618,19 @@ package final class Workspace {
                 }
                 if let old, old == selection, !stillPresent(old) {
                     returnToList()
-                } else if old == nil && initial && hub.policy == .desktop {
+                } else if old == nil && initial && (hub.policy == .desktop || hub.restoring) {
                     let eligible = filtered(.all, "").filter { data.current($0.computerId) && $0.launchStopping != true }
                     let prior = resumeFocus.flatMap { profile, address, key, pairing in
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
-                    let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
-                        eligible.max { $0.updatedAt < $1.updatedAt }
-                    if let first { select(first.key) }
+                    if hub.restoring {
+                        if let key = hub.lease?.selected(eligible, in: data) { select(key) }
+                    } else if hub.policy == .desktop {
+                        let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
+                            eligible.max { $0.updatedAt < $1.updatedAt }
+                        if let first { select(first.key) }
+                    }
                 }
                 let latest = selection?.key.flatMap(data.session)
                 if let latest { reconcileHandoff(latest) }
@@ -723,6 +729,7 @@ package final class Workspace {
     }
 
     package func returnToList() {
+        hub?.lease?.select(nil)
         selection = nil
         clearDetail()
     }
@@ -802,6 +809,7 @@ package final class Workspace {
         guard selection != next else { return }
         clearDetail()
         selection = next
+        hub?.lease?.select(next)
         #if !os(iOS) || (DEBUG && targetEnvironment(simulator))
         if isSample {
             detail = row

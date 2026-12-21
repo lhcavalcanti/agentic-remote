@@ -152,7 +152,7 @@ struct ProfilePicker: View {
                             desk.request(.connect, from: ticket)
                         }
                     }
-                    if desk.guided || desk.web != nil || desk.space.handoffOrigin != nil || desk.space.address != nil {
+                    if desk.session.reconnecting || desk.guided || desk.web != nil || desk.space.handoffOrigin != nil || desk.space.address != nil {
                         Button("Disconnect") { expanded = false; desk.request(.disconnect, from: ticket) }
                     }
                     if !desk.space.isSample {
@@ -281,7 +281,8 @@ struct ProfileSettings<Additional: View>: View {
             additional()
             V2Card(title: "Current workspace") {
                 Group {
-                    if desk.signIn?.choices != nil { Text("Dev Tunnel · Choose a browser") }
+                    if desk.session.reconnecting { Text("Reconnecting") }
+                    else if desk.signIn?.choices != nil { Text("Dev Tunnel · Choose a browser") }
                     else if desk.guided { Text(desk.signInTask != nil ? "Dev Tunnel · Connecting" : "Dev Tunnel · Sign in") }
                     else if let web = desk.web { Text("\(web.isLogin ? "Sign In" : "Hub Web") · \(web.origin.url.absoluteString)") }
                     else if space.isSample { Label("Offline sample", systemImage: "shippingbox") }
@@ -292,7 +293,7 @@ struct ProfileSettings<Additional: View>: View {
                 }.fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if !space.isSample { Button("Try Sample") { desk.request(.sample, from: ticket) } }
-                    if desk.guided || space.isSample || space.address != nil || space.webURL != nil || desk.web != nil {
+                    if desk.session.reconnecting || desk.guided || space.isSample || space.address != nil || space.webURL != nil || desk.web != nil {
                         Button("Disconnect") { desk.request(.disconnect, from: ticket) }
                             .sampleFrame("profileLast")
                     }

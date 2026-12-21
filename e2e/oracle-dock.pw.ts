@@ -1223,6 +1223,81 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  for (const outcome of ['arrives', 'is abandoned', 'fails'] as const) {
+    test(outcome === 'arrives'
+      ? 'keeps Knowledge in front of Oracle once a file opened while it stands in arrives'
+      : `hands the side panel back to Oracle when a file opened while Knowledge stands in ${outcome}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const fixture = await launch(page, baseURL!)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      try {
+        const oracle = page.getByRole('tab', { name: 'Oracle' })
+        const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await page.getByRole('button', { name: 'Hide side panel' }).click()
+        const show = page.getByRole('button', { name: 'Show side panel' })
+        await expect(show).toBeVisible()
+        let recovered = false
+        await page.route((url) => url.pathname === '/api/manager', (route) => recovered
+          ? route.fallback()
+          : route.fulfill({ status: 500, json: {
+            statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+          } }))
+        await page.reload()
+        await show.click()
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+        await expect(title).toHaveText('agent-workspace.md')
+        const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+          url.searchParams.get('path') === 'handbook/release-checklist.md'
+        await page.route(checklist, async (route) => {
+          await gate
+          if (outcome === 'fails') {
+            await route.fulfill({ status: 500, json: { error: 'The file could not be read.' } })
+          } else {
+            await route.fallback()
+          }
+        }, { times: 1 })
+        const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+        await Promise.all([
+          page.waitForRequest((req) => checklist(new URL(req.url()))),
+          page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
+        ])
+        if (outcome === 'is abandoned') {
+          await page.getByRole('button', { name: 'Collapse all folders' }).click()
+          await expect(page.getByRole('button', { name: 'Refresh current folder' })).toBeEnabled()
+        } else {
+          // While the file is being read, Knowledge stays in front of an Oracle that loads.
+          recovered = true
+          await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+          await expect(oracle).toBeVisible()
+          await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        }
+        release()
+        await (await response).finished()
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+        if (outcome === 'is abandoned') {
+          recovered = true
+          await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+        }
+        if (outcome === 'arrives') {
+          await expect(title).toHaveText('release-checklist.md')
+          await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+          await expect(oracle).toHaveAttribute('aria-selected', 'false')
+        } else {
+          // The pending hand-off to Oracle resumes, and takes the focus left in Knowledge.
+          await expect(oracle).toHaveAttribute('aria-selected', 'true')
+          await expect(oracle).toBeFocused()
+          await expect(page.getByRole('tabpanel', { name: 'Knowledge' })).toBeHidden()
+        }
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const fixture = await launch(page, baseURL!)

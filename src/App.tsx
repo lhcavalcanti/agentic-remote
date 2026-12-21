@@ -4221,11 +4221,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const panelTabFocusRequest = useRef<boolean | HTMLElement>(false)
   // Show side panel was pressed while Oracle's availability was still loading.
   const showPending = useRef(false)
+  // A file being opened in Knowledge while it stands in for Oracle keeps it
+  // in front until the read ends; arriving makes Knowledge the chosen tab.
+  const [standInOpen, setStandInOpen] = useState<{ read: number; arrived: boolean }>()
   // An Oracle notification takes precedence over a remembered reader. While
   // the hub is still loading, don't start a Knowledge restore speculatively.
   const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
     ? 'hidden'
-    : v2Desktop && readerMode === 'hidden' && !closedPanel && oracleIndicator.unavailableReason
+    : v2Desktop && readerMode === 'hidden' && !closedPanel && (oracleIndicator.unavailableReason || standInOpen)
       ? 'docked' : readerMode
   const oracleOpen = v2Desktop
     ? !closedPanel && knowledgeMode === 'hidden' && oracleIndicator.available
@@ -11048,16 +11051,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // so it stays open across the phone breakpoint like any tab the user picked.
   const selectPanelTabRef = useRef(selectPanelTab)
   selectPanelTabRef.current = selectPanelTab
-  // So does opening a file in Knowledge while it stands in for Oracle, so
-  // Oracle loading later leaves that file in front. Knowledge stays as shown,
-  // without replacing the layout it is saved to open in.
-  function keepStandInKnowledge() {
+  // So does a file opened in Knowledge while it stands in for Oracle, once it
+  // arrives, so Oracle loading later leaves that file in front. Knowledge
+  // stays as shown, without replacing the layout it is saved to open in.
+  useLayoutEffect(() => {
+    if (!standInOpen?.arrived) return
+    setStandInOpen(undefined)
     if (!v2Desktop || readerMode !== 'hidden' || knowledgeMode === 'hidden') return
     showPending.current = false
     panelTabFocusRequest.current = false
     setOverlayOracleOpen(false)
     setKnowledgeModeState(knowledgeMode)
-  }
+  }, [standInOpen, v2Desktop, readerMode, knowledgeMode])
+  // A file read abandoned before it arrives leaves Knowledge only standing in.
+  useEffect(() => {
+    if (!knowledgeLoading) setStandInOpen((held) => (held && !held.arrived ? undefined : held))
+  }, [knowledgeLoading])
   useLayoutEffect(() => {
     if (!showPending.current) return
     if (oracleIndicator.available) showPending.current = false
@@ -11077,7 +11086,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!activeTab || !request) return
     panelTabFocusRequest.current = false
     const active = document.activeElement
-    if (active !== document.body && active !== request) return
+    // Focus left in Knowledge as it gives way to Oracle goes to Oracle's tab too.
+    const leftInKnowledge = request !== true && activeTab === 'oracle' &&
+      Boolean(active && document.getElementById('pane-knowledge')?.contains(active))
+    if (active !== document.body && active !== request && !leftInKnowledge) return
     const tab = document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')
     tab?.focus({ preventScroll: true })
     if (showPending.current && tab) panelTabFocusRequest.current = tab
@@ -11589,7 +11601,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (!fromRestore) {
       cancelKnowledgeRestore()
-      keepStandInKnowledge()
     }
     // A restore reads under the generation it started with, so its own steps
     // never invalidate it; anything user-driven starts a new one.
@@ -11598,6 +11609,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       : ++knowledgeRequest.current
     const read = ++knowledgeFileRead.current
     const current = () => request === knowledgeRequest.current && read === knowledgeFileRead.current
+    const standIn = !fromRestore && v2Desktop && readerMode === 'hidden' && knowledgeMode !== 'hidden'
+    if (standIn) setStandInOpen({ read, arrived: false })
     setKnowledgeLoading(true)
     setError(undefined)
     try {
@@ -11616,6 +11629,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       setKnowledgeFile(opened)
       setKnowledgeFragment(fragment)
+      if (standIn) setStandInOpen((held) => (held?.read === read ? { read, arrived: true } : held))
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
       const origin = document.activeElement
@@ -11633,6 +11647,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (current()) {
         setKnowledgeLoading(false)
       }
+      // A file that never arrives leaves Knowledge only standing in.
+      if (standIn) setStandInOpen((held) => (held?.read === read && !held.arrived ? undefined : held))
     }
   }
 

@@ -1452,6 +1452,35 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('leaves focus on the page when Oracle opens after Show side panel and a click elsewhere', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeVisible()
+      let release!: () => void
+      const answered = new Promise<void>((done) => { release = done })
+      await page.route((url) => url.pathname === '/api/manager', async (route) => {
+        await answered
+        await route.fallback()
+      })
+      await page.reload()
+      // Show side panel is pressed while Oracle loads, then the user moves on
+      // before any tab appears.
+      await show.click()
+      await page.locator('.timeline').click({ position: { x: 4, y: 4 } })
+      await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      release()
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(oracle).not.toBeFocused()
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    } finally { fixture.assertHealthy() }
+  })
+
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const fixture = await launch(page, baseURL!)

@@ -343,6 +343,21 @@ final class TranscriptSelection: NSView {
             guard start <= end, end <= document.blocks.count else { return nil }
             return document.blocks[start..<end]
         }
+
+        func members(in row: ReadingRow) -> ArraySlice<Message>? {
+            var start = row.calls.startIndex, end = row.calls.endIndex
+            if first.key.block.message == row.id, case .member(let id) = first.key.call {
+                guard let index = row.calls.firstIndex(where: { $0.id == id }) else { return nil }
+                start = index
+            }
+            if last.key.block.message == row.id {
+                guard case .member(let id) = last.key.call,
+                      let index = row.calls.firstIndex(where: { $0.id == id }) else { return nil }
+                end = index + 1
+            }
+            guard start < end else { return nil }
+            return row.calls[start..<end]
+        }
     }
     private struct Slice {
         let text, separator: String
@@ -524,12 +539,13 @@ final class TranscriptSelection: NSView {
             guard activity.matches(rows[activity.row]) else { return false }
             if case .member(let id) = activity.slot { members[activity.row, default: []].insert(id) }
         }
-        // A shifted run is valid; an insertion or reorder inside it would
-        // silently change the excerpt. Compare against the displayed order.
-        for (row, ids) in members where ids.count > 1 {
+        guard let span else { return true }
+        // A sibling can move the selected run without changing it. When a
+        // gesture crosses a fold boundary, the run includes that edge too.
+        for (id, ids) in members {
             let selected = ids.sorted { position(.member($0)) < position(.member($1)) }
-            guard let calls = rows[row]?.calls, let start = calls.firstIndex(where: { $0.id == selected.first }),
-                  calls[start...].prefix(selected.count).elementsEqual(selected, by: { $0.id == $1 }) else { return false }
+            guard let row = rows[id], let current = span.members(in: row),
+                  current.elementsEqual(selected, by: { $0.id == $1 }) else { return false }
         }
         return true
     }

@@ -377,9 +377,24 @@ extension ConnectedSweep {
         func field(_ prefix: String) -> TranscriptTextView? {
             responder.views.allObjects.first { $0.window === window && $0.string.hasPrefix(prefix) }
         }
+        func ready(_ prefix: String, at offset: Int) -> Bool {
+            guard let view = field(prefix), !view.visibleRect.isEmpty else { return false }
+            return body.hitTest(body.superview!.convert(locate(prefix, offset), from: nil)) === view
+        }
         func nextSurvey() async {
             _ = await desk.space.history(closed: true)
             await desk.space.refresh(automatic: true)
+            if let messages = desk.space.detail?.messages, messages.contains(where: { $0.role == "activity" }) {
+                let displayed = Transcript.matching(messages, query: responder.query)
+                await waitFor("activity revision did not reach the transcript") {
+                    responder.messages.elementsEqual(displayed) {
+                        $0.id == $1.id && $0.content == $1.content && $0.activityGroupId == $1.activityGroupId &&
+                            $0.activityStatus == $1.activityStatus && $0.activityResult == $1.activityResult
+                    }
+                }
+                body.layoutSubtreeIfNeeded()
+                return
+            }
             guard holdMiddle, let source = desk.space.detail?.messages.first(where: { $0.id == "pending-middle" })?.content else {
                 await settle()
                 return
@@ -403,8 +418,7 @@ extension ConnectedSweep {
                 }) else { return false }
                 for (text, offset) in [("First endpoint.", 6), ("Last endpoint.", 4)] {
                     waiting = text
-                    guard let view = field(text), !view.visibleRect.isEmpty,
-                          body.hitTest(body.superview!.convert(locate(text, offset), from: nil)) === view else { return false }
+                    guard ready(text, at: offset) else { return false }
                 }
                 waiting = "ready"
                 return true
@@ -466,17 +480,22 @@ extension ConnectedSweep {
         drag(locate("Discard this", 0), locate("Discard this", 12))
         require(copy("discard") == "Discard this", "missing paragraph before removal")
         await nextSurvey()
-        await waitFor("paragraph not removed") { field("Discard this") == nil && field("Successor") != nil }
+        await waitFor("paragraph change and subsequent tool did not finish layout") {
+            field("Discard this") == nil && field("Successor") != nil && field("+mile 0") != nil && ready("Read · Survey", at: 2)
+        }
         require(field("Successor")?.selectedRange().length == 0, "successor inherited the deleted selection")
         await noCopy("deleted paragraph copied its successor")
         func expandSurvey() async {
             if field("Read · Survey") == nil {
+                await waitFor("missing survey group hit target") { ready("Read 1 file", at: 3) }
                 drag(locate("Read 1 file", 3))
-                await settle()
             }
+            await waitFor("missing survey call hit target") { ready("Read · Survey", at: 2) }
             if field("Route inspected") == nil && field("Inspection withdrawn") == nil {
                 drag(locate("Read · Survey", 2))
-                await settle()
+                await waitFor("missing survey output hit target") {
+                    ready("Route inspected", at: 3) || ready("Inspection withdrawn", at: 3)
+                }
             }
         }
         func selectOutput() {
@@ -1051,6 +1070,30 @@ extension ConnectedSweep {
         await nextSurvey()
         await waitFor("new group not closed") { field("Read · Cedar") == nil }
         await noCopy("new group inherited the old member selection")
+        await nextSurvey()
+        await waitFor("missing running group") { field("Read 2 files") != nil && field("Read · Harbor") != nil }
+        drag(locate("Read 2 files", 2))
+        await waitFor("running group did not expand") { field("Read · Cedar") != nil }
+        await expandCedar()
+        guard let running = responder.views.allObjects.first(where: {
+            $0.window === window && $0.key.call == .summary && $0.string == "Read · Harbor"
+        }) else { require(false, "missing running line"); return }
+        let headerPoint = point(running, x: 2, y: 7), outputPoint = locate("Stable journal", 14)
+        drag(reverse ? outputPoint : headerPoint, reverse ? headerPoint : outputPoint)
+        let fromHeader = copy("running line through first member")
+        require(fromHeader.contains("Harbor\n\nRead · Cedar\nStable journal") && !fromHeader.contains("Read 2 files"),
+                "wrong range from running line")
+        await nextSurvey()
+        require(field("Read · Prior") != nil, "first member not inserted")
+        await noCopy("new first member left a partial range from the running line")
+        let memberPoint = locate("Stable journal", 7), outside = locate("After mapping.", 5)
+        drag(reverse ? outside : memberPoint, reverse ? memberPoint : outside)
+        let toProse = copy("member through following prose")
+        require(toProse.hasPrefix("journal text.\n\nRead · Harbor") && toProse.hasSuffix("After"),
+                "wrong range through end of group")
+        await nextSurvey()
+        require(field("Read · Tail") != nil, "last member not inserted")
+        await noCopy("new last member left a partial range into prose")
         await nextSurvey()
         desk.reveal(.session)
         await settle()

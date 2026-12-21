@@ -369,7 +369,7 @@ class Connected(Handler):
                     if s.step in (82, 84):
                         calls.append(dict(first, id="tool:follow", content="Read · Appendix"))
                     turns = [turns[0], *calls, dict(turns[-1], content="After regroup.")]
-                if 86 <= s.step <= 94:
+                if 86 <= s.step <= 97:
                     group = "tool:map" if s.step < 94 else "tool:other-map"
                     header = dict(turns[2], id=group, activityKind="skill", content="Skill · Mapping")
                     cedar = dict(turns[2], id="tool:zulu" if s.step < 93 else "tool:substitute",
@@ -378,7 +378,11 @@ class Connected(Handler):
                     calls = [cedar, harbor]
                     if s.step == 91:
                         calls.insert(1, dict(cedar, id="tool:between", content="Read · Inserted"))
-                    if s.step not in (87, 89):
+                    if s.step >= 95:
+                        harbor["activityStatus"] = "running"
+                    if s.step == 97:
+                        calls.append(dict(cedar, id="tool:tail", content="Read · Tail"))
+                    if s.step not in (87, 89, 95):
                         calls.insert(0, dict(cedar, id=f"tool:prior-{s.step}", content="Read · Prior",
                                              activityResult="Prior receipt."))
                     turns = [turns[0], header, *calls, dict(turns[-1], content="After mapping.")]

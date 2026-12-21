@@ -143,6 +143,7 @@ package struct Snapshot: Sendable {
     package var categories: [Category] = []
     package var categoryRevision = -1
     package var collapsedShows = "attention-unread"
+    package var supportsGuardedReorder = false
     package var settings: HubSettings?
     package internal(set) var settingsTemporarilyUnavailable = false
     package var sessionAlerts: Bool { (settings?.values.notificationScope ?? "all") == "all" }

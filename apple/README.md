@@ -213,6 +213,40 @@ Markdown previews load supported relative images only from the current
 workspace or Knowledge folder. If a refresh fails, retry it before
 inserting a path or asking about the file.
 
+**Sessions → Organize** edits the same hub-owned categories and custom order
+as web v2, separately for each connected profile's hub. Category headers
+expand or collapse with the hub's shared collapsed-display preference.
+Search and filters temporarily expand matching categories. Categorized
+sessions appear once, above the remaining computer groups.
+The native editor includes hidden sessions, offers **Move up/down** and
+**Move to category**, and creates, renames, deletes and reorders categories.
+Deleting a category leaves its sessions on their computers.
+Session reordering is disabled for non-custom sorts; no filtered list is
+submitted as a replacement order.
+
+Safe reordering under computers requires hub 3.11.0 or later: its additive
+`PATCH /api/session-order/:computerId` checks the exact expected lane inside
+the serialized commit. Older hubs still provide category reads and supported
+category edits, but the phone never falls back to an unchecked lane write.
+Category writes use the existing revision-checked routes and work even when
+the session's owning computer is offline. Generic phone preference writes
+and all reader writes remain blocked.
+If another device changes the organization, review the latest list before
+editing. Failed or unconfirmed saves are shown explicitly and are never
+replayed; review the refreshed state before choosing another change.
+
+For the real Swift phone → hub → web API roundtrip, including concurrent edits,
+lost replies, separate profiles and relaunch, run after `make phone-check`:
+
+```sh
+cd ..
+APPLE_PHONE_CHECKS=1 pnpm vitest run e2e/phone-organization.test.ts
+```
+
+`PhoneUITests/testSharedSessionOrganization` exercises the native list, search,
+collapse and accessible reorder controls on a synthetic loopback fixture and
+keeps simulator screenshots. It does not contact a live hub.
+
 ## Build inputs
 
 `scripts/document-bundle.sh` fetches the pinned Mermaid 12.4.1 npm archive

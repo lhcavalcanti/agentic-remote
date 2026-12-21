@@ -6,6 +6,7 @@ struct SessionList<Header: View>: View {
     let header: Header
     @PhoneState private var filter = AgenticKit.Filter.all
     @PhoneState private var search = ""
+    @PhoneState private var organizing = false
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var type
     @Theme private var theme
@@ -63,7 +64,8 @@ struct SessionList<Header: View>: View {
     }
 
     var body: some View {
-        let groups = phone.groups(filter, search)
+        let navigation = phone.navigation(filter, search)
+        let groups = navigation.lanes
         VStack(spacing: 8) {
             if !type.isAccessibilitySize { controls }
             ScrollView {
@@ -73,7 +75,16 @@ struct SessionList<Header: View>: View {
                     controls.padding(.bottom, 4)
                 }
                 LazyVStack(alignment: .leading, spacing: 18) {
-                    if groups.isEmpty {
+                    HStack {
+                        Text("Shared organization").font(.caption).foregroundStyle(theme.muted)
+                        Spacer()
+                        Button("Organize", systemImage: "folder.badge.gearshape") { organizing = true; searching = false }
+                            .font(.callout.weight(.semibold)).frame(minHeight: 44)
+                            .accessibilityLabel("Organize sessions")
+                            .disabled(!phone.space.ready || phone.space.busy)
+                    }
+                    if let error = phone.space.actionError { Notice(text: error) }
+                    if navigation.groups.isEmpty && groups.allSatisfy({ $0.rows.isEmpty }) {
                         if search.isEmpty && filter == .all {
                             ContentUnavailableView("No open sessions", systemImage: "bubble.left.and.bubble.right",
                                 description: Text(phone.launchChoices.isEmpty ? "Connect an available computer and pull down to refresh." : "Tap + to start on a connected computer."))
@@ -82,6 +93,39 @@ struct SessionList<Header: View>: View {
                                 Label("No matches", systemImage: "text.magnifyingglass")
                             } actions: {
                                 Button("Clear filters") { filter = .all; search = "" }.frame(minHeight: 44)
+                            }
+                        }
+                    }
+                    ForEach(navigation.groups) { group in
+                        VStack(alignment: .leading, spacing: 7) {
+                            Button {
+                                let epoch = phone.space.epoch
+                                let revision = phone.space.data.categoryRevision
+                                Task {
+                                    await phone.space.organize(.collapse(group.id, !group.category.collapsed),
+                                                               epoch: epoch, revision: revision)
+                                }
+                            } label: {
+                                HStack {
+                                    Image(systemName: group.collapsed ? "chevron.right" : "chevron.down")
+                                    Text(verbatim: group.category.name).font(.headline)
+                                    Spacer()
+                                    Text("\(group.members.count)").monospacedDigit()
+                                    if group.collapsed && group.attention > 0 {
+                                        Label("\(group.attention)", systemImage: "exclamationmark.circle").foregroundStyle(theme.amber)
+                                    }
+                                    if group.collapsed && group.unread > 0 {
+                                        Label("\(group.unread)", systemImage: "circle.fill").foregroundStyle(theme.accent)
+                                    }
+                                }.frame(minHeight: 44).contentShape(Rectangle())
+                            }.buttonStyle(.plain)
+                            .accessibilityValue(group.collapsed ? "Collapsed" : "Expanded")
+                            .disabled(!phone.space.ready || phone.space.busy || phone.space.actionUncertain)
+                            if !group.shown.isEmpty {
+                                sessionRows(group.shown, computerName: phone.space.data.computers.count > 1)
+                            }
+                            if group.collapsed && group.members.count > group.shown.count {
+                                Text("\(group.members.count - group.shown.count) more").font(.caption).foregroundStyle(theme.muted)
                             }
                         }
                     }
@@ -104,17 +148,11 @@ struct SessionList<Header: View>: View {
                             }
                             .font(.caption.weight(.semibold)).padding(.horizontal, 4)
                             .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                            LazyVStack(spacing: 0) {
-                                ForEach(group.rows, id: \.key) { row in
-                                    if row.key != group.rows.first?.key { Rectangle().fill(theme.line).frame(height: 1) }
-                                    SessionButton(row: row, space: phone.space) {
-                                        searching = false
-                                        phone.show(row.key)
-                                    }
-                                }
+                            if group.rows.isEmpty {
+                                Text("No uncategorized sessions").font(.caption).foregroundStyle(theme.muted).padding(12)
+                            } else {
+                                sessionRows(group.rows)
                             }
-                            .background(theme.panel, in: RoundedRectangle(cornerRadius: 16))
-                            .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.line))
                         }
                     }
                     if phone.space.origin != nil, let time = phone.space.lastRefresh {
@@ -125,12 +163,30 @@ struct SessionList<Header: View>: View {
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await phone.space.refresh() }
         }
+        .sheet(isPresented: $organizing) { OrganizationSheet(phone: phone) }
+        .onChange(of: phone.space.epoch) { organizing = false }
+    }
+
+    private func sessionRows(_ rows: [Session], computerName: Bool = false) -> some View {
+        LazyVStack(spacing: 0) {
+            ForEach(rows, id: \.key) { row in
+                if row.key != rows.first?.key { Rectangle().fill(theme.line).frame(height: 1) }
+                SessionButton(row: row, space: phone.space, showComputer: computerName) {
+                    searching = false
+                    phone.show(row.key)
+                }
+                .contextMenu { Button("Organize sessions", systemImage: "folder") { organizing = true } }
+            }
+        }
+        .background(theme.panel, in: RoundedRectangle(cornerRadius: 16))
+        .overlay(RoundedRectangle(cornerRadius: 16).strokeBorder(theme.line))
     }
 }
 
 struct SessionButton: View {
     let row: Session
     let space: Workspace
+    var showComputer = false
     let open: () -> Void
     @Theme private var theme
     @Environment(\.dynamicTypeSize) private var type
@@ -172,6 +228,9 @@ struct SessionButton: View {
                         Text(state + " · " + row.engine).foregroundStyle(tint)
                     }
                     .font(.caption)
+                    if showComputer {
+                        Text(verbatim: row.computerName).font(.caption).foregroundStyle(theme.muted)
+                    }
                 }
                 if !type.isAccessibilitySize {
                     Image(systemName: "chevron.right").font(.caption.bold()).foregroundStyle(theme.muted)

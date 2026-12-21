@@ -339,11 +339,13 @@ package final class PhoneModel {
     }
 
     package func groups(_ filter: AgenticKit.Filter, _ search: String) -> [Group] {
-        let rows = Dictionary(grouping: space.filtered(filter, search), by: \.computerId)
-        return space.data.computers.compactMap { computer in
-            guard let matches = rows[computer.id] else { return nil }
-            return Group(computer: computer, rows: matches)
-        }
+        navigation(filter, search).lanes.filter { !$0.rows.isEmpty }.map { Group(computer: $0.computer, rows: $0.rows) }
+    }
+
+    package func navigation(_ filter: AgenticKit.Filter, _ search: String) -> SidebarRows {
+        SidebarRows(space.data, visible: space.filtered(filter, search),
+                    filtering: filter != .all || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                    selected: space.selection?.key, revealed: nil)
     }
 
     package func today(_ filter: AgenticKit.Filter) -> [Session] {

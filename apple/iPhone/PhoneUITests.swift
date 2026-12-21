@@ -480,6 +480,87 @@ final class PhoneUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testSharedSessionOrganization() throws {
+        continueAfterFailure = false
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Organization fixture ready")
+        let state = OSAllocatedUnfairLock(initialState: (revision: 1, collapsed: false, reversed: false))
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                let tokens = String(decoding: data ?? Data(), as: UTF8.self).split(whereSeparator: \.isWhitespace)
+                guard tokens.count > 1 else { connection.cancel(); return }
+                let method = tokens[0], path = tokens[1]
+                if method == "PATCH", path == "/api/session-categories/field" {
+                    state.withLock { $0.revision += 1; $0.collapsed.toggle() }
+                }
+                if method == "POST", path == "/api/session-categories/move" {
+                    state.withLock { $0.revision += 1; $0.reversed.toggle() }
+                }
+                let saved = state.withLock { $0 }
+                let members = saved.reversed ? #""forge:one","forge:two""# : #""forge:two","forge:one""#
+                let groups = #"{"sessionCategories":{"revision":\#(saved.revision),"collapsedShows":"none","categories":[{"id":"field","name":"Fieldwork","collapsed":\#(saved.collapsed),"sessions":[\#(members)]}]}}"#
+                let row = #""cwd":"/synthetic/trails","computerId":"forge","computerName":"Forge","status":"idle","provider":"copilot","executionMode":"sdk","updatedAt":"2026-12-21T18:00:00Z","messages":[]"#
+                let body: String
+                var status = 200
+                switch path {
+                case "/api/computers":
+                    body = #"{"computers":[{"id":"forge","name":"Forge","online":true,"isLocal":true,"lifecycleGeneration":"g","providers":[]}]}"#
+                case "/api/sessions":
+                    body = #"{"sessions":[{"id":"one","title":"Plan the route",\#(row)},{"id":"two","title":"Review trail maps",\#(row)}],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#
+                case "/api/session-order":
+                    body = #"{"supportsGuardedReorder":true,"sessionOrder":{"revision":1,"order":{"forge":["forge:one","forge:two"]}}}"#
+                case "/api/session-categories", "/api/session-categories/field", "/api/session-categories/move":
+                    body = groups
+                default: status = 404; body = "{}"
+                }
+                let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        addTeardownBlock { listener.cancel() }
+        wait(for: [ready], timeout: 5)
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_FIXTURE_PORT"] = String(try XCTUnwrap(listener.port).rawValue)
+        app.launch()
+        let category = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fieldwork'")).firstMatch
+        let plan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan the route'")).firstMatch
+        let review = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review trail maps'")).firstMatch
+        XCTAssertTrue(category.waitForExistence(timeout: 8))
+        XCTAssertTrue(plan.exists && review.exists)
+        XCTAssertLessThan(review.frame.minY, plan.frame.minY)
+        capture(app, "Shared categories and custom order")
+        category.tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
+        capture(app, "Collapsed category counts")
+        let search = app.textFields["Search sessions by title, computer, folder or provider"]
+        search.tap()
+        search.typeText("route")
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertFalse(review.exists)
+        app.buttons["Finish search"].tap()
+        app.buttons["Clear search"].tap()
+        app.buttons["Organize sessions"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
+        app.buttons["Organize Review trail maps"].tap()
+        XCTAssertTrue(app.buttons["Move down"].waitForExistence(timeout: 5))
+        capture(app, "Accessible session organization actions")
+        app.buttons["Move down"].tap()
+        XCTAssertTrue(app.buttons["Organize Plan the route"].waitForExistence(timeout: 5))
+        XCTAssertLessThan(app.buttons["Organize Plan the route"].frame.minY, app.buttons["Organize Review trail maps"].frame.minY)
+        capture(app, "Reordered sessions in native editor")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        category.tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertLessThan(plan.frame.minY, review.frame.minY)
+        capture(app, "Saved organization reflected in Sessions")
+    }
+
     private func conversation(question: Bool = false, alerts: Bool = false, large: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         let parameters = NWParameters.tcp

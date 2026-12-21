@@ -4,6 +4,7 @@ package enum HubError: LocalizedError, Equatable {
     case invalidOrigin, access, malformed, changed, stale, offline, invalidInput, uncertain, response(Int), lanAccess, lanOffline
     case unsupportedTunnel, invalidAttachment, settingsConflict
     case readOnly, passiveUnavailable
+    case organizationUnavailable, organizationNameTaken, organizationLimit
     case pairingGuardUnavailable, guardedActionUnavailable
     case managedSetup, managedCancelled, managedRefused, managedBrowser, managedOffline
 
@@ -15,6 +16,9 @@ package enum HubError: LocalizedError, Equatable {
         case .managedBrowser: "Couldn’t open the sign-in browser. Check your browser and choose Connect again."
         case .managedOffline: "Can’t reach the sign-in service. Check your connection and choose Connect again."
         case .readOnly: "This connection is read-only."
+        case .organizationUnavailable: "Update the hub to save this organization change safely. Nothing was retried."
+        case .organizationNameTaken: "A category with this name already exists. Choose a different name."
+        case .organizationLimit: "This hub already has 100 categories. Delete a category before creating another."
         case .pairingGuardUnavailable: "Update the hub to confirm this action against the selected computer pairing."
         case .guardedActionUnavailable: "This action is unavailable. Update the hub and owning computer, then refresh before trying again."
         case .passiveUnavailable: "This computer must be online, current and support passive reading. Update remote nodes to 1.15.1 or later."

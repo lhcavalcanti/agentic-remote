@@ -72,6 +72,10 @@ export interface ManagerEventSource {
 const sessionOrderKeys = z.array(z.string().trim().min(1).max(300)).max(2000)
 
 const sessionOrderLaneSchema = z.object({ order: sessionOrderKeys })
+const guardedSessionOrderLaneSchema = z.object({
+  order: sessionOrderKeys,
+  expected: sessionOrderKeys,
+}).strict()
 
 const sessionOrderPreferencesSchema = z
   .object({ showHidden: z.boolean().optional() })
@@ -906,7 +910,19 @@ export async function registerHubRoutes(
 
   app.get('/api/session-order', async () => ({
     sessionOrder: requireSessionOrder().snapshot(),
+    supportsGuardedReorder: true,
   }))
+
+  app.patch<{ Params: { computerId: string } }>(
+    '/api/session-order/:computerId',
+    async (request) => {
+      const input = guardedSessionOrderLaneSchema.parse(request.body)
+      return {
+        sessionOrder: await commitOrder((store) =>
+          store.replaceLane(request.params.computerId, input.order, input.expected)),
+      }
+    },
+  )
 
   app.put('/api/session-order', async (request) => {
     const input = sessionOrderPreferencesSchema.parse(request.body)

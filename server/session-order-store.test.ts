@@ -412,6 +412,37 @@ describe('SessionOrderStore', () => {
     expect(committed.order.pc).toEqual(['pc:b', 'pc:a', 'pc:c'])
   })
 
+  it('guards a reorder inside the commit without conflicting with unread or another lane', async () => {
+    const { store: order, directory } = await store()
+    await order.appendSession('pc', 'a')
+    await order.appendSession('pc', 'b')
+    const expected = order.snapshot().order.pc
+    await order.setSessionUnread('pc', 'a', true)
+    await order.appendSession('laptop', 'x')
+    await order.replaceLane('pc', ['pc:b', 'pc:a'], expected)
+    const committed = order.snapshot()
+    expect(committed).toMatchObject({
+      unread: ['pc:a'],
+      order: { pc: ['pc:b', 'pc:a'], laptop: ['laptop:x'] },
+    })
+    await expect(order.replaceLane('pc', expected, expected)).rejects.toMatchObject({ statusCode: 409 })
+    expect(order.snapshot()).toEqual(committed)
+    const reopened = new SessionOrderStore(directory)
+    await reopened.initialize()
+    expect(reopened.snapshot()).toEqual(committed)
+  })
+
+  it('refuses a guarded reorder queued behind another edit on that lane', async () => {
+    const { store: order } = await store()
+    for (const id of ['a', 'b', 'c']) await order.appendSession('pc', id)
+    const expected = order.snapshot().order.pc
+    const web = order.replaceLane('pc', ['pc:c', 'pc:b', 'pc:a'])
+    const phone = order.replaceLane('pc', ['pc:b', 'pc:a', 'pc:c'], expected)
+    await web
+    await expect(phone).rejects.toMatchObject({ statusCode: 409 })
+    expect(order.snapshot().order.pc).toEqual(['pc:c', 'pc:b', 'pc:a'])
+  })
+
   it('rejects a lane holding another computer\'s session', async () => {
     const { store: order } = await store()
     await expect(order.replaceLane('pc', ['pc:a', 'laptop:x'])).rejects.toThrow(

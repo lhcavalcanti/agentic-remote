@@ -47,6 +47,14 @@ struct PhoneChecks {
             print("FAIL: browsing the list must not open or prefetch a conversation")
             exit(1)
         }
+        if mode == "organizationIntegration" {
+            try await organizationIntegration(phone, client: client, other: Origin(CommandLine.arguments[3]))
+            return
+        }
+        if mode == "organizationProjection" {
+            try organizationProjection(phone)
+            return
+        }
         let key = Key(computer: "forge", session: "s-1")
         precondition(space.filtered(.unread, "trails").map(\.key) == [key])
         precondition(space.oracle?.messages.first?.content == "Ready.")

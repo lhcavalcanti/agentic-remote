@@ -202,7 +202,7 @@ package final class Hub {
                            contentType: contentType, speechPin: speechPin, phoneAction: false, conflictIsRefusal: conflictIsRefusal)
     }
 
-    // Only the typed message, launch and ordinary question methods below can opt into phone writes.
+    // Only typed methods can opt into phone writes; generic request stays read-only.
     private func exchange<Value: Decodable & Sendable>(_ path: String, body: Data?,
                                                        generation: String? = nil, method: String? = nil,
                                                        contentType: String = "application/json",
@@ -218,7 +218,7 @@ package final class Hub {
         request.setValue("500", forHTTPHeaderField: "X-Transcript-Window")
         request.setValue(generation, forHTTPHeaderField: "X-Agentic-Remote-Pairing-Generation")
         let write = body != nil || method != nil
-        guard !write || policy == .desktop || (policy == .phone && phoneAction && method == nil) else {
+        guard !write || policy == .desktop || (policy == .phone && phoneAction) else {
             throw HubError.readOnly
         }
         if let speechPin {
@@ -309,7 +309,10 @@ package final class Hub {
         let answeredComputerIds: Set<String>?
         let pairingGenerations: [String: String]?
     }
-    struct Order: Decodable { let sessionOrder: SessionOrder }
+    struct Order: Decodable {
+        let sessionOrder: SessionOrder
+        var supportsGuardedReorder: Bool?
+    }
 
     package func computers() async throws -> [Computer] {
         let machines: Computers = try await request("computers")
@@ -319,7 +322,7 @@ package final class Hub {
 
     package func snapshot(automatic: Bool = false) async throws -> Snapshot {
         do {
-            let catalog = !automatic || (catalogDate?.timeIntervalSinceNow ?? -61) < -60
+            let catalog = policy == .phone || !automatic || (catalogDate?.timeIntervalSinceNow ?? -61) < -60
             var computers = catalog ? try await self.computers() : verified.computers
             let list: Listing = try await request("sessions")
             let order: Order = try await request("session-order")
@@ -359,11 +362,119 @@ package final class Hub {
                 next.collapsedShows = verified.collapsedShows
             }
             next.apply(order.sessionOrder)
+            next.supportsGuardedReorder = order.supportsGuardedReorder == true
             verified = next
             expiry = .now + .seconds(45)
             return verified
         } catch {
             expiry = nil
+            throw error
+        }
+    }
+
+    struct OrganizationReply: Sendable {
+        var groups: Groups?
+        var order: SessionOrder?
+    }
+
+    func organize(_ edit: OrganizationEdit, revision: Int) async throws -> OrganizationReply {
+        guard policy != .reader else { throw HubError.readOnly }
+        guard fresh else { throw HubError.stale }
+        struct Fields: Encodable {
+            let revision: Int
+            var name: String?
+            var collapsed: Bool?
+            var index: Int?
+            var collapsedShows: String?
+        }
+        struct Catalog: Decodable { let sessionCategories: Groups }
+        struct Reference: Encodable { let computerId, sessionId: String }
+        struct Move: Encodable {
+            let revision: Int
+            let categoryId: String?
+            let index: Int?
+            let sessions: [Reference]
+            enum CodingKeys: CodingKey { case revision, categoryId, index, sessions }
+            func encode(to encoder: any Encoder) throws {
+                var box = encoder.container(keyedBy: CodingKeys.self)
+                try box.encode(revision, forKey: .revision)
+                try box.encode(categoryId, forKey: .categoryId)
+                try box.encodeIfPresent(index, forKey: .index)
+                try box.encode(sessions, forKey: .sessions)
+            }
+        }
+        let encoder = JSONEncoder()
+        var path = "session-categories", method: String? = "PATCH"
+        var fields = Fields(revision: revision)
+        var body: Data?
+        func category(_ id: String) throws -> String {
+            guard Self.validID(id), verified.categories.contains(where: { $0.id == id }) else {
+                throw HubError.response(409)
+            }
+            return "session-categories/" + Origin.encode(id)
+        }
+        do {
+            switch edit {
+            case .lane(let computer, let expected, let order):
+                struct Lane: Encodable { let expected, order: [String] }
+                guard verified.supportsGuardedReorder else { throw HubError.organizationUnavailable }
+                guard verified.manualOrder, Self.validID(computer),
+                      verified.order.order[computer] == expected, Set(expected).count == expected.count,
+                      order.count == expected.count, Set(order) == Set(expected) else { throw HubError.response(409) }
+                let reply: Order = try await exchange("session-order/" + Origin.encode(computer),
+                    body: encoder.encode(Lane(expected: expected, order: order)), method: "PATCH", phoneAction: true)
+                guard reply.sessionOrder.order[computer] == order else { throw HubError.uncertain }
+                verified.apply(reply.sessionOrder)
+                return OrganizationReply(order: reply.sessionOrder)
+            case .create(let name), .rename(_, let name):
+                guard revision >= 0, revision == verified.categoryRevision else { throw HubError.response(409) }
+                let normalized = name.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                guard !normalized.isEmpty, normalized.unicodeScalars.count <= 60 else { throw HubError.invalidInput }
+                let except: String? = if case .rename(let id, _) = edit { id } else { nil }
+                guard !verified.categories.contains(where: {
+                    $0.id != except && $0.name.lowercased() == normalized.lowercased()
+                }) else { throw HubError.organizationNameTaken }
+                if except == nil, verified.categories.count >= 100 { throw HubError.organizationLimit }
+                fields.name = normalized
+                if case .rename(let id, _) = edit { path = try category(id) }
+                else { method = nil }
+            case .delete(let id):
+                path = try category(id) + "?revision=\(revision)"
+                method = "DELETE"
+            case .collapse(let id, let collapsed):
+                path = try category(id)
+                fields.collapsed = collapsed
+            case .categoryIndex(let id, let index):
+                guard verified.categories.indices.contains(index) else { throw HubError.invalidInput }
+                path = try category(id)
+                fields.index = index
+            case .collapsedShows(let value):
+                guard ["attention-unread", "attention", "none"].contains(value) else { throw HubError.invalidInput }
+                fields.collapsedShows = value
+            case .move(let key, let id, let index):
+                guard verified.session(key) != nil, index == nil || verified.manualOrder else { throw HubError.response(409) }
+                if let id { _ = try category(id) }
+                if let index, !(0...10_000).contains(index) { throw HubError.invalidInput }
+                path += "/move"
+                method = nil
+                body = try encoder.encode(Move(revision: revision, categoryId: id, index: index,
+                    sessions: [Reference(computerId: key.computer, sessionId: key.session)]))
+            }
+            guard revision >= 0, revision == verified.categoryRevision else { throw HubError.response(409) }
+            if body == nil, method != "DELETE" { body = try encoder.encode(fields) }
+            let reply: Catalog = try await exchange(path, body: body, method: method, phoneAction: true)
+            guard reply.sessionCategories.revision >= revision,
+                  Set(reply.sessionCategories.categories.map(\.id)).count == reply.sessionCategories.categories.count
+            else { throw HubError.uncertain }
+            verified.categories = reply.sessionCategories.categories
+            verified.categoryRevision = reply.sessionCategories.revision
+            verified.collapsedShows = reply.sessionCategories.collapsedShows ?? "attention-unread"
+            return OrganizationReply(groups: reply.sessionCategories)
+        } catch HubError.response(404), HubError.response(405) {
+            throw HubError.organizationUnavailable
+        } catch let error as HubError {
+            if case .response(let status) = error, status >= 500 { throw HubError.uncertain }
+            if [.offline, .lanOffline, .malformed].contains(error) { throw HubError.uncertain }
             throw error
         }
     }

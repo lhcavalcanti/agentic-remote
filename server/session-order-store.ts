@@ -255,6 +255,7 @@ export class SessionOrderStore {
   async replaceLane(
     computerId: string,
     keys: string[],
+    expected?: readonly string[],
   ): Promise<SessionOrderSnapshot> {
     const lane = laneFrom(keys)
     if (!lane) {
@@ -273,6 +274,11 @@ export class SessionOrderStore {
     }
     return this.commit((order) => {
       const existing = order[computerId] ?? []
+      // Check the lane, not the global revision: unread marks and other
+      // computers changing must not invalidate an otherwise current edit.
+      if (expected !== undefined && !sameLane(existing, expected)) {
+        throw Object.assign(new Error('Session order changed; reload before reordering'), { statusCode: 409 })
+      }
       // Checked inside the commit, not before it: a clear or unpair queued
       // ahead of this reorder would otherwise pass an earlier check and then
       // restore the key it had just retired.
@@ -509,7 +515,7 @@ export class SessionOrderStore {
   }
 }
 
-function sameLane(left: string[], right: string[]): boolean {
+function sameLane(left: readonly string[], right: readonly string[]): boolean {
   return (
     left.length === right.length && left.every((key, index) => key === right[index])
   )

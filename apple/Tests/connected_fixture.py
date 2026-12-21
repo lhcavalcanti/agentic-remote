@@ -323,19 +323,20 @@ class Connected(Handler):
                     turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
                 if s.step >= 7:
                     turns[1]["content"] = turns[1]["content"].replace("water", "juice")
-                if 9 <= s.step <= 15:
+                if 9 <= s.step <= 16:
                     output = "Route inspected\n" + "".join(f"note {i}\n" for i in range(64))
-                    if s.step in (11, 14, 15):
+                    if s.step in (12, 15, 16):
                         output = output.replace("Route inspected", "Inspection withdrawn")
-                    article = "Start here.\n\n" + ("Discard this paragraph.\n\n" if s.step == 9 else "")
+                    article = "Start here.\n\n" + ("Discard this paragraph.\n\n" if s.step <= 10 else "")
                     article += "Successor must stay unselected.\n\n```diff\n" + "".join(f"+mile {i}\n" for i in range(64)) + "```"
                     call = dict(message, id="tool:survey", role="activity", activityKind="tool",
-                                activityStatus="completed", content="Read · Survey", activityResult=output)
+                                activityStatus="running" if s.step == 9 else "completed", content="Read · Survey",
+                                activityResult=None if s.step == 9 else output)
                     calls = [call]
-                    if s.step >= 12:
+                    if s.step >= 13:
                         calls = [dict(message, id="tool:inspection", role="activity", activityKind="skill",
                                       content="Skill · Survey"), dict(call, activityGroupId="tool:inspection",
-                                      id="tool:replacement" if s.step == 15 else call["id"])]
+                                      id="tool:replacement" if s.step == 16 else call["id"])]
                     turns = [turns[0], dict(turns[1], content=article), *calls,
                              dict(turns[-1], content="End of survey.\n\n" + "Field note.\n\n" * 30)]
                 offset = 3 if s.step else 0

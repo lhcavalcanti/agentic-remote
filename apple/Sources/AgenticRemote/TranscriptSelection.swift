@@ -15,9 +15,9 @@ struct TranscriptFragment {
         return result
     }
 
-    func forActivity(_ message: Message) -> Self {
+    func forActivity(_ message: Message, output: Bool) -> Self {
         var result = self
-        result.activity = TranscriptActivity(message)
+        result.activity = TranscriptActivity(message, output: output)
         return result
     }
 }
@@ -31,14 +31,21 @@ struct TranscriptActivity: Equatable {
     let group: String?
     let label: String
     let result: String?
+    let output: Bool
 
-    init(_ message: Message) {
+    init(_ message: Message, output: Bool) {
         id = message.id
         role = message.role
         kind = message.activityKind
         group = message.activityGroupId
         label = message.content
-        result = message.activityResult
+        self.output = output
+        result = output ? message.activityResult : nil
+    }
+
+    func matches(_ message: Message?) -> Bool {
+        guard let message else { return false }
+        return self == TranscriptActivity(message, output: output)
     }
 }
 
@@ -189,6 +196,7 @@ final class TranscriptSelection: NSView {
     private var export: Task<Void, Never>?
     private var scrolling: Task<Void, Never>?
     private weak var viewport: NSScrollView?
+    private weak var startingScroll: NSScrollView?
     private(set) var draggingUp = false
     let views = NSHashTable<TranscriptTextView>.weakObjects()
     // IDs survive earlier pages and lazy Markdown parsing. Only the ordering
@@ -283,6 +291,7 @@ final class TranscriptSelection: NSView {
     fileprivate func clear() {
         stopScrolling()
         viewport = nil
+        startingScroll = nil
         export?.cancel()
         selectedAll = false
         anchor = nil
@@ -340,6 +349,7 @@ final class TranscriptSelection: NSView {
             return
         }
         clear()
+        startingScroll = view.enclosingScrollView
         var range = NSRange(location: offset, length: 0)
         if clicks >= 2 {
             range = view.selectionRange(forProposedRange: range, granularity: clicks == 2 ? .selectByWord : .selectByParagraph)
@@ -348,12 +358,13 @@ final class TranscriptSelection: NSView {
         if range.length > 0 { extend(to: Endpoint(key: view.key, offset: NSMaxRange(range))) }
     }
 
-    func drag(_ event: NSEvent) {
+    func drag(_ event: NSEvent, within scroll: NSScrollView? = nil) {
         guard anchor != nil, session != nil else { return }
         let point = event.locationInWindow
         var nearest: TranscriptTextView?
         var distance = CGFloat.infinity
         for view in views.allObjects where view.window === window {
+            if let scroll, view.enclosingScrollView !== scroll { continue }
             let visible = view.bounds.intersection(view.visibleRect)
             guard !visible.isEmpty else { continue }
             let rect = view.convert(visible, to: nil)
@@ -377,7 +388,6 @@ final class TranscriptSelection: NSView {
     // The originating text view can be recycled while the mouse is still
     // down. Track the viewport chain on the persistent transcript responder.
     func track(_ event: NSEvent, in origin: NSScrollView?) {
-        drag(event)
         stopScrolling()
         if var origin {
             while let parent = origin.superview?.enclosingScrollView { origin = parent }
@@ -393,9 +403,18 @@ final class TranscriptSelection: NSView {
                   scroll.isDescendant(of: outer), scroll.bounds.contains(scroll.convert(point, from: nil)) else { return nil }
             return scroll
         }.first : nil
-        guard !inside || nested != nil else { return }
+        // Dragging just past the originating result must still reveal later
+        // lines. Leaving the transcript itself hands scrolling to the chat.
+        let start = startingScroll.flatMap { view -> NSScrollView? in
+            guard view !== outer, view.window === window,
+                  view.bounds.insetBy(dx: -16, dy: -16).contains(view.convert(point, from: nil)) else { return nil }
+            return view
+        }
+        let inner = inside ? nested ?? start : nil
+        drag(event, within: inner)
+        guard !inside || inner != nil else { return }
         draggingUp = point.y > outer.convert(outer.bounds, to: nil).maxY
-        let scroll = nested ?? outer
+        let scroll = inner ?? outer
         scrolling = Task { [weak self] in
             defer { if !Task.isCancelled { self?.draggingUp = false } }
             while !Task.isCancelled {
@@ -419,7 +438,7 @@ final class TranscriptSelection: NSView {
                     clip.scroll(to: destination)
                     scroll.reflectScrolledClipView(clip)
                 }
-                drag(event)
+                drag(event, within: inner)
             }
         }
     }
@@ -459,17 +478,15 @@ final class TranscriptSelection: NSView {
     func copyExcerpt(parse: @escaping @MainActor (String) async -> ReadingDocument) {
         guard let session else { return }
         guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
-        let selectedIDs = Set(slices.keys.map(\.block.message)).union(slices.values.compactMap { $0.activity?.id })
+        let activities = slices.values.compactMap(\.activity)
+        let selectedIDs = Set(slices.keys.map(\.block.message)).union(activities.map(\.id))
         func selectedMessages(_ session: Session) -> [String: Message] {
             var result = [String: Message]()
             for message in session.messages where selectedIDs.contains(message.id) { result[message.id] = message }
             return result
         }
         let live = selectedMessages(session)
-        guard live.count == selectedIDs.count else { return }
-        for slice in slices.values {
-            if let activity = slice.activity, live[activity.id].map(TranscriptActivity.init) != activity { return }
-        }
+        guard live.count == selectedIDs.count, activities.allSatisfy({ $0.matches(live[$0.id]) }) else { return }
         var changed = Set<String>()
         var excerpts = [Excerpt]()
         var positions = [String: [Int]]()
@@ -532,13 +549,9 @@ final class TranscriptSelection: NSView {
                 }
                 guard let current = self?.session else { return nil }
                 let latest = selectedMessages(current)
-                guard latest.count == selectedIDs.count else { return nil }
-                for id in selectedIDs where snapshot[id]?.role == "activity" || snapshot[id]?.role == "notice" {
-                    guard latest[id].map(TranscriptActivity.init) == snapshot[id].map(TranscriptActivity.init) else { return nil }
-                }
+                guard latest.count == selectedIDs.count, activities.allSatisfy({ $0.matches(latest[$0.id]) }) else { return nil }
                 pending = selectedIDs.filter { id in
-                    latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content ||
-                        latest[id]?.activityResult != snapshot[id]?.activityResult
+                    latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content
                 }
                 if pending.isEmpty { return joined(replacements) }
                 snapshot = latest

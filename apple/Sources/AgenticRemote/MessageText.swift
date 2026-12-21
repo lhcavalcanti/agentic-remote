@@ -140,7 +140,7 @@ struct ActivityFold: View {
                     }
                     if let running = row.running {
                         if let fragment {
-                            TranscriptText(fragment: fragment.nested(1), text: AttributedString(running.content),
+                            TranscriptText(fragment: fragment.nested(1).forActivity(running, output: false), text: AttributedString(running.content),
                                            size: density.size(11), path: [1], separator: "\n", color: p.strongText,
                                            height: density.size(14), lines: 1, tap: { disclosure.wrappedValue.toggle() })
                         } else {
@@ -208,7 +208,7 @@ struct ActivityRow: View {
                 Image(systemName: message.role == "notice" ? "info.circle" : "terminal")
                     .accessibilityHidden(true)
                 if let fragment {
-                    TranscriptText(fragment: fragment.forActivity(message), text: AttributedString(message.content), size: density.size(12.5),
+                    TranscriptText(fragment: fragment.forActivity(message, output: false), text: AttributedString(message.content), size: density.size(12.5),
                                    color: p.strongText, height: density.size(16), lines: 2, tap: { disclosure.wrappedValue.toggle() })
                         .help(message.content)
                 } else {
@@ -231,7 +231,7 @@ struct ActivityRow: View {
             #endif
         }.font(.system(size: density.size(12.5))).foregroundStyle(p.strongText)
             .disclosureGroupStyle(ActivityDisclosure())
-            .environment(\.transcriptFragment, fragment?.forActivity(message))
+            .environment(\.transcriptFragment, fragment?.forActivity(message, output: true))
             .padding(.horizontal, 6)
     }
 

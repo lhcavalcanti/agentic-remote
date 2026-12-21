@@ -111,6 +111,9 @@ in the current sidebar order, respecting filters and collapsed groups.
 
 Drag across text, replies, lists, tables, code or expanded tool output, then
 press **Command-C** or right-click **Copy**. Double-click selects a word.
+Hold the pointer near the edge of a long diff or tool result to scroll it
+while selecting. Scrolling away keeps the excerpt; collapsing the selected
+output or replacing its tool call prevents copying the hidden text.
 **Copy message** keeps the original Markdown and all lines of a collapsed
 prompt. **Copy conversation** uses the active session's loaded turns in order,
 not the viewport. With partial history, use **Copy loaded messages only**

@@ -360,15 +360,16 @@ extension ConnectedSweep {
             scroll.reflectScrolledClipView(scroll.contentView)
             await waitFor("survey tool still mounted") { field("Read · Survey") == nil && field("Route inspected") == nil }
         }
-        func holdInside(_ prefix: String, expected: String) async {
-            guard let source = field("Start here."), let nested = field(prefix)?.enclosingScrollView,
-                  let outer = source.enclosingScrollView, outer !== nested else {
+        func holdInside(_ prefix: String, expected: String, fromInside: Bool = false) async {
+            let startText = fromInside ? prefix : "Start here."
+            guard let source = field(startText), let nested = field(prefix)?.enclosingScrollView,
+                  let outer = field("Start here.")?.enclosingScrollView, outer !== nested else {
                 require(false, "missing nested scroll for \(prefix)")
                 return
             }
-            let from = locate("Start here.", 3)
+            let from = locate(startText, 3)
             let edge = nested.convert(nested.bounds, to: nil)
-            let to = NSPoint(x: edge.minX + 170, y: edge.minY + 3)
+            let to = NSPoint(x: edge.minX + 170, y: edge.minY + (fromInside ? -6 : 3))
             let initial = outer.documentVisibleRect.minY
             source.mouseDown(with: event(.leftMouseDown, from))
             source.mouseDragged(with: event(.leftMouseDragged, to))
@@ -377,9 +378,9 @@ extension ConnectedSweep {
             }
             source.mouseUp(with: event(.leftMouseUp, to))
             let text = copy("nested \(prefix)")
-            log("NESTED \(prefix) moved=\(nested.documentVisibleRect.minY) outer=\(outer.documentVisibleRect.minY - initial)")
+            log("NESTED \(prefix) fromInside=\(fromInside) moved=\(nested.documentVisibleRect.minY) outer=\(outer.documentVisibleRect.minY - initial)")
             require(nested.documentVisibleRect.minY > 90 && text.contains(expected) && !text.contains("End of survey.") &&
-                    abs(outer.documentVisibleRect.minY - initial) < 2, "drag from prose did not scroll into \(prefix)")
+                    abs(outer.documentVisibleRect.minY - initial) < 2, "drag did not scroll \(prefix)")
             await waitFor("nested viewport did not reset") {
                 if nested.documentVisibleRect.minY == 0 { return true }
                 nested.contentView.scroll(to: .zero)
@@ -396,7 +397,13 @@ extension ConnectedSweep {
         }
         await nextSurvey()
         await showSurvey()
+        drag(locate("Read · Survey", 0), locate("Read · Survey", 4))
+        require(copy("running label") == "Read", "running label selection missing")
+        await nextSurvey()
+        require(field("Read · Survey")?.selectedRange().length == 4 && copy("completed label") == "Read",
+                "label selection lost on completion")
         await holdInside("+mile 0", expected: "+mile 18")
+        await holdInside("+mile 0", expected: "+mile 18", fromInside: true)
         drag(locate("Discard this", 0), locate("Discard this", 12))
         require(copy("discard") == "Discard this", "missing paragraph before removal")
         await nextSurvey()
@@ -419,6 +426,12 @@ extension ConnectedSweep {
         }
         await expandSurvey()
         await holdInside("Route inspected", expected: "note 18")
+        await holdInside("Route inspected", expected: "note 18", fromInside: true)
+        drag(locate("Start here.", 0), locate("Start here.", 5))
+        drag(locate("Read · Survey", 2))
+        await waitFor("tool did not collapse for unrelated selection") { field("Route inspected") == nil }
+        require(copy("unrelated collapse") == "Start", "collapsing unrelated output cleared prose")
+        await expandSurvey()
         selectOutput()
         drag(locate("Read · Survey", 2))
         await waitFor("tool did not collapse") { field("Route inspected") == nil }

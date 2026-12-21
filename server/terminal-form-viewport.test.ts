@@ -50,11 +50,14 @@ async function formFixture(lines = 52, repaint = true, options: {
   ].join('\n')
   const field = 'Synthetic decision'
   await writeFile(executable, `
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, renameSync } from 'node:fs'
 const output = ${JSON.stringify(output)}
 let pending = '', selected = 0, closed = false, second = false
 const receipt = { keys: [], actions: [], heights: [], widths: [] }
-function save() { writeFileSync(output, JSON.stringify(receipt)) }
+function save() {
+  writeFileSync(output + '.tmp', JSON.stringify(receipt))
+  renameSync(output + '.tmp', output)
+}
 function draw() {
   receipt.heights.push(process.stdout.rows)
   receipt.widths.push(process.stdout.columns)
@@ -175,7 +178,7 @@ async function horizontalFormFixture(options: {
     'Continue on existing model-definition conflicts',
   ]
   await writeFile(executable, `
-import { writeFileSync } from 'node:fs'
+import { writeFileSync, renameSync } from 'node:fs'
 const output = ${JSON.stringify(output)}
 const question = ${JSON.stringify(question)}
 const fields = ${JSON.stringify(fields)}
@@ -188,7 +191,10 @@ let pending = '', active = ${options.activeField || 0}, closed = false
 const selected = Array(fields.length).fill(0)
 const accepted = [...selected]
 const receipt = { keys: [], actions: [], widths: [] }
-function save() { writeFileSync(output, JSON.stringify(receipt)) }
+function save() {
+  writeFileSync(output + '.tmp', JSON.stringify(receipt))
+  renameSync(output + '.tmp', output)
+}
 function tabs() {
   if (lookalikeTabs) return '  Different release   Unrelated field  →'
   if (process.stdout.columns >= fullWidth) {

@@ -126,9 +126,9 @@ struct ActivityFold: View {
         VStack(alignment: .leading, spacing: 0) {
             if let parent = row.parent { ActivityRow(message: parent, space: space, owner: owner) }
             DisclosureGroup(isExpanded: disclosure) {
-                ForEach(row.calls.enumerated(), id: \.element.id) { index, call in
+                ForEach(row.calls, id: \.id) { call in
                     ActivityRow(message: call, space: space, owner: owner)
-                        .transformEnvironment(\.transcriptFragment) { $0?.call = index + 2 }
+                        .transformEnvironment(\.transcriptFragment) { $0?.call = .member(call.id) }
                 }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
@@ -137,7 +137,7 @@ struct ActivityFold: View {
                         else { Image(systemName: "terminal").accessibilityHidden(true) }
                         let color = row.failed > 0 ? p.danger : p.strongText
                         if let fragment {
-                            TranscriptText(fragment: fragment.nested(1), text: AttributedString(row.summary), size: density.size(12.5),
+                            TranscriptText(fragment: fragment.nested(.summary), text: AttributedString(row.summary), size: density.size(12.5),
                                            color: color, height: density.size(16), lines: 1, tap: { disclosure.wrappedValue.toggle() })
                                 .help(row.summary)
                         } else {
@@ -151,7 +151,7 @@ struct ActivityFold: View {
                     }
                     if let running = row.running {
                         if let fragment {
-                            TranscriptText(fragment: fragment.nested(1).forActivity(running, output: false), text: AttributedString(running.content),
+                            TranscriptText(fragment: fragment.nested(.summary).forActivity(running, output: false), text: AttributedString(running.content),
                                            size: density.size(11), path: [1], separator: "\n", color: p.strongText,
                                            height: density.size(14), lines: 1, tap: { disclosure.wrappedValue.toggle() })
                         } else {

@@ -656,7 +656,7 @@ extension ConnectedSweep {
         }
         func lastStamp() -> String {
             guard let stamp = responder.views.allObjects.first(where: {
-                $0.window === window && $0.key.block.message == "last-endpoint" && $0.key.path == [0, -1]
+                $0.window === window && $0.key.block.message == "last-endpoint" && $0.key.path == [-1]
             }) else { require(false, "missing endpoint date"); return "" }
             return stamp.string
         }
@@ -869,7 +869,7 @@ extension ConnectedSweep {
             require(field("-held \(step)") == nil, "lines mounted before delayed patch selection")
             let stamp = lastStamp()
             guard let byline = responder.views.allObjects.first(where: {
-                $0.window === window && $0.key.block.message == "pending-middle" && $0.key.path == [0, -2]
+                $0.window === window && $0.key.block.message == "pending-middle" && $0.key.path == [-2]
             }) else { require(false, "missing held diff byline"); return }
             let start = step == 65 ? locate("Previous prose.", 3) :
                 step == 64 ? point(byline, x: 0.25, y: 7) : locate("First endpoint.", 6)
@@ -991,6 +991,66 @@ extension ConnectedSweep {
             await responder.finishCopy()
             require(board.changeCount == revision, "menu restored hidden output after regroup round trip")
         }
+        await nextSurvey()
+        await waitFor("missing mapping group") { field("Read 3 files") != nil }
+        drag(locate("Read 3 files", 2))
+        await waitFor("missing mapping calls") { field("Read · Cedar") != nil && field("Read · Harbor") != nil }
+        func expandCedar() async {
+            drag(locate("Read · Cedar", 2))
+            await waitFor("missing Cedar output") { field("Stable journal") != nil }
+        }
+        await expandCedar()
+        drag(locate("Read · Harbor", 2))
+        await waitFor("missing Harbor output") { field("Harbor receipt.") != nil }
+        let journal = NSRange(location: 7, length: 7)
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("before sibling removal") == "journal", "original tool excerpt missing")
+        await nextSurvey()
+        require(field("Read · Prior") == nil && field("Stable journal")?.selectedRange() == journal,
+                "earlier sibling removal lost tool highlight")
+        await checkExcerpt("member removal", at: locate("Stable journal", 9), expected: "journal")
+        drag(locate("Stable journal", 7))
+        await nextSurvey()
+        shiftClick(locate("Stable journal", 14))
+        require(field("Read · Prior")?.selectedRange().length == 0 && field("Stable journal")?.selectedRange() == journal,
+                "earlier sibling insertion moved the bare anchor")
+        await checkExcerpt("member insertion", at: locate("Stable journal", 9), expected: "journal")
+        drag(locate("Read · Cedar", 2))
+        await waitFor("moved call did not collapse") { field("Stable journal") == nil }
+        await noCopy("collapsed moved output remained selected")
+        await expandCedar()
+        let cedar = locate("Stable journal", 7), harbor = locate("Harbor receipt.", 6)
+        drag(reverse ? harbor : cedar, reverse ? cedar : harbor)
+        let across = "journal text.\n\nRead · Harbor\nHarbor"
+        require(copy("before member shifts") == across, "original member order")
+        for inserted in [false, true] {
+            await nextSurvey()
+            require((field("Read · Prior") != nil) == inserted &&
+                    field("Stable journal")?.selectedRange() == NSRange(location: 7, length: 13) &&
+                    field("Read · Harbor")?.selectedRange().length == 13 &&
+                    field("Harbor receipt.")?.selectedRange() == NSRange(location: 0, length: 6),
+                    "member shift changed multi-call highlights")
+            await checkExcerpt("member range \(inserted)", at: locate("Stable journal", 9), expected: across)
+        }
+        await nextSurvey()
+        await waitFor("missing member between endpoints") { field("Read · Inserted") != nil }
+        require(field("Read · Inserted")?.selectedRange().length == 0, "inserted member inherited the selection")
+        await noCopy("new interior member left a partial tool range")
+        await nextSurvey()
+        await waitFor("old member interval did not return") { field("Read · Inserted") == nil }
+        await noCopy("invalidated member interval revived")
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("before identical replacement") == "journal", "could not select member again")
+        await nextSurvey()
+        await waitFor("replacement call not closed") { field("Stable journal") == nil }
+        await noCopy("identical replacement inherited tool range")
+        await expandCedar()
+        require(field("Stable journal")?.selectedRange().length == 0, "identical replacement highlighted")
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("replacement explicitly selected") == "journal", "explicit replacement selection")
+        await nextSurvey()
+        await waitFor("new group not closed") { field("Read · Cedar") == nil }
+        await noCopy("new group inherited the old member selection")
         await nextSurvey()
         desk.reveal(.session)
         await settle()

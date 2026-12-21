@@ -369,6 +369,19 @@ class Connected(Handler):
                     if s.step in (82, 84):
                         calls.append(dict(first, id="tool:follow", content="Read · Appendix"))
                     turns = [turns[0], *calls, dict(turns[-1], content="After regroup.")]
+                if 86 <= s.step <= 94:
+                    group = "tool:map" if s.step < 94 else "tool:other-map"
+                    header = dict(turns[2], id=group, activityKind="skill", content="Skill · Mapping")
+                    cedar = dict(turns[2], id="tool:zulu" if s.step < 93 else "tool:substitute",
+                                 activityGroupId=group, content="Read · Cedar", activityResult="Stable journal text.")
+                    harbor = dict(cedar, id="tool:alpha", content="Read · Harbor", activityResult="Harbor receipt.")
+                    calls = [cedar, harbor]
+                    if s.step == 91:
+                        calls.insert(1, dict(cedar, id="tool:between", content="Read · Inserted"))
+                    if s.step not in (87, 89):
+                        calls.insert(0, dict(cedar, id=f"tool:prior-{s.step}", content="Read · Prior",
+                                             activityResult="Prior receipt."))
+                    turns = [turns[0], header, *calls, dict(turns[-1], content="After mapping.")]
                 if 23 <= s.step <= 80:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",

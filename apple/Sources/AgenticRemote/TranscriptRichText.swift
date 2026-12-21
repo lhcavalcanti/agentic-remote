@@ -38,7 +38,7 @@ struct TranscriptText: NSViewRepresentable {
             view.selection = group
             group.views.add(view)
         }
-        view.key = TranscriptKey(block: fragment.block, path: [fragment.call] + path)
+        view.key = TranscriptKey(block: fragment.block, call: fragment.call, path: path)
         view.source = fragment.source
         view.patch = patch
         view.separator = separator

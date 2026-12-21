@@ -11,21 +11,25 @@ extension ReadingDocument {
     }
 }
 
+enum TranscriptCall: Hashable {
+    case primary, summary, member(String)
+}
+
 struct TranscriptFragment {
     let selection: TranscriptSelection
     let block: Transcript.BlockID
     var source: TranscriptSource
-    var call = 0
+    var call = TranscriptCall.primary
 
-    func nested(_ index: Int) -> Self {
+    func nested(_ call: TranscriptCall) -> Self {
         var result = self
-        result.call = index
+        result.call = call
         return result
     }
 
     func forActivity(_ message: Message, output: Bool) -> Self {
         var result = self
-        let slot: Int? = if case .summary = source { call } else { nil }
+        let slot: TranscriptCall? = if case .summary = source { call } else { nil }
         result.source = message.appGenerated == true ? .excluded :
             .activity(TranscriptActivity(message, output: output, row: block.message, slot: slot))
         return result
@@ -81,7 +85,7 @@ struct TranscriptSummary: Equatable {
 // text the user saw. Keep that identity even after the view is recycled.
 struct TranscriptActivity: Equatable {
     let row: String
-    let slot: Int?
+    let slot: TranscriptCall?
     let id: String
     let role: String
     let kind: String?
@@ -90,7 +94,7 @@ struct TranscriptActivity: Equatable {
     let result: String?
     let output: Bool
 
-    init(_ message: Message, output: Bool, row: String, slot: Int?) {
+    init(_ message: Message, output: Bool, row: String, slot: TranscriptCall?) {
         self.row = row
         self.slot = slot
         id = message.id
@@ -110,11 +114,9 @@ struct TranscriptActivity: Equatable {
         if let slot {
             guard current.message == nil else { return false }
             switch slot {
-            case 0: message = current.parent
-            case 1: message = current.running
-            default:
-                guard current.calls.indices.contains(slot - 2) else { return false }
-                message = current.calls[slot - 2]
+            case .primary: message = current.parent
+            case .summary: message = current.running
+            case .member(let id): message = current.calls.first { $0.id == id }
             }
         } else { message = current.message }
         guard let message, message.appGenerated != true else { return false }
@@ -124,14 +126,15 @@ struct TranscriptActivity: Equatable {
 
 struct TranscriptKey: Hashable {
     let block: Transcript.BlockID
+    var call = TranscriptCall.primary
     let path: [Int]
 
-    var isBody: Bool { (path.dropFirst().first ?? -1) >= 0 }
+    var isBody: Bool { (path.first ?? -1) >= 0 }
 
-    var patchParent: Self { Self(block: block, path: Array(path.dropLast())) }
+    var patchParent: Self { Self(block: block, call: call, path: Array(path.dropLast())) }
 
     func samePatch(as other: Self?) -> Bool {
-        other?.block == block && other?.path.dropLast() == path.dropLast()
+        other?.block == block && other?.call == call && other?.path.dropLast() == path.dropLast()
     }
 }
 
@@ -250,10 +253,10 @@ struct TranscriptResponder: NSViewRepresentable {
     func makeNSView(context: Context) -> TranscriptSelection { selection }
     func updateNSView(_ view: TranscriptSelection, context: Context) {
         view.visit = visit
+        view.validateActivityLayout(messages)
         view.messages = messages
         view.query = query
         view.updateOrder(blocks)
-        view.validateActivityLayout()
         view.focus = focus
         view.position = $position
     }
@@ -269,7 +272,9 @@ struct TranscriptResponder: NSViewRepresentable {
 // otherwise installs a separate field editor for each paragraph and table cell.
 final class TranscriptSelection: NSView {
     var visit: TranscriptClipboard.Visit?
-    var messages = [Message]()
+    var messages = [Message]() {
+        didSet { memberOrder = nil }
+    }
     var query = ""
     var focus: FocusState<Focus?>.Binding?
     var position: Binding<ScrollPosition>?
@@ -284,13 +289,30 @@ final class TranscriptSelection: NSView {
     // changes when another message expands from one row to many blocks.
     private var order = [Transcript.BlockID: Int]()
     private var blocks = [Transcript.BlockID]()
+    private var memberOrder: [String: Int]?
     func updateOrder(_ next: [Transcript.BlockID]) {
         guard next != blocks else { return }
         blocks = next
         order = Dictionary(next.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
     }
+    // ReadingRow preserves input order within a fold, even when unrelated
+    // siblings are inserted or removed without changing the outer block IDs.
+    private func position(_ call: TranscriptCall) -> Int {
+        switch call {
+        case .primary: return -2
+        case .summary: return -1
+        case .member(let id):
+            if memberOrder == nil {
+                memberOrder = Dictionary(messages.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
+            }
+            return memberOrder?[id] ?? Int.max
+        }
+    }
     private func before(_ a: TranscriptKey, _ b: TranscriptKey) -> Bool {
-        if a.block == b.block { return a.path.lexicographicallyPrecedes(b.path) }
+        if a.block == b.block {
+            if a.call != b.call { return position(a.call) < position(b.call) }
+            return a.path.lexicographicallyPrecedes(b.path)
+        }
         if a.block.message == b.block.message { return a.block.block < b.block.block }
         return (messageIndex(a) ?? -1) < (messageIndex(b) ?? -1)
     }
@@ -419,8 +441,8 @@ final class TranscriptSelection: NSView {
                 if let next, !key.samePatch(as: next.key) {
                     value = lines[line...].joined(separator: "\n")
                 } else { value = String(lines[line]) }
-            } else if key.path.count == 3 {
-                let row = key.path[1], column = key.path[2]
+            } else if key.path.count == 2 {
+                let row = key.path[0], column = key.path[1]
                 guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return nil }
                 value = String(block.table[row][column].characters)
             } else { value = String(block.text.characters) }
@@ -471,9 +493,12 @@ final class TranscriptSelection: NSView {
 
     func collapse(_ fragment: TranscriptFragment, group: Bool) {
         func hides(_ key: TranscriptKey) -> Bool {
-            guard key.block == fragment.block, let call = key.path.first else { return false }
-            if group { return call >= 2 }
-            return call == fragment.call && key.path.dropFirst().first != 0
+            guard key.block == fragment.block else { return false }
+            if group {
+                if case .member = key.call { return true }
+                return false
+            }
+            return key.call == fragment.call && key.path.first != 0
         }
         if anchor.map({ hides($0.point.key) }) == true || slices.keys.contains(where: hides) { clear() }
     }
@@ -493,13 +518,28 @@ final class TranscriptSelection: NSView {
         Dictionary(ReadingRow.group(messages).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
     }
 
-    fileprivate func validateActivityLayout() {
+    private func matchesActivities(_ activities: [TranscriptActivity], in rows: [String: ReadingRow]) -> Bool {
+        var members = [String: Set<String>]()
+        for activity in activities {
+            guard activity.matches(rows[activity.row]) else { return false }
+            if case .member(let id) = activity.slot { members[activity.row, default: []].insert(id) }
+        }
+        // A shifted run is valid; an insertion or reorder inside it would
+        // silently change the excerpt. Compare against the displayed order.
+        for (row, ids) in members where ids.count > 1 {
+            let selected = ids.sorted { position(.member($0)) < position(.member($1)) }
+            guard let calls = rows[row]?.calls, let start = calls.firstIndex(where: { $0.id == selected.first }),
+                  calls[start...].prefix(selected.count).elementsEqual(selected, by: { $0.id == $1 }) else { return false }
+        }
+        return true
+    }
+
+    fileprivate func validateActivityLayout(_ next: [Message]) {
         let activities = selectedActivities
         guard !activities.isEmpty else { return }
         // Regrouping tears down the disclosure. Returning to the original
         // layout later does not reopen it or restore its loaded output.
-        let rows = Self.rowsByID(messages)
-        if !activities.allSatisfy({ $0.matches(rows[$0.row]) }) { clear() }
+        if !matchesActivities(activities, in: Self.rowsByID(next)) { clear() }
     }
 
     // The gesture owns the original reply even if its view is recycled or
@@ -532,11 +572,11 @@ final class TranscriptSelection: NSView {
                                     range: NSRange(location: 0, length: text.utf16.count))
             }
             if block.table.isEmpty {
-                record(block.text, path: [0, 0], separator: document.transcriptSeparator(for: block))
+                record(block.text, path: [0], separator: document.transcriptSeparator(for: block))
             } else {
                 for (row, cells) in block.table.enumerated() {
                     for (column, cell) in cells.enumerated() {
-                        record(cell, path: [0, row, column], separator: column == 0 ? "\n" : "\t")
+                        record(cell, path: [row, column], separator: column == 0 ? "\n" : "\t")
                     }
                 }
             }
@@ -822,7 +862,7 @@ final class TranscriptSelection: NSView {
             }
             if !summaries.isEmpty || !activities.isEmpty {
                 let rows = Self.rowsByID(Transcript.matching(session.messages, query: query))
-                guard activities.allSatisfy({ $0.matches(rows[$0.row]) }) else { return [:] }
+                guard matchesActivities(activities, in: rows) else { return [:] }
                 for summary in summaries {
                     guard let row = rows[summary.id], TranscriptSummary(row) == summary else { return [:] }
                 }

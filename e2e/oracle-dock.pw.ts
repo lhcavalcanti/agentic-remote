@@ -395,6 +395,69 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('keeps a folder retry on its way when another branch opens during a pending Knowledge file', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    const reader = page.locator('#knowledge-panel')
+    const title = reader.locator('.workspace-preview__header strong').first()
+    const handbook = page.getByRole('treeitem', { name: 'handbook' })
+    const reference = page.getByRole('treeitem', { name: 'reference' })
+    let releaseFile!: () => void
+    let releaseRetry!: () => void
+    const fileGate = new Promise<void>((resolve) => { releaseFile = resolve })
+    const retryGate = new Promise<void>((resolve) => { releaseRetry = resolve })
+    const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+      url.searchParams.get('path') === 'handbook/release-checklist.md'
+    const referenceListing = (url: URL) => url.pathname.endsWith('/entries') &&
+      url.searchParams.get('path') === 'reference'
+    let listings = 0
+    try {
+      await page.getByRole('tab', { name: 'Knowledge' }).click()
+      await expect(title).toHaveText('agent-workspace.md')
+      // The first listing fails, and its retry waits.
+      await page.route(referenceListing, async (route) => {
+        if (++listings === 1) {
+          await route.fulfill({ status: 500, json: { error: 'The folder could not be read.' } })
+          return
+        }
+        await retryGate
+        await route.fallback()
+      })
+      await page.route(checklist, async (route) => {
+        await fileGate
+        await route.fallback()
+      }, { times: 1 })
+      await handbook.click()
+      await expect(handbook).toHaveAttribute('aria-expanded', 'false')
+      await reference.click()
+      const retry = page.getByRole('button', { name: 'Retry loading reference' })
+      await expect(retry).toBeVisible()
+      const fileResponse = page.waitForResponse((res) => checklist(new URL(res.url())))
+      await Promise.all([
+        page.waitForRequest((req) => checklist(new URL(req.url()))),
+        reader.getByRole('link', { name: 'release checklist' }).click(),
+      ])
+      const retryResponse = page.waitForResponse((res) => referenceListing(new URL(res.url())))
+      await Promise.all([
+        page.waitForRequest((req) => referenceListing(new URL(req.url()))),
+        retry.click(),
+      ])
+      // Opening another branch moves the current folder, which abandons the file.
+      await handbook.click()
+      await expect(handbook).toHaveAttribute('aria-expanded', 'true')
+      releaseRetry()
+      releaseFile()
+      await (await retryResponse).finished()
+      await (await fileResponse).finished()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(page.getByRole('treeitem', { name: /reading-patterns\.md/ })).toBeVisible()
+      await expect(title).toHaveText('agent-workspace.md')
+    } finally {
+      releaseFile()
+      releaseRetry()
+      fixture.assertHealthy()
+    }
+  })
+
   for (const arrival of ['on Oracle', 'after returning', 'then Preview'] as const) {
     test(arrival === 'on Oracle'
       ? 'shows a linked section that finished loading on the Oracle tab once Knowledge returns'

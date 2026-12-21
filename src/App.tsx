@@ -4336,6 +4336,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // need ordering of their own so a mode toggle cannot cancel navigation or
   // let an older refresh replace a newer one.
   const knowledgeFileRefreshRequest = useRef(0)
+  // Moving within the tree abandons the file being read without changing the
+  // view, so folder listings and retries already on their way still land.
+  const knowledgeFileRead = useRef(0)
   // A view generation can contain several refreshes of the same branch.
   // Only the latest request owns its payload and loading indicator.
   const knowledgeFolderRequestId = useRef(0)
@@ -11457,7 +11460,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // arrive over the new one.
   function moveKnowledgeFolder(folder: string, abandonRead = folder !== knowledgePath) {
     if (v2Desktop && abandonRead && knowledgeLoadingRef.current) {
-      knowledgeRequest.current += 1
+      knowledgeFileRead.current += 1
       setKnowledgeLoading(false)
     }
     setKnowledgePath(folder)
@@ -11562,6 +11565,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = fromRestore
       ? knowledgeRequest.current
       : ++knowledgeRequest.current
+    const read = ++knowledgeFileRead.current
+    const current = () => request === knowledgeRequest.current && read === knowledgeFileRead.current
     setKnowledgeLoading(true)
     setError(undefined)
     try {
@@ -11571,7 +11576,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : await readKnowledgeFile(rootId, path, basePath)
       // Checked before any state write, so a read left over from the previous
       // session cannot land in the one that replaced it.
-      if (request !== knowledgeRequest.current) {
+      if (!current()) {
         return false
       }
       if (!fromRestore) {
@@ -11589,12 +11594,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSidebarOpen(false)
       return true
     } catch (caught) {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setError(caught instanceof Error ? caught.message : String(caught))
       }
       return false
     } finally {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setKnowledgeLoading(false)
       }
     }

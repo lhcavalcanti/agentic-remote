@@ -449,12 +449,12 @@ final class TranscriptSelection: NSView {
     }
 
     func collapse(_ fragment: TranscriptFragment, group: Bool) {
-        let hidesSelection = slices.keys.contains { key in
+        func hides(_ key: TranscriptKey) -> Bool {
             guard key.block == fragment.block, let call = key.path.first else { return false }
             if group { return call >= 2 }
             return call == fragment.call && key.path.dropFirst().first != 0
         }
-        if hidesSelection { clear() }
+        if anchor.map({ hides($0.point.key) }) == true || slices.keys.contains(where: hides) { clear() }
     }
 
     // The gesture owns the original reply even if its view is recycled or

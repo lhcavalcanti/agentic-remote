@@ -496,6 +496,17 @@ extension ConnectedSweep {
         await waitFor("tool did not collapse") { field("Route inspected") == nil }
         await noCopy("collapsed tool output still selected")
         await expandSurvey()
+        drag(locate("Route inspected", 3))
+        let heldMenu = responder.contextMenu(for: "tool:survey")
+        drag(locate("Read · Survey", 2))
+        await waitFor("anchor output did not collapse") { field("Route inspected") == nil }
+        shiftClick(locate("End of survey.", 3))
+        await noCopy("collapsed output anchor survived Shift-click")
+        let anchorRevision = board.changeCount
+        choose("Copy", heldMenu)
+        await responder.finishCopy()
+        require(board.changeCount == anchorRevision, "menu copied a hidden output anchor")
+        await expandSurvey()
         selectOutput()
         await hideSurvey()
         require(copy("offscreen result") == "Route inspected", "scrolling alone lost a tool selection")
@@ -824,14 +835,19 @@ extension ConnectedSweep {
             await responder.finishCopy()
             require(board.changeCount == revision, "old sibling accepted replacement menu long=\(long)")
         }
-        func checkExcerpt(_ label: String, at point: NSPoint, expected: String?) async {
+        func checkExcerpt(_ label: String, at point: @autoclosure () -> NSPoint, expected: String?) async {
             let start = board.changeCount
             require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
                     "missing Copy responder: \(label)")
             await responder.finishCopy()
             let keyboard = board.changeCount == start ? nil : board.string(forType: .string)
             let beforeMenu = board.changeCount
-            choose("Copy", menu(at: point))
+            // A preview can resize during the asynchronous keyboard export.
+            // Hit-test the current glyph rather than reusing its old position.
+            await waitFor("missing context target: \(label)") {
+                body.hitTest(body.superview!.convert(point(), from: nil)) is TranscriptTextView
+            }
+            choose("Copy", menu(at: point()))
             await responder.finishCopy()
             let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
             log("INTERVAL \(label) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")

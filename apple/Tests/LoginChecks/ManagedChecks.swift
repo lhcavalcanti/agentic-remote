@@ -63,12 +63,13 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 let path = scenario == "standard" ? "oauth-protected-resource" : "cloudflare-access-protected-resource/api/computers"
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
             } else {
-                precondition(["Bearer oauth:first", "Bearer oauth:next"].contains(auth!))
+                precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
                 if request.httpMethod == "POST" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
-                if scenario == "refused" || (["rotate", "transient"].contains(scenario) && auth == "Bearer oauth:first") {
+                if scenario == "refused" || (["rotate", "transient"].contains(scenario) && auth == "Bearer oauth:first") ||
+                    (scenario == "restore-events" && auth == "Bearer oauth:next") {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario != "tunnel" {
@@ -142,8 +143,12 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             let fields = Dictionary(uniqueKeysWithValues: form.map { ($0.name, $0.value!) })
             precondition(fields["client_id"] == "public" && fields["client_secret"] == nil && fields["resource"] == hubURL)
             if fields["grant_type"] == "refresh_token" {
-                precondition(fields["refresh_token"] == "renew+1")
                 Self.run.withLock { $0.refreshes += 1 }
+                if scenario == "restore-events" {
+                    precondition(fields["refresh_token"] == "renew2")
+                    return reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#)
+                }
+                precondition(fields["refresh_token"] == "renew+1")
                 if scenario == "transient" { return reply("", 503) }
                 return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#)
             }
@@ -155,6 +160,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 run.grants += 1
             }
             let lifetime = scenario == "expiry" ? 1 : 900
+            if scenario == "no-refresh" {
+                return reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":900}"#)
+            }
             reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":\#(lifetime),"refresh_token":"renew+1"}"#)
         default: preconditionFailure("unexpected destination")
         }
@@ -292,8 +300,44 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         }
         precondition(attempts == 2 && space.ready)
         AccessFixture.run.withLock { precondition($0.registrations == 1 && $0.refreshes == 1) }
+        for scenario in ["socket-only", "no-refresh"] {
+            AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+            let polling = Hub(origin, policy: policy, transport: AccessFixture.self)
+            polling.enableLogin(current: { true }, open: approve)
+            space.beginConnection(client: polling)
+            await space.refresh()
+            let target = space.oracleTarget
+            space.edit("Keep this draft", for: target)
+            var denied = 0
+            for _ in 0..<2 {
+                do {
+                    try await space.observeEvents { _ in
+                        denied += 1
+                        throw EventUpgradeError.unauthorized
+                    }
+                    preconditionFailure("socket-only refusal reported as success")
+                } catch EventUpgradeError.unauthorized {
+                    let before = space.lastRefresh
+                    await space.refresh(automatic: true)
+                    precondition(space.ready && space.lastRefresh != before && space.draft(target) == "Keep this draft")
+                } catch HubError.managedRefused {
+                    print("FAIL event-only 401 ended an otherwise valid API connection")
+                    exit(1)
+                }
+            }
+            let expected = scenario == "socket-only" ? 1 : 0
+            precondition(denied == 1 + expected)
+            AccessFixture.run.withLock { precondition($0.registrations == 1 && $0.refreshes == expected) }
+            if scenario == "socket-only" {
+                AccessFixture.run.withLock { $0.scenario = "restore-events" }
+                await space.refresh(automatic: true)
+                let restored = try await space.eventRequest()
+                precondition(restored.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:restored")
+                AccessFixture.run.withLock { precondition($0.registrations == 1 && $0.refreshes == 2) }
+            }
+        }
     }
-    print("PASS Mac and phone replace a rejected event bearer without waiting for the next API poll")
+    print("PASS Mac and phone renew a rejected event bearer once, then keep polling on socket-only refusal")
 }
 
 @MainActor private func notificationCheck(_ origin: Origin) async throws {

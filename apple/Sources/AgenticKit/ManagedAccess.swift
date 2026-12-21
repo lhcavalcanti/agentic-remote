@@ -69,6 +69,7 @@ private struct Token: Decodable {
         let bearer: String
         let refresh: String?
         let deadline: ContinuousClock.Instant
+        var eventsRefused = false
     }
 
     private let resource: String
@@ -246,11 +247,25 @@ private struct Token: Decodable {
         catch { throw HubError.managedSetup }
     }
 
+    func refuseEvents(for request: URLRequest) {
+        guard let grant, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + grant.bearer else { return }
+        self.grant?.eventsRefused = true
+    }
+
     func authorize(_ request: inout URLRequest, replacing rejected: String? = nil) async throws {
         guard let url = request.url, url.fragment == nil,
               url.absoluteString.hasPrefix(resource + "/api/") ||
                 (request.httpMethod == "GET" && url.absoluteString == "wss" + resource.dropFirst(5) + EventFeed.suffix)
         else { throw HubError.managedRefused }
+        // A gateway can refuse upgrades but still serve the roster. Only a new grant
+        // should try the socket again; regular HTTP polling still rotates the grant.
+        if url.scheme == "wss", let grant {
+            if grant.eventsRefused { throw EventUpgradeError.unauthorized }
+            if grant.refresh == nil, rejected == "Bearer " + grant.bearer {
+                self.grant?.eventsRefused = true
+                throw EventUpgradeError.unauthorized
+            }
+        }
         if let previous = grant, needsRefresh || previous.deadline <= .now + .seconds(15) || rejected == "Bearer " + previous.bearer {
             if flight == nil {
                 guard let refresh = previous.refresh else { throw HubError.managedRefused }

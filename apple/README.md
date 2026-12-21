@@ -53,9 +53,11 @@ Discovery alone cannot confirm the redirect allowlist or user entitlement.
 Grants stay in memory for that connection. Connect retries one initial
 roster timeout; background polls never start sign-in. The client uses the
 hub origin as the OAuth resource and refreshes expiring grants for API and
-live updates, including a rejected event connection. It never repeats a
-write or notification acknowledgment to regain access. After cancellation, refusal
-or an expired grant, check the account and choose Connect again. Check
+live updates. If the event connection alone is refused after renewal,
+the app keeps polling the API and retries live updates on a new grant.
+It never repeats a write or notification acknowledgment to regain access.
+After cancellation, refusal or an expired grant, check the account and
+choose Connect again. Check
 outstanding deliveries before resending. If native setup is unavailable,
 use **Open web** separately. Keep a single installed Mac copy registered
 for the callback; the debug preview does not claim it.

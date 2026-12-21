@@ -128,6 +128,10 @@ package final class Hub {
         return request
     }
 
+    func refuseEvents(for request: URLRequest) {
+        access?.refuseEvents(for: request)
+    }
+
     package func close() {
         closed = true
         feed.close()

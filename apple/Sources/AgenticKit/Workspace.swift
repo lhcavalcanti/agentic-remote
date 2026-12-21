@@ -370,7 +370,10 @@ package final class Workspace {
             let renewed = try await client.eventRequest(replacing: rejected)
             guard hub === client, !Task.isCancelled else { throw HubError.stale }
             do { try await observe(renewed) }
-            catch EventUpgradeError.unauthorized { throw HubError.managedRefused }
+            catch EventUpgradeError.unauthorized {
+                client.refuseEvents(for: renewed)
+                throw EventUpgradeError.unauthorized
+            }
         }
     }
 

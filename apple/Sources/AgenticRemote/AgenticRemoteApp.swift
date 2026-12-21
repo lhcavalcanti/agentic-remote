@@ -119,6 +119,7 @@ final class Desk {
     var openMain: (() -> Void)?
     var notificationMessage: String?
     private(set) var signInTask: Task<Void, Never>?
+    private(set) var signIn: BrowserLogin?
     private(set) var signInError: LoginIssue?
     private var known = Set<Key>()
     private var notificationEpoch: UUID?
@@ -215,7 +216,7 @@ final class Desk {
     }
     var backgroundPreview: Bool {
         #if DEBUG
-        ConnectedSweep.background
+        ConnectedSweep.background || LoginPreview.provider != nil
         #else
         false
         #endif
@@ -367,24 +368,37 @@ final class Desk {
         guard let tunnel = session.guide, signInTask == nil, source == nil || source == ticket,
               !chooseAccount || (source != nil && signInError?.offersAccountRetry == true) else { return }
         let provider = profile.tunnelProvider ?? .entra
-        signInError = nil
+        let login = BrowserLogin(provider: provider, current: { [weak self] in
+            guard let self else { return false }
+            return session.ticket == ticket && session.guide == tunnel && (profile.tunnelProvider ?? .entra) == provider
+        })
+        signIn = login
         signInTask = Task {
-            defer { if session.ticket == ticket { signInTask = nil } }
+            defer { if signIn === login { signInTask = nil; signIn = nil } }
             do {
-                let grant = try await TunnelLoginFlow.connect(chooseAccount: chooseAccount) { interactive in
-                    guard self.session.ticket == ticket else { throw ProfileError.stale }
-                    return try await LoginClient().request(tunnel, provider: provider, interactive: interactive)
+                let grant = try await login.connect(chooseAccount: chooseAccount) { mode, prompt in
+                    guard self.session.ticket == ticket, self.signIn === login else { throw ProfileError.stale }
+                    return try await LoginClient().request(tunnel, provider: provider, mode: mode, prompt: prompt)
                 }
                 try Task.checkCancellation()
+                guard signIn === login else { return }
                 try session.finishTunnel(grant, from: ticket)
                 signInTask = nil
                 clearWorkspaceUI()
             } catch {
-                if session.ticket == ticket && !Task.isCancelled {
+                if signIn === login, session.ticket == ticket, !Task.isCancelled {
                     signInError = (error as? LoginIssue) ?? .connection
                 }
             }
         }
+    }
+
+    func cancelSignIn(_ login: BrowserLogin) {
+        guard signIn === login else { return }
+        login.cancel()
+        signInTask?.cancel()
+        signInTask = nil
+        signIn = nil
     }
 
     func finishSignIn(_ page: WebWorkspace, from ticket: ProfileSession.Ticket) {
@@ -435,8 +449,7 @@ final class Desk {
     }
 
     func clearWorkspaceUI() {
-        signInTask?.cancel()
-        signInTask = nil
+        if let signIn { cancelSignIn(signIn) }
         signInError = nil
         search = ""
         revealed = nil
@@ -512,7 +525,7 @@ final class Desk {
 final class AppDelegate: NSObject, NSApplicationDelegate {
     #if DEBUG
     func applicationWillFinishLaunching(_ notification: Notification) {
-        if ConnectedSweep.background && !NSApp.setActivationPolicy(.prohibited) { exit(89) }
+        if Desk.shared.backgroundPreview && !NSApp.setActivationPolicy(.prohibited) { exit(89) }
     }
     #endif
 
@@ -524,6 +537,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         center.addObserver(self, selector: #selector(stopVoice), name: NSWorkspace.sessionDidResignActiveNotification, object: nil)
         center.addObserver(self, selector: #selector(stopVoice), name: NSWorkspace.screensDidSleepNotification, object: nil)
         #if DEBUG
+        if let provider = LoginPreview.provider {
+            Task { await LoginPreview.capture(Desk.shared, provider: provider) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 15) { exit(88) }
+            return
+        }
         if ConnectedSweep.endpoint != nil {
             Task { await ConnectedSweep.run(Desk.shared) }
             DispatchQueue.main.asyncAfter(deadline: .now() + 90) { exit(88) }

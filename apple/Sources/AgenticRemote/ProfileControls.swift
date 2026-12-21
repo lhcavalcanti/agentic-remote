@@ -262,7 +262,7 @@ struct ProfileSettings<Additional: View>: View {
                 if external {
                     Text("Tunnel account").font(.callout.weight(.medium))
                     V2Tabs(options: TunnelProvider.allCases, selection: $form.provider) { $0.name }
-                    Text("Connect uses the official Dev Tunnels CLI account. If needed, sign in in your default browser. Changing providers can change the CLI’s shared login.")
+                    Text("Connect uses the shared Dev Tunnels CLI account. When sign-in is needed, choose a browser. Changing providers can change the CLI’s shared login.")
                         .font(.callout).foregroundStyle(p.muted)
                 } else {
                     V2Tabs(options: Profile.Mode.allCases, selection: $form.mode) { $0.rawValue }
@@ -271,7 +271,7 @@ struct ProfileSettings<Additional: View>: View {
                         case .native:
                             Text("Direct HTTPS or localhost. Private HTTP requires a literal LAN IPv4 address, port and confirmation on every connection.")
                         case .signedIn:
-                            Text("Sign in privately to your HTTPS gateway, then choose Use Native. Sign-in stays inside this app until disconnect.")
+                            Text("Sign in here to your HTTPS gateway, then choose Use Native. An external browser can’t sign this private session in.")
                         case .web:
                             Text("Use the hub’s full website in an isolated private session instead of the native client.")
                         }
@@ -281,7 +281,8 @@ struct ProfileSettings<Additional: View>: View {
             additional()
             V2Card(title: "Current workspace") {
                 Group {
-                    if desk.guided { Text(desk.signInTask != nil ? "Dev Tunnel · Connecting" : "Dev Tunnel · Sign in") }
+                    if desk.signIn?.choices != nil { Text("Dev Tunnel · Choose a browser") }
+                    else if desk.guided { Text(desk.signInTask != nil ? "Dev Tunnel · Connecting" : "Dev Tunnel · Sign in") }
                     else if let web = desk.web { Text("\(web.isLogin ? "Sign In" : "Hub Web") · \(web.origin.url.absoluteString)") }
                     else if space.isSample { Label("Offline sample", systemImage: "shippingbox") }
                     else if let address = space.address {

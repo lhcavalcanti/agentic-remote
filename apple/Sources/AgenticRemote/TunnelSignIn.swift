@@ -5,14 +5,29 @@ import LoginKit
 struct TunnelSignIn: View {
     let desk: Desk
     let tunnel: DevTunnel
-    @Environment(\.colorScheme) private var scheme
-    @State private var showingAccountHelp = false
+    @Environment(\.v2Scheme) private var scheme
 
     var body: some View {
+        let ticket = desk.session.ticket
+        ZStack {
+            if let login = desk.signIn, login.choices != nil || login.browser != nil {
+                LoginBrowserPicker(login: login) { desk.cancelSignIn(login) }
+            } else {
+                guide
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(Palette(scheme).page)
+        .v2Surface().navigationTitle("Connect · \(desk.profile.name)")
+        .onDisappear {
+            if ticket == desk.session.ticket, let login = desk.signIn { desk.cancelSignIn(login) }
+        }
+    }
+
+    private var guide: some View {
         let p = Palette(scheme)
         let ticket = desk.session.ticket
         let provider = desk.profile.tunnelProvider ?? .entra
-        VStack(alignment: .leading, spacing: 12) {
+        return VStack(alignment: .leading, spacing: 12) {
             ProfilePicker(desk: desk).frame(maxWidth: 240)
             HStack {
                 BrandTile(size: 40)
@@ -20,21 +35,14 @@ struct TunnelSignIn: View {
             }
             let details = VStack(alignment: .leading, spacing: 12) {
                 Text(verbatim: tunnel.origin.url.absoluteString).font(.body.monospaced()).textSelection(.enabled)
-                Text("Use \(provider.name) with Microsoft’s Dev Tunnels CLI. If sign-in is needed, finish it in your default browser, then return here.")
+                Text("Connect with \(provider.name). If you need to sign in, choose a browser to continue.")
                     .foregroundStyle(p.muted)
-                if let error = desk.signInError {
+                if desk.signInTask == nil, let error = desk.signInError {
                     Notice(text: error.localizedDescription)
                     if error.offersAccountRetry {
                         Text("To switch accounts, sign in again and choose a different \(provider.name) account if prompted. The CLI shares its sign-in across profiles on this Mac.")
                         Button("Sign In Again with \(provider.name)…") {
                             desk.connectTunnel(from: ticket, chooseAccount: true)
-                        }
-                        DisclosureGroup("Still using the same account?", isExpanded: $showingAccountHelp) {
-                            VStack(alignment: .leading, spacing: 6) {
-                                Text("Switch accounts in your default browser. To clear your shared CLI sign-in, run this in Terminal, then choose Connect. This won’t clear browser cookies.")
-                                Text(verbatim: "/opt/homebrew/bin/devtunnel user logout")
-                                    .font(.body.monospaced()).textSelection(.enabled)
-                            }.frame(maxWidth: .infinity, alignment: .leading)
                         }
                     }
                 }
@@ -44,7 +52,11 @@ struct TunnelSignIn: View {
                 ScrollView { details }
             }
             HStack {
-                Button("Cancel") { desk.request(.disconnect, from: ticket) }.keyboardShortcut(.cancelAction)
+                let login = desk.signIn
+                Button("Cancel") {
+                    if let login { desk.cancelSignIn(login) }
+                    else { desk.request(.disconnect, from: ticket) }
+                }.keyboardShortcut(.cancelAction)
                 Button("Account Settings") { desk.openPreferences("Profiles") }
                 Spacer()
                 if desk.signInTask != nil {
@@ -58,7 +70,75 @@ struct TunnelSignIn: View {
             Button(desk.edge == nil ? "Open Web App" : "Open Web App in Edge",
                    systemImage: "arrow.up.right.square", action: desk.handoff).buttonStyle(.link)
         }.padding(20).frame(maxWidth: 620).background(p.panel, in: RoundedRectangle(cornerRadius: 20))
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(p.page)
-            .v2Surface().navigationTitle("Connect · \(desk.profile.name)")
+    }
+}
+
+struct LoginBrowserPicker: View {
+    let login: BrowserLogin
+    let cancel: () -> Void
+    @Environment(\.v2Scheme) private var scheme
+
+    var body: some View {
+        let p = Palette(scheme)
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                BrandTile(size: 34)
+                Text("Sign in with \(login.provider.name)").font(.title2.bold())
+            }
+            if let choices = login.choices {
+                let options = VStack(alignment: .leading, spacing: 9) {
+                    if let problem = login.problem { Notice(text: problem.localizedDescription) }
+                    if let app = choices.standard {
+                        Text("Standard sign-in").font(.headline)
+                        row(app, label: "Use default browser · \(app.name)", choice: .standard(app))
+                        Text("The Dev Tunnels CLI controls which browser opens. No device code needed.")
+                            .foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
+                        Divider().padding(.vertical, 3)
+                    }
+                    Text("Choose a browser").font(.headline)
+                    if choices.installed.isEmpty {
+                        Notice(text: "No supported browser is available. Install a browser, then try again.")
+                    } else {
+                        Text("Enter the one-time device code shown here in the browser you choose.")
+                            .foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
+                        ForEach(choices.installed) { app in
+                            row(app, label: app.name, choice: .device(app))
+                        }
+                    }
+                }.fixedSize(horizontal: false, vertical: true)
+                ViewThatFits(in: .vertical) {
+                    options
+                    ScrollView { options.padding(3) }
+                }
+            } else if let browser = login.browser {
+                if let code = login.code {
+                    Text("Enter this code in \(browser.name) at \(login.provider.verificationPage.host() ?? "").")
+                    Text(verbatim: code).font(.system(.largeTitle, design: .monospaced).bold())
+                        .textSelection(.enabled).foregroundStyle(p.green).privacySensitive()
+                    Text("Don’t share this code. Return here after signing in.").foregroundStyle(p.muted)
+                } else {
+                    Text("Getting a one-time code for \(browser.name)…")
+                }
+            }
+            HStack {
+                if login.browser != nil { ProgressView().controlSize(.small) }
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22).frame(maxWidth: 440).v2Surface()
+        .clipShape(RoundedRectangle(cornerRadius: 18)).padding(12)
+    }
+
+    private func row(_ app: LoginBrowser, label: String, choice: LoginChoice) -> some View {
+        Button { login.choose(choice) } label: {
+            HStack(spacing: 10) {
+                Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
+                    .frame(width: 28, height: 28).accessibilityHidden(true)
+                Text(verbatim: label)
+                Spacer()
+                Image(systemName: "arrow.up.right").foregroundStyle(Palette(scheme).green).accessibilityHidden(true)
+            }.padding(.vertical, 6)
+        }.controlSize(.large)
     }
 }

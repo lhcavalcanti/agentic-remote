@@ -44,7 +44,7 @@ struct HubWebView: View {
                     }.padding().frame(maxWidth: 500, maxHeight: .infinity)
                 } else {
                     if web.isLogin && web.pending == nil {
-                        Text("Complete sign-in here. Confirm only providers you recognize. If needed, use Check Sign-In after you return.")
+                        Text("Sign in here for native access. An external browser signs in only to the web app. Confirm only providers you recognize.")
                             .font(.callout).padding(10)
                     }
                     Page(web: web).id(ObjectIdentifier(web))

@@ -1,8 +1,52 @@
 #if DEBUG
 import SwiftUI
 import AgenticKit
+import LoginKit
 import Speech
 import AVFoundation
+
+@MainActor enum LoginPreview {
+    static var provider: TunnelProvider? {
+        guard CommandLine.arguments.contains("--sample-preview"),
+              let name = ProcessInfo.processInfo.environment["SAMPLE_LOGIN_PICKER"] else { return nil }
+        guard let provider = TunnelProvider(rawValue: name) else { exit(89) }
+        return provider
+    }
+
+    static func capture(_ desk: Desk, provider: TunnelProvider) async {
+        guard desk.layoutDefaults == nil, desk.space.isSample, !NSApp.isActive,
+              NSApp.activationPolicy() == .prohibited else { exit(89) }
+        let login = BrowserLogin(provider: provider, current: { true }, open: { _, _ in exit(90) })
+        let request = Task {
+            try await login.connect(chooseAccount: true) { _, _ in exit(90) }
+        }
+        await ConnectedSweep.waitFor("missing picker") { login.choices != nil }
+        guard let choices = login.choices, !choices.installed.isEmpty else { exit(91) }
+        let scheme = desk.scheme ?? .dark
+        let size = NSSize(width: 500, height: choices.standard == nil ? 380 : 510)
+        let panel = NSPanel(contentRect: .init(origin: .zero, size: size),
+                            styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
+        panel.ignoresMouseEvents = true
+        panel.contentViewController = NSHostingController(rootView:
+            LoginBrowserPicker(login: login, cancel: login.cancel)
+                .frame(width: size.width, height: size.height).background(Palette(scheme).page)
+                .v2Appearance(desk).environment(\.colorScheme, scheme))
+        panel.display()
+        await ConnectedSweep.settle()
+        guard !NSApp.isActive, !panel.isVisible, NSApp.activationPolicy() == .prohibited,
+              let view = panel.contentView, view.bounds.size == size,
+              let bitmap = view.bitmapImageRepForCachingDisplay(in: view.bounds)
+        else { exit(89) }
+        view.cacheDisplay(in: view.bounds, to: bitmap)
+        guard let bytes = bitmap.representation(using: .png, properties: [:]) else { exit(92) }
+        login.cancel()
+        do { _ = try await request.value; exit(93) }
+        catch is CancellationError { guard login.choices == nil else { exit(93) } }
+        catch { exit(93) }
+        FileHandle.standardOutput.write(bytes)
+        exit(0)
+    }
+}
 
 // No microphone, output device, asset download or hub request in this signed-bundle check.
 @MainActor func checkInstalledAnalyzer() async {

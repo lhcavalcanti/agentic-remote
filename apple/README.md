@@ -44,9 +44,19 @@ Protected Dev Tunnels login uses the separately installed Microsoft
 `devtunnel` CLI in the Apple silicon Homebrew location. Keep the bundle
 identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
-If the current account cannot access a tunnel, choose **Sign In Again**
-to open the provider's browser sign-in. The CLI account is shared across
-profiles. The app does not sign you out or switch accounts on a refusal.
+**Connect** first tries the saved CLI sign-in. When signed out, or after
+choosing **Sign In Again** on an access refusal, choose a browser for that
+attempt. Microsoft offers **Use default browser** for standard CLI sign-in
+without a device code. The CLI controls that route. To target a specific
+installed browser for GitHub or Microsoft, choose its name and enter the
+one-time code shown in the app on the provider's verification page. Some
+organizations restrict device codes. No browser or provider is substituted
+on failure. The CLI account is shared across profiles; the app doesn't
+sign you out on a refusal or change your Mac's default browser.
+
+**Open Web App** does not sign in to native Sessions. Other HTTPS gateways
+may redirect to GitHub or Microsoft in the app's private WebKit session;
+they require that session to verify the hub and enable **Use Native**.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
 through **Option-Command-9** in saved profile order. Switching profiles does

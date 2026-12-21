@@ -4,8 +4,9 @@ import Security
 
 package enum LoginIssue: String, LocalizedError {
     case service, invalidCLI, execution, timeout, signedOut, status, login, access, ports, grant, cancelled, connection
+    case browser, prompt, deviceLogin
 
-    package var offersAccountRetry: Bool { self == .access || self == .status || self == .login }
+    package var offersAccountRetry: Bool { [.access, .status, .login, .deviceLogin, .prompt, .timeout].contains(self) }
 
     package var errorDescription: String? {
         switch self {
@@ -16,6 +17,9 @@ package enum LoginIssue: String, LocalizedError {
         case .signedOut: "Sign in to Microsoft’s Dev Tunnels CLI."
         case .status: "Microsoft’s CLI didn’t confirm an account for the selected provider."
         case .login: "Sign-in didn’t finish. Check your browser and selected account provider."
+        case .browser: "The browser changed or couldn’t open. Choose a browser again."
+        case .prompt: "Dev Tunnels didn’t provide a valid sign-in code. Check the CLI version and try again."
+        case .deviceLogin: "Code sign-in didn’t finish. Your organization may restrict device codes."
         case .access: "Couldn’t access this private tunnel. Check the URL and that your account has access."
         case .ports: "Couldn’t verify a single matching HTTP port. Check your account and the private tunnel."
         case .grant: "Microsoft didn’t grant access to this tunnel. Check that you’re using the owner account."
@@ -23,6 +27,10 @@ package enum LoginIssue: String, LocalizedError {
         case .connection: "Sign-in failed. Verify the account and hub URL."
         }
     }
+}
+
+package enum LoginMode: String, Sendable {
+    case cached, standard, device
 }
 
 package enum TunnelLoginFlow {
@@ -38,16 +46,17 @@ package enum TunnelLoginFlow {
         return try await request(true)
     }
 
-    package static func authorize(_ tunnel: DevTunnel, provider: TunnelProvider, interactive: Bool,
+    package static func authorize(_ tunnel: DevTunnel, provider: TunnelProvider, mode: LoginMode,
                                   run: ([String], TimeInterval) throws -> (Int32, Data)) throws -> Data {
-        if interactive {
-            let (login, _) = try run(["user", "login", "--use-browser-auth",
+        guard mode != .standard || provider == .entra else { throw LoginIssue.service }
+        if mode != .cached {
+            let (login, _) = try run(["user", "login", mode == .standard ? "--use-browser-auth" : "--use-device-code-auth",
                                       provider == .github ? "--github" : "--entra"], 150)
-            guard login == 0 else { throw LoginIssue.login }
+            guard login == 0 else { throw mode == .device ? LoginIssue.deviceLogin : LoginIssue.login }
         }
         let (exitCode, data) = try run(["user", "show", "--json"], 12)
         guard let active = try TunnelProvider.read(data) else {
-            throw interactive ? LoginIssue.status : LoginIssue.signedOut
+            throw mode == .cached ? LoginIssue.signedOut : LoginIssue.status
         }
         guard exitCode == 0, active == provider else { throw LoginIssue.status }
         let (showCode, summary) = try run(["show", tunnel.qualifiedID, "--json"], 12)
@@ -114,8 +123,13 @@ package enum PortCheck {
 
 @objc(AgenticTunnelLogin)
 package protocol TunnelLoginProtocol {
-    func authorize(_ origin: String, provider: String, interactive: Bool,
+    func authorize(_ origin: String, provider: String, mode: String,
                    reply: @escaping @Sendable (String, Data?) -> Void)
+}
+
+@objc(AgenticDevicePrompt)
+package protocol DevicePromptProtocol: Sendable {
+    func present(_ code: String, reply: @escaping @Sendable (Bool) -> Void)
 }
 
 package enum Signature {

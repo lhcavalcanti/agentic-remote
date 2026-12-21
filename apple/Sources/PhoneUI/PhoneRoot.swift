@@ -56,7 +56,7 @@ public struct PhoneRoot: View {
 
     private func showRequests() {
         attentionBanner = false
-        if phone.space.selection != nil { phone.path = [] }
+        if phone.space.selection != nil || phone.space.awaitingFocus { phone.path = [] }
         page = .sessions
     }
 
@@ -286,7 +286,7 @@ struct PhoneDock: View {
     @Theme private var theme
 
     private func select(_ tab: Page) {
-        if phone.space.selection != nil { phone.path = [] }
+        if phone.space.selection != nil || phone.space.awaitingFocus { phone.path = [] }
         else if page != tab { phone.space.interruptVoice() }
         page = tab
     }

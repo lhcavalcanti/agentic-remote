@@ -17,6 +17,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var scenario = ""
         var challenge = ""
         var rosterAttempts = 0
+        var tunnelFirewall = false
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
     }
     static let run = Mutex(Run())
@@ -51,7 +52,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if scenario == "tunnel" || scenario == "revoked-tunnel" {
                 precondition(url.host == "test-work-4317.usw2.devtunnels.ms" && auth == nil)
                 precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
-                if scenario == "revoked-tunnel" { return reply("", 403) }
+                if scenario == "revoked-tunnel" { return reply("", 401) }
+                if Self.run.withLock({ $0.tunnelFirewall }) { return reply("{}", 403) }
             } else if scenario == "direct" {
                 precondition(auth == nil)
             } else if auth == nil {
@@ -69,6 +71,10 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
             } else {
                 precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
+                if scenario == "firewall" { return reply("Unavailable", 403, ["Content-Type": "text/html"]) }
+                if scenario == "separate" && url.path == "/api/manager" {
+                    return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
+                }
                 if request.httpMethod != "GET" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
                     if scenario == "action-denied" { return reply(#"{"error":"Permission denied"}"#, 403) }
@@ -83,6 +89,12 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     precondition(request.value(forHTTPHeaderField: "Origin") == hubURL)
                     precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
                 }
+            }
+            if scenario == "late" && url.path == "/api/sessions" {
+                return reply(#"{"sessions":[],"answeredComputerIds":[],"pairingGenerations":{"forge":"g"}}"#)
+            }
+            if scenario == "recovered" && url.path == "/api/session-order" {
+                return reply(#"{"sessionOrder":{"revision":2,"order":{},"unread":["forge:one"]}}"#)
             }
             switch url.path {
             case "/api/computers": reply(#"{"computers":[{"id":"forge","name":"Forge","isLocal":true,"online":true,"lifecycleGeneration":"g","providers":[]}]}"#)
@@ -244,7 +256,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         try await Task.sleep(for: .milliseconds(10))
     }
     let runs = AccessFixture.run.withLock { $0 }
-    print("\(step): profile=\(try Profiles.load(from: store).active.origin != nil) ready=\(space.ready) sessions=\(space.data.sessions.count) browser=\(runs.grants) refresh=\(runs.refreshes)")
+    let configured = try Profiles.load(from: store).active
+    let evidence = "\(step): profile=\(configured.origin != nil) saved=\(logins.hasLogin(configured.id)) ready=\(space.ready) sessions=\(space.data.sessions.count) browser=\(runs.grants) refresh=\(runs.refreshes) retry=\(phone.reconnecting) challenge=\(runs.rosterAttempts)"
+    FileHandle.standardOutput.write(Data((evidence + "\n").utf8))
     if let warning = logins.warning { print(warning) }
     guard logins.warning == nil, space.ready, space.data.sessions.map(\.title) == ["North loop"], !space.isSample,
           runs.refreshes == (step.hasSuffix("-login") ? 0 : 1),
@@ -289,6 +303,18 @@ import SwiftUI
 }
 
 @MainActor func relaunchChecks() async throws {
+    for expireFirst in [true, false] {
+        var ends = 0
+        var expire: (@MainActor () -> Void)?
+        let budget = RenewalBudget { expires in
+            expire = expires
+            return { ends += 1 }
+        }
+        if expireFirst { expire?(); precondition(ends == 1) }
+        budget.end()
+        expire?()
+        precondition(ends == 1)
+    }
     let suite = "local.synthetic.restore." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
@@ -311,6 +337,78 @@ import SwiftUI
         return phone
     }
     var issues = [String]()
+    let seeded = await login()
+    let savedProfile = seeded.profiles.active
+    AccessFixture.run.withLock { $0.scenario = "separate" }
+    seeded.space.inspector = .oracle
+    await seeded.space.refresh()
+    if !seeded.space.ready || vault.records.isEmpty { issues.append("route-specific Bearer denial revoked Sessions") }
+    seeded.disconnect()
+    _ = await login()
+    let firewall = launch()
+    await firewall.restore()
+    AccessFixture.run.withLock { $0.scenario = "firewall" }
+    await firewall.refreshConnection()
+    precondition(!firewall.space.ready)
+    AccessFixture.run.withLock { $0.scenario = "" }
+    await firewall.refreshConnection()
+    if !firewall.space.ready || vault.records.isEmpty { issues.append("firewall 403 discarded login") }
+    firewall.disconnect()
+    _ = await login()
+    let changed = launch()
+    AccessFixture.run.withLock { $0 = .init(scenario: "direct") }
+    await changed.restore()
+    await changed.restore()
+    precondition(changed.space.origin == nil && !changed.space.ready)
+    if changed.reconnecting || changed.issue == nil || !vault.records.isEmpty { issues.append("gateway change kept retrying") }
+    AccessFixture.run.withLock { precondition($0.refreshes == 0 && $0.registrations == 0 && $0.writes == 0) }
+    changed.disconnect()
+    for leaveList in [false, true] {
+        _ = await login()
+        let late = launch()
+        await late.restore()
+        AccessFixture.run.withLock { $0.scenario = "late" }
+        await late.refreshConnection()
+        precondition(late.space.ready && late.space.selection == nil)
+        if leaveList { late.space.returnToList() }
+        AccessFixture.run.withLock { $0.scenario = "recovered" }
+        await late.space.refresh(automatic: true)
+        if (late.space.selection?.key?.session == "one") == leaveList { issues.append("late selection ignored navigation or never restored") }
+        precondition(late.space.data.unread.contains("forge:one"))
+        AccessFixture.run.withLock { precondition($0.writes == 0) }
+        late.disconnect()
+    }
+    _ = await login()
+    let replacing = launch()
+    AccessFixture.run.withLock { $0 = .init(scenario: "slow") }
+    let renewing = Task { await replacing.restore() }
+    for _ in 0..<200 where AccessFixture.run.withLock({ $0.refreshes == 0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    replacing.managedBrowser = { _ in throw CancellationError() }
+    replacing.connect(hubURL)
+    await replacing.refreshConnection()
+    await renewing.value
+    let again = launch()
+    AccessFixture.run.withLock { $0.scenario = "restore-events" }
+    await again.restore()
+    await again.refreshConnection()
+    if !again.space.ready { issues.append("cancelled replacement stranded rotation") }
+    again.disconnect()
+    for action in [ProfileSession.Action.sample, .openWeb, .signIn] {
+        let sessions = NativeLogins(defaults: defaults, vault: vault)
+        let mac = ProfileSession(defaults: defaults, transport: AccessFixture.self, logins: sessions)
+        let client = Hub(savedProfile.origin!, transport: AccessFixture.self)
+        AccessFixture.run.withLock { $0 = .init(scenario: "direct") }
+        sessions.remember(client, profile: savedProfile)
+        _ = try await client.snapshot()
+        client.close()
+        try mac.apply(action, from: mac.ticket)
+        mac.web?.close()
+        if !sessions.hasLogin(savedProfile.id) { issues.append("temporary \(action) erased login") }
+        try mac.apply(.disconnect, from: mac.ticket, confirm: { _ in true })
+        precondition(vault.records.isEmpty)
+    }
+    if !issues.isEmpty { print("FAIL \(issues)"); exit(1) }
+    print("PASS separate protection, firewall recovery, changed gateway, late passive session, cancelled replacement and temporary views")
     for scenario in ["redirect", "html"] {
         AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
         let manual = launch()
@@ -444,7 +542,7 @@ import SwiftUI
     precondition(!expired.valid() && !expired.valid(at: past.addingTimeInterval(-1)))
     let expiredJWT = TunnelGrant.PhoneAuthorization(data: Data("test.eyJleHAiOjF9.signature".utf8), binding: binding)
     precondition(!expiredJWT.valid())
-    for scenario in ["paired", "changed", "revoked-tunnel"] {
+    for scenario in ["paired", "changed", "revoked-tunnel", "firewall"] {
         AccessFixture.run.withLock { $0 = .init(scenario: "tunnel") }
         var items = try Profiles.load(from: defaults)
         var profile = items.active
@@ -464,8 +562,18 @@ import SwiftUI
         })
         if scenario == "revoked-tunnel" { AccessFixture.run.withLock { $0.scenario = scenario } }
         await fresh.restore()
+        if scenario == "firewall" {
+            AccessFixture.run.withLock { $0.tunnelFirewall = true }
+            await fresh.refreshConnection()
+            guard !fresh.space.ready, vault.records.count == 1 else {
+                print("FAIL unconfirmed tunnel firewall refusal discarded the paired grant")
+                exit(1)
+            }
+            AccessFixture.run.withLock { $0.tunnelFirewall = false }
+        }
         await fresh.refreshConnection()
-        precondition(fresh.space.ready == (scenario == "paired") && fresh.safari == nil && vault.records.isEmpty == (scenario != "paired"))
+        let accepted = scenario == "paired" || scenario == "firewall"
+        precondition(fresh.space.ready == accepted && fresh.safari == nil && vault.records.isEmpty != accepted)
         fresh.disconnect()
     }
     for provider in TunnelProvider.allCases {

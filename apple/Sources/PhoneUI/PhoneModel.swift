@@ -136,8 +136,11 @@ package final class PhoneModel {
         } catch {
             guard current() else { return }
             reconnecting = logins.hasLogin(profiles.active.id)
-            issue = reconnecting ? "Reconnecting. Check your network and unlock this iPhone." :
-                "Native sign-in is no longer available. Connect again."
+            if error as? HubError == .gatewayChanged { issue = error.localizedDescription }
+            else {
+                issue = reconnecting ? "Reconnecting. Check your network and unlock this iPhone." :
+                    "Native sign-in is no longer available. Connect again."
+            }
         }
     }
 

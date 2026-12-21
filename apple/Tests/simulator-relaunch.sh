@@ -3,7 +3,6 @@
 # disposable, signed test host. Never register the product or its callback.
 set -euo pipefail
 cd "$(dirname "$0")/.."
-products="$PWD/.build/phone-derived/Build/Products/Debug-iphonesimulator"
 root="$(mktemp -d "$PWD/.build/sim-relaunch.XXXXXXXX")"
 app="$root/Relaunch.app"
 id="local.synthetic.relaunch.$(uuidgen)"
@@ -25,28 +24,50 @@ plutil -insert UILaunchScreen -json '{}' "$plist"
 ent="$root/entitlements.plist"
 plutil -create xml1 "$ent"
 plutil -insert application-identifier -string "$id" "$ent"
-xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios26.0-simulator -package-name apple \
-    -parse-as-library -swift-version 6 -I "$products" "$products/AgenticKit.o" "$products/PhoneUI.o" \
-    -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$ent" \
-    Tests/LoginChecks/ManagedChecks.swift -o "$app/Relaunch"
-# Simulator entitlements are linked into __TEXT, not macOS code-signing rights.
-codesign --force --sign - "$app"
-codesign --verify --strict "$app"
+build() {
+    local products="$1/.build/phone-derived/Build/Products/Debug-iphonesimulator"
+    plutil -replace CFBundleVersion -string "$2" "$plist"
+    xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios26.0-simulator -package-name apple \
+        -parse-as-library -swift-version 6 -I "$products" "$products/AgenticKit.o" "$products/PhoneUI.o" \
+        -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$ent" \
+        "$1/Tests/LoginChecks/ManagedChecks.swift" -o "$app/Relaunch"
+    # Simulator entitlements are linked into __TEXT, not macOS code-signing rights.
+    codesign --force --sign - "$app"
+    codesign --verify --strict "$app"
+}
+build "${2:-$PWD}" 1
 sim="$(xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "${1:?Specify an installed iOS runtime identifier}")"
 trap 'xcrun simctl delete "$sim"' EXIT
 xcrun simctl bootstatus "$sim" -b > "$root/boot.log"
 xcrun simctl install "$sim" "$app"
-result="$(xcrun simctl get_app_container "$sim" "$id" data)/Documents/result"
 for step in phone-login phone-restore phone-clean; do
-    xcrun simctl launch "$sim" "$id" "$step"
-    for _ in {1..100}; do
+    if [[ "$step" == phone-restore && -n "${2:-}" ]]; then
+        build "$PWD" 2
+        xcrun simctl install "$sim" "$app"
+    fi
+    result="$(xcrun simctl get_app_container "$sim" "$id" data)/Documents/result"
+    xcrun simctl launch --stdout="$root/$step.log" "$sim" "$id" "$step"
+    for _ in {1..300}; do
         if test -f "$result" && grep -q "$step" "$result"; then break; fi
         sleep 0.1
     done
     if ! grep "PASS $step" "$result"; then
+        grep -E '^(PASS|FAIL) phone-' "$result" || true
+        grep -E '^phone-(login|restore): profile=' "$root/$step.log" || true
         xcrun simctl spawn "$sim" log show --last 45s --style compact \
             --predicate "process == 'Relaunch'" | tail -12
         exit 1
+    fi
+    if [[ "$step" == phone-login && -n "${2:-}" ]]; then
+        # Test an upgrade of an existing login, not a kill during the old
+        # build's asynchronous first write of profile preferences.
+        prefs="$(xcrun simctl get_app_container "$sim" "$id" data)/Library/Preferences/$id.plist"
+        for _ in {1..100}; do
+            if [[ -f "$prefs" ]] && plutil -p "$prefs" | grep -q 'nativeLogin.v1.'; then break; fi
+            sleep 0.1
+        done
+        plutil -p "$prefs" | grep -q 'nativeLogin.v1.' || { echo 'Old login was not persisted'; exit 1; }
+        echo 'PASS existing login saved before upgrade'
     fi
     xcrun simctl terminate "$sim" "$id"
 done

@@ -57,15 +57,22 @@ After a successful native roster load, reopening the app or selecting that
 profile reconnects to its exact HTTPS origin without opening a browser.
 Computers and Sessions are fetched again, not cached. A previous selection
 is restored passively only when the hub confirms the same computer pairing
-and open session. No notification is acknowledged or pending write retried.
+and open session. If that computer answers later, the app can still restore
+the selection unless you already navigated elsewhere. No notification is
+acknowledged or pending write retried.
 Unlock the device or restore the network to let a pending reconnect continue.
 **Disconnect** stops automatic reconnect for that profile. Removing it or
 changing its address, mode or provider also clears that sign-in. Private HTTP
-still needs fresh approval; WebKit and Safari sessions are separate.
+still needs fresh approval. Trying the sample or a temporary Hub Web view
+does not disconnect the saved native login. WebKit and Safari stay separate.
 
 For Managed OAuth, only the issuer, public client ID and refresh token are
 saved. The app checks the hub challenge and issuer metadata again on startup,
 and replaces rotated refresh tokens before using the new access token.
+A denied route or temporary firewall block does not, by itself, revoke a
+saved login. If the previously protected hub now returns its roster without
+sign-in, the app stops instead of automatically switching to direct access.
+Verify the access policy with the operator before choosing Connect again.
 An interrupted rotation, invalid grant or a provider that does not issue a
 refresh token can require a new Connect. The iPhone uses non-synchronizing,
 device-only Keychain storage. On Mac the sandbox stores a Secure Enclave
@@ -233,6 +240,10 @@ and changes the signature between synthetic login and relaunch. After
 creates and deletes a dedicated simulator for a separate signed test host.
 It checks device-only Keychain persistence across process termination, not
 physical-device pairing or the production callback.
+To test an upgrade, pass the prior build's `LoginChecks` executable as the
+Mac script's first argument or the prior checkout's built `apple` directory
+as the simulator script's second argument. Use only trusted synthetic test
+builds. The earlier build saves a login and the new one reopens it.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

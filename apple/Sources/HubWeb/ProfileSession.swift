@@ -73,8 +73,11 @@ package final class ProfileSession {
         } catch {
             guard ticket == owner else { return }
             reconnecting = logins.hasLogin(active.id)
-            restoreError = reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
-                "Native sign-in is no longer available. Check your account and choose Connect."
+            if error as? HubError == .gatewayChanged { restoreError = error.localizedDescription }
+            else {
+                restoreError = reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
+                    "Native sign-in is no longer available. Check your account and choose Connect."
+            }
         }
     }
 
@@ -188,10 +191,7 @@ package final class ProfileSession {
             reconnecting = false
             restoreError = nil
             restoring = nil
-            switch action {
-            case .disconnect, .sample, .openWeb, .signIn: logins?.forget(active.id)
-            default: break
-            }
+            if case .disconnect = action { logins?.forget(active.id) }
         }
         let key = active.id == next.active.id && space.handoffOrigin == next.active.origin ? space.handoffKey : nil
         if persist { profiles = next }

@@ -64,6 +64,22 @@ private struct Token: Decodable {
     let expires_in: Int
 }
 
+/// UIKit may end the background allowance before the network task completes.
+/// Releasing it must not abandon a rotation the issuer may have committed.
+@MainActor package final class RenewalBudget {
+    private var release: (() -> Void)?
+
+    package init(begin: (@escaping @MainActor @Sendable () -> Void) -> (() -> Void)?) {
+        release = begin { [weak self] in self?.end() }
+    }
+
+    package func end() {
+        let finish = release
+        release = nil
+        finish?()
+    }
+}
+
 /// Browser access belongs only to the explicit connect. Renewal never registers a client.
 @MainActor final class ManagedAccess {
     private struct Rejection: Decodable { let error: String }
@@ -227,10 +243,23 @@ private struct Token: Decodable {
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (bytes, response) = try await network.bytes(for: request)
-        bytes.task.cancel()
-        guard let http = response as? HTTPURLResponse, http.url == url, Self.bearerChallenge(http) else {
-            throw HubError.offline
+        defer { bytes.task.cancel() }
+        guard let http = response as? HTTPURLResponse, http.url == url else { throw HubError.offline }
+        if http.statusCode == 200, http.mimeType == "application/json" {
+            var data = Data()
+            for try await byte in bytes {
+                guard data.count < 1_048_576 else { throw HubError.offline }
+                data.append(byte)
+            }
+            guard let roster = try? JSONDecoder().decode(Hub.Computers.self, from: data),
+                  roster.computers.allSatisfy({ Hub.validID($0.id) }),
+                  Set(roster.computers.map(\.id)).count == roster.computers.count else { throw HubError.offline }
+            try Task.checkCancellation()
+            // Do not silently downgrade to direct HTTPS or send a saved token.
+            lease?.revoke()
+            throw HubError.gatewayChanged
         }
+        guard Self.bearerChallenge(http) else { throw HubError.offline }
         let server: Server
         do { server = try await discover(http, expected: saved.issuer) }
         catch HubError.managedRefused { throw HubError.managedRefused }
@@ -250,8 +279,13 @@ private struct Token: Decodable {
         guard !closed, lease?.current != false else { throw HubError.stale }
         let task = Task {
             #if os(iOS)
-            let background = UIApplication.shared.beginBackgroundTask(withName: "Save renewed sign-in")
-            defer { if background != .invalid { UIApplication.shared.endBackgroundTask(background) } }
+            let budget = RenewalBudget { expire in
+                let app = UIApplication.shared
+                let id = app.beginBackgroundTask(withName: "Save renewed sign-in", expirationHandler: expire)
+                guard id != .invalid else { return nil }
+                return { app.endBackgroundTask(id) }
+            }
+            defer { budget.end() }
             #endif
             defer {
                 lease?.renewal = nil

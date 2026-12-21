@@ -68,6 +68,7 @@ package final class Workspace {
     package private(set) var eventsLive = false
     @ObservationIgnored private var eventRun = UUID()
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
+    @ObservationIgnored package private(set) var awaitingFocus = false
     private var reading = UUID()
     @ObservationIgnored private var selectionVisit = UUID()
     private struct AcceptedTurn {
@@ -201,6 +202,7 @@ package final class Workspace {
     }
 
     package func disconnect() {
+        awaitingFocus = false
         discardSideThreads()
         voice?.interrupt()
         conversation.reset()
@@ -326,6 +328,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
+        awaitingFocus = client.restoring && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -618,7 +621,7 @@ package final class Workspace {
                 }
                 if let old, old == selection, !stillPresent(old) {
                     returnToList()
-                } else if old == nil && initial && (hub.policy == .desktop || hub.restoring) {
+                } else if old == nil && (awaitingFocus || (initial && hub.policy == .desktop && !hub.restoring)) {
                     let eligible = filtered(.all, "").filter { data.current($0.computerId) && $0.launchStopping != true }
                     let prior = resumeFocus.flatMap { profile, address, key, pairing in
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
@@ -729,6 +732,7 @@ package final class Workspace {
     }
 
     package func returnToList() {
+        awaitingFocus = false
         hub?.lease?.select(nil)
         selection = nil
         clearDetail()
@@ -805,6 +809,7 @@ package final class Workspace {
 
     package func select(_ key: Key) {
         guard let row = data.session(key) else { return }
+        awaitingFocus = false
         let next = Target(epoch: epoch, key: key, generation: data.generation(key.computer))
         guard selection != next else { return }
         clearDetail()

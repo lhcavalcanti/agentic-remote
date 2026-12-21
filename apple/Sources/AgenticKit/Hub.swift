@@ -147,6 +147,7 @@ package final class Hub {
 
     package func close() {
         closed = true
+        lease?.cancelCandidate()
         feed.close()
         grant = nil
         login = nil
@@ -208,7 +209,7 @@ package final class Hub {
                 return result
             }
             let retry = try await send(request)
-            if !closed, ManagedAccess.bearerChallenge(retry.1) { lease?.revoke() }
+            if !closed, roster, ManagedAccess.bearerChallenge(retry.1) { lease?.revoke() }
             return retry
         case .signed(let channel):
             return try await channel.perform(call)
@@ -278,9 +279,14 @@ package final class Hub {
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
                 let denied = [401, 403].contains(http.statusCode)
                 if restoring && catalogDate == nil && !denied { throw HubError.offline }
-                // A forbidden hub operation is not evidence that the login was revoked.
-                if denied && (path == "computers" || path == "sessions" || http.mimeType != "application/json") {
-                    if access == nil || http.statusCode == 403 { lease?.revoke() }
+                if !write, lease?.verified == true, denied {
+                    // Refusal on a separately protected route says nothing about
+                    // the roster. Never return the denied data or repeat an action.
+                    if path != "computers" && path != "sessions" {
+                        throw HubError.response(http.statusCode)
+                    }
+                    if http.statusCode == 403 { throw HubError.offline }
+                    if access == nil { lease?.revoke() }
                 }
                 if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
@@ -327,7 +333,7 @@ package final class Hub {
         try JSONDecoder().decode(type, from: data)
     }
 
-    private struct Computers: Decodable {
+    struct Computers: Decodable {
         let computers: [Computer]
         let supportsPairedSessionWrites: Bool?
     }

@@ -51,15 +51,26 @@ private struct LoginRecord: Codable {
         self.id = id
     }
 
-    var current: Bool { owner?.leases[scope.profile] === self }
+    var current: Bool { owner?.leases[scope.profile] === self || owner?.candidates[scope.profile] === self }
+    var hasFocus: Bool { current && owner?.defaults.data(forKey: "focus.\(id)") != nil }
+
+    func cancelCandidate() {
+        if owner?.candidates[scope.profile] === self { owner?.candidates[scope.profile] = nil }
+    }
 
     func revoke() {
         // A rejected authorization code is not a rejection of the prior sign-in.
-        if current, verified || owner?.identifier(scope.profile) == id { owner?.forget(scope.profile) }
+        guard let owner, owner.leases[scope.profile] === self else { return }
+        owner.clearSaved(scope.profile)
     }
 
     func commit(_ authorization: NativeAuthorization?) {
         guard current, let owner else { return }
+        if owner.candidates[scope.profile] === self {
+            guard verified else { return }
+            owner.candidates[scope.profile] = nil
+            owner.leases[scope.profile] = self
+        }
         guard let authorization else {
             revoke()
             owner.warning = "This sign-in can’t be renewed. Connect again after quitting."
@@ -102,6 +113,7 @@ private struct LoginRecord: Codable {
     fileprivate let defaults: UserDefaults
     private let vault: any LoginVault
     @ObservationIgnored fileprivate var leases = [UUID: LoginLease]()
+    @ObservationIgnored fileprivate var candidates = [UUID: LoginLease]()
     package fileprivate(set) var warning: String?
     private let retired = "retiredNativeLogins.v1"
 
@@ -111,7 +123,7 @@ private struct LoginRecord: Codable {
         clean()
     }
 
-    fileprivate func identifier(_ profile: UUID) -> UUID? {
+    private func identifier(_ profile: UUID) -> UUID? {
         defaults.string(forKey: "nativeLogin.v1.\(profile)").flatMap(UUID.init(uuidString:))
     }
 
@@ -138,6 +150,11 @@ private struct LoginRecord: Codable {
     }
 
     package func forget(_ profile: UUID) {
+        candidates[profile] = nil
+        clearSaved(profile)
+    }
+
+    fileprivate func clearSaved(_ profile: UUID) {
         if leases[profile]?.pending != nil { warning = nil }
         leases[profile] = nil
         let old = identifier(profile)
@@ -177,7 +194,9 @@ private struct LoginRecord: Codable {
         guard client.lease == nil, !client.signedIn, let scope = LoginScope(profile, phone: client.policy == .phone),
               scope.origin == client.origin else { return }
         let lease = LoginLease(owner: self, scope: scope, id: UUID())
-        leases[profile.id] = lease
+        // Keep an already approved rotation alive until the replacement has
+        // completed its own authenticated roster, even if its browser is cancelled.
+        candidates[profile.id] = lease
         client.lease = lease
     }
 

@@ -20,8 +20,8 @@ extension ConnectedSweep {
             view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
         }
         guard let hit = body.hitTest(body.superview!.convert(point(start, x: 14, y: 10), from: nil)) else { exit(89) }
-        func event(_ type: NSEvent.EventType, _ location: NSPoint, clicks: Int = 1) -> NSEvent {
-            NSEvent.mouseEvent(with: type, location: location, modifierFlags: [],
+        func event(_ type: NSEvent.EventType, _ location: NSPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
                 timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                 eventNumber: 1, clickCount: clicks, pressure: 1)!
         }
@@ -533,15 +533,10 @@ extension ConnectedSweep {
         await waitFor("missing endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
         require(field("Middle reply.") == nil, "Markdown was not held")
         drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
-        var interrupted = false
-        responder.copyExcerpt { text in
-            drag(locate("First endpoint.", 0), locate("First endpoint.", 5))
-            let document = await ReadingDocument.parse(text, mode: .conversation)
-            interrupted = true
-            return document
-        }
         let beforeInterrupt = board.changeCount
-        await waitFor("pending copy did not enter parser") { interrupted }
+        responder.copy(nil)
+        drag(locate("First endpoint.", 0), locate("First endpoint.", 5))
+        await settle()
         require(board.changeCount == beforeInterrupt && copy("changed range") == "First",
                 "delayed copy superseded a new selection")
         drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
@@ -576,26 +571,88 @@ extension ConnectedSweep {
                 require(copy("tall remount") == pasted, "mounting delayed diff duplicated its text")
             }
         }
-        for label in ["Replace", "Append", "Restyle", "Before copy"] {
-            holdMiddle = true
-            await nextSurvey()
-            await waitFor("missing delayed diff endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
-            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
-            drag(reverse ? right : left, reverse ? left : right)
+        func lastStamp() -> String {
+            guard let stamp = responder.views.allObjects.first(where: {
+                $0.window === window && $0.key.block.message == "last-endpoint" && $0.key.path == [0, -1]
+            }) else { require(false, "missing endpoint date"); return "" }
+            return stamp.string
+        }
+        func shortenDiff(_ label: String, dragging: TranscriptTextView?) async {
+            let line = reverse ? "-same last line" : "-same first line"
+            let whole = label == "Fresh shift"
+            var destination = locate(line, whole ? 0 : reverse ? 6 : 5)
+            if whole, !reverse, let view = field(line) {
+                destination.x = view.convert(view.bounds, to: nil).maxX - 0.25
+            }
+            guard let target = body.hitTest(body.superview!.convert(destination, from: nil)) as? TranscriptTextView,
+                  target.string == line else { require(false, "missing endpoint for \(label)"); return }
+            if let dragging {
+                dragging.mouseDragged(with: event(.leftMouseDragged, destination))
+                dragging.mouseUp(with: event(.leftMouseUp, destination))
+            } else {
+                target.mouseDown(with: event(.leftMouseDown, destination, flags: .shift))
+                target.mouseUp(with: event(.leftMouseUp, destination, flags: .shift))
+            }
+            await settle(100)
+            let selected = whole ? line : reverse ? "last line" : "-same"
+            let expected = reverse ? "\(selected)\n\nYou\n\(lastStamp())\nLast" :
+                "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\n\(label)\n\(selected)"
+            let highlight = NSRange(location: reverse && !whole ? 6 : 0, length: selected.utf16.count)
+            require(target.selectedRange() == highlight && field("+replacement")?.selectedRange().length == 0 &&
+                    field(reverse ? "-same first line" : "-same last line")?.selectedRange().length == 0,
+                    "wrong narrowed highlight: \(label) \(target.selectedRange())")
             board.clearContents()
-            if label != "Before copy" {
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true, "narrowed copy responder")
+            await settle(150)
+            let keyboard = board.string(forType: .string)
+            board.clearContents()
+            choose("Copy", menu(at: locate(reverse ? "Last endpoint." : "First endpoint.", reverse ? 2 : 8)))
+            await settle(150)
+            let context = board.string(forType: .string)
+            log("NARROW \(label) reverse=\(reverse) range=\(target.selectedRange()) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            require(keyboard == expected && context == expected, "wrong narrowed copy: \(label)")
+        }
+        for label in ["Replace", "Append", "Restyle", "Before copy", "Drag", "Mounted", "Mounted drag",
+                      "Fresh append", "Fresh restyle", "Fresh drag", "Fresh shift"] {
+            let delayed = !label.hasPrefix("Mounted")
+            holdMiddle = delayed
+            await nextSurvey()
+            await waitFor("missing delayed diff endpoints") {
+                field("First endpoint.")?.visibleRect.isEmpty == false && field("Last endpoint.")?.visibleRect.isEmpty == false
+            }
+            if !delayed { await waitFor("original diff not mounted") { field("+original") != nil } }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            let start = reverse ? right : left, end = reverse ? left : right
+            board.clearContents()
+            let initial = board.changeCount
+            var dragging: TranscriptTextView?
+            if label.lowercased().hasSuffix("drag") {
+                dragging = body.hitTest(body.superview!.convert(start, from: nil)) as? TranscriptTextView
+                require(dragging != nil, "missing held drag origin")
+                dragging?.mouseDown(with: event(.leftMouseDown, start))
+                dragging?.mouseDragged(with: event(.leftMouseDragged, end))
+            } else { drag(start, end) }
+            let priorCopy = delayed && label != "Before copy" && !label.hasPrefix("Fresh")
+            if priorCopy {
                 responder.copy(nil)
                 await waitFor("delayed diff snapshot not selected") { board.string(forType: .string)?.contains("+original") == true }
                 require(board.string(forType: .string)?.contains("\(label)\n-same first line\n+original") == true,
                         "missing original diff before refresh")
             }
-            let original = board.string(forType: .string) ?? ""
-            require(field("-same first line") == nil, "diff lines mounted before the snapshot")
+            require((field("-same first line") == nil) == delayed, "wrong diff mount before the snapshot")
             await nextSurvey()
-            require(field("-same first line") == nil, "diff mounted before refresh")
+            if delayed { require(field("-same first line") == nil, "diff mounted before refresh") }
             holdMiddle = false
             await waitFor("refreshed diff not mounted") { field("-same first line") != nil }
             await settle()
+            if !priorCopy { require(board.changeCount == initial, "gesture wrote to pasteboard before Copy: \(label)") }
+            if dragging != nil || !delayed || label == "Fresh shift" {
+                await shortenDiff(label, dragging: dragging)
+                continue
+            }
+            if label.hasPrefix("Fresh") {
+                require(field("+original")?.selectedRange().length == 9, "missing highlight before first copy: \(label)")
+            }
             let revision = board.changeCount
             require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
                     "refreshed diff lost the Copy responder")
@@ -610,8 +667,10 @@ extension ConnectedSweep {
                 require(field("+replacement")?.selectedRange().length == 0 &&
                         field("-same first line")?.selectedRange().length == 0, "replacement diff inherited highlight")
                 require(board.changeCount == revision, "replacement diff transferred to copy")
+                await shortenDiff(label, dragging: nil)
             } else {
-                let expected = label == "Append" ? original.replacingOccurrences(of: "+original", with: "+original\n+extension") : original
+                let update = label.lowercased().hasSuffix("append") ? "+original\n+extension" : "+original"
+                let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\n\(label)\n-same first line\n\(update)\n\nYou\n\(lastStamp())\nLast"
                 require(keyboard == expected && context == expected, "changed or duplicated \(label) diff excerpt")
                 require(field("+original")?.selectedRange().length == 9, "original diff lost selection")
             }

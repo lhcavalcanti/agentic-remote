@@ -108,6 +108,8 @@ struct TranscriptKey: Hashable {
 
     var isBody: Bool { (path.dropFirst().first ?? -1) >= 0 }
 
+    var patchParent: Self { Self(block: block, path: Array(path.dropLast())) }
+
     func samePatch(as other: Self?) -> Bool {
         other?.block == block && other?.path.dropLast() == path.dropLast()
     }
@@ -359,7 +361,7 @@ final class TranscriptSelection: NSView {
     private var anchor: Endpoint?
     private var span: (first: Endpoint, last: Endpoint)?
     private var slices = [TranscriptKey: Slice]()
-    private var pendingBodies = [String: String]()
+    private var pendingBodies = [String: Task<Void, Never>]()
     private var session: Session? {
         guard let visit, visit.current, visit.space.detail?.key == visit.owner.key else { return nil }
         return visit.space.detail
@@ -380,6 +382,7 @@ final class TranscriptSelection: NSView {
         anchor = nil
         span = nil
         slices.removeAll()
+        for task in pendingBodies.values { task.cancel() }
         pendingBodies.removeAll()
         for view in views.allObjects { view.highlight(nil) }
     }
@@ -393,11 +396,22 @@ final class TranscriptSelection: NSView {
         if hidesSelection { clear() }
     }
 
-    // A reply crossed while parsing is entirely inside the range. Its parsed
-    // blocks can exceed the viewport, or contain no native text views at all.
+    // The gesture owns the original reply even if its view is recycled or
+    // refreshed before the user first presses Copy.
+    private func captureBody(_ id: String, source: String) {
+        guard let visit else { return }
+        pendingBodies[id] = Task { [weak self] in
+            let document = await ReadingDocument.parse(source, mode: .conversation)
+            guard let self, !Task.isCancelled, visit.current else { return }
+            pendingBodies.removeValue(forKey: id)
+            includeBody(id, source: source, document: document)
+            for view in views.allObjects where view.window === window && view.key.block.message == id {
+                restore(view)
+            }
+        }
+    }
+
     private func includeBody(_ id: String, source: String, document: ReadingDocument) {
-        guard pendingBodies[id] == source else { return }
-        pendingBodies.removeValue(forKey: id)
         for block in document.blocks where !block.divider && block.preview == nil {
             func record(_ value: AttributedString, path: [Int], separator: String) {
                 let key = TranscriptKey(block: .init(message: id, block: block.id), path: path)
@@ -423,9 +437,6 @@ final class TranscriptSelection: NSView {
             view.highlight(NSRange(location: 0, length: view.visibleLength))
             return
         }
-        if !pendingBodies.isEmpty, case .message(let source, let document?) = view.source {
-            includeBody(view.key.block.message, source: source, document: document)
-        }
         guard let span, slices[view.key] != nil || (view.patch != nil &&
             !before(view.key, span.first.key) && !before(span.last.key, view.key)) else {
             view.highlight(nil)
@@ -447,7 +458,7 @@ final class TranscriptSelection: NSView {
             // A replacement may mount before the original body has even
             // supplied a slice. Its position alone cannot grant selection.
             guard pendingBodies[key.block.message] == nil else { view.highlight(nil); return }
-            let parent = TranscriptKey(block: key.block, path: Array(key.path.dropLast()))
+            let parent = key.patchParent
             if let saved = slices[parent] {
                 // Keep the original whole block for copy-time validation until
                 // the mounted patch proves it still contains the selection.
@@ -474,7 +485,7 @@ final class TranscriptSelection: NSView {
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
         if extending, anchor != nil {
-            extend(to: Endpoint(key: view.key, offset: offset))
+            extend(to: view, offset: offset)
             return
         }
         clear()
@@ -484,7 +495,7 @@ final class TranscriptSelection: NSView {
             range = view.selectionRange(forProposedRange: range, granularity: clicks == 2 ? .selectByWord : .selectByParagraph)
         }
         anchor = Endpoint(key: view.key, offset: range.location)
-        if range.length > 0 { extend(to: Endpoint(key: view.key, offset: NSMaxRange(range))) }
+        if range.length > 0 { extend(to: view, offset: NSMaxRange(range)) }
     }
 
     func drag(_ event: NSEvent, within scroll: NSScrollView? = nil) {
@@ -504,7 +515,7 @@ final class TranscriptSelection: NSView {
             if score < distance { nearest = view; distance = score }
         }
         if let nearest {
-            extend(to: Endpoint(key: nearest.key, offset: nearest.offset(point)))
+            extend(to: nearest, offset: nearest.offset(point))
         }
     }
 
@@ -573,8 +584,9 @@ final class TranscriptSelection: NSView {
         }
     }
 
-    private func extend(to end: Endpoint) {
+    private func extend(to endpoint: TranscriptTextView, offset: Int) {
         guard let anchor else { return }
+        let end = Endpoint(key: endpoint.key, offset: offset)
         let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
         let (first, last) = forward ? (anchor, end) : (end, anchor)
         guard let start = order[first.key.block], let finish = order[last.key.block] else { return }
@@ -593,22 +605,27 @@ final class TranscriptSelection: NSView {
         export?.cancel()
         span = (first, last)
         slices = slices.filter { includes($0.key) }
+        // A line endpoint supersedes the whole fence, which sorts before
+        // every line, including the ones the gesture just excluded.
+        if endpoint.patch != nil { slices.removeValue(forKey: end.key.patchParent) }
+        for (id, task) in pendingBodies where id == last.key.block.message ||
+            !slices.keys.contains(where: { $0.block.message == id && !$0.isBody }) {
+            task.cancel()
+            pendingBodies.removeValue(forKey: id)
+        }
         for view in mounted {
             if includes(view.key) { select(view, from: first, to: last) }
             else { view.highlight(nil) }
         }
         // A mounted byline covers a lazy row, not the Markdown still parsing
         // underneath it. Do not serialize a selection with that body missing.
-        pendingBodies = pendingBodies.filter { id, _ in
-            id != last.key.block.message && slices.keys.contains { $0.block.message == id }
-        }
         let bodies = Set(slices.keys.filter(\.isBody).map(\.block.message))
         for (key, slice) in slices where !key.isBody && key.block.message != last.key.block.message {
             let id = key.block.message
             guard pendingBodies[id] == nil, !bodies.contains(id), case .message(let source, nil) = slice.source,
                   messages.first(where: { $0.id == id })?.role == "assistant",
                   !source.isEmpty, LocalDocument.wholeMessage(source) == nil else { continue }
-            pendingBodies[id] = source
+            captureBody(id, source: source)
         }
     }
 
@@ -623,18 +640,12 @@ final class TranscriptSelection: NSView {
         guard let session else { return }
         guard !slices.isEmpty else { return }
         if !pendingBodies.isEmpty, let visit {
-            // The view's parse can be cancelled when a row scrolls away.
-            // Resolve the selected snapshot now, never on a future remount.
             let revision = TranscriptClipboard.board.changeCount
             export?.cancel()
             export = Task { [weak self, pendingBodies] in
-                for (id, source) in pendingBodies {
-                    guard !Task.isCancelled, visit.current else { return }
-                    let document = await parse(source)
-                    guard !Task.isCancelled, visit.current, TranscriptClipboard.board.changeCount == revision,
-                          let message = self?.session?.messages.first(where: { $0.id == id }),
-                          message.appGenerated != true, message.role == "assistant", message.content == source else { return }
-                    self?.includeBody(id, source: source, document: document)
+                for task in pendingBodies.values {
+                    await task.value
+                    guard !Task.isCancelled, visit.current, TranscriptClipboard.board.changeCount == revision else { return }
                 }
                 guard let self, self.pendingBodies.isEmpty else { return }
                 self.copyExcerpt(parse: parse)

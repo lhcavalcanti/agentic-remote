@@ -260,7 +260,7 @@ struct Transcript: View {
                 ForEach(rows) { item in
                     entry(item)
                         .environment(\.transcriptFragment, !oracle && target != nil ?
-                            TranscriptFragment(selection: selection, block: item.id, source: item.row.message?.content) : nil)
+                            TranscriptFragment(selection: selection, block: item.id, source: .init(item.row, document: item.document)) : nil)
                         .padding(.bottom, item.last && (oracle || item.id != end) ? gap : 0)
                 }
                 if let streaming, !streaming.isEmpty {
@@ -281,6 +281,7 @@ struct Transcript: View {
             if !oracle, let visit, let focus {
                 TranscriptResponder(selection: selection, visit: visit, messages: messages,
                                     blocks: rows.compactMap { item in
+                                        if item.row.message?.appGenerated == true { return nil }
                                         // The first block also owns the selectable byline.
                                         if item.index > 0, let block = item.document?.blocks[item.index],
                                            block.divider || block.preview != nil {

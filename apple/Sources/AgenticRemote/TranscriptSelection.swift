@@ -5,9 +5,8 @@ import SwiftUI
 struct TranscriptFragment {
     let selection: TranscriptSelection
     let block: Transcript.BlockID
-    let source: String?
+    var source: TranscriptSource
     var call = 0
-    var activity: TranscriptActivity?
 
     func nested(_ index: Int) -> Self {
         var result = self
@@ -17,8 +16,53 @@ struct TranscriptFragment {
 
     func forActivity(_ message: Message, output: Bool) -> Self {
         var result = self
-        result.activity = TranscriptActivity(message, output: output)
+        result.source = message.appGenerated == true ? .excluded : .activity(TranscriptActivity(message, output: output))
         return result
+    }
+}
+
+// Paths order the views, but cannot identify which content still owns them.
+enum TranscriptSource {
+    case excluded
+    case message(String, ReadingDocument?)
+    case activity(TranscriptActivity)
+    case summary(TranscriptSummary)
+
+    init(_ row: ReadingRow, document: ReadingDocument?) {
+        if let message = row.message {
+            self = message.appGenerated == true ? .excluded : .message(message.content, document)
+        } else {
+            self = .summary(TranscriptSummary(row))
+        }
+    }
+
+    var excluded: Bool {
+        if case .excluded = self { return true }
+        return false
+    }
+
+    // A removed paragraph can leave its old prefix at the same offset in
+    // its successor. Validate the block before validating the selected bytes.
+    func retains(_ index: Int, in next: ReadingDocument?) -> Bool {
+        guard case .message(_, let previous?) = self, let next else { return true }
+        guard previous.blocks.indices.contains(index), next.blocks.indices.contains(index) else { return false }
+        let before = previous.blocks[index], after = next.blocks[index]
+        guard before.language == after.language, before.heading == after.heading,
+              before.table.isEmpty == after.table.isEmpty else { return false }
+        if before.text.characters.elementsEqual(after.text.characters) { return true }
+        guard next.blocks.count >= previous.blocks.count else { return false }
+        return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
+    }
+}
+
+struct TranscriptSummary: Equatable {
+    let id, label: String
+    let calls: [String]
+
+    init(_ row: ReadingRow) {
+        id = row.id
+        label = row.summary
+        calls = row.calls.map(\.id)
     }
 }
 
@@ -52,6 +96,8 @@ struct TranscriptActivity: Equatable {
 struct TranscriptKey: Hashable {
     let block: Transcript.BlockID
     let path: [Int]
+
+    var isBody: Bool { (path.dropFirst().first ?? -1) >= 0 }
 
     func samePatch(as other: Self?) -> Bool {
         other?.block == block && other?.path.dropLast() == path.dropLast()
@@ -224,15 +270,20 @@ final class TranscriptSelection: NSView {
     private struct Slice {
         let text, separator: String
         let patch: [ReadingPatch.Line]?
-        let source: String?
+        let source: TranscriptSource
         let range: NSRange
-        let activity: TranscriptActivity?
 
         @MainActor func stillSelected(in view: TranscriptTextView) -> Bool {
-            if let activity { return activity == view.activity }
-            guard source != view.source else { return true }
-            guard let selected = Range(range, in: view.string) else { return false }
-            return view.string[selected].utf8.elementsEqual(text.utf8)
+            switch (source, view.source) {
+            case let (.activity(a), .activity(b)): return a == b
+            case let (.summary(a), .summary(b)): return a == b
+            case let (.message(old, _), .message(new, document)):
+                guard old != new else { return true }
+                guard source.retains(view.key.block.block, in: document),
+                      let selected = Range(range, in: view.string) else { return false }
+                return view.string[selected].utf8.elementsEqual(text.utf8)
+            default: return false
+            }
         }
     }
 
@@ -240,6 +291,7 @@ final class TranscriptSelection: NSView {
     // lazy diff endpoints has no partial range, but is still selected text.
     private struct Excerpt {
         let key: TranscriptKey
+        let source: TranscriptSource
         let separator: String
         let text: String
         let range: NSRange?
@@ -247,7 +299,7 @@ final class TranscriptSelection: NSView {
 
         func resolved(_ document: ReadingDocument, next: Excerpt?, patches: inout [Int: [Substring]]) -> String? {
             let index = key.block.block
-            guard document.blocks.indices.contains(index) else { return nil }
+            guard document.blocks.indices.contains(index), source.retains(index, in: document) else { return nil }
             let block = document.blocks[index]
             guard !block.divider, block.preview == nil else { return nil }
             let value: String
@@ -277,6 +329,9 @@ final class TranscriptSelection: NSView {
     private var anchor: Endpoint?
     private var span: (first: Endpoint, last: Endpoint)?
     private var slices = [TranscriptKey: Slice]()
+    private var pendingBodies = [String: String]()
+    private var deferredCopy: (() -> Void)?
+    private var checkingBodies = false
     private var session: Session? {
         guard let visit, visit.current, visit.space.detail?.key == visit.owner.key else { return nil }
         return visit.space.detail
@@ -297,6 +352,8 @@ final class TranscriptSelection: NSView {
         anchor = nil
         span = nil
         slices.removeAll()
+        pendingBodies.removeAll()
+        deferredCopy = nil
         for view in views.allObjects { view.highlight(nil) }
     }
 
@@ -309,12 +366,49 @@ final class TranscriptSelection: NSView {
         if hidesSelection { clear() }
     }
 
+    private func includeParsedBody(_ view: TranscriptTextView) -> Bool {
+        let id = view.key.block.message
+        guard view.key.isBody, let expected = pendingBodies[id], case .message(let source, let document?) = view.source,
+              expected == source else { return false }
+        // Layout may mount a table's cells in any order. Check completeness
+        // after this SwiftUI update, not from the first cell to arrive.
+        if !checkingBodies {
+            checkingBodies = true
+            Task { [weak self] in
+                guard let self else { return }
+                checkingBodies = false
+                finishPendingBodies()
+            }
+        }
+        return !document.blocks.isEmpty
+    }
+
+    private func finishPendingBodies() {
+        for (id, source) in pendingBodies {
+            let rendered = slices.filter { $0.key.block.message == id && $0.key.isBody }
+            guard let slice = rendered.values.first, case .message(let current, let document?) = slice.source,
+                  source == current else { continue }
+            let counts = Dictionary(grouping: rendered.keys, by: \.block.block)
+            guard document.blocks.allSatisfy({ block in
+                if block.divider || block.preview != nil { return true }
+                let required = block.table.isEmpty ? 1 : block.table.reduce(0) { $0 + $1.count }
+                return (counts[block.id]?.count ?? 0) >= required
+            }) else { continue }
+            pendingBodies.removeValue(forKey: id)
+        }
+        if pendingBodies.isEmpty, let copy = deferredCopy {
+            deferredCopy = nil
+            copy()
+        }
+    }
+
     func restore(_ view: TranscriptTextView) {
+        guard !view.source.excluded else { view.highlight(nil); return }
         if selectedAll {
             view.highlight(NSRange(location: 0, length: view.visibleLength))
             return
         }
-        guard let span, slices[view.key] != nil || (view.patch != nil &&
+        guard let span, includeParsedBody(view) || slices[view.key] != nil || (view.patch != nil &&
             !before(view.key, span.first.key) && !before(span.last.key, view.key)) else {
             view.highlight(nil)
             return
@@ -329,6 +423,7 @@ final class TranscriptSelection: NSView {
     }
 
     private func select(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) {
+        guard !view.source.excluded else { view.highlight(nil); return }
         let key = view.key
         let length = view.visibleLength
         let lower = key == first.key ? min(length, first.offset) : 0
@@ -337,11 +432,11 @@ final class TranscriptSelection: NSView {
         view.highlight(range)
         let part = (view.string as NSString).substring(with: range)
         slices[key] = Slice(text: part, separator: view.separator, patch: view.patch,
-                            source: view.source, range: range, activity: view.activity)
+                            source: view.source, range: range)
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
-        guard session != nil, window?.makeFirstResponder(self) == true else { return }
+        guard !view.source.excluded, session != nil, window?.makeFirstResponder(self) == true else { return }
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
         if extending, anchor != nil {
@@ -363,7 +458,7 @@ final class TranscriptSelection: NSView {
         let point = event.locationInWindow
         var nearest: TranscriptTextView?
         var distance = CGFloat.infinity
-        for view in views.allObjects where view.window === window {
+        for view in views.allObjects where view.window === window && !view.source.excluded {
             if let scroll, view.enclosingScrollView !== scroll { continue }
             let visible = view.bounds.intersection(view.visibleRect)
             guard !visible.isEmpty else { continue }
@@ -460,11 +555,23 @@ final class TranscriptSelection: NSView {
         }
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
+        deferredCopy = nil
         span = (first, last)
         slices = slices.filter { includes($0.key) }
         for view in mounted {
             if includes(view.key) { select(view, from: first, to: last) }
             else { view.highlight(nil) }
+        }
+        // A mounted byline covers a lazy row, not the Markdown still parsing
+        // underneath it. Do not serialize a selection with that body missing.
+        pendingBodies = pendingBodies.filter { id, _ in slices.keys.contains { $0.block.message == id } }
+        let bodies = Set(slices.keys.filter(\.isBody).map(\.block.message))
+        for (key, slice) in slices where !key.isBody && key.block.message != last.key.block.message {
+            let id = key.block.message
+            guard pendingBodies[id] == nil, !bodies.contains(id), case .message(let source, nil) = slice.source,
+                  messages.first(where: { $0.id == id })?.role == "assistant",
+                  !source.isEmpty, LocalDocument.wholeMessage(source) == nil else { continue }
+            pendingBodies[id] = source
         }
     }
 
@@ -472,17 +579,44 @@ final class TranscriptSelection: NSView {
         guard session != nil else { return }
         if let visit = (sender as? NSMenuItem)?.representedObject as? TranscriptClipboard.Visit, !visit.current { return }
         if selectedAll { copySource(messages); return }
+        if !pendingBodies.isEmpty, let visit {
+            let revision = TranscriptClipboard.board.changeCount
+            deferredCopy = { [weak self] in
+                guard visit.current, TranscriptClipboard.board.changeCount == revision else { return }
+                self?.copy(nil)
+            }
+            return
+        }
         copyExcerpt { await ReadingDocument.parse($0, mode: .conversation) }
     }
 
     func copyExcerpt(parse: @escaping @MainActor (String) async -> ReadingDocument) {
         guard let session else { return }
-        guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
-        let activities = slices.values.compactMap(\.activity)
-        let selectedIDs = Set(slices.keys.map(\.block.message)).union(activities.map(\.id))
+        guard !slices.isEmpty else { return }
+        let activities = slices.values.compactMap { slice -> TranscriptActivity? in
+            if case .activity(let activity) = slice.source { return activity }
+            return nil
+        }
+        let summaries = slices.values.compactMap { slice -> TranscriptSummary? in
+            if case .summary(let summary) = slice.source { return summary }
+            return nil
+        }
+        let excluded = Set(session.messages.filter { $0.appGenerated == true }.map(\.id))
+        let keys = slices.keys.filter { !excluded.contains($0.block.message) }.sorted { before($0, $1) }
+        guard !keys.isEmpty, keys.allSatisfy({ messageIndex($0) != nil }) else { return }
+        let selectedIDs = Set(keys.map(\.block.message)).union(activities.map(\.id))
         func selectedMessages(_ session: Session) -> [String: Message] {
             var result = [String: Message]()
-            for message in session.messages where selectedIDs.contains(message.id) { result[message.id] = message }
+            for message in session.messages where selectedIDs.contains(message.id) && message.appGenerated != true {
+                result[message.id] = message
+            }
+            if !summaries.isEmpty {
+                let rows = ReadingRow.group(session.messages)
+                for summary in summaries {
+                    guard let row = rows.first(where: { $0.id == summary.id }),
+                          TranscriptSummary(row) == summary else { return [:] }
+                }
+            }
             return result
         }
         let live = selectedMessages(session)
@@ -490,16 +624,15 @@ final class TranscriptSelection: NSView {
         var changed = Set<String>()
         var excerpts = [Excerpt]()
         var positions = [String: [Int]]()
-        let keys = slices.keys.sorted { before($0, $1) }
         for (index, key) in keys.enumerated() {
             guard let slice = slices[key] else { continue }
             let id = key.block.message
             func append(_ text: String, range: NSRange?, line: Int? = nil) {
-                if let source = slice.source, let field = key.path.dropFirst().first, field >= 0 {
+                if case .message(let source, _) = slice.source, key.isBody {
                     if live[id]?.content != source { changed.insert(id) }
                     positions[id, default: []].append(excerpts.count)
                 }
-                excerpts.append(Excerpt(key: key, separator: slice.separator, text: text, range: range, line: line))
+                excerpts.append(Excerpt(key: key, source: slice.source, separator: slice.separator, text: text, range: range, line: line))
             }
             // A diff uses a nested lazy stack. Its selected interior is the
             // patch, not just the lines mounted in the 16-line viewport.
@@ -648,8 +781,7 @@ final class TranscriptSelection: NSView {
 final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
     var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
-    var source: String?
-    var activity: TranscriptActivity?
+    var source = TranscriptSource.excluded
     var patch: [ReadingPatch.Line]?
     var separator = "\n"
     var tap: (() -> Void)?
@@ -723,7 +855,7 @@ final class TranscriptTextView: NSTextView {
         return layoutManager.characterIndexForGlyph(at: glyph)
     }
     override func menu(for event: NSEvent) -> NSMenu? {
-        guard let selection else { return nil }
+        guard let selection, !source.excluded else { return nil }
         let index = character(at: event.locationInWindow) ?? offset(event.locationInWindow)
         if highlightRange.map({ NSLocationInRange(index, $0) }) != true {
             selection.begin(self, offset: index, clicks: 2, extending: false)

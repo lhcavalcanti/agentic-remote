@@ -268,6 +268,12 @@ class Connected(Handler):
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], revision=10)))
+        if s.selection and path == base + "/s-1/activities/preview":
+            self.check(s.step == 19, "unexpected tool detail request")
+            return self.reply(dict(toolCallId="preview", toolName="view", result=dict(text="Full displayed output.")))
+        if s.selection and path == "/api/computers":
+            return self.reply(dict(computers=[dict(studio, providers=[
+                dict(studio["providers"][0], supportsActivityDetails=True)]), atlas]))
         if path == "/api/computers":
             return self.reply(dict(computers=[studio, atlas]))
         if path == "/api/sessions":
@@ -339,6 +345,25 @@ class Connected(Handler):
                                       id="tool:replacement" if s.step == 16 else call["id"])]
                     turns = [turns[0], dict(turns[1], content=article), *calls,
                              dict(turns[-1], content="End of survey.\n\n" + "Field note.\n\n" * 30)]
+                if s.step in (17, 18):
+                    prefix = "Shared trail.\n\n" if s.step == 17 else ""
+                    turns = [dict(turns[0], content="Visible question."),
+                             dict(turns[0], id="brief", content="Recovery instruction.", appGenerated=True),
+                             dict(turns[1], content="Visible answer.\n\n" + prefix +
+                                  "Shared trail. Different destination.\n\nShared final paragraph.")]
+                if s.step in (19, 20, 21):
+                    call = dict(turns[2], id="tool:preview", content="Read · Preview", activityResult="Result preview.")
+                    calls = [call]
+                    if s.step >= 20:
+                        calls.append(dict(call, id="tool:second"))
+                    if s.step == 21:
+                        calls.append(dict(call, id="tool:third"))
+                    turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
+                             dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
+                if s.step == 22:
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content="**Middle** reply.\n\nSecond block."),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
                                                     messagesStart=offset, messagesTotal=offset + len(turns))))

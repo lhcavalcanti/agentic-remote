@@ -61,9 +61,14 @@ struct MessageText: View {
             }
         }.task(id: source) {
             guard parsed?.source != source else { return }
+            #if DEBUG
+            if ConnectedSweep.background, fragment?.block.message == "pending-middle" {
+                await ConnectedSweep.waitFor("release delayed Markdown") { !ConnectedSweep.holdMiddle }
+            }
+            #endif
             let document = await ReadingDocument.parse(source.text, mode: source.mode)
             guard !Task.isCancelled else { return }
-            if let onBlocks, document.blocks.count > 1 { onBlocks(document) }
+            if let onBlocks, !document.blocks.isEmpty, fragment != nil || document.blocks.count > 1 { onBlocks(document) }
             else { parsed = (source, document) }
         }
     }
@@ -196,9 +201,15 @@ struct ActivityRow: View {
                     part("Error", result.error, 4)
                 } else if let space, let owner, message.id.hasPrefix("tool:"),
                           let row = space.detail, space.data.capability(row)?.supportsActivityDetails == true {
-                    Button("Load tool details") {
-                        Task { result = await space.activity(owner, id: message.id) }
-                    }.disabled(space.busy || !space.ready)
+                    Button("Load tool details") { loadDetails(space, owner) }
+                        .disabled(space.busy || !space.ready)
+                        #if DEBUG
+                        .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                            if ConnectedSweep.background, event.object as? String == "details:" + message.id {
+                                loadDetails(space, owner)
+                            }
+                        }
+                        #endif
                 } else if message.activityResult == nil {
                     ReadingCode(text: message.content, language: message.role.capitalized, part: 1)
                 }
@@ -233,6 +244,16 @@ struct ActivityRow: View {
             .disclosureGroupStyle(ActivityDisclosure())
             .environment(\.transcriptFragment, fragment?.forActivity(message, output: true))
             .padding(.horizontal, 6)
+    }
+
+    private func loadDetails(_ space: Workspace, _ owner: Target) {
+        Task {
+            guard let detail = await space.activity(owner, id: message.id) else { return }
+            if detail.result != nil, message.activityResult != nil, let fragment {
+                fragment.selection.collapse(fragment, group: false)
+            }
+            result = detail
+        }
     }
 
     @ViewBuilder private func part(_ title: String, _ part: Activity.Part?, _ index: Int) -> some View {

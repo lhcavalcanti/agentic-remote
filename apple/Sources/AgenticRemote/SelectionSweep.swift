@@ -3,6 +3,8 @@ import SwiftUI
 import AgenticKit
 
 extension ConnectedSweep {
+    static var holdMiddle = false
+
     static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
         checkIsolation("selection")
         desk.hideInspector()
@@ -49,7 +51,8 @@ extension ConnectedSweep {
             return paste.string
         }
         func locate(_ prefix: String, _ index: Int) -> NSPoint {
-            guard let view = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix(prefix) }),
+            let candidates = responder.views.allObjects.filter { $0.window === window && $0.string.hasPrefix(prefix) }
+            guard let view = candidates.first(where: { $0.string == prefix }) ?? candidates.first,
                   let manager = view.layoutManager, let container = view.textContainer else {
                 require(false, "missing \(prefix)")
                 return .zero
@@ -468,6 +471,68 @@ extension ConnectedSweep {
         await nextSurvey()
         require(desk.space.detail?.messages.contains { $0.id == "tool:replacement" } == true, "nested call was not replaced")
         await noCopy("replaced tool call kept old selection")
+        window.setContentSize(.init(width: 1440, height: 2100))
+        await nextSurvey()
+        await waitFor("missing recovery test reply") { field("Visible question.") != nil && field("Visible answer.") != nil }
+        await settle()
+        drag(locate("Visible question.", 0), locate("Visible answer.", 14))
+        let surrounding = copy("around recovery")
+        require(surrounding.hasPrefix("Visible question.") && surrounding.hasSuffix("Visible answer") &&
+                !surrounding.contains("Recovery instruction."), "recovery prompt included in drag")
+        board.clearContents()
+        choose("Copy", menu(at: locate("Visible question.", 4)))
+        require(board.string(forType: .string) == surrounding && !surrounding.contains("Recovery instruction."),
+                "recovery prompt included in contextual copy")
+        drag(locate("Visible answer.", 8), locate("Shared trail. Different", 6))
+        require(copy("before shared removal") == "answer.\n\nShared trail.\n\nShared", "unexpected shared prefix selection")
+        await nextSurvey()
+        await waitFor("original paragraph still mounted") {
+            !responder.views.allObjects.contains { $0.window === window && $0.string == "Shared trail." }
+        }
+        require(field("Shared trail. Different")?.selectedRange().length == 0 &&
+                field("Shared final")?.selectedRange().length == 0, "matching successor inherited highlight")
+        await noCopy("matching successor inherited copy")
+        await nextSurvey()
+        await showSurvey()
+        drag(locate("Read · Preview", 2))
+        await waitFor("no result preview") { field("Result preview.") != nil }
+        drag(locate("Result preview.", 0), locate("Result preview.", 6))
+        require(copy("preview") == "Result", "preview selection failed")
+        await switchTo("details:tool:preview")
+        await waitFor("tool output did not replace preview") {
+            field("Full displayed output.") != nil && field("Result preview.") == nil
+        }
+        await noCopy("replaced result preview remained selected")
+        drag(locate("Full displayed", 0), locate("Full displayed", 14))
+        require(copy("output") == "Full displayed", "loaded output not selectable")
+        await nextSurvey()
+        await waitFor("no group caption") { field("Read 2 files") != nil }
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
+        require(copy("group") == "Read 2 file", "missing group selection")
+        await hideSurvey()
+        await waitFor("summary did not retire") { field("Read 2 files") == nil }
+        require(copy("unmounted group") == "Read 2 file", "unchanged offscreen group lost")
+        await nextSurvey()
+        require(desk.space.detail?.messages.contains { $0.id == "tool:third" } == true, "group did not grow")
+        await noCopy("stale group summary copied")
+        holdMiddle = true
+        window.setContentSize(.init(width: 1440, height: 1150))
+        await nextSurvey()
+        await waitFor("missing endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
+        require(field("Middle reply.") == nil, "Markdown was not held")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
+        board.clearContents()
+        responder.copy(nil)
+        require(board.string(forType: .string) == nil || board.string(forType: .string)?.contains("Middle reply.") == true,
+                "copied only endpoints during parse")
+        holdMiddle = false
+        await waitFor("delayed body did not render") { field("Second block.") != nil }
+        await settle()
+        require(board.string(forType: .string)?.contains("Middle reply.\n\nSecond block.") == true,
+                "original copy did not wait for the rendered reply")
+        let afterParse = copy("after parse")
+        require(afterParse.contains("Middle reply.\n\nSecond block.") && field("Middle reply.")?.selectedRange().length == 13 &&
+                field("Second block.")?.selectedRange().length == 13, "delayed Markdown skipped inside selection")
         await nextSurvey()
         desk.reveal(.session)
         await settle()

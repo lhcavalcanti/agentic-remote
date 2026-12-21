@@ -365,6 +365,10 @@ test.describe('desktop v2 side panel', () => {
           await handbook.click()
         }
         await expect(handbook).toHaveAttribute('aria-expanded', 'false')
+        // Refresh waits while a file is being read, so it shows whether the read was kept.
+        const refresh = page.getByRole('button', { name: 'Refresh current folder' })
+        if (collapsing === 'another branch') await expect(refresh).toBeDisabled()
+        else await expect(refresh).toBeEnabled()
         release()
         await (await response).finished()
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
@@ -989,13 +993,14 @@ test.describe('desktop v2 side panel', () => {
       const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/manager')
       release()
       await (await response).finished()
-      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-      await expect(message).toBeFocused()
-      await expect(message).toHaveValue('Still typing')
-      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
-      // The answer is in: back on the desktop the panel shows Knowledge, and typing keeps its place.
+      // Nothing on the phone shows the answer. The desktop panel does: it shows
+      // Knowledge only once the app knows Oracle is unavailable.
       await page.setViewportSize({ width: 1280, height: 800 })
       await expect(page.getByRole('tab', { name: 'Knowledge' })).toHaveAttribute('aria-selected', 'true')
+      await expect(message).toBeFocused()
+      // With the answer in hand, the phone still has no reader over the composer.
+      await page.setViewportSize({ width: 960, height: 700 })
+      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
       await expect(message).toBeFocused()
       await expect(message).toHaveValue('Still typing')
     } finally { fixture.assertHealthy() }

@@ -11108,9 +11108,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = panelTabFocusRequest.current
     const active = document.activeElement
     // Focus left in Knowledge as it gives way to Oracle, whether or not Show
-    // side panel opened it, goes to Oracle's tab rather than being lost.
+    // side panel opened it, goes to Oracle's tab rather than being lost or
+    // staying on Knowledge's unselected tab.
     const leftInKnowledge = activeTab === 'oracle' && Boolean(active &&
-      (document.getElementById('pane-knowledge')?.contains(active) ||
+      (active === document.getElementById('tab-knowledge') ||
+        document.getElementById('pane-knowledge')?.contains(active) ||
         (active === document.body && focusWasInKnowledge.current)))
     if (!activeTab || (!request && !leftInKnowledge)) return
     panelTabFocusRequest.current = false

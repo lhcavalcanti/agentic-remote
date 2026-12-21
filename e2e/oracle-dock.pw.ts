@@ -1362,10 +1362,10 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
-  for (const focus of ['the file', 'the session composer'] as const) {
-    test(focus === 'the file'
-      ? 'hands focus left in Knowledge standing in since startup to Oracle when a file read fails'
-      : 'leaves focus in the session composer when Knowledge standing in since startup gives way to Oracle', async ({ page, baseURL }) => {
+  for (const focus of ['the file', 'Knowledge\'s tab', 'the session composer'] as const) {
+    test(focus === 'the session composer'
+      ? 'leaves focus in the session composer when Knowledge standing in since startup gives way to Oracle'
+      : `hands focus left on ${focus} to Oracle's tab when Knowledge standing in since startup gives way`, async ({ page, baseURL }) => {
       await page.setViewportSize({ width: 1280, height: 800 })
       const fixture = await launch(page, baseURL!)
       let release!: () => void
@@ -1396,6 +1396,7 @@ test.describe('desktop v2 side panel', () => {
         await Promise.all([page.waitForRequest((req) => checklist(new URL(req.url()))), file.click()])
         const composer = page.getByRole('textbox', { name: 'Message', exact: true })
         if (focus === 'the session composer') await composer.focus()
+        if (focus === 'Knowledge\'s tab') await knowledge.focus()
         recovered = true
         await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
         await expect(oracle).toBeVisible()
@@ -1403,7 +1404,7 @@ test.describe('desktop v2 side panel', () => {
         release()
         await (await response).finished()
         await expect(oracle).toHaveAttribute('aria-selected', 'true')
-        await expect(focus === 'the file' ? oracle : composer).toBeFocused()
+        await expect(focus === 'the session composer' ? composer : oracle).toBeFocused()
       } finally {
         release()
         fixture.assertHealthy()

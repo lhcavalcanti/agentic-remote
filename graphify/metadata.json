@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 357,
+  "communities": 355,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45347,
+  "edges": 45348,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1107,7 +1107,7 @@
     "apple/Sources/AgenticKit/HubAdminScheduleForm.swift": "43b1290b8d85bb4b2b7bd48fa8662ce13ba3f337e215a47458acc562bd5245f6",
     "apple/Sources/AgenticKit/HubAdminSchedules.swift": "a06193e5f68bc34d7750957485b6aba11f3708cd2d7997ecdc058a90b085d6dc",
     "apple/Sources/AgenticKit/Inbox.swift": "502ead9e3ee16f73d63a69b694b50b6c5b50824e09ebc13a95f2d5529e02e483",
-    "apple/Sources/AgenticKit/KnowledgeBrowser.swift": "c45430f16f04642dba869716dd588ea4dd567ff0b5b0964a4ecb0274e48924da",
+    "apple/Sources/AgenticKit/KnowledgeBrowser.swift": "f090cbe31af92d848793ccc5e66d434d7c1e01063cf4e74a9dac99298d7a9e06",
     "apple/Sources/AgenticKit/KnowledgeBrowserBookmarks.swift": "9ba09fb7d290dd659979abdb9a4afe9a4a9b691f175b5539332a2a533ed0966b",
     "apple/Sources/AgenticKit/KnowledgeBrowserTree.swift": "99f6bd00be0a611385d30087993488db8837eea76d6838cdce299b85bf444d10",
     "apple/Sources/AgenticKit/KnowledgeRoots.swift": "2d134306f403575f4d45cda29a16345c7876b2b6d11942746a7e7ff25d945346",
@@ -1135,7 +1135,7 @@
     "apple/Sources/AgenticKit/SideQuestions.swift": "b34b87d71b0a8ab64a0265e0200284092804a580209fcce92bd5b19063e030ff",
     "apple/Sources/AgenticKit/SidebarRows.swift": "dd4593934a6b76772a44cbbc38d33766e1ad93bb216a554f47df7cbcd61c8395",
     "apple/Sources/AgenticKit/VoiceDraft.swift": "ff5d00563281bb76707d2e9b2cec555b96fa0aff58589df9790d800ec8a7c38f",
-    "apple/Sources/AgenticKit/Workspace.swift": "2706b4a893d0596f0a427f19ee96bad481aaaf20b03fb4ba18598f4c167ff927",
+    "apple/Sources/AgenticKit/Workspace.swift": "1f3faaee228198a1c2d102dec8e826b3f48591e16c3720ec616b189c32ac7893",
     "apple/Sources/AgenticRemote/ASRSettings.swift": "331750535e588bdc8698cc6e6fe2c7ea344c52aaf2f6ef2cc555586f51aedd6d",
     "apple/Sources/AgenticRemote/AdminLayout.swift": "ffb475c6df551d68eb7081e0046304f09dad4b894b407b7efd065a405ec4364c",
     "apple/Sources/AgenticRemote/AgenticRemoteApp.swift": "74bbd8412b3856d2a12a65c66e9da0ecd10049a0fd51367bd81b2a377cbc9f6a",
@@ -1231,7 +1231,7 @@
     "apple/Tests/Checks/DraftChecks.swift": "bc7e565eb645fc9a925144d45a180d9ed0e27bbca78a738c6b36b69c499b49a7",
     "apple/Tests/Checks/Events.swift": "2385d27995dfe5347babd12357b1f99ef83789862f012283df638279742bce7e",
     "apple/Tests/Checks/HubAdmin.swift": "e95b61df53214d5ad92788bce469d5db3a390f737f7cfab5c7c985d7ecec9185",
-    "apple/Tests/Checks/KnowledgeBrowserChecks.swift": "061c73929390cd44de7b84531b6888e76f69fb4676db812f9e029afec7e14463",
+    "apple/Tests/Checks/KnowledgeBrowserChecks.swift": "0e9bf5a203cd3b349f29a1dd8e0c436ce3a0880bb698242267d99ee094fb0171",
     "apple/Tests/Checks/Lifecycle.swift": "4a408e7f5477e8fecc9482f2e34091cfb7e749c1dfc7dca8d2fa609c0732ae54",
     "apple/Tests/Checks/LocalDocumentChecks.swift": "f8b22364e144eca58e912f801f4c386b5f829c9aec93d8737f77e96a23ad1401",
     "apple/Tests/Checks/LocalDocumentRendering.swift": "813db3b73be568a9b25478fd7c881157d5a4ed3c61d051b811e25b36ff416fa0",
@@ -1259,7 +1259,7 @@
     "apple/Tests/events_fixture.py": "c1f6b4a32d5af4309af6d7ca71348b3420b91147b762b92ee3ab1e24b626edc1",
     "apple/Tests/fixture.py": "871c82ef03ffa4b5b0390b01d2831c1e139e003e1ad675c0377eca671026f977",
     "apple/Tests/hub_admin_fixture.py": "d36a2d31193cd6a6a8dabee9bcc640773f59f2f1c7cab13bcb3d8cca122be110",
-    "apple/Tests/knowledge_browser_fixture.py": "5fc4ea480b578611506c2dcbd4e513482cdadcdb4c7b783d85acf33b7bcdee78",
+    "apple/Tests/knowledge_browser_fixture.py": "30703e56bf474324272bdcb2e59829f974f07c67afe72ef6d3c1abe30eec7d0e",
     "apple/Tests/lifecycle_fixture.py": "75c178128f10dc048369845ce28fb92e15e1db7d6ae6d0075106befaca421873",
     "apple/Tests/local_speech_fixture.py": "0f2a72cce12a06f15e6355515c82d5360a1e5c87aed7ce3a35c0afbdf76c6886",
     "apple/Tests/parity_fixture.py": "31a22f07fdfaa8b229abc2faa3564759ec90edb07d5207d1851d41a198c3c591",
@@ -2965,13 +2965,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "49c920e4f31278b8da1f69593e2edb2a9dcad8f296afd27a9ae13d3f4df49d11",
-    "communities.json": "0161a0ce4c0f3c09d7a68d112d4f63ea593c926bc7e53e1be6aa38475251dbf2",
-    "graph.html": "d5c83d1a40e56fa60681bd9f08e269cbe3bb9472322d6477e607b58844cd1577",
-    "graph.json": "2360acdcadd56e27da588458c0c99cee0ba64bd766a481f246487295c45caada"
+    "GRAPH_REPORT.md": "476d254915ae847a9b33205467ab7d4c1a85a12f441f8b79c236f0e34cda9d68",
+    "communities.json": "0d2a061fa7af452cb0456f63d3fbe591c6006db828c71b9c492a000d24a36d5f",
+    "graph.html": "64d49793b4d2f8c17ab2ca40b637b3d8ef6d170495fd6324a0ad95ad72833d32",
+    "graph.json": "5d76d645e199164c0fccfd8e8b3cbb01eedc92400d74b58a2e0149ea31e9fb84"
   },
   "schema_version": 1,
-  "source_commit": "9fbe3fb5ccd49cc7b2cf9b2844b2c9eef4e497b0",
-  "source_fingerprint": "8ff2999c9834500870e7eceffdfc16bcba93d9bb513598b204e2246e09adf808",
+  "source_commit": "436792174beb90843f5a809d6e7c6638c185f267",
+  "source_fingerprint": "8ab8173f4a1fdc571d8af69cb528594fdb6d6d3201eb8ff82ebc162f1ec398fb",
   "working_tree_changes": []
 }

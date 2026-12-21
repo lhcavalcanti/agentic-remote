@@ -1,0 +1,419 @@
+import type { ExecFileOptions } from 'node:child_process'
+import { createHash, createPrivateKey, generateKeyPairSync, randomUUID, type KeyObject } from 'node:crypto'
+import { unlink, writeFile } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, resolve } from 'node:path'
+import { spawn } from 'node:child_process'
+import { createInterface } from 'node:readline'
+import { once } from 'node:events'
+import Fastify from 'fastify'
+import { registerPhoneLogin } from './phone-login.js'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  checkPhoneCredentials, loadPhoneLoginIssuer, preflightPhoneLogin, provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile,
+} from './phone-login-issuer.js'
+
+// Exercise real child processes, but never use a system Dev Tunnels installation,
+// systemd, account, or profile. Only the synthetic shell program goes to disk.
+const fixture = vi.hoisted(() => ({
+  config: '/etc/agentic-remote/phone.json',
+  cli: '',
+  json: '',
+  platform: 'linux',
+  calls: [] as string[][],
+  permissions: new Map<string, { mode?: number; uid?: number; link?: boolean }>(),
+  credential: vi.fn(),
+}))
+
+vi.mock('node:os', async (load) => ({
+  ...await load<typeof import('node:os')>(),
+  platform: () => fixture.platform,
+  userInfo: () => ({ uid: 1977, homedir: '/home/fixture' }),
+}))
+vi.mock('node:fs/promises', async (load) => ({
+  ...await load<typeof import('node:fs/promises')>(),
+  lstat: async (path: string) => {
+    const file = [fixture.config, fixture.cli, '/usr/bin/systemd-creds'].includes(path)
+    const override = fixture.permissions.get(path)
+    return {
+      uid: 0, mode: path === fixture.config ? 0o640 : 0o755, size: 4096, ...override,
+      isFile: () => file && !override?.link, isDirectory: () => !file && !override?.link,
+    }
+  },
+  readFile: async (path: string) => {
+    if (path !== fixture.config) throw new Error('Unexpected read')
+    return fixture.json
+  },
+}))
+vi.mock('node:child_process', async (load) => {
+  const real = await load<typeof import('node:child_process')>()
+  const { PassThrough } = await import('node:stream')
+  return {
+    ...real,
+    execFile: (file: string, args: string[], options: ExecFileOptions, callback: (...args: unknown[]) => void) => {
+      if (file === '/usr/bin/systemd-creds') {
+        if ('input' in options) throw new Error('Secret in process launch options')
+        const stdin = new PassThrough()
+        stdin.on('data', (input) => {
+          const { status, stdout, stderr } = fixture.credential(file, args, { ...options, input })
+          callback(status === 0 ? null : new Error('Credential denied'), stdout, Buffer.from(stderr || ''))
+        })
+        return { stdin }
+      }
+      if (file !== fixture.cli) throw new Error('Unexpected executable')
+      // The fast worker inserts its tmux shim at spawn. Check the issuer's
+      // exact PATH here and record failures even when the test expects rejection.
+      expect.soft(options.env?.PATH).toBe('/usr/bin:/bin')
+      const minted = fixture.calls.some(([command]) => command === 'token')
+      fixture.calls.push(args)
+      const env = { ...options.env, TEST_MINTED: String(minted) }
+      return Reflect.apply(real.execFile, real, [file, args, { ...options, env }, callback])
+    },
+    spawnSync: () => { throw new Error('Do not include key material in process launch options') },
+  }
+})
+
+const origin = 'https://test-work-4317.usw2.devtunnels.ms'
+const account = { username: 'fixture', provider: 'GitHub' }
+const checks = [
+  ['user', 'show', '--json'],
+  ['show', 'test-work.usw2', '--json'],
+  ['access', 'list', 'test-work.usw2', '--json'],
+  ['access', 'list', 'test-work.usw2', '--port-number', '4317', '--json'],
+]
+const grant = ['token', 'test-work.usw2', '--scopes', 'connect', '--json']
+const port = { portNumber: 4317, protocol: 'http', clusterId: 'usw2', tunnelId: 'test-work' }
+const details = { tunnelId: 'test-work.usw2', ports: [port] }
+const user = { status: 'Logged in', ...account }
+const acl = { accessControlEntries: [{ type: 'Anonymous', isDeny: true }] }
+const marker = 'synthetic.fixture.only'
+const credentialEnvelope = (id: string) => Buffer.concat([Buffer.from(id, 'hex'), Buffer.alloc(256)]).toString('base64')
+const ciphertext = credentialEnvelope('55b9ed1d38594d43a8319d2ebb332ac6')
+
+function point(key: KeyObject) {
+  const { x, y } = key.export({ format: 'jwk' })
+  return Buffer.concat([Buffer.from([4]), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')]).toString('base64url')
+}
+
+function reply(value: unknown) {
+  return `printf '%s\\n' '${JSON.stringify(value)}'`
+}
+
+async function fakeCli(overrides: Partial<Record<'account' | 'show' | 'acl' | 'port' | 'token', string>> = {}): Promise<PhoneGrantProfile> {
+  fixture.cli = resolve(tmpdir(), `phone-login-issuer-${randomUUID()}.sh`)
+  const script = `#!/bin/sh
+set -eu
+test "$HOME" = /home/fixture
+test "$PWD" = /
+test -z "\${AGENTIC_REMOTE_PHONE_LOGIN_CONFIG-}\${DOTNET_STARTUP_HOOKS-}"
+case "$*" in
+  'user show --json') ${overrides.account ?? reply(user)} ;;
+  'show test-work.usw2 --json') ${overrides.show ?? reply({ tunnel: details })} ;;
+  'access list test-work.usw2 --json') ${overrides.acl ?? reply(acl)} ;;
+  'access list test-work.usw2 --port-number 4317 --json') ${overrides.port ?? reply({ accessControlEntries: [] })} ;;
+  'token test-work.usw2 --scopes connect --json') ${overrides.token ?? `printf '{"token":"%s.%s","scope":"connect"}' synthetic fixture.only`} ;;
+  *) exit 42 ;;
+esac
+`
+  await writeFile(fixture.cli, script, { mode: 0o700, flag: 'wx' })
+  const cliSha256 = createHash('sha256').update(script).digest('hex')
+  return { origin, ...account, cliPath: fixture.cli, cliSha256 }
+}
+
+beforeEach(() => {
+  fixture.platform = 'linux'
+  fixture.calls.length = 0
+  fixture.permissions.clear()
+  fixture.credential.mockReset().mockImplementation(() => { throw new Error('Unexpected credential helper') })
+  vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', fixture.config)
+  vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', `http://localhost:4317, ${origin}`)
+  vi.stubEnv('AGENTIC_REMOTE_DEVTUNNEL_ID', 'test-work.usw2')
+  vi.stubEnv('PORT', '4317')
+  vi.stubEnv('DOTNET_STARTUP_HOOKS', 'not-inherited')
+})
+afterEach(async () => {
+  vi.unstubAllEnvs()
+  if (fixture.cli) await unlink(fixture.cli)
+  fixture.cli = ''
+  fixture.json = ''
+  fixture.credential.mockReset()
+})
+
+describe('trusted Dev Tunnels CLI', () => {
+  it('uses only the pinned account, qualified tunnel, exact port and connect scope, checking both sides of issuance', async () => {
+    const profile = await fakeCli({ account: `${reply(user)} >&2` })
+    await expect(verifiedPhoneGrant(profile)).resolves.toBe(marker)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('does not mint when approval expires during the preflight checks', async () => {
+    const profile = await fakeCli()
+    await expect(verifiedPhoneGrant(profile, async () => fixture.calls.length === 0)).rejects.toThrow()
+    expect(fixture.calls).toEqual(checks)
+  })
+
+  it.each([
+    ['account', reply({ ...user, username: 'other' })],
+    ['account', reply({ ...user, provider: 'aad' })],
+    ['account', reply({ ...user, status: 'Expired' })],
+    ['account', reply({ provider: 'GitHub', status: 'Logged in' })],
+    ['show', reply({ tunnel: { ...details, tunnelId: 'test-work.euw' } })],
+    ['show', reply({ tunnel: { ...details, ports: [port, port] } })],
+    ['show', reply({ tunnel: { ...details, ports: [{ ...port, portNumber: 443 }] } })],
+    ['show', reply({ tunnel: { ...details, ports: [{ ...port, protocol: 'ssh' }] } })],
+    ['show', reply({ tunnel: { ...details, ports: [{ ...port, clusterId: 'euw' }] } })],
+    ['show', reply({ tunnel: { ...details, accessControl: { entries: [{ isDeny: false }] } } })],
+    ['show', reply({ tunnel: { ...details, isPublic: true } })],
+    ['acl', reply({ accessControlEntries: [{ isDeny: true }, { isDeny: false }] })],
+    ['acl', reply({ accessControlEntries: [], portNumber: 4317 })],
+    ['port', reply({ accessControlEntries: [{ isDeny: 'true' }] })],
+    ['port', reply({ accessControlEntries: [{ isDeny: false }] })],
+    ['port', 'echo malformed'],
+    ['port', 'echo sensitive-diagnostic >&2; exit 2'],
+    ['account', `printf '%300000s' ' '; ${reply(user)}`],
+  ] as const)('does not mint on failed %s validation (%#)', async (field, body) => {
+    const profile = await fakeCli({ [field]: body })
+    await expect(verifiedPhoneGrant(profile)).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).not.toContainEqual(grant)
+  })
+
+  it.each([
+    { token: 'fixture', scope: 'host' },
+    { token: 'fixture', scope: 'connect', scopes: ['connect', 'manage'] },
+    { token: 'unsafe\r\nHeader: x' },
+    { token: '' },
+    { token: 'bad', scopes: null },
+  ])('rejects unsafe or expanded grants (%#)', async (result) => {
+    await expect(verifiedPhoneGrant(await fakeCli({ token: reply(result) }))).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toContainEqual(grant)
+  })
+
+  it('discards the result if access changes while minting', async () => {
+    const profile = await fakeCli({
+      port: `if "$TEST_MINTED"; then ${reply({ accessControlEntries: [{ isDeny: false }] })}; else ${reply(acl)}; fi`,
+    })
+    await expect(verifiedPhoneGrant(profile)).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('rejects a mismatched digest, a symlink, a writable ancestor or a non-root CLI before launch', async () => {
+    const profile = await fakeCli()
+    await expect(verifiedPhoneGrant({ ...profile, cliSha256: '0'.repeat(64) })).rejects.toThrow()
+    for (const [path, metadata] of [
+      [fixture.cli, { uid: 1977 }], [fixture.cli, { link: true }], [fixture.cli, { mode: 0o775 }],
+      [dirname(fixture.cli), { mode: 0o777 }], [dirname(fixture.cli), { uid: 1977 }],
+    ] as const) {
+      fixture.permissions.clear()
+      fixture.permissions.set(path, metadata)
+      await expect(verifiedPhoneGrant(profile)).rejects.toThrow()
+    }
+    expect(fixture.calls).toHaveLength(0)
+  })
+})
+
+describe('operator profile and host credentials', () => {
+  const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const deviceKey = point(generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).publicKey)
+
+  async function configure() {
+    const config = { ...await fakeCli(), deviceKey, issuerPublicKey: point(issuer.publicKey), issuerCredential: ciphertext }
+    fixture.json = JSON.stringify(config)
+    fixture.credential.mockImplementation(() => ({
+      status: 0, stdout: issuer.privateKey.export({ format: 'der', type: 'pkcs8' }),
+    }))
+    return config
+  }
+
+  it('stays inert by default and rejects a relative or worker-controlled configuration', async () => {
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', undefined)
+    await expect(loadPhoneLoginIssuer()).resolves.toBeUndefined()
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', 'phone.json')
+    await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', fixture.config)
+    await configure()
+    for (const [path, metadata] of [
+      [fixture.config, { uid: 1977 }], [fixture.config, { mode: 0o660 }], [fixture.config, { link: true }],
+      ['/etc/agentic-remote', { uid: 1977 }], ['/usr/bin/systemd-creds', { mode: 0o777 }],
+    ] as const) {
+      fixture.permissions.clear()
+      fixture.permissions.set(path, metadata)
+      await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    }
+    expect(fixture.credential).not.toHaveBeenCalled()
+    expect(fixture.calls).toHaveLength(0)
+  })
+
+  it('rejects noncanonical origins, wrong ports, unlisted tunnels, unapproved key encodings and unknown profile fields', async () => {
+    const config = await configure()
+    for (const change of [
+      { origin: `${origin}/` }, { origin: `${origin}:443` }, { origin: origin.toUpperCase() },
+      { origin: `${origin}.other` }, { origin: origin.replace('4317', '443') }, { origin: origin.replace('usw2', 'euw') },
+      { origin: origin.replace('https:', 'http:') }, { deviceKey: `${deviceKey}=` },
+      { deviceKey: config.issuerPublicKey },
+      { deviceKey: Buffer.concat([Buffer.from([4]), Buffer.alloc(64)]).toString('base64url') },
+      { provider: 'unknown' }, { username: '' }, { command: 'custom' }, { issuerCredential: 'unsealed' },
+    ]) {
+      fixture.json = JSON.stringify({ ...config, ...change })
+      vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', change.origin ?? origin)
+      await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    }
+    fixture.json = JSON.stringify(config)
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', 'http://localhost:4317')
+    await expect(loadPhoneLoginIssuer()).rejects.toThrow()
+    expect(fixture.credential).not.toHaveBeenCalled()
+  })
+
+  it('refuses activation outside Linux before accessing the profile or credential', async () => {
+    fixture.platform = 'darwin'
+    await configure()
+    await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.credential).not.toHaveBeenCalled()
+  })
+
+  it('checks management access to an existing Windows-hosted tunnel from Linux without hosting or minting', async () => {
+    const config = await configure()
+    vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', `http://localhost,${origin}`)
+    fixture.json = JSON.stringify({ origin, ...account, cliPath: config.cliPath, cliSha256: config.cliSha256 })
+    await preflightPhoneLogin()
+    expect(fixture.calls).toEqual(checks)
+    expect(fixture.credential).not.toHaveBeenCalled()
+    fixture.json = JSON.stringify({ ...config, username: 'different-owner' })
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+    expect(fixture.calls).toEqual([...checks, checks[0]])
+    fixture.json = JSON.stringify({ ...config, cliPath: '/mnt/c/Tools/devtunnel.exe' })
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+    expect(fixture.calls).toEqual([...checks, checks[0]])
+    vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', '')
+    await expect(preflightPhoneLogin()).rejects.toThrow()
+  })
+
+  it.each([
+    ['host', ciphertext],
+    ['host plus TPM', credentialEnvelope('ef4ac13679a9480ea7db68897f9f165d')],
+    ['host plus TPM with policy', credentialEnvelope('adbc4ca3efb64201ba881b6f2e4095ea')],
+  ])('probes scoped %s encryption and loads the corresponding operator profile', async (_mode, envelope) => {
+    const config = await configure()
+    fixture.credential.mockReturnValueOnce({ status: 1, stdout: Buffer.alloc(0), stderr: 'unsupported --user' })
+    await expect(checkPhoneCredentials()).rejects.toThrow(/^Phone login unavailable$/)
+    let probe = Buffer.alloc(0)
+    fixture.credential.mockImplementation((_tool, args: string[], options) => {
+      if (args.includes('encrypt')) {
+        probe = options.input
+        return { status: 0, stdout: Buffer.from(envelope) }
+      }
+      expect(args).toContain('decrypt')
+      expect(options.input.toString()).toBe(envelope)
+      return { status: 0, stdout: probe }
+    })
+    await checkPhoneCredentials()
+    expect(probe.toString()).toBe('agentic-remote phone login probe')
+    fixture.json = JSON.stringify({ ...config, issuerCredential: envelope })
+    fixture.credential.mockReturnValueOnce({ status: 0, stdout: issuer.privateKey.export({ type: 'pkcs8', format: 'der' }) })
+    expect((await loadPhoneLoginIssuer())?.issuerKey.equals(issuer.privateKey)).toBe(true)
+    expect(fixture.calls).toHaveLength(0)
+  })
+
+  it('rejects system-wide host, unscoped TPM, null and unknown envelopes before decryption', async () => {
+    const config = await configure()
+    for (const id of ['5a1c6a86df9d4096b1d5a65e0862f19a', '93a894094874449090caf2fc93cab553',
+      '058469daf6f54324800549da0f8ea2fb', '00000000000000000000000000000000']) {
+      fixture.json = JSON.stringify({ ...config, issuerCredential: credentialEnvelope(id) })
+      await expect(loadPhoneLoginIssuer()).rejects.toThrow()
+    }
+    expect(fixture.credential).not.toHaveBeenCalled()
+  })
+
+  it('decrypts only through a named systemd user credential, then honors operator revocation', async () => {
+    const config = await configure()
+    const loaded = await loadPhoneLoginIssuer()
+    expect(loaded?.origin).toBe(origin)
+    expect(loaded?.deviceKey).toBe(deviceKey)
+    expect(loaded?.issuerKey.equals(issuer.privateKey)).toBe(true)
+    const [tool, args, options] = fixture.credential.mock.calls[0]
+    expect(tool).toBe('/usr/bin/systemd-creds')
+    expect(args).toEqual(['--user', '--name=agentic-remote.phone-login', 'decrypt', '-', '-'])
+    expect(options.input.toString()).toBe(ciphertext)
+    expect(fixture.calls).toHaveLength(0)
+    await expect(loaded!.issue(() => true)).resolves.toBe(marker)
+    fixture.json = JSON.stringify({ ...config, deviceKey: point(issuer.publicKey) })
+    await expect(loaded!.issue(() => true)).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('rejects wrong issuer keys, untrusted credential outputs and utility diagnostics', async () => {
+    await configure()
+    for (const namedCurve of ['secp384r1', 'prime256v1']) {
+      const { privateKey } = generateKeyPairSync('ec', { namedCurve })
+      fixture.credential.mockReturnValueOnce({ status: 0, stdout: privateKey.export({ type: 'pkcs8', format: 'der' }) })
+      await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+    }
+    fixture.credential.mockReturnValueOnce({ status: 1, stdout: Buffer.alloc(0), stderr: 'sensitive-diagnostic' })
+    await expect(loadPhoneLoginIssuer()).rejects.toThrow(/^Phone login unavailable$/)
+  })
+
+  it('provisions a new issuer with only ciphertext and its public point returned, and wipes the private input', async () => {
+    let key: KeyObject | undefined
+    fixture.credential.mockImplementation((_tool, _args, options) => {
+      key = createPrivateKey({ key: options.input, type: 'pkcs8', format: 'der' })
+      return { status: 0, stdout: Buffer.from(`${ciphertext}\n`) }
+    })
+    const result = await provisionPhoneLoginKey()
+    const [tool, args, options] = fixture.credential.mock.calls[0]
+    expect(tool).toBe('/usr/bin/systemd-creds')
+    expect(args).toEqual(['--user', '--name=agentic-remote.phone-login', '--with-key=host', 'encrypt', '-', '-'])
+    expect(options.input.every((byte: number) => byte === 0)).toBe(true)
+    expect(key?.asymmetricKeyDetails?.namedCurve).toBe('prime256v1')
+    expect(result).toEqual({ issuerCredential: ciphertext, issuerPublicKey: point(key!) })
+  })
+})
+
+// Explicit Mac-only integration target. Neither a Swift toolchain nor a built
+// client is required by the hub's regular Linux test run.
+it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI flow into the native Swift roster', async () => {
+  const profile = await fakeCli()
+  const issuer = generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
+  const app = Fastify()
+  const phone = spawn(resolve('apple/.build/debug/PhoneChecks'), ['paired', point(issuer.publicKey)], {
+    stdio: ['pipe', 'pipe', 'inherit'], timeout: 12_000,
+  })
+  const exit = once(phone, 'close')
+  try {
+    const lines = createInterface({ input: phone.stdout })
+    let enrolled = false
+    for await (const line of lines) {
+      if (!enrolled) {
+        expect(line).toMatch(/^B[A-Za-z0-9_-]{86}$/)
+        await registerPhoneLogin(app, {
+          origin, deviceKey: line, issuerKey: issuer.privateKey, issue: current => verifiedPhoneGrant(profile, async () => current()),
+        })
+        enrolled = true
+        continue
+      }
+      const { url, proof } = JSON.parse(line) as { url: string; proof: string }
+      const request = new URL(url)
+      expect(request.origin).toBe(origin)
+      const result = await app.inject({
+        url: request.pathname + request.search, headers: proof ? { 'x-agentic-phone-proof': proof } : {},
+      })
+      if (!proof) {
+        expect(result.statusCode).toBe(302)
+        phone.stdin.write(`${result.headers.location}\n`)
+        continue
+      }
+      expect(result.statusCode).toBe(200)
+      const approval = /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(result.body)?.[1]
+      expect(approval).toBeDefined()
+      const confirmed = await app.inject({
+        method: 'POST', url: '/api/phone-login/approve', payload: `approval=${approval}`,
+        headers: { 'content-type': 'application/x-www-form-urlencoded' },
+      })
+      expect(confirmed.statusCode).toBe(303)
+      phone.stdin.write(`${confirmed.headers.location}\n`)
+    }
+    expect((await exit)[0]).toBe(0)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  } finally {
+    phone.stdin.end()
+    await app.close()
+  }
+}, 15_000)

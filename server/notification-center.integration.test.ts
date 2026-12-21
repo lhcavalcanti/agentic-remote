@@ -184,22 +184,52 @@ describe('hub notification center', () => {
 
   it('read-all is filter scoped; active session reads and explicit opens mark only that computer/session read', async () => {
     const { runtime, emit, list } = await hub('on')
-    for (const id of ['one', 'two', 'three']) {
+    for (const id of ['one', 'two', 'three', 'four']) {
       emit({ type: 'session.upserted', session: session(id) })
       emit({ type: 'session.upserted', session: { ...session(id), status: 'idle' } })
     }
     await list()
     expect((await runtime.app.inject({ method: 'POST', url: '/api/notifications/read-all?sessionId=one&computerId=computer', headers: trusted })).statusCode).toBe(200)
-    expect(await list('?unread=true')).toHaveLength(2)
+    expect(await list('?unread=true')).toHaveLength(3)
     vi.spyOn(runtime.manager!, 'readSession').mockResolvedValue(session('two'))
     vi.spyOn(runtime.manager!, 'getSession').mockResolvedValue(session('two'))
     vi.spyOn(runtime.manager!, 'activateSession').mockResolvedValue(session('three'))
     expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/two?passive=1', headers: trusted })).statusCode).toBe(200)
+    expect(await list('?unread=true')).toHaveLength(3)
+    vi.mocked(runtime.manager!.readSession).mockResolvedValueOnce(session('four'))
+    expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/four?passive=1&opened=1', headers: trusted })).statusCode).toBe(200)
+    expect(runtime.manager!.getSession).not.toHaveBeenCalled()
     expect(await list('?unread=true')).toHaveLength(2)
     expect((await runtime.app.inject({ url: '/api/computers/computer/sessions/two', headers: trusted })).statusCode).toBe(200)
     expect(await list('?unread=true')).toHaveLength(1)
     expect((await runtime.app.inject({ method: 'POST', url: '/api/computers/computer/sessions/three/open', headers: trusted })).statusCode).toBe(200)
     expect(await list('?unread=true')).toHaveLength(0)
+  })
+
+  it.each([
+    ['before an', 'selected-generation'], ['during an', 'selected-generation'], ['during a headerless', undefined],
+  ] as const)('leaves notifications unread when pairing changes %s explicit passive open', async (when, selectedGeneration) => {
+    const { runtime, emit, list } = await hub('on')
+    const row = session('selected')
+    emit({ type: 'session.upserted', session: row })
+    emit({ type: 'session.upserted', session: { ...row, status: 'idle' } })
+    expect(await list('?unread=true')).toHaveLength(1)
+    const changedBefore = when === 'before an'
+    let generation = changedBefore ? 'replacement' : 'selected-generation'
+    vi.spyOn(runtime.manager!, 'listComputers').mockImplementation(() => [{
+      id: row.computerId, name: row.computerName, online: true, isLocal: false, lifecycleGeneration: generation,
+    }])
+    const read = vi.spyOn(runtime.manager!, 'readSession').mockImplementation(async () => {
+      generation = 'replacement'
+      return row
+    })
+    const response = await runtime.app.inject({
+      url: '/api/computers/computer/sessions/selected?passive=1&opened=1',
+      headers: { ...trusted, ...(selectedGeneration && { 'x-agentic-remote-pairing-generation': selectedGeneration }) },
+    })
+    expect(response.statusCode).toBe(409)
+    expect(read).toHaveBeenCalledTimes(changedBefore ? 0 : 1)
+    expect(await list('?unread=true')).toHaveLength(1)
   })
 
   it('still publishes core hub and Oracle events once when notification admission fails', async () => {

@@ -283,6 +283,11 @@ export interface DispatchQueuedPromptInput {
   content: string
 }
 
+export interface DispatchConfirmedQueuedPromptInput extends DispatchQueuedPromptInput {
+  /** Exact text of the selected queue row, before editing. */
+  expectedContent: string
+}
+
 export interface QueuedPromptDispatchResult {
   promptId: string
   attemptId?: string
@@ -477,6 +482,8 @@ export interface SessionSummary {
   status: SessionStatus
   /** Independent of aggregate running status, which includes background agents. */
   foregroundTurnActive?: boolean
+  /** Ephemeral owner-issued target for guarded steering, never inferred from a revision. */
+  foregroundTurnId?: string
   isOpen?: boolean
   retention?: SessionRetention
   retentionLastUsedAt?: string
@@ -569,6 +576,8 @@ export interface ComputerSummary {
   name: string
   isLocal: boolean
   online: boolean
+  /** The hub exposes /steer; the owner must also supply a foregroundTurnId. */
+  supportsSteerRoute?: boolean
   /** True for verified legacy nodes; absent until the node's support is checked. */
   transcriptionViaHttp?: boolean
   version?: string
@@ -864,6 +873,11 @@ export interface SideQuestionInput {
 
 export interface SideQuestionAnswer {
   answer: string
+}
+
+export interface SteerMessageInput {
+  content: string
+  expectedForegroundTurnId: string
 }
 
 export interface SendMessageInput {

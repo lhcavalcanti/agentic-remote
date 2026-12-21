@@ -16,6 +16,7 @@ import type {
   ComputerSummary,
   CreateSessionInput,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
   ExecuteCommandInput,
   HubEvent,
   ManagedSession,
@@ -28,6 +29,7 @@ import type {
   ReplaceComputerInput,
   RenameSessionInput,
   SendMessageInput,
+  SteerMessageInput,
   UserInputReplyInput,
   RuntimeOptions,
   SessionFileUpload,
@@ -59,7 +61,8 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import type { SessionService } from './session-service.js'
+import { deleteRetainedSession, type SessionService } from './session-service.js'
+import { steerOnOwner } from './steering.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
 import {
@@ -1215,6 +1218,27 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     }
   }
 
+  async dispatchConfirmedQueuedPrompt(
+    computerId: string,
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<ManagedQueuedPromptDispatchResult> {
+    const computer = this.requireComputer(computerId)
+    const service = computerId === this.identity.info.id
+      ? this.localService
+      : this.requireClient(computerId)
+    if (!service.dispatchConfirmedQueuedPrompt || !computer.providers?.some((provider) =>
+      provider.supportsQueuedPromptDispatch === true)) {
+      throw Object.assign(new Error('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.'), { statusCode: 409 })
+    }
+    const result = await service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
+    return {
+      ...result,
+      session: result.session ? managedSession(result.session, computer) : undefined,
+    }
+  }
+
   async updateQueuedPrompt(
     computerId: string,
     sessionId: string,
@@ -1327,6 +1351,20 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       computerId === this.identity.info.id
         ? await this.localService.moveToTerminal(sessionId)
         : await this.requireClient(computerId).moveToTerminal(sessionId)
+    return managedSession(session, computer)
+  }
+
+  async steerMessage(
+    computerId: string,
+    sessionId: string,
+    input: SteerMessageInput,
+    assertActive?: () => void,
+  ): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    assertActive?.()
+    const session = computer.isLocal
+      ? await steerOnOwner(this.localService, sessionId, input)
+      : await this.requireClient(computerId).steerMessage(sessionId, input, assertActive)
     return managedSession(session, computer)
   }
 
@@ -1549,6 +1587,14 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
       return
     }
     await this.requireClient(computerId).deleteSession(sessionId)
+  }
+
+  async deleteRetainedSession(computerId: string, sessionId: string, closedAt: string): Promise<void> {
+    if (computerId === this.identity.info.id) {
+      await deleteRetainedSession(this.localService, sessionId, closedAt)
+      return
+    }
+    await this.requireClient(computerId).deleteRetainedSession(sessionId, closedAt)
   }
 
   /** Stops a session on its own computer but keeps it, for 14 days, to reopen. */

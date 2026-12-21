@@ -9,6 +9,8 @@ import type WebSocket from 'ws'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
+import { steerMessageSchema, steerOnOwner } from './steering.js'
+import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
 import { HOST_TELEMETRY_CAPABILITY_VERSION } from '../shared/host-telemetry.js'
 import type { HostTelemetryService } from './host-telemetry/service.js'
 import { registerHostTelemetryRoutes } from './host-telemetry/routes.js'
@@ -39,7 +41,7 @@ import {
   supportsSessionFile,
 } from './file-upload-routes.js'
 import { NodeIdentityStore } from './node-identity.js'
-import type { SessionService } from './session-service.js'
+import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import { pageWholeSession, windowSession } from '../shared/transcript-window.js'
@@ -103,14 +105,6 @@ const renameSessionSchema = z.object({
         }),
       'Session names cannot contain control characters or double quotes',
     ),
-})
-
-const updateQueuedPromptSchema = z.object({
-  // The same shape a message has to take. Without it a whitespace-only edit
-  // became a generic server error, and an edit could hold more than any
-  // message was ever allowed to.
-  content: z.string().max(200_000)
-    .refine((content) => content.trim().length > 0, 'Message cannot be blank'),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -939,6 +933,15 @@ export async function registerNodeRoutes(
         },
       )
 
+      node.post<{ Params: { sessionId: string; promptId: string } }>(
+        '/sessions/:sessionId/queue/:promptId/dispatch/confirmed',
+        { bodyLimit: CONFIRMED_QUEUE_BODY_LIMIT },
+        async (request) => {
+          const input = dispatchConfirmedQueuedPromptSchema.parse(request.body)
+          return dispatchConfirmedQueuedPromptOnOwner(service, request.params.sessionId, request.params.promptId, input)
+        },
+      )
+
       node.patch<{ Params: { sessionId: string; promptId: string } }>(
         '/sessions/:sessionId/queue/:promptId',
         async (request) => {
@@ -959,6 +962,15 @@ export async function registerNodeRoutes(
             request.params.sessionId,
             input.order,
           )
+        },
+      )
+
+      node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/steer',
+        async (request, reply) => {
+          const input = steerMessageSchema.parse(request.body)
+          const session = await steerOnOwner(service, request.params.sessionId, input)
+          return reply.code(202).send({ session })
         },
       )
 
@@ -1090,7 +1102,16 @@ export async function registerNodeRoutes(
         },
       )
 
-      // Close keeps the session to reopen; DELETE above stays permanent.
+      node.delete<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/closed',
+        async (request) => {
+          const { closedAt } = retainedDeleteQuerySchema.parse(request.query)
+          await deleteRetainedSession(service, request.params.sessionId, closedAt)
+          return { ok: true }
+        },
+      )
+
+      // Close keeps the session to reopen; legacy DELETE stays permanent.
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/close',
         async (request) => {

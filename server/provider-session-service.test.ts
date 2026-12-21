@@ -148,6 +148,27 @@ describe('provider queued dispatch aggregation', () => {
     expect(other.removeQueuedPrompt).not.toHaveBeenCalled()
   })
 
+  it('only forwards a guarded dispatch to the owning provider and never falls back to legacy delivery', async () => {
+    const copilot = provider('copilot')
+    const claude = provider('claude')
+    const dispatchConfirmedQueuedPrompt = vi.fn(async (_id: string, promptId: string) => ({
+      outcome: 'sent' as const, promptId, session: claude.getSession('claude-session'),
+    }))
+    const aggregate = new ProviderSessionService(
+      copilot as unknown as SessionService,
+      Object.assign(claude, { dispatchConfirmedQueuedPrompt }) as unknown as SessionService,
+    )
+    const input = { expectedContent: '  original row\n', content: '  edited text\n' }
+
+    await expect(Promise.resolve().then(() => aggregate.dispatchConfirmedQueuedPrompt('claude-session', 'prompt', input)))
+      .resolves.toMatchObject({ outcome: 'sent', session: { provider: 'claude' } })
+    expect(dispatchConfirmedQueuedPrompt).toHaveBeenCalledExactlyOnceWith('claude-session', 'prompt', input)
+    await expect(async () => aggregate.dispatchConfirmedQueuedPrompt('copilot-session', 'prompt', input))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(copilot.dispatchQueuedPrompt).not.toHaveBeenCalled()
+    expect(claude.dispatchQueuedPrompt).not.toHaveBeenCalled()
+  })
+
   it('fails closed when a provider has a method but has not advertised support', async () => {
     const copilot = provider('copilot', false)
     const aggregate = new ProviderSessionService(

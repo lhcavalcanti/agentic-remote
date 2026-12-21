@@ -444,6 +444,9 @@ final class TranscriptSelection: NSView {
         guard !view.source.excluded else { view.highlight(nil); return }
         let key = view.key
         if let lines = view.patch, case .message(_, let document) = view.source {
+            // A replacement may mount before the original body has even
+            // supplied a slice. Its position alone cannot grant selection.
+            guard pendingBodies[key.block.message] == nil else { view.highlight(nil); return }
             let parent = TranscriptKey(block: key.block, path: Array(key.path.dropLast()))
             if let saved = slices[parent] {
                 // Keep the original whole block for copy-time validation until

@@ -362,14 +362,14 @@ class Connected(Handler):
                         calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
-                if 23 <= s.step <= 31:
+                if 23 <= s.step <= 33:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
                                   25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
                                       "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
                     else:
-                        label = ["Replace", "Append", "Restyle"][(s.step - 26) // 2]
-                        update = {27: "+replacement", 29: "+original\n+extension"}.get(s.step, "+original")
+                        label = ["Replace", "Append", "Restyle", "Before copy"][(s.step - 26) // 2]
+                        update = {27: "+replacement", 29: "+original\n+extension", 33: "+replacement"}.get(s.step, "+original")
                         heading = label if s.step == 31 else f"**{label}**"
                         middle = f"{heading}\n\n```diff\n-same first line\n{update}\n```"
                     turns = [dict(turns[0], content="First endpoint."),

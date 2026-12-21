@@ -576,18 +576,21 @@ extension ConnectedSweep {
                 require(copy("tall remount") == pasted, "mounting delayed diff duplicated its text")
             }
         }
-        for label in ["Replace", "Append", "Restyle"] {
+        for label in ["Replace", "Append", "Restyle", "Before copy"] {
             holdMiddle = true
             await nextSurvey()
             await waitFor("missing delayed diff endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
             let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
             drag(reverse ? right : left, reverse ? left : right)
             board.clearContents()
-            responder.copy(nil)
-            await waitFor("delayed diff snapshot not selected") { board.string(forType: .string)?.contains("+original") == true }
+            if label != "Before copy" {
+                responder.copy(nil)
+                await waitFor("delayed diff snapshot not selected") { board.string(forType: .string)?.contains("+original") == true }
+                require(board.string(forType: .string)?.contains("\(label)\n-same first line\n+original") == true,
+                        "missing original diff before refresh")
+            }
             let original = board.string(forType: .string) ?? ""
-            require(original.contains("\(label)\n-same first line\n+original") && field("-same first line") == nil,
-                    "diff lines mounted before the snapshot")
+            require(field("-same first line") == nil, "diff lines mounted before the snapshot")
             await nextSurvey()
             require(field("-same first line") == nil, "diff mounted before refresh")
             holdMiddle = false
@@ -603,7 +606,7 @@ extension ConnectedSweep {
             await settle(150)
             let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
             log("TRANSFER \(label) reverse=\(reverse) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
-            if label == "Replace" {
+            if label == "Replace" || label == "Before copy" {
                 require(field("+replacement")?.selectedRange().length == 0 &&
                         field("-same first line")?.selectedRange().length == 0, "replacement diff inherited highlight")
                 require(board.changeCount == revision, "replacement diff transferred to copy")

@@ -20,6 +20,8 @@ package final class ProfileSession {
 
     private let defaults: UserDefaults?
     private let archiveRoot: URL?
+    private let transport: URLProtocol.Type?
+    package var managedBrowser: ManagedBrowser?
     private let isActive: @MainActor () -> Bool
     private var profiles: Profiles
     private var current: ProfileRuntime
@@ -33,10 +35,11 @@ package final class ProfileSession {
     package var active: Profile { profiles.active }
     package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch, visit: visit) }
 
-    package init(defaults: UserDefaults?, archiveRoot: URL? = nil,
+    package init(defaults: UserDefaults?, archiveRoot: URL? = nil, transport: URLProtocol.Type? = nil,
                  isActive: @escaping @MainActor () -> Bool = { true }) {
         self.defaults = defaults
         self.archiveRoot = archiveRoot
+        self.transport = transport
         self.isActive = isActive
         let loaded: Profiles
         do {
@@ -183,7 +186,7 @@ package final class ProfileSession {
         } else if let connect, let origin = active.origin {
             switch connect {
             case .native:
-                startNative(Hub(origin))
+                startNative(Hub(origin, transport: transport), interactive: true)
             case .web, .signedIn:
                 space.disconnect()
                 let page = WebWorkspace(origin: origin, key: key, login: connect == .signedIn)
@@ -196,10 +199,17 @@ package final class ProfileSession {
         return true
     }
 
-    private func startNative(_ client: Hub) {
+    private func startNative(_ client: Hub, interactive: Bool = false) {
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
-        current.startSync(isActive: isActive)
+        let owner = ticket
+        if interactive, let managedBrowser {
+            client.enableLogin(current: { [weak self] in
+                self?.ticket == owner && self?.space.origin == self?.active.origin
+            }, open: managedBrowser)
+        }
+        // The WebSocket uses a separate session that cannot honor a custom HTTP transport.
+        current.startSync(isActive: isActive, liveEvents: transport == nil)
     }
 
     package func endLANTrust() {
@@ -228,7 +238,7 @@ package final class ProfileSession {
         guard source == ticket, let guide, guide == grant.tunnel, guide.origin == active.origin,
               !space.busy, web == nil else { throw ProfileError.stale }
         current.guide = nil
-        startNative(Hub(grant: grant))
+        startNative(Hub(grant: grant, transport: transport))
     }
 }
 
@@ -249,13 +259,14 @@ private final class ProfileRuntime {
         if space.address != nil { space.disconnect() }
     }
 
-    func startSync(isActive: @escaping @MainActor () -> Bool) {
+    func startSync(isActive: @escaping @MainActor () -> Bool, liveEvents: Bool) {
         poll = Task { [space] in
             guard !Task.isCancelled else { return }
             await space.refresh()
             guard !Task.isCancelled else { return }
             await space.poll(isActive: isActive)
         }
+        guard liveEvents else { return }
         events = Task { [space] in
             guard !Task.isCancelled else { return }
             await space.followEvents()

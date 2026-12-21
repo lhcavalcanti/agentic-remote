@@ -6,6 +6,7 @@ import HubWeb
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        try await managedChecks()
         let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
         guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
         let login = Data(#"{"status":"Logged in","provider":"GitHub"}"#.utf8)
@@ -26,6 +27,7 @@ struct LoginChecks {
         let data = try PortCheck.connectGrant(fixture)
         var call = URLRequest(url: origin.url.appending(path: "api/computers"))
         let grant = try TunnelGrant(tunnel, data: data)
+        try await tunnelRoster(grant)
         var events = URLRequest(url: URL(string: "wss://test-work-4317.usw2.devtunnels.ms/api/events?patches=1&window=1&tasks=changes&keepalive=1")!)
         try grant.authorizeEvents(&events)
         precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
@@ -69,6 +71,7 @@ struct LoginChecks {
         }
         print("PASS provider and exact single-port validation")
         try await accountRetry(tunnel, metadata: metadata, fixture: fixture)
+        try await browserChecks(grant)
         let model = ProfileSession(defaults: nil)
         var item = model.active
         item.origin = origin
@@ -120,7 +123,7 @@ struct LoginChecks {
         let token = ["token", "test-work.usw2", "--scopes", "connect", "--json"]
         for provider in TunnelProvider.allCases {
             let github = provider == .github
-            let login = ["user", "login", "--use-browser-auth", github ? "--github" : "--entra"]
+            let login = ["user", "login", "--use-device-code-auth", github ? "--github" : "--entra"]
             let signedIn = Data((github ? #"{"status":"Logged in","provider":"GitHub"}"# :
                 #"{"status":"Logged in","provider":"AAD"}"#).utf8)
             let other = Data((github ? #"{"status":"Logged in","provider":"AAD"}"# :
@@ -132,7 +135,7 @@ struct LoginChecks {
             func connect(chooseAccount: Bool = false) async throws {
                 commands = []
                 _ = try await TunnelLoginFlow.connect(chooseAccount: chooseAccount) { interactive in
-                    let data = try TunnelLoginFlow.authorize(tunnel, provider: provider, interactive: interactive) { args, _ in
+                    let data = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: interactive ? .device : .cached) { args, _ in
                         commands.append(args)
                         if args == refuse { return (1, Data()) }
                         switch args {
@@ -180,7 +183,19 @@ struct LoginChecks {
             do {
                 try await connect(chooseAccount: true)
                 preconditionFailure("failed browser login used a cached grant")
-            } catch LoginIssue.login { precondition(commands == [login]) }
+            } catch LoginIssue.deviceLogin { precondition(commands == [login]) }
+            commands = []
+            do {
+                _ = try TunnelLoginFlow.authorize(tunnel, provider: provider, mode: .standard) { args, _ in
+                    commands.append(args)
+                    return (1, Data())
+                }
+                preconditionFailure("unexpected direct login")
+            } catch LoginIssue.service where github {
+                precondition(commands.isEmpty)
+            } catch LoginIssue.login where !github {
+                precondition(commands == [["user", "login", "--use-browser-auth", "--entra"]])
+            }
         }
         let cancelled = Task { @MainActor in
             try await TunnelLoginFlow.connect(chooseAccount: false) { interactive in

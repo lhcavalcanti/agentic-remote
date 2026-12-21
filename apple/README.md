@@ -17,6 +17,51 @@ Use Xcode 27.3 for `PhoneUI`. Xcode 26.3 (Swift 6.2.4) hits a
 `SmallVector` overflow during IR generation, and Xcode 26.6 (Swift 6.3.3)
 aborts at the same stage. Apple check uses the `xcode-27` runner for this reason.
 
+## Connect a hub
+
+Use a separate profile for each trusted **HTTPS origin** (for example,
+`https://hub.example`, without `/api`, a login URL or a query). Choose
+**Native** and **Connect Native** on Mac or **Save and connect** on iPhone.
+Direct hubs need no sign-in. For Cloudflare Access, choose an installed
+browser on Mac or use the system authentication sheet on iPhone. Approve
+only the sign-in you started and allow the return to Agentic Remote. The
+app must load computers and Sessions through the native API before it is
+connected. **Open web** does not grant native access. Mac browser account
+sessions may be shared by the browser; check the account when signing in.
+
+For the hub operator: in the existing self-hosted Access application's
+[Managed OAuth settings](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/managed-oauth/),
+enable Managed OAuth and public dynamic client registration. Add this
+**exact** allowed redirect URI on one line (one slash after the colon):
+
+`io.github.lhcavalcanti.agenticremote:/oauth/callback`
+
+Keep unrestricted localhost and loopback clients off. Do not add a bypass
+policy, client secret or service token. Protect the whole hub, including
+`/api/events`, with the same Access application. A native request should
+return a 401 Bearer `resource_metadata` challenge, not an HTML login page.
+If Access advertises a path-specific resource, that document must identify
+the exact protected API URL and list a method with `"name":"oauth"` in
+`authentication_methods`. The hub's `/.well-known/oauth-protected-resource`
+must identify the hub origin and the same team issuer; it needs no method list.
+The issuer must advertise public clients, authorization code and S256. The
+client checks that registration confirms the exact redirect and `none`
+authentication, and requires a positive numeric `expires_in` rather than
+guessing the lifetime of an opaque token.
+Discovery alone cannot confirm the redirect allowlist or user entitlement.
+
+Grants stay in memory for that connection. Connect retries one initial
+roster timeout; background polls never start sign-in. The client uses the
+hub origin as the OAuth resource and refreshes expiring grants for API and
+live updates. If the event connection alone is refused after renewal,
+the app keeps polling the API and retries live updates on a new grant.
+It never repeats a write or notification acknowledgment to regain access.
+After cancellation, refusal or an expired grant, check the account and
+choose Connect again. Check
+outstanding deliveries before resending. If native setup is unavailable,
+use **Open web** separately. Keep a single installed Mac copy registered
+for the callback; the debug preview does not claim it.
+
 ## Mac
 
 ```sh
@@ -44,15 +89,28 @@ Protected Dev Tunnels login uses the separately installed Microsoft
 `devtunnel` CLI in the Apple silicon Homebrew location. Keep the bundle
 identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
-If the current account cannot access a tunnel, choose **Sign In Again**
-to open the provider's browser sign-in. The CLI account is shared across
-profiles. The app does not sign you out or switch accounts on a refusal.
+**Connect** first tries the saved CLI sign-in. When signed out, or after
+choosing **Sign In Again** on an access refusal, choose a browser for that
+attempt. Microsoft offers **Use default browser** for standard CLI sign-in
+without a device code, even when the default HTTPS handler isn't listed
+below. The CLI controls which browser opens at sign-in. To target a specific
+installed browser for GitHub or Microsoft, choose its name and enter the
+one-time code shown in the app on the provider's verification page. Some
+organizations restrict device codes. No browser or provider is substituted
+on failure. The CLI account is shared across profiles; the app doesn't
+sign you out on a refusal or change your Mac's default browser.
+
+**Open Web App** does not sign in to native Sessions. Other HTTPS gateways
+may redirect to GitHub or Microsoft in the app's private WebKit session;
+they require that session to verify the hub and enable **Use Native**.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
 through **Option-Command-9** in saved profile order. Connect each profile once.
 Switching changes the view, not the connection: connected profiles keep
 refreshing, with separate selections, drafts and side questions. Background
-refreshes don't mark sessions read. Switching stops dictation and playback.
+refreshes don't mark sessions read. Switching stops dictation and playback
+and cancels an unfinished external browser sign-in. Choose **Connect**
+again to start a new sign-in attempt.
 Disconnect, remove or change the hub or sign-in method to end that profile's
 connection. A switch never signs in or reconnects a profile. Sign-ins stay
 in memory only; expired access requires sign-in again, and private HTTP
@@ -133,7 +191,9 @@ encrypted response, keeps the connect grant in memory and opens **Sessions**
 after the native roster loads. **Open web** stays in Safari and never signs
 the native client in. A missing, older or disabled issuer cannot authorize a
 phone. Close the browser and check pairing rather than entering a token.
-Replacing a saved tunnel removes that profile's local pairing for the old
+Entering a direct HTTPS hub from a tunnel profile creates a separate
+profile and preserves its pairing. Replacing a saved tunnel with a different
+tunnel removes that profile's local pairing for the old
 address. To use it again, pair again. Remove the old public key on the
 issuer as well. Switching profiles does not remove either pairing.
 Check outstanding deliveries after renewing access; the app does not replay writes.
@@ -143,6 +203,10 @@ With the root pnpm dependencies installed, `make phone-login-check` drives
 the Swift client and Fastify routes with temporary keys, a fake CLI and a
 synthetic roster. It substitutes the browser and network, not the grant
 protocol. It does not exercise Microsoft sign-in or Secure Enclave hardware.
+`swift run LoginChecks` exercises direct and Managed OAuth on both native
+models and the Mac Dev Tunnel path. These checks use synthetic provider
+responses and inspect the actual event upgrade requests; they do not open
+external browsers, contact a real issuer or test a live Access WebSocket.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

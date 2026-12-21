@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "b26de331215645b1b1b4e53b8a07567ae93b4105",
+  "built_at_commit": "013e5a7711e1590e71bbaf24a887e769e701704c",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -340253,7 +340253,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L145",
+      "source_location": "L147",
       "target": "server_response_compression_test_largecall",
       "weight": 1.0
     },
@@ -340264,7 +340264,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L144",
+      "source_location": "L146",
       "target": "server_response_compression_test_largecalloutput",
       "weight": 1.0
     },
@@ -340275,7 +340275,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L150",
+      "source_location": "L152",
       "target": "server_response_compression_test_largefile",
       "weight": 1.0
     },
@@ -340286,7 +340286,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L155",
+      "source_location": "L157",
       "target": "server_response_compression_test_largesessionservice",
       "weight": 1.0
     },
@@ -340297,7 +340297,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L188",
+      "source_location": "L190",
       "target": "server_response_compression_test_runtime",
       "weight": 1.0
     },
@@ -340319,7 +340319,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L138",
+      "source_location": "L140",
       "target": "server_response_compression_test_transcript",
       "weight": 1.0
     },
@@ -340330,7 +340330,7 @@
       "relation": "contains",
       "source": "server_response_compression_test",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L182",
+      "source_location": "L184",
       "target": "server_response_compression_test_transcription",
       "weight": 1.0
     },
@@ -340464,7 +340464,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L165",
+      "source_location": "L167",
       "target": "server_response_compression_test_largesessionservice_getsession",
       "weight": 1.0
     },
@@ -340475,7 +340475,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L173",
+      "source_location": "L175",
       "target": "server_response_compression_test_largesessionservice_listbackgroundtasks",
       "weight": 1.0
     },
@@ -340486,7 +340486,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L167",
+      "source_location": "L169",
       "target": "server_response_compression_test_largesessionservice_listhistory",
       "weight": 1.0
     },
@@ -340497,7 +340497,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L178",
+      "source_location": "L180",
       "target": "server_response_compression_test_largesessionservice_listknowledge",
       "weight": 1.0
     },
@@ -340508,7 +340508,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L166",
+      "source_location": "L168",
       "target": "server_response_compression_test_largesessionservice_listsessions",
       "weight": 1.0
     },
@@ -340519,7 +340519,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L168",
+      "source_location": "L170",
       "target": "server_response_compression_test_largesessionservice_opensession",
       "weight": 1.0
     },
@@ -340530,7 +340530,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L160",
+      "source_location": "L162",
       "target": "server_response_compression_test_largesessionservice_providers",
       "weight": 1.0
     },
@@ -340541,7 +340541,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L174",
+      "source_location": "L176",
       "target": "server_response_compression_test_largesessionservice_readactivitydetail",
       "weight": 1.0
     },
@@ -340552,7 +340552,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L176",
+      "source_location": "L178",
       "target": "server_response_compression_test_largesessionservice_readknowledgefile",
       "weight": 1.0
     },
@@ -340563,7 +340563,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L175",
+      "source_location": "L177",
       "target": "server_response_compression_test_largesessionservice_readworkspacefile",
       "weight": 1.0
     },
@@ -340574,7 +340574,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L179",
+      "source_location": "L181",
       "target": "server_response_compression_test_largesessionservice_service",
       "weight": 1.0
     },
@@ -340585,7 +340585,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L163",
+      "source_location": "L165",
       "target": "server_response_compression_test_largesessionservice_start",
       "weight": 1.0
     },
@@ -340596,7 +340596,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L164",
+      "source_location": "L166",
       "target": "server_response_compression_test_largesessionservice_stop",
       "weight": 1.0
     },
@@ -340607,7 +340607,7 @@
       "relation": "method",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L177",
+      "source_location": "L179",
       "target": "server_response_compression_test_largesessionservice_validateknowledgeroot",
       "weight": 1.0
     },
@@ -340619,7 +340619,7 @@
       "relation": "references",
       "source": "server_response_compression_test_largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L156",
+      "source_location": "L158",
       "target": "shared_contracts_sessiondetail",
       "weight": 1.0
     },
@@ -340631,7 +340631,7 @@
       "relation": "calls",
       "source": "server_response_compression_test_largesessionservice_listhistory",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L167",
+      "source_location": "L169",
       "target": "server_response_compression_test_largesessionservice_listsessions",
       "weight": 1.0
     },
@@ -340643,7 +340643,7 @@
       "relation": "calls",
       "source": "server_response_compression_test_largesessionservice_opensession",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L169",
+      "source_location": "L171",
       "target": "server_response_compression_test_largesessionservice_getsession",
       "weight": 1.0
     },
@@ -340655,7 +340655,7 @@
       "relation": "references",
       "source": "server_response_compression_test_largesessionservice_service",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L179",
+      "source_location": "L181",
       "target": "server_session_service_sessionservice",
       "weight": 1.0
     },
@@ -340667,7 +340667,7 @@
       "relation": "calls",
       "source": "server_response_compression_test_runtime",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L192",
+      "source_location": "L194",
       "target": "server_app_buildapp",
       "weight": 1.0
     },
@@ -340679,7 +340679,7 @@
       "relation": "calls",
       "source": "server_response_compression_test_runtime",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L194",
+      "source_location": "L196",
       "target": "server_response_compression_test_largesessionservice_service",
       "weight": 1.0
     },
@@ -393012,7 +393012,7 @@
       "relation": "contains",
       "source": "server_terminal_form_viewport_test",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L149",
+      "source_location": "L152",
       "target": "server_terminal_form_viewport_test_horizontalformfixture",
       "weight": 1.0
     },
@@ -393023,7 +393023,7 @@
       "relation": "contains",
       "source": "server_terminal_form_viewport_test",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L369",
+      "source_location": "L375",
       "target": "server_terminal_form_viewport_test_textfieldformfixture",
       "weight": 1.0
     },
@@ -393155,7 +393155,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_formfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L116",
+      "source_location": "L119",
       "target": "server_terminal_form_viewport_test_exec",
       "weight": 1.0
     },
@@ -393167,7 +393167,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_formfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L127",
+      "source_location": "L130",
       "target": "server_terminal_session_tmuxterminalsessioncontroller",
       "weight": 1.0
     },
@@ -393179,7 +393179,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_formfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L133",
+      "source_location": "L136",
       "target": "server_tmux_test_helpers_eventually",
       "weight": 1.0
     },
@@ -393191,7 +393191,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_formfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L122",
+      "source_location": "L125",
       "target": "server_tmux_test_helpers_waitforprocesscommand",
       "weight": 1.0
     },
@@ -393203,7 +393203,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_horizontalformfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L329",
+      "source_location": "L335",
       "target": "server_terminal_form_viewport_test_exec",
       "weight": 1.0
     },
@@ -393215,7 +393215,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_horizontalformfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L344",
+      "source_location": "L350",
       "target": "server_terminal_session_tmuxterminalsessioncontroller",
       "weight": 1.0
     },
@@ -393227,7 +393227,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_horizontalformfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L352",
+      "source_location": "L358",
       "target": "server_tmux_test_helpers_eventually",
       "weight": 1.0
     },
@@ -393239,7 +393239,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_horizontalformfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L339",
+      "source_location": "L345",
       "target": "server_tmux_test_helpers_waitforprocesscommand",
       "weight": 1.0
     },
@@ -393251,7 +393251,7 @@
       "relation": "calls",
       "source": "server_terminal_form_viewport_test_textfieldformfixture",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L374",
+      "source_location": "L380",
       "target": "server_terminal_form_viewport_test_horizontalformfixture",
       "weight": 1.0
     },
@@ -591977,7 +591977,7 @@
       "source_file": "shell/src-tauri/Cargo.toml",
       "source_location": "L1",
       "type": "package",
-      "version": "3.10.1"
+      "version": "3.10.2"
     },
     {
       "_origin": "ast",
@@ -649460,7 +649460,7 @@
       "label": "largeCall",
       "norm_label": "largecall",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L145"
+      "source_location": "L147"
     },
     {
       "_origin": "ast",
@@ -649471,7 +649471,7 @@
       "label": "largeCallOutput",
       "norm_label": "largecalloutput",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L144"
+      "source_location": "L146"
     },
     {
       "_origin": "ast",
@@ -649482,7 +649482,7 @@
       "label": "largeFile",
       "norm_label": "largefile",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L150"
+      "source_location": "L152"
     },
     {
       "_callable": true,
@@ -649495,7 +649495,7 @@
       "label": "LargeSessionService",
       "norm_label": "largesessionservice",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L155"
+      "source_location": "L157"
     },
     {
       "_callable": true,
@@ -649507,7 +649507,7 @@
       "label": ".getSession()",
       "norm_label": ".getsession()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L165"
+      "source_location": "L167"
     },
     {
       "_callable": true,
@@ -649519,7 +649519,7 @@
       "label": ".listBackgroundTasks()",
       "norm_label": ".listbackgroundtasks()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L173"
+      "source_location": "L175"
     },
     {
       "_callable": true,
@@ -649531,7 +649531,7 @@
       "label": ".listHistory()",
       "norm_label": ".listhistory()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L167"
+      "source_location": "L169"
     },
     {
       "_callable": true,
@@ -649543,7 +649543,7 @@
       "label": ".listKnowledge()",
       "norm_label": ".listknowledge()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L178"
+      "source_location": "L180"
     },
     {
       "_callable": true,
@@ -649555,7 +649555,7 @@
       "label": ".listSessions()",
       "norm_label": ".listsessions()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L166"
+      "source_location": "L168"
     },
     {
       "_callable": true,
@@ -649567,7 +649567,7 @@
       "label": ".openSession()",
       "norm_label": ".opensession()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L168"
+      "source_location": "L170"
     },
     {
       "_callable": true,
@@ -649579,7 +649579,7 @@
       "label": ".providers()",
       "norm_label": ".providers()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L160"
+      "source_location": "L162"
     },
     {
       "_callable": true,
@@ -649591,7 +649591,7 @@
       "label": ".readActivityDetail()",
       "norm_label": ".readactivitydetail()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L174"
+      "source_location": "L176"
     },
     {
       "_callable": true,
@@ -649603,7 +649603,7 @@
       "label": ".readKnowledgeFile()",
       "norm_label": ".readknowledgefile()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L176"
+      "source_location": "L178"
     },
     {
       "_callable": true,
@@ -649615,7 +649615,7 @@
       "label": ".readWorkspaceFile()",
       "norm_label": ".readworkspacefile()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L175"
+      "source_location": "L177"
     },
     {
       "_callable": true,
@@ -649627,7 +649627,7 @@
       "label": ".service()",
       "norm_label": ".service()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L179"
+      "source_location": "L181"
     },
     {
       "_callable": true,
@@ -649639,7 +649639,7 @@
       "label": ".start()",
       "norm_label": ".start()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L163"
+      "source_location": "L165"
     },
     {
       "_callable": true,
@@ -649651,7 +649651,7 @@
       "label": ".stop()",
       "norm_label": ".stop()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L164"
+      "source_location": "L166"
     },
     {
       "_callable": true,
@@ -649663,7 +649663,7 @@
       "label": ".validateKnowledgeRoot()",
       "norm_label": ".validateknowledgeroot()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L177"
+      "source_location": "L179"
     },
     {
       "_callable": true,
@@ -649675,7 +649675,7 @@
       "label": "runtime()",
       "norm_label": "runtime()",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L188"
+      "source_location": "L190"
     },
     {
       "_origin": "ast",
@@ -649697,7 +649697,7 @@
       "label": "transcript",
       "norm_label": "transcript",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L138"
+      "source_location": "L140"
     },
     {
       "_origin": "ast",
@@ -649708,7 +649708,7 @@
       "label": "transcription",
       "norm_label": "transcription",
       "source_file": "server/response-compression.test.ts",
-      "source_location": "L182"
+      "source_location": "L184"
     },
     {
       "_callable": true,
@@ -667320,7 +667320,7 @@
       "label": "horizontalFormFixture()",
       "norm_label": "horizontalformfixture()",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L149"
+      "source_location": "L152"
     },
     {
       "_callable": true,
@@ -667332,7 +667332,7 @@
       "label": "textFieldFormFixture()",
       "norm_label": "textfieldformfixture()",
       "source_file": "server/terminal-form-viewport.test.ts",
-      "source_location": "L369"
+      "source_location": "L375"
     },
     {
       "_origin": "ast",

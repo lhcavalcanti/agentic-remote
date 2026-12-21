@@ -30,7 +30,7 @@ build() {
     xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios26.0-simulator -package-name apple \
         -parse-as-library -swift-version 6 -I "$products" "$products/AgenticKit.o" "$products/PhoneUI.o" \
         -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$ent" \
-        "$1/Tests/LoginChecks/ManagedChecks.swift" -o "$app/Relaunch"
+        "${3:-$1}/Tests/LoginChecks/ManagedChecks.swift" -o "$app/Relaunch"
     # Simulator entitlements are linked into __TEXT, not macOS code-signing rights.
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
@@ -40,33 +40,30 @@ sim="$(xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-17
 trap 'xcrun simctl delete "$sim"' EXIT
 xcrun simctl bootstatus "$sim" -b > "$root/boot.log"
 xcrun simctl install "$sim" "$app"
-for step in phone-login phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
-    if [[ "$step" == phone-replace && -n "${2:-}" ]]; then
-        build "$PWD" 2
-        xcrun simctl install "$sim" "$app"
-    fi
+run() {
+    local step="$1" result
     result="$(xcrun simctl get_app_container "$sim" "$id" data)/Documents/result"
-    xcrun simctl launch --stdout="$root/$step.log" "$sim" "$id" "$step"
+    rm -f "$result"
+    local output="$root/${operation:-initial}-$step.log"
+    xcrun simctl launch --stdout="$output" "$sim" "$id" "$step"
     for _ in {1..300}; do
         if test -f "$result" && grep -q "$step" "$result"; then break; fi
         sleep 0.1
     done
     if ! grep "PASS $step" "$result"; then
         grep -E '^(PASS|FAIL) phone-' "$result" || true
-        grep -E '^phone-(login|replace|restore): profile=' "$root/$step.log" || true
+        grep -E '^phone-(login|replace|restore): profile=' "$output" || true
         xcrun simctl spawn "$sim" log show --last 45s --style compact \
             --predicate "process == 'Relaunch'" | tail -12
         exit 1
     fi
     if [[ "$step" == phone-login && -n "${2:-}" ]]; then
-        # Older builds published the slot in preferences. New builds use an
-        # atomic per-profile index, but the profile itself still must exist.
+        # Upgrade only a persisted profile with a visible compatibility pointer.
         prefs="$(xcrun simctl get_app_container "$sim" "$id" data)/Library/Preferences/$id.plist"
         saved=0
         for _ in {1..100}; do
             if [[ -f "$prefs" ]] && plutil -extract profiles raw "$prefs" >/dev/null 2>&1 &&
-               { plutil -p "$prefs" | grep -q 'nativeLogin.v1.' ||
-                 compgen -G "$(dirname "$prefs")/../Application Support/NativeLogins-v1/*.index" >/dev/null; }; then
+               plutil -p "$prefs" | grep -q 'nativeLogin.v1.'; then
                 saved=1
                 break
             fi
@@ -76,4 +73,35 @@ for step in phone-login phone-replace phone-restore phone-commit phone-temporary
         echo 'PASS existing login saved before upgrade'
     fi
     xcrun simctl terminate "$sim" "$id"
+}
+run phone-login "${2:-}"
+if [[ -n "${2:-}" ]]; then
+    build "$PWD" 2
+    xcrun simctl install "$sim" "$app"
+fi
+for step in phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
+    run "$step"
 done
+if [[ "${3:-}" == rollback ]]; then
+    # Reuse only the driver; link the old libraries without changing them.
+    cp -R "$app" "$root/Current.app"
+    build "${2:?Specify the built legacy apple directory}" 1 "$PWD"
+    for operation in logout commit commit-logout tombstone; do
+        echo "CASE rollback-$operation"
+        # Isolate scenarios, but keep the same container through all four launches.
+        xcrun simctl uninstall "$sim" "$id"
+        xcrun simctl install "$sim" "$app"
+        run phone-login "$2"
+        xcrun simctl install "$sim" "$root/Current.app"
+        run phone-restore
+        if [[ "$operation" == tombstone ]]; then run phone-logout; fi
+        xcrun simctl install "$sim" "$app"
+        if [[ "$operation" != logout ]]; then run phone-switch; fi
+        if [[ "$operation" == *logout ]]; then run phone-logout; fi
+        xcrun simctl install "$sim" "$root/Current.app"
+        run phone-denied
+        run phone-switch
+        run phone-reopen
+        run phone-clean
+    done
+fi

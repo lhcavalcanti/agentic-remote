@@ -29,4 +29,42 @@ for platform in mac phone; do
     done
     "$app/Contents/MacOS/Relaunch" --cold "$platform-clean"
 done
+if [[ -n "${2:-}" ]]; then
+    # Link the same offline driver against the unmodified prior product.
+    previous="$2/.build/debug"
+    driver="$(dirname "$app")/LegacyChecks"
+    xcrun swiftc -target arm64-apple-macosx26.0 -package-name apple -parse-as-library -swift-version 6 \
+        -Xcc "-fmodule-map-file=$2/.build/out/Intermediates.noindex/GeneratedModuleMaps/CNativeASR.modulemap" \
+        -I "$previous" "$previous"/{AgenticKit,HubWeb,PhoneUI,LoginKit,CNativeASR}.o \
+        -lc++ -larchive Tests/LoginChecks/{LoginChecks,ManagedChecks,BrowserChecks}.swift -o "$driver"
+    for operation in logout commit commit-logout tombstone untouched legacy-read interrupted; do
+        echo "CASE rollback-$operation"
+        sign "$1" 1
+        "$app/Contents/MacOS/Relaunch" --cold mac-login
+        sign "$checks" 2
+        "$app/Contents/MacOS/Relaunch" --cold mac-restore
+        if [[ "$operation" == tombstone ]]; then "$app/Contents/MacOS/Relaunch" --cold mac-logout; fi
+        if [[ "$operation" == interrupted ]]; then
+            for step in commit reopen interrupt; do "$app/Contents/MacOS/Relaunch" --cold "mac-$step"; done
+        fi
+        sign "$driver" 1
+        case "$operation" in
+            untouched) "$app/Contents/MacOS/Relaunch" --cold mac-idle ;;
+            legacy-read|interrupted) "$app/Contents/MacOS/Relaunch" --cold mac-denied ;;
+            *)
+                if [[ "$operation" != logout ]]; then "$app/Contents/MacOS/Relaunch" --cold mac-switch; fi
+                if [[ "$operation" == *logout ]]; then "$app/Contents/MacOS/Relaunch" --cold mac-logout; fi
+                ;;
+        esac
+        sign "$checks" 2
+        if [[ "$operation" == untouched ]]; then
+            "$app/Contents/MacOS/Relaunch" --cold mac-unchanged
+        else
+            "$app/Contents/MacOS/Relaunch" --cold mac-denied || failed=1
+        fi
+        "$app/Contents/MacOS/Relaunch" --cold mac-switch
+        "$app/Contents/MacOS/Relaunch" --cold mac-reopen
+        "$app/Contents/MacOS/Relaunch" --cold mac-clean
+    done
+fi
 exit "$failed"

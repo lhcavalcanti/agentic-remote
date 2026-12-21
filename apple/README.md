@@ -84,8 +84,17 @@ only the previously saved client and its own refresh token. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the
-existing secure record. A private, nonsecret per-profile index supersedes
-the old preference pointer and records disconnects before cleanup.
+existing secure slot. A private, nonsecret per-profile index records
+disconnects before cleanup. The older app's preference must still name
+that same slot; it can veto recovery but cannot authorize it by itself.
+
+If you go back to an older build, it cannot read a migrated credential.
+Expect to connect explicitly. Disconnecting or replacing the login there
+prevents the newer build from silently reopening the pre-rollback account.
+If the versions disagree, including a new login after a previous disconnect,
+verify the account and choose **Connect** again. An earlier experimental
+index without an ownership marker also requires a fresh Connect. Opening an
+older build without touching a profile does not by itself invalidate it.
 A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
@@ -266,6 +275,10 @@ builds. The earlier build saves a login. The new build tests a locked vault
 during replacement, a successful replacement with stale preferences, a
 session-only grant and termination while a renewal is outstanding. Fresh
 processes check both successful reopen and refusal to reuse the spent token.
+For a downgrade and re-upgrade check, pass the built legacy `apple`
+directory as a second Mac argument (after its `LoginChecks` executable),
+or append `rollback` as the third simulator argument. These tests link
+the offline driver to the unchanged prior libraries in a disposable identity.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

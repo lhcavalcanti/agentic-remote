@@ -42,6 +42,14 @@ struct Checks {
         try check(link.absoluteString == "https://forge.example/?computer=a%26b&session=x%2By%3Fz", "web link")
         let endpoint = try Origin(CommandLine.arguments[1])
         let mode = CommandLine.arguments[2]
+        if mode.hasPrefix("visit-") {
+            do { try await visitChecks(endpoint, String(mode.dropFirst(6))) }
+            catch {
+                FileHandle.standardError.write(Data("FAIL \(mode): \(error)\n".utf8))
+                exit(1)
+            }
+            return
+        }
         if mode.hasPrefix("knowledge-browser-") {
             try await knowledgeBrowserChecks(endpoint, String(mode.dropFirst("knowledge-browser-".count)))
             return
@@ -92,7 +100,9 @@ struct Checks {
         switch mode {
         case "privateLAN":
             try privateNetworkChecks()
-        case "profileSwitch", "profileBusy", "profileSlow", "profileWarning":
+        case "profileSwitch", "profileBusy", "profileSlow", "profileWarning", "profileReading", "profileReopen",
+             "profilePolling", "profileAutoOpen", "profileRepeatOpen", "profileReadLater", "profilePanel",
+             "profileBlockedLater":
             try await profileSwitches(endpoint, mode)
         case "pauseSend":
             let space = Workspace(sample: false)

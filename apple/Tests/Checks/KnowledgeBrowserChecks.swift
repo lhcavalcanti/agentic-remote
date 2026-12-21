@@ -1,9 +1,11 @@
 import AgenticKit
 import Foundation
+import HubWeb
 
 @MainActor
 func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
-    let space = Workspace(sample: false)
+    let profiles = mode.hasPrefix("park") ? ProfileSession(defaults: nil) : nil
+    let space = profiles?.space ?? Workspace(sample: false)
     if mode == "no-sessions" { space.inspector = .knowledge }
     await space.connect(endpoint)
     defer { space.disconnect() }
@@ -32,6 +34,83 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
         await browser.choose(root, in: priorCatalog)
         try check(!before.canDisplay(space) && after.current(space) && after == browser.scope &&
                   browser.file?.content == "preview-private-2", "Reconnecting revived a stale catalog interaction")
+        return
+    }
+
+    if let profiles {
+        let pairingChanged = mode == "parkPairing"
+        let first = profiles.active.id
+        let second = profiles.items[1].id
+        let a = space
+        let original = try a.selection.unwrap()
+        if mode == "parkCatalog" { a.returnToList() }
+        let browser = KnowledgeBrowser()
+        func activate(_ visible: Bool = true) async {
+            await browser.activate(space: profiles.space, profile: profiles.active.id, defaults: nil, visible: visible)
+        }
+        let signals = URLSession(configuration: .ephemeral)
+        defer { signals.invalidateAndCancel() }
+        func signal(_ name: String) async throws {
+            let (_, response) = try await signals.data(from: endpoint.url.appending(path: "fixture/" + name))
+            try check((response as? HTTPURLResponse)?.statusCode == 200, "missing \(name) barrier")
+        }
+        await activate()
+        await browser.open("ref10.md", anchor: "previous")
+        let late = Task { await browser.open("slow.md", anchor: "requested") }
+        try await signal("waiting")
+        if mode == "parkRefused" {
+            try check(!(await a.markUnread(original)) && a.actionError != nil && a.selection == original &&
+                      browser.scope?.current(a) == true && browser.loading, "Read Later did not fail in the same scope")
+        }
+        try profiles.apply(.pick(second), from: profiles.ticket)
+        browser.reset()
+        let b = profiles.space
+        await b.connect(endpoint)
+        defer { b.disconnect() }
+        if mode == "parkCatalog" { b.returnToList() }
+        await activate()
+        try check(b.selection?.key == a.selection?.key && browser.file == nil && browser.selectedPath == nil,
+                  "parked document crossed identical session IDs")
+        await browser.open("ref2.md")
+        if pairingChanged {
+            try await signal("replace")
+            await a.refresh()
+            a.select(try original.key.unwrap())
+            await a.loadSelection()
+            try check(a.selection != original, "pairing did not change")
+        }
+        if mode == "parkReselected" {
+            a.select(Key(computer: "forge", session: "s-2"))
+            try check(a.selection != original, "selection did not change while parked")
+            a.select(try original.key.unwrap())
+            await a.loadSelection()
+            try check(a.selection == original, "original target was not restored")
+        }
+        let retired = mode == "parkRefused" || mode == "parkReselected"
+        if !retired {
+            try await signal("release")
+            await late.value
+        }
+        try check(browser.file?.path == "ref2.md", "retired response replaced profile B's file")
+        try profiles.apply(.pick(first), from: profiles.ticket)
+        browser.reset()
+        await activate(false)
+        try check(browser.file == nil, "old bytes surfaced before revalidation")
+        await activate()
+        if retired {
+            try await signal("release")
+            await late.value
+            try check(browser.file?.path == "ref10.md" && browser.selectedPath == "ref10.md" &&
+                      browser.anchor == "previous" && browser.file?.content != "obsolete response" && !browser.loading,
+                      "a retired Knowledge open replaced the valid bookmark")
+        } else if pairingChanged {
+            try check(browser.file == nil && browser.selectedPath == nil, "old path retargeted a new pairing")
+        } else {
+            try check(browser.file?.content == "fresh requested file" && browser.selectedPath == "slow.md" &&
+                      browser.anchor == "requested", "return restored the old file rather than the requested path")
+            await browser.back()
+            try check(browser.file?.path == "ref10.md" && browser.anchor == "previous", "lost previous bookmark")
+        }
         return
     }
     let owner = try space.selection.unwrap()

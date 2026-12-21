@@ -162,6 +162,7 @@ extension ConnectedSweep {
             await settle()
             require(desk.knowledgeShown && space.draft(space.oracleTarget) == recovered &&
                     space.draft(target) == draft, "inspector lost tab or draft")
+            await switchDuringKnowledgeOpen(desk)
             await draftRetention(desk, window: window)
             checkIsolation("finish")
             log(failed ? "FAIL workspace" : "PASS inactive panels and side questions")
@@ -265,6 +266,37 @@ extension ConnectedSweep {
                     if event.object as? String == "editSchedule" { form.name = "Trail report" }
                 }
         }
+    }
+
+    private static func switchDuringKnowledgeOpen(_ desk: Desk) async {
+        guard let endpoint, let origin = URL(string: endpoint), origin == desk.space.address,
+              let other = desk.session.items.first(where: { $0.id != desk.profile.id }) else {
+            require(false, "missing synthetic Knowledge profile")
+            return
+        }
+        let profile = desk.profile.id
+        let signals = URLSession(configuration: .ephemeral)
+        defer { signals.invalidateAndCancel() }
+        let read = Task { await desk.library.open("handbook/routes.md", anchor: "trail") }
+        do {
+            let (_, waiting) = try await signals.data(from: origin.appending(path: "fixture/knowledge/wait"))
+            guard (waiting as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.timedOut) }
+            desk.chooseProfile(other.id, from: desk.session.ticket)
+            await settle()
+            let (_, released) = try await signals.data(from: origin.appending(path: "fixture/knowledge/release"))
+            guard (released as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        } catch {
+            require(false, "Knowledge read barrier failed: \(error.localizedDescription)")
+            return
+        }
+        await read.value
+        require(desk.profile.id == other.id && desk.library.file == nil, "parked Knowledge crossed profiles")
+        desk.chooseProfile(profile, from: desk.session.ticket)
+        desk.selectKnowledge()
+        await waitFor("requested Knowledge file lost after profile switch") {
+            desk.library.file?.path == "handbook/routes.md" && desk.library.file?.content?.contains("Trail comparison") == true
+        }
+        checkIsolation("Knowledge profile switch")
     }
 
     private static func draftRetention(_ desk: Desk, window: NSWindow) async {

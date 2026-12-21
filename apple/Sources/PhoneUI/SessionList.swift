@@ -7,6 +7,7 @@ struct SessionList<Header: View>: View {
     @PhoneState private var filter = AgenticKit.Filter.all
     @PhoneState private var search = ""
     @PhoneState private var organizing = false
+    @PhoneState private var offline = OfflineCategories()
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var type
     @Theme private var theme
@@ -64,7 +65,7 @@ struct SessionList<Header: View>: View {
     }
 
     var body: some View {
-        let navigation = phone.navigation(filter, search)
+        let navigation = phone.navigation(filter, search, offline: offline)
         let groups = navigation.lanes
         VStack(spacing: 8) {
             if !type.isAccessibilitySize { controls }
@@ -99,6 +100,10 @@ struct SessionList<Header: View>: View {
                     ForEach(navigation.groups) { group in
                         VStack(alignment: .leading, spacing: 7) {
                             Button {
+                                if !phone.space.ready {
+                                    offline.toggle(group.id, in: phone.space)
+                                    return
+                                }
                                 let epoch = phone.space.epoch
                                 let revision = phone.space.data.categoryRevision
                                 Task {
@@ -120,7 +125,14 @@ struct SessionList<Header: View>: View {
                                 }.frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
                             .accessibilityValue(group.collapsed ? "Collapsed" : "Expanded")
-                            .disabled(!phone.space.ready || phone.space.busy || phone.space.actionUncertain)
+                            .accessibilityHint(phone.space.ready ? "" : "Show or hide cached sessions temporarily. Not saved to the hub.")
+                            .disabled(phone.space.ready ? phone.space.busy || phone.space.actionUncertain :
+                                !group.category.collapsed || filter != .all ||
+                                !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                            if offline.expanded(in: phone.space).contains(group.id),
+                               filter == .all, search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                                Text("Shown temporarily on this iPhone").font(.caption).foregroundStyle(theme.muted)
+                            }
                             if !group.shown.isEmpty {
                                 sessionRows(group.shown, computerName: phone.space.data.computers.count > 1)
                             }
@@ -164,7 +176,7 @@ struct SessionList<Header: View>: View {
             .refreshable { await phone.space.refresh() }
         }
         .sheet(isPresented: $organizing) { OrganizationSheet(phone: phone) }
-        .onChange(of: phone.space.epoch) { organizing = false }
+        .onChange(of: phone.space.epoch) { organizing = false; offline = OfflineCategories() }
     }
 
     private func sessionRows(_ rows: [Session], computerName: Bool = false) -> some View {

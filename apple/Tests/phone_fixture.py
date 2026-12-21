@@ -11,7 +11,7 @@ import time
 
 from fixture import Handler, machine, session, message, base
 
-actions = {"interactive", "uncertain", "deniedSend", "expiredSend", "expiredCreate",
+actions = {"interactive", "uncertain", "organizationOffline", "deniedSend", "expiredSend", "expiredCreate",
            "question", "changed", "permission", "plan", "mcp", "queued",
            "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace", "archiveKeep", "archiveClear"}
 
@@ -48,6 +48,19 @@ class PhoneHandler(Handler):
         url = urlsplit(self.path)
         mode = self.server.mode
         self.server.reads.append(url.path)
+        if mode == "organizationOffline":
+            if url.path in ("/api/fixture/offline", "/api/fixture/online"):
+                self.common()
+                self.server.offline = url.path.endswith("/offline")
+                return self.reply({})
+            if self.server.offline:
+                self.common()
+                return self.reply({}, 503)
+            if url.path == "/api/session-categories":
+                self.common()
+                return self.reply(dict(sessionCategories=dict(revision=1, collapsedShows="none", categories=[
+                    dict(id="field", name="Fieldwork", collapsed=True,
+                         sessions=["forge:s-2", "forge:s-1", "forge:unknown"])])))
         if mode in actions:
             if url.path == "/api/sessions" and base in self.server.writes:
                 self.common()
@@ -217,7 +230,7 @@ class PhoneHandler(Handler):
         if mode == "interactive" and self.path in (base, "/api/manager/messages"):
             return super().do_POST()
         if not ((mode == "question" and self.path == base + "/s-1/user-input/q") or
-                (mode in ("queued", "uncertain", "deniedSend", "interactive", "terminal", "terminalRetry", "becameBusy", "archiveKeep", "archiveClear")
+                (mode in ("queued", "uncertain", "organizationOffline", "deniedSend", "interactive", "terminal", "terminalRetry", "becameBusy", "archiveKeep", "archiveClear")
                  and self.path == base + "/s-1/messages")):
             return self.refuse()
         self.common()
@@ -232,7 +245,7 @@ class PhoneHandler(Handler):
             self.check(str(uuid.UUID(delivery)) == delivery.lower(), "delivery identity")
         self.check(body == dict(enqueue=True, content="Hello"), "unexpected steer")
         if mode == "deniedSend": return self.reply({}, 403)
-        if mode in ("uncertain", "archiveKeep", "archiveClear"): return self.reply({}, 502)
+        if mode in ("uncertain", "organizationOffline", "archiveKeep", "archiveClear"): return self.reply({}, 502)
         if mode == "terminalRetry":
             if len(self.server.writes) == 1:
                 self.server.first_delivery = delivery
@@ -251,6 +264,7 @@ def check(binary, mode):
         server.origin = "http://127.0.0.1:" + str(server.server_port)
         server.errors, server.reads, server.writes, server.preview_reads = [], [], [], []
         server.snapshots = 0
+        server.offline = False
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
         try:
@@ -280,7 +294,8 @@ def check(binary, mode):
                                "/api/computers/forge/sessions/s-1/knowledge-root"], details
         expected = {"interactive": [base + "/s-1/messages", "/api/manager/messages", base],
                     "deniedSend": [base + "/s-1/messages"],
-                    "uncertain": [base + "/s-1/messages"], "expiredSend": [base + "/s-1/messages"],
+                    "uncertain": [base + "/s-1/messages"], "organizationOffline": [base + "/s-1/messages"],
+                    "expiredSend": [base + "/s-1/messages"],
                     "expiredCreate": [base], "question": [base + "/s-1/user-input/q"],
                     "archiveKeep": [base + "/s-1/messages"], "archiveClear": [base + "/s-1/messages"],
                     "queued": [base + "/s-1/messages"], "terminal": [base + "/s-1/messages"],

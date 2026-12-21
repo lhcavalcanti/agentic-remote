@@ -486,18 +486,20 @@ final class PhoneUITests: XCTestCase {
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         let listener = try NWListener(using: parameters)
         let ready = expectation(description: "Organization fixture ready")
-        let state = OSAllocatedUnfairLock(initialState: (revision: 1, collapsed: false, reversed: false))
+        let state = OSAllocatedUnfairLock(initialState: (revision: 1, collapsed: false, reversed: false,
+                                                        offline: false, writes: 0))
         listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
         listener.newConnectionHandler = { connection in
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
                 let tokens = String(decoding: data ?? Data(), as: UTF8.self).split(whereSeparator: \.isWhitespace)
                 guard tokens.count > 1 else { connection.cancel(); return }
-                let method = tokens[0], path = tokens[1]
-                if method == "PATCH", path == "/api/session-categories/field" {
+                let method = tokens[0], path = tokens[1].split(separator: "?")[0]
+                if method != "GET" { state.withLock { $0.writes += 1 } }
+                if method == "PATCH", path == "/api/session-categories/field", !state.withLock({ $0.offline }) {
                     state.withLock { $0.revision += 1; $0.collapsed.toggle() }
                 }
-                if method == "POST", path == "/api/session-categories/move" {
+                if method == "POST", path == "/api/session-categories/move", !state.withLock({ $0.offline }) {
                     state.withLock { $0.revision += 1; $0.reversed.toggle() }
                 }
                 let saved = state.withLock { $0 }
@@ -515,9 +517,13 @@ final class PhoneUITests: XCTestCase {
                     body = #"{"supportsGuardedReorder":true,"sessionOrder":{"revision":1,"order":{"forge":["forge:one","forge:two"]}}}"#
                 case "/api/session-categories", "/api/session-categories/field", "/api/session-categories/move":
                     body = groups
+                case "/api/computers/forge/sessions/one":
+                    body = #"{"session":{"id":"one","title":"Plan the route",\#(row)}}"#
                 default: status = 404; body = "{}"
                 }
-                let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                let payload = saved.offline ? "{}" : body
+                if saved.offline { status = 503 }
+                let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(payload.utf8.count)\r\nConnection: close\r\n\r\n\(payload)"
                 connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
             }
         }
@@ -528,7 +534,7 @@ final class PhoneUITests: XCTestCase {
         app.launchEnvironment["AGENTIC_FIXTURE_PORT"] = String(try XCTUnwrap(listener.port).rawValue)
         app.launch()
         let category = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Fieldwork'")).firstMatch
-        let plan = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Plan the route'")).firstMatch
+        let plan = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Plan the route'")).firstMatch
         let review = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Review trail maps'")).firstMatch
         XCTAssertTrue(category.waitForExistence(timeout: 8))
         XCTAssertTrue(plan.exists && review.exists)
@@ -559,6 +565,46 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(plan.waitForExistence(timeout: 5))
         XCTAssertLessThan(plan.frame.minY, review.frame.minY)
         capture(app, "Saved organization reflected in Sessions")
+        plan.tap()
+        let draft = app.textViews["session-composer"]
+        XCTAssertTrue(draft.waitForExistence(timeout: 5))
+        draft.tap()
+        draft.typeText("Offline route draft")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(category.waitForExistence(timeout: 5))
+        category.tap()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 5))
+        let writes = state.withLock { $0.offline = true; return $0.writes }
+        let sessions = app.scrollViews.element(boundBy: 1)
+        func refreshSessions() {
+            sessions.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+                .press(forDuration: 0.05, thenDragTo: sessions.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        }
+        refreshSessions()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'HTTP 503'")).firstMatch.waitForExistence(timeout: 20))
+        capture(app, "Offline counts-only category before reveal")
+        XCTAssertTrue(category.isEnabled, "Cached categories must remain revealable offline")
+        search.tap()
+        search.typeText("route")
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertFalse(category.isEnabled, "Search expands matches without changing offline disclosure")
+        app.buttons["Clear search"].tap()
+        app.buttons["Finish search"].tap()
+        category.tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        XCTAssertTrue(app.staticTexts["Shown temporarily on this iPhone"].exists)
+        capture(app, "Offline category revealed without saving")
+        plan.tap()
+        XCTAssertTrue(app.staticTexts["Offline route draft"].waitForExistence(timeout: 5))
+        XCTAssertFalse(draft.exists, "Unavailable conversation must expose its draft read-only")
+        XCTAssertEqual(state.withLock { $0.writes }, writes)
+        capture(app, "Offline draft remains readable without sending")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        state.withLock { $0.offline = false }
+        refreshSessions()
+        XCTAssertTrue(plan.waitForNonExistence(timeout: 20), "Reconnect must restore the hub's collapsed preference")
+        XCTAssertTrue(state.withLock { $0.collapsed })
+        XCTAssertEqual(state.withLock { $0.writes }, writes, "Offline reveal must never save or replay")
     }
 
     private func conversation(question: Bool = false, alerts: Bool = false, large: Bool = false) throws -> XCUIApplication {

@@ -3,6 +3,61 @@ import Foundation
 @testable import PhoneUI
 
 extension PhoneChecks {
+    @MainActor static func organizationOffline(_ phone: PhoneModel, client: Hub) async throws {
+        let space = phone.space
+        let key = Key(computer: "forge", session: "s-1")
+        var disclosure = OfflineCategories()
+        disclosure.toggle("field", in: space)
+        precondition(phone.navigation(.all, "", offline: disclosure).groups[0].shown.isEmpty,
+                     "online disclosure must still follow the hub")
+        let target = space.selection!
+        space.edit("Hello", for: target)
+        await space.submit(target)
+        precondition(space.blocked(target) && space.draft(target) == "Hello")
+        let _: [String: String] = try await client.request("fixture/offline")
+        await space.refresh()
+        precondition(!space.ready && phone.navigation(.all, "").groups[0].shown.isEmpty)
+        disclosure.toggle("field", in: space)
+        var view = phone.navigation(.all, "", offline: disclosure)
+        precondition(!view.groups[0].collapsed && view.groups[0].shown.map(\.key.orderID) == ["forge:s-2", "forge:s-1"])
+        precondition(space.data.categories[0].collapsed && view.lanes.flatMap(\.rows).isEmpty)
+        space.data.order.hidden = [key.orderID]
+        view = phone.navigation(.all, "", offline: disclosure)
+        precondition(view.groups[0].shown.map(\.key.orderID) == ["forge:s-2"], "reveal must not bypass hidden rows")
+        space.data.order.hidden = []
+        precondition(phone.navigation(.all, "trails", offline: disclosure).groups[0].shown.map(\.key) == [key])
+        disclosure.toggle("field", in: space)
+        precondition(phone.navigation(.all, "", offline: disclosure).groups[0].shown.isEmpty)
+        space.data.collapsedShows = "attention"
+        disclosure.toggle("field", in: space)
+        precondition(phone.navigation(.all, "", offline: disclosure).groups[0].shown.count == 2)
+        space.returnToList()
+        phone.show(key)
+        let reopened = space.selection!
+        precondition(space.detail == nil && space.draft(reopened) == "Hello" && space.blocked(reopened))
+        precondition(!space.canSend(reopened))
+        let _: [String: String] = try await client.request("fixture/online")
+        await space.refresh()
+        precondition(space.ready && phone.navigation(.all, "", offline: disclosure).groups[0].shown.isEmpty)
+        let _: [String: String] = try await client.request("fixture/offline")
+        await space.refresh()
+        precondition(phone.navigation(.all, "", offline: disclosure).groups[0].shown.isEmpty,
+                     "a later outage must not replay an earlier disclosure")
+        disclosure.toggle("field", in: space)
+        precondition(phone.navigation(.all, "", offline: disclosure).groups[0].shown.count == 2)
+        let _: [String: String] = try await client.request("fixture/online")
+        let other = Hub(client.origin!, policy: .phone)
+        space.beginConnection(client: other, profile: UUID())
+        await space.refresh()
+        let _: [String: String] = try await other.request("fixture/offline")
+        await space.refresh()
+        precondition(!space.ready && phone.navigation(.all, "", offline: disclosure).groups[0].shown.isEmpty,
+                     "disclosure must not cross connection identities")
+        phone.show(key)
+        precondition(space.draft(space.selection!).isEmpty, "another profile must not inherit the draft")
+        space.disconnect()
+    }
+
     @MainActor static func organizationIntegration(_ phone: PhoneModel, client: Hub, other: Origin) async throws {
         let space = phone.space
         space.inspector = .none

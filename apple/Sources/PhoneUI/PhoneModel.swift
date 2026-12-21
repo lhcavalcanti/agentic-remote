@@ -3,6 +3,28 @@ import CryptoKit
 import Foundation
 import Observation
 
+/// Presentation only: a new connection or successful snapshot ends the reveal.
+@MainActor
+package struct OfflineCategories {
+    private var epoch: UUID?
+    private var snapshot: Date?
+    private var categories = Set<String>()
+    package init() {}
+
+    package func expanded(in space: Workspace) -> Set<String> {
+        guard !space.ready, epoch == space.epoch, snapshot == space.lastRefresh else { return [] }
+        return categories
+    }
+
+    package mutating func toggle(_ id: String, in space: Workspace) {
+        guard !space.ready, space.data.categories.contains(where: { $0.id == id }) else { return }
+        categories = expanded(in: space)
+        epoch = space.epoch
+        snapshot = space.lastRefresh
+        if !categories.insert(id).inserted { categories.remove(id) }
+    }
+}
+
 package struct AttentionTracker {
     private var epoch: UUID?
     private var prior = Set<Key>()
@@ -342,10 +364,11 @@ package final class PhoneModel {
         navigation(filter, search).lanes.filter { !$0.rows.isEmpty }.map { Group(computer: $0.computer, rows: $0.rows) }
     }
 
-    package func navigation(_ filter: AgenticKit.Filter, _ search: String) -> SidebarRows {
+    package func navigation(_ filter: AgenticKit.Filter, _ search: String,
+                            offline: OfflineCategories = .init()) -> SidebarRows {
         SidebarRows(space.data, visible: space.filtered(filter, search),
                     filtering: filter != .all || !search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                    selected: space.selection?.key, revealed: nil)
+                    selected: space.selection?.key, revealed: nil, expanded: offline.expanded(in: space))
     }
 
     package func today(_ filter: AgenticKit.Filter) -> [Session] {

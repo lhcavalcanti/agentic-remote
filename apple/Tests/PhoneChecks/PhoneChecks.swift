@@ -44,7 +44,7 @@ struct PhoneChecks {
             return
         }
         guard space.ready, space.selection == nil else {
-            print("FAIL: browsing the list must not open or prefetch a conversation")
+            print("FAIL: browsing the list must not open or prefetch a conversation: \(space.error ?? "no refresh error")")
             exit(1)
         }
         if mode == "organizationIntegration" {
@@ -65,6 +65,10 @@ struct PhoneChecks {
         phone.show(key)
         precondition(phone.transcriptID == nil)
         await space.loadSelection()
+        if mode == "organizationOffline" {
+            try await organizationOffline(phone, client: client)
+            return
+        }
         if ["interactive", "uncertain", "deniedSend", "question", "changed", "permission", "plan", "mcp", "queued",
             "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace"].contains(mode) {
             try await exerciseActions(phone, client, mode)

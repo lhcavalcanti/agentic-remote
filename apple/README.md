@@ -218,6 +218,12 @@ as web v2, separately for each connected profile's hub. Category headers
 expand or collapse with the hub's shared collapsed-display preference.
 Search and filters temporarily expand matching categories. Categorized
 sessions appear once, above the remaining computer groups.
+While offline, tap a collapsed category to reveal its cached sessions
+temporarily, including counts-only categories. This does not save or replay
+a category change; reconnecting restores the hub's organization. Existing
+search, filter and hidden-session rules still apply. If the conversation
+cannot be loaded, its saved draft or unconfirmed send remains readable
+without enabling editing or sending.
 The native editor includes hidden sessions, offers **Move up/down** and
 **Move to category**, and creates, renames, deletes and reorders categories.
 Deleting a category leaves its sessions on their computers.

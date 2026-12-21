@@ -253,6 +253,7 @@ struct TranscriptResponder: NSViewRepresentable {
         view.messages = messages
         view.query = query
         view.updateOrder(blocks)
+        view.validateActivityLayout()
         view.focus = focus
         view.position = $position
     }
@@ -475,6 +476,30 @@ final class TranscriptSelection: NSView {
             return call == fragment.call && key.path.dropFirst().first != 0
         }
         if anchor.map({ hides($0.point.key) }) == true || slices.keys.contains(where: hides) { clear() }
+    }
+
+    private var selectedActivities: [TranscriptActivity] {
+        var result = slices.values.compactMap { slice -> TranscriptActivity? in
+            if case .activity(let activity) = slice.source { return activity }
+            return nil
+        }
+        if let anchor, slices[anchor.point.key] == nil, case .activity(let activity) = anchor.field.source {
+            result.append(activity)
+        }
+        return result
+    }
+
+    private static func rowsByID(_ messages: [Message]) -> [String: ReadingRow] {
+        Dictionary(ReadingRow.group(messages).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+    }
+
+    fileprivate func validateActivityLayout() {
+        let activities = selectedActivities
+        guard !activities.isEmpty else { return }
+        // Regrouping tears down the disclosure. Returning to the original
+        // layout later does not reopen it or restore its loaded output.
+        let rows = Self.rowsByID(messages)
+        if !activities.allSatisfy({ $0.matches(rows[$0.row]) }) { clear() }
     }
 
     // The gesture owns the original reply even if its view is recycled or
@@ -771,10 +796,7 @@ final class TranscriptSelection: NSView {
             }
             return
         }
-        let activities = slices.values.compactMap { slice -> TranscriptActivity? in
-            if case .activity(let activity) = slice.source { return activity }
-            return nil
-        }
+        let activities = selectedActivities
         let summaries = slices.values.compactMap { slice -> TranscriptSummary? in
             if case .summary(let summary) = slice.source { return summary }
             return nil
@@ -799,8 +821,7 @@ final class TranscriptSelection: NSView {
                 result[message.id] = message
             }
             if !summaries.isEmpty || !activities.isEmpty {
-                let grouped = ReadingRow.group(Transcript.matching(session.messages, query: query))
-                let rows = Dictionary(grouped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                let rows = Self.rowsByID(Transcript.matching(session.messages, query: query))
                 guard activities.allSatisfy({ $0.matches(rows[$0.row]) }) else { return [:] }
                 for summary in summaries {
                     guard let row = rows[summary.id], TranscriptSummary(row) == summary else { return [:] }

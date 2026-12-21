@@ -972,6 +972,26 @@ extension ConnectedSweep {
             }
         }
         await nextSurvey()
+        for bare in [true, false] {
+            await waitFor("standalone journal missing") { field("Read · Journal") != nil }
+            drag(locate("Read · Journal", 2))
+            await waitFor("journal result missing") { field("Original journal.") != nil }
+            drag(locate("Original journal.", 2), bare ? nil : locate("Original journal.", 8))
+            if !bare { require(copy("journal before regroup") == "iginal", "missing original journal excerpt") }
+            await nextSurvey()
+            await waitFor("journal not folded") { field("Read 2 files") != nil && field("Original journal.") == nil }
+            await nextSurvey()
+            await waitFor("journal did not return collapsed") {
+                field("Read · Journal") != nil && field("Original journal.") == nil && field("Read 2 files") == nil
+            }
+            if bare { shiftClick(locate("After regroup.", 5)) }
+            await noCopy("hidden output after regroup round trip bare=\(bare)")
+            let revision = board.changeCount
+            choose("Copy", responder.contextMenu(for: "tool:reopen"))
+            await responder.finishCopy()
+            require(board.changeCount == revision, "menu restored hidden output after regroup round trip")
+        }
+        await nextSurvey()
         desk.reveal(.session)
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")

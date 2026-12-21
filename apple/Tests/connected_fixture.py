@@ -363,6 +363,12 @@ class Connected(Handler):
                         calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
+                if 81 <= s.step <= 85:
+                    first = dict(turns[2], id="tool:reopen", content="Read · Journal", activityResult="Original journal.")
+                    calls = [first]
+                    if s.step in (82, 84):
+                        calls.append(dict(first, id="tool:follow", content="Read · Appendix"))
+                    turns = [turns[0], *calls, dict(turns[-1], content="After regroup.")]
                 if 23 <= s.step <= 80:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",

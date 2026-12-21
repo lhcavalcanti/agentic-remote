@@ -69,7 +69,7 @@ package final class Workspace {
     @ObservationIgnored private var eventRun = UUID()
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
     private var reading = UUID()
-    @ObservationIgnored private var selectionVisit = UUID()
+    @ObservationIgnored private(set) var selectionVisit = UUID()
     @ObservationIgnored private(set) var readingVisit: UUID? = UUID()
     private struct AcceptedTurn {
         let revision: Int?

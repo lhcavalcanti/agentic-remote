@@ -4,7 +4,7 @@ import HubWeb
 
 @MainActor
 func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
-    let profiles = ["parkOpen", "parkPairing", "parkCatalog"].contains(mode) ? ProfileSession(defaults: nil) : nil
+    let profiles = mode.hasPrefix("park") ? ProfileSession(defaults: nil) : nil
     let space = profiles?.space ?? Workspace(sample: false)
     if mode == "no-sessions" { space.inspector = .knowledge }
     await space.connect(endpoint)
@@ -58,6 +58,10 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
         await browser.open("ref10.md", anchor: "previous")
         let late = Task { await browser.open("slow.md", anchor: "requested") }
         try await signal("waiting")
+        if mode == "parkRefused" {
+            try check(!(await a.markUnread(original)) && a.actionError != nil && a.selection == original &&
+                      browser.scope?.current(a) == true && browser.loading, "Read Later did not fail in the same scope")
+        }
         try profiles.apply(.pick(second), from: profiles.ticket)
         browser.reset()
         let b = profiles.space
@@ -75,15 +79,31 @@ func knowledgeBrowserChecks(_ endpoint: Origin, _ mode: String) async throws {
             await a.loadSelection()
             try check(a.selection != original, "pairing did not change")
         }
-        try await signal("release")
-        await late.value
+        if mode == "parkReselected" {
+            a.select(Key(computer: "forge", session: "s-2"))
+            try check(a.selection != original, "selection did not change while parked")
+            a.select(try original.key.unwrap())
+            await a.loadSelection()
+            try check(a.selection == original, "original target was not restored")
+        }
+        let retired = mode == "parkRefused" || mode == "parkReselected"
+        if !retired {
+            try await signal("release")
+            await late.value
+        }
         try check(browser.file?.path == "ref2.md", "retired response replaced profile B's file")
         try profiles.apply(.pick(first), from: profiles.ticket)
         browser.reset()
         await activate(false)
         try check(browser.file == nil, "old bytes surfaced before revalidation")
         await activate()
-        if pairingChanged {
+        if retired {
+            try await signal("release")
+            await late.value
+            try check(browser.file?.path == "ref10.md" && browser.selectedPath == "ref10.md" &&
+                      browser.anchor == "previous" && browser.file?.content != "obsolete response" && !browser.loading,
+                      "a retired Knowledge open replaced the valid bookmark")
+        } else if pairingChanged {
             try check(browser.file == nil && browser.selectedPath == nil, "old path retargeted a new pairing")
         } else {
             try check(browser.file?.content == "fresh requested file" && browser.selectedPath == "slow.md" &&

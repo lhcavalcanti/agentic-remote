@@ -144,7 +144,8 @@ package final class KnowledgeBrowser {
         // Keep only the requested location. A parked response must never supply
         // preview bytes to a different visit, even after a quick round trip.
         if let space, space.readingVisit == nil, let profile = context?.profile ?? catalog?.profile,
-           let request = document?.request, request.intent != .refresh, request.scope.current(space) {
+           let request = document?.request, request.intent != .refresh,
+           request.selectionVisit == space.selectionVisit, request.scope.current(space) {
             parked[profile] = request
         }
         clearScope()
@@ -436,6 +437,7 @@ package final class KnowledgeBrowser {
 
     private struct DocumentRequest {
         let scope: ReadingScope
+        let selectionVisit: UUID
         let place: ReadingPlace
         let intent: Intent
 
@@ -450,7 +452,7 @@ package final class KnowledgeBrowser {
 
     private func resumeOrRefresh() -> Task<Void, Never>? {
         if let profile = context?.profile ?? catalog?.profile, let request = parked.removeValue(forKey: profile),
-           let scope, request.matches(scope) {
+           let space, request.selectionVisit == space.selectionVisit, let scope, request.matches(scope) {
             return start(request.place, request.intent)
         }
         return start(position.place, .refresh)
@@ -471,12 +473,14 @@ package final class KnowledgeBrowser {
         guard scope.current(space) else { issue = "Reconnect before opening another file."; return nil }
         if let profile = context?.profile ?? catalog?.profile { parked[profile] = nil }
         loading = true
+        // Read Later retires the selection even if the hub refuses it and the scope stays identical.
+        let visit = space.selectionVisit
         let task = Task { [weak self] in
-            let next = await scope.read(space, path: path)
+            let next = visit == space.selectionVisit ? await scope.read(space, path: path) : nil
             guard let self, !Task.isCancelled else { return }
             self.loading = false
             self.document = nil
-            guard scope.current(space) else { return }
+            guard visit == space.selectionVisit, scope.current(space) else { return }
             guard let next else { self.issue = "Couldn’t open \(path)."; return }
             self.edition = UUID()
             self.file = next
@@ -487,7 +491,7 @@ package final class KnowledgeBrowser {
             self.reveal = path
             await self.expand(KnowledgeTree.parent(path))
         }
-        document = (task, DocumentRequest(scope: scope, place: place, intent: intent))
+        document = (task, DocumentRequest(scope: scope, selectionVisit: visit, place: place, intent: intent))
         return task
     }
 

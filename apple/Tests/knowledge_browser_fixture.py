@@ -112,6 +112,7 @@ class Browser(Handler):
                 self.check(args.get("basePath") == [expected], "nested scope missing or stale")
             if url.path.endswith("/file"):
                 if path == "slow.md" and s.mode.startswith("park"):
+                    s.files.append(path)
                     if not s.waiting.is_set():
                         s.waiting.set()
                         self.check(s.release.wait(8), "file not released")
@@ -171,6 +172,13 @@ class Browser(Handler):
         self.reply(dict(root=self.saved), 201)
 
     def do_PUT(self):
+        if self.server.mode == "parkRefused":
+            self.common()
+            payload = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.check(self.path == "/api/session-order/forge/s-1" and payload == {"unread": True},
+                       "unexpected Read Later mutation")
+            self.server.writes.append("PUT")
+            return self.reply(dict(error="Read Later refused"), 409)
         if self.server.mode not in ("root", "partial"):
             return self.refuse()
         self.common()
@@ -188,7 +196,7 @@ class Browser(Handler):
 
 for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
                              "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor", "no-sessions",
-                             "catalog", "parkOpen", "parkPairing", "parkCatalog"]:
+                             "catalog", "parkOpen", "parkPairing", "parkCatalog", "parkRefused", "parkReselected"]:
     with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"
         s.mode, s.errors, s.writes, s.snapshots = mode, [], [], 0
@@ -204,6 +212,12 @@ for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "res
             s.errors.append(("non-lazy or redundant requests", s.folders))
         if mode == "partial" and s.writes != ["POST", "PUT", "PUT"]:
             s.errors.append("duplicate root creation or missing link")
+        if mode == "parkRefused" and s.writes != ["PUT"]:
+            s.errors.append(("expected one refused Read Later", s.writes))
+        if mode.startswith("park"):
+            expected = 2 if mode in ("parkOpen", "parkCatalog") else 1
+            if s.files.count("slow.md") != expected:
+                s.errors.append(("wrong slow.md request count", s.files.count("slow.md"), expected))
         if mode == "localAnchor" and len(s.files) != 1:
             s.errors.append("same-file navigation reloaded the document")
         if result.returncode or s.errors:

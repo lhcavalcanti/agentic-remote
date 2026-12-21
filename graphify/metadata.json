@@ -1029,9 +1029,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 366,
+  "communities": 349,
   "community_algorithm": "louvain-seed-42",
-  "edges": 44671,
+  "edges": 44674,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1274,7 +1274,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "4f8d713577157aef7d248527cf808be7773ae78ffbd1d7813ac11250ef450fba",
+    "docs/app-spec.md": "4dbbd99ecd0030b50c2202a71fcf45bc00f553b41adb11b78a116c6069ecaacc",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1366,7 +1366,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
-    "e2e/oracle-dock.pw.ts": "c343b21cc7b386c64e79889cb42d17e3aa85d1e8c983f50171cfdcd600c77145",
+    "e2e/oracle-dock.pw.ts": "0222ad4ab6f6a651f9502ce82d1d5a20a42070242a728aef8e646190b4271835",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -2180,7 +2180,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "b8631ba1c97cc024e6654fdd65d28ee64be0a72ab17d45827d5c8ba547cc08a9",
-    "src/App.tsx": "5dd3d936dec9d37c4889dba0ce69b79e9aa1df139d84f09cbb46a0977c4f2be6",
+    "src/App.tsx": "ce31fc991f0960d0b4ba48c878f92619fb33b3aa93a3dc3785f5d77467944367",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2505,7 +2505,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15467,
+  "nodes": 15468,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2949,19 +2949,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "41b6e9876b4b198532409a113f4fc0478266d9e49b310986eac44c3cee405fc4",
-    "communities.json": "c08f92831b2cdecb7c2ddd06901a9848b4dbc3506890a5c37f8c390121a62507",
-    "graph.html": "961ee329ad71a0c2d2bfb81c84920bc0d6867d486133234a03c340ac708490d4",
-    "graph.json": "5297dcf63f21e714741e77d318cb3a4e11151621d714af285d46012b9ee0f894"
+    "GRAPH_REPORT.md": "6fd7164ef5ef283cf71d685bbe3fb4e3e98d6ba3ff00b5259fab752fd6c70f57",
+    "communities.json": "95301453ebf06a09fde74639d27d1a1a76bbf971f81a53f51cebe54bbd9deb46",
+    "graph.html": "c4d257c1abc929bf0980b8e1ed329bc17583210728a4581846a290f9af1d4f17",
+    "graph.json": "816bf4d333a85c36eddcee3dc81363c7437a9c1135cad5fdbcd2d5628640843d"
   },
   "schema_version": 1,
-  "source_commit": "d99562c5ea8eda9f415a96999ec95795d58607c0",
-  "source_fingerprint": "46c8ffc6b6da27861357495980daaae8efe0f7ad973e89c1ce2fda52094cab37",
+  "source_commit": "5bf156b6be1dc954fff5662c7fa4fd33f5e2c385",
+  "source_fingerprint": "727a99815c4d21fa5d5d45e6fa68cd6e8db3ebb0aa9c60543cfeb1d77d695fd8",
   "working_tree_changes": [
     "docs/app-spec.md",
     "e2e/oracle-dock.pw.ts",
-    "src/App.tsx",
-    "src/ManagerAssistant.test.tsx",
-    "src/ManagerAssistant.tsx"
+    "src/App.tsx"
   ]
 }

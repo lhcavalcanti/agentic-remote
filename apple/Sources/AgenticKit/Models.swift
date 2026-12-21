@@ -52,6 +52,8 @@ package struct Message: Decodable, Identifiable, Sendable {
 }
 
 package struct Session: Decodable, Sendable {
+    package struct Fork: Decodable, Sendable, Equatable { package let sessionId: String }
+    package var forkedFrom: Fork?
     package struct Runtime: Decodable, Sendable {
         package var model, mode, reasoningEffort, contextTier: String?
         package var allowAllPermissions: Bool?

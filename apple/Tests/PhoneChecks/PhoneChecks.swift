@@ -55,6 +55,10 @@ struct PhoneChecks {
             try organizationProjection(phone)
             return
         }
+        if mode == "organizationDrag" {
+            try organizationDrag(phone)
+            return
+        }
         let key = Key(computer: "forge", session: "s-1")
         precondition(space.filtered(.unread, "trails").map(\.key) == [key])
         precondition(space.oracle?.messages.first?.content == "Ready.")

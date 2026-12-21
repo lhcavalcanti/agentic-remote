@@ -9,6 +9,7 @@ struct OrganizationSheet: View {
     @PhoneState private var deleting = false
     @PhoneState private var category: AgenticKit.Category?
     @PhoneState private var name = ""
+    @PhoneState private var drag = OrganizationDrag()
     @Environment(\.dismiss) private var dismiss
     @Theme private var theme
 
@@ -20,9 +21,7 @@ struct OrganizationSheet: View {
 
     private var space: Workspace { phone.space }
     private var stale: Bool {
-        epoch != space.epoch || snapshot.categoryRevision != space.data.categoryRevision ||
-        snapshot.order.order != space.data.order.order ||
-        snapshot.settings?.values.sessionSort != space.data.settings?.values.sessionSort
+        !OrganizationCapture(snapshot, epoch: epoch).matches(space.data, epoch: space.epoch)
     }
     private var disabled: Bool { stale || !space.ready || space.busy || space.actionUncertain }
     private var rows: SidebarRows {
@@ -32,79 +31,90 @@ struct OrganizationSheet: View {
     }
 
     var body: some View {
+        let visible = Set(snapshot.sessions.map(\.key.orderID))
         NavigationStack {
-            List {
-                Section {
-                    Text("Shared with the web app on this profile's hub. Sessions stay on their computers.")
-                    if let error = space.actionError { Text(error).foregroundStyle(theme.amber) }
-                    if stale { Text("Organization changed elsewhere. Review the latest list before editing.").foregroundStyle(theme.amber) }
-                    if stale || space.actionError != nil || !space.ready {
-                        Button("Review latest organization") {
-                            Task {
-                                await space.refresh()
-                                guard epoch == space.epoch, space.ready else { return }
-                                snapshot = space.data
-                                space.acknowledgeAction()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 20) {
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("Shared with the web app on this profile's hub. Sessions stay on their computers.")
+                        Label("Hold and drag sessions or category headers to move them.", systemImage: "hand.draw")
+                        if let error = space.actionError { Text(error).foregroundStyle(theme.amber) }
+                        if let issue = drag.issue { Text(issue).foregroundStyle(theme.amber) }
+                        if stale { Text("Organization changed elsewhere. Review the latest list before editing.").foregroundStyle(theme.amber) }
+                        if stale || space.actionError != nil || !space.ready {
+                            Button("Review latest organization") {
+                                Task {
+                                    await space.refresh()
+                                    guard epoch == space.epoch, space.ready else { return }
+                                    snapshot = space.data
+                                    space.acknowledgeAction()
+                                    drag.issue = nil
+                                }
+                            }.disabled(space.busy || epoch != space.epoch)
+                        }
+                        if !snapshot.manualOrder {
+                            Text("Session reordering is off while the web app uses a non-custom sort. Category placement still syncs.")
+                        } else if !snapshot.supportsGuardedReorder {
+                            Text("Update the hub to reorder sessions under computers safely. Categories can still be edited.")
+                        }
+                        if snapshot.categoryRevision < 0 {
+                            Text("Categories are unavailable on this hub. Update or repair the hub, then refresh.")
+                        }
+                    }.font(.callout)
+                    ForEach(rows.groups) { group in
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack {
+                                Text(verbatim: group.category.name)
+                                    .font(.headline)
+                                    .organizationActions(.category(group.id), drag: drag, space: space, snapshot: snapshot,
+                                        enabled: !disabled, visible: visible, saved: { snapshot = space.data })
+                                Spacer()
+                                Menu {
+                                    Button("Rename", systemImage: "pencil") { editName(group.category) }
+                                    Button(group.category.collapsed ? "Expand" : "Collapse") {
+                                        save(.collapse(group.id, !group.category.collapsed))
+                                    }
+                                    Button("Delete category", systemImage: "trash", role: .destructive) {
+                                        category = group.category; deleting = true
+                                    }
+                                } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
+                                .accessibilityLabel("Edit \(group.category.name)")
+                                .disabled(disabled)
                             }
-                        }.disabled(space.busy || epoch != space.epoch)
-                    }
-                    if !snapshot.manualOrder {
-                        Text("Session reordering is off while the web app uses a non-custom sort. Category placement still syncs.")
-                    } else if !snapshot.supportsGuardedReorder {
-                        Text("Update the hub to reorder sessions under computers safely. Categories can still be edited.")
-                    }
-                    if snapshot.categoryRevision < 0 {
-                        Text("Categories are unavailable on this hub. Update or repair the hub, then refresh.")
-                    }
-                }.font(.callout)
-                ForEach(Array(rows.groups.enumerated()), id: \.element.id) { index, group in
-                    Section {
-                        ForEach(group.members, id: \.key) { row in
-                            session(row, members: group.members, category: group.category)
+                            .organizationAnchor(.categoryHeader(group.id), drag: drag)
+                            ForEach(group.members, id: \.key) { row in
+                                session(row, category: group.category, visible: visible)
+                            }
+                            if group.members.isEmpty {
+                                Text("No listed sessions").foregroundStyle(theme.muted).padding(.vertical, 12)
+                            }
                         }
-                        if group.members.isEmpty { Text("No listed sessions").foregroundStyle(theme.muted) }
-                    } header: {
-                        HStack {
-                            Text(verbatim: group.category.name)
-                            Spacer()
-                            Menu {
-                                Button("Rename", systemImage: "pencil") { editName(group.category) }
-                                Button("Move up", systemImage: "arrow.up") {
-                                    save(.categoryIndex(group.id, index - 1))
-                                }.disabled(index == 0)
-                                Button("Move down", systemImage: "arrow.down") {
-                                    save(.categoryIndex(group.id, index + 1))
-                                }.disabled(index + 1 == rows.groups.count)
-                                Button(group.category.collapsed ? "Expand" : "Collapse") {
-                                    save(.collapse(group.id, !group.category.collapsed))
-                                }
-                                Button("Delete category", systemImage: "trash", role: .destructive) {
-                                    category = group.category; deleting = true
-                                }
-                            } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
-                            .accessibilityLabel("Edit \(group.category.name)")
-                            .disabled(disabled)
-                        }
+                        .organizationAnchor(.category(group.id), drag: drag)
                     }
-                }
-                Section {
-                    Button("New category", systemImage: "folder.badge.plus") { editName(nil) }
-                        .disabled(disabled || snapshot.categoryRevision < 0)
-                    Picker("Collapsed categories show", selection: Binding(
-                        get: { snapshot.collapsedShows }, set: { save(.collapsedShows($0)) }
-                    )) {
-                        Text("Needs you or unread").tag("attention-unread")
-                        Text("Needs you").tag("attention")
-                        Text("Counts only").tag("none")
-                    }.disabled(disabled || snapshot.categoryRevision < 0)
-                }
-                ForEach(rows.lanes) { lane in
-                    Section {
-                        ForEach(lane.rows, id: \.key) { row in session(row, members: lane.rows, category: nil) }
-                        if lane.rows.isEmpty { Text("All sessions are categorized or none are open.").foregroundStyle(theme.muted) }
-                    } header: { Text(verbatim: lane.computer.name) }
-                }
+                    VStack(alignment: .leading, spacing: 12) {
+                        Button("New category", systemImage: "folder.badge.plus") { editName(nil) }
+                            .disabled(disabled || snapshot.categoryRevision < 0)
+                        Picker("Collapsed categories show", selection: Binding(
+                            get: { snapshot.collapsedShows }, set: { save(.collapsedShows($0)) }
+                        )) {
+                            Text("Needs you or unread").tag("attention-unread")
+                            Text("Needs you").tag("attention")
+                            Text("Counts only").tag("none")
+                        }.disabled(disabled || snapshot.categoryRevision < 0)
+                    }
+                    ForEach(rows.lanes) { lane in
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(verbatim: lane.computer.name).font(.headline)
+                            ForEach(lane.rows, id: \.key) { row in session(row, category: nil, visible: visible) }
+                            if lane.rows.isEmpty {
+                                Text("All sessions are categorized or none are open.").foregroundStyle(theme.muted)
+                            }
+                        }.organizationAnchor(.computer(lane.id), drag: drag)
+                    }
+                }.padding(16)
             }
+            .organizationDrag(drag, space: space, snapshot: snapshot, enabled: !disabled,
+                              visible: visible, saved: { snapshot = space.data })
             .navigationTitle("Organize sessions")
             #if os(iOS)
             .navigationBarTitleDisplayMode(.inline)
@@ -123,7 +133,7 @@ struct OrganizationSheet: View {
                     if let category { save(.delete(category.id)) }
                 }.disabled(disabled)
             } message: { Text("Sessions stay on the hub and return to their computer groups.") }
-        }.tint(theme.accent)
+        }.tint(theme.accent).interactiveDismissDisabled(drag.lift != nil)
     }
 
     private func editName(_ category: AgenticKit.Category?) {
@@ -132,19 +142,18 @@ struct OrganizationSheet: View {
         naming = true
     }
 
-    private func session(_ row: Session, members: [Session], category: AgenticKit.Category?) -> some View {
+    private func session(_ row: Session, category: AgenticKit.Category?, visible: Set<String>) -> some View {
         HStack {
             VStack(alignment: .leading, spacing: 4) {
                 Text(verbatim: row.title).font(.body)
                 Text(row.computerName + (snapshot.order.hidden?.contains(row.key.orderID) == true ? " · Hidden" : ""))
                     .font(.caption).foregroundStyle(theme.muted)
             }
+            .accessibilityElement(children: .combine)
+            .organizationActions(.session(row.key), drag: drag, space: space, snapshot: snapshot,
+                enabled: !disabled, visible: visible, saved: { snapshot = space.data })
             Spacer()
             Menu {
-                Button("Move up", systemImage: "arrow.up") { reorder(row, members: members, category: category, step: -1) }
-                    .disabled(!canReorder(row, members: members, category: category, step: -1))
-                Button("Move down", systemImage: "arrow.down") { reorder(row, members: members, category: category, step: 1) }
-                    .disabled(!canReorder(row, members: members, category: category, step: 1))
                 Section("Move to category") {
                     Button("No category", systemImage: category == nil ? "checkmark" : "desktopcomputer") {
                         save(.move(row.key, category: nil, index: nil))
@@ -159,27 +168,8 @@ struct OrganizationSheet: View {
             .accessibilityLabel("Organize \(row.title)")
             .disabled(disabled)
         }.frame(minHeight: 44)
-    }
-
-    private func canReorder(_ row: Session, members: [Session], category: AgenticKit.Category?, step: Int) -> Bool {
-        guard snapshot.manualOrder, category != nil || snapshot.supportsGuardedReorder,
-              let index = members.firstIndex(where: { $0.key == row.key }) else { return false }
-        return members.indices.contains(index + step)
-    }
-
-    private func reorder(_ row: Session, members: [Session], category: AgenticKit.Category?, step: Int) {
-        guard canReorder(row, members: members, category: category, step: step),
-              let index = members.firstIndex(where: { $0.key == row.key }) else { return }
-        let target = members[index + step].key.orderID
-        if let category {
-            let remaining = category.sessions.filter { $0 != row.key.orderID }
-            guard let position = remaining.firstIndex(of: target) else { return }
-            save(.move(row.key, category: category.id, index: position + (step > 0 ? 1 : 0)))
-        } else if let lane = snapshot.order.order[row.computerId] {
-            let order = SessionOrganization.reorder(lane, active: row.key.orderID, over: target,
-                                                   visible: Set(members.map(\.key.orderID)))
-            save(.lane(row.computerId, expected: lane, order: order))
-        }
+            .padding(10).background(theme.panel, in: RoundedRectangle(cornerRadius: 12))
+            .organizationAnchor(.session(row.key), drag: drag)
     }
 
     private func save(_ edit: OrganizationEdit) {

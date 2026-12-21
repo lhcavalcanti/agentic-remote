@@ -480,6 +480,268 @@ final class PhoneUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testDragSessionOrganization() throws {
+        continueAfterFailure = false
+        struct Category: Sendable {
+            let id, name: String
+            var collapsed = false
+            var sessions: [String] = []
+            var json: [String: Any] { ["id": id, "name": name, "collapsed": collapsed, "sessions": sessions] }
+        }
+        struct Saved: Sendable {
+            var revision = 1, orderRevision = 1, writes = 0, reads = 0
+            var conflict = false, longList = false
+            var categories = [
+                Category(id: "field", name: "Fieldwork", sessions: ["forge:two", "forge:unknown", "forge:one"]),
+                Category(id: "later", name: "Later", collapsed: true),
+                Category(id: "archive", name: "Archive"),
+            ]
+            var order = ["forge:prefix", "forge:two", "forge:one", "forge:spare", "forge:hidden", "forge:third", "forge:unknown"]
+            var errors: [String] = []
+        }
+        let state = OSAllocatedUnfairLock(initialState: Saved())
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Drag fixture ready")
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        @Sendable func receive(_ connection: NWConnection, buffered: Data = Data()) {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 16384) { data, _, ended, _ in
+                let request = buffered + (data ?? Data())
+                guard let separator = request.range(of: Data("\r\n\r\n".utf8)) else {
+                    if !ended { receive(connection, buffered: request) } else { connection.cancel() }
+                    return
+                }
+                let head = String(decoding: request[..<separator.lowerBound], as: UTF8.self)
+                let length = head.components(separatedBy: "\r\n").first {
+                    $0.lowercased().hasPrefix("content-length:")
+                }.flatMap { Int($0.split(separator: ":").last?.trimmingCharacters(in: .whitespaces) ?? "") } ?? 0
+                guard request.count - separator.upperBound >= length else {
+                    if !ended { receive(connection, buffered: request) } else { connection.cancel() }
+                    return
+                }
+                let tokens = head.split(whereSeparator: \.isWhitespace)
+                guard tokens.count > 1 else { connection.cancel(); return }
+                let method = String(tokens[0]), path = String(tokens[1].split(separator: "?")[0])
+                let reply: (Int, Data) = state.withLock { saved in
+                    let body = (try? JSONSerialization.jsonObject(with: request[separator.upperBound...])) as? [String: Any] ?? [:]
+                    var status = 200
+                    var json: [String: Any] = [:]
+                    let organization = path.hasPrefix("/api/session-categories") || path.hasPrefix("/api/session-order")
+                    if organization && method != "GET" {
+                        saved.writes += 1
+                        if saved.conflict {
+                            saved.conflict = false
+                            saved.revision += 1
+                            status = 409
+                        } else if path == "/api/session-order/forge" {
+                            if body["expected"] as? [String] != saved.order { status = 409 }
+                            else if let order = body["order"] as? [String],
+                                    order.count == saved.order.count, Set(order) == Set(saved.order) {
+                                saved.order = order; saved.orderRevision += 1
+                            } else { status = 400; saved.errors.append("Invalid full-lane permutation") }
+                        } else if body["revision"] as? Int != saved.revision { status = 409 }
+                        else if path == "/api/session-categories/move" {
+                            if let refs = body["sessions"] as? [[String: String]], refs.count == 1,
+                               refs[0]["computerId"] == "forge", let id = refs[0]["sessionId"] {
+                                let key = "forge:" + id
+                                let category = body["categoryId"] as? String
+                                for index in saved.categories.indices { saved.categories[index].sessions.removeAll { $0 == key } }
+                                if let category, let index = saved.categories.firstIndex(where: { $0.id == category }) {
+                                    let at = body["index"] as? Int ?? saved.categories[index].sessions.count
+                                    if (0...saved.categories[index].sessions.count).contains(at) {
+                                        saved.categories[index].sessions.insert(key, at: at)
+                                    } else { status = 400; saved.errors.append("Invalid category insertion") }
+                                } else if category != nil { status = 400; saved.errors.append("Unknown category") }
+                                saved.revision += 1
+                            } else { status = 400; saved.errors.append("Invalid session identity") }
+                        } else if let id = path.split(separator: "/").last,
+                                  let index = saved.categories.firstIndex(where: { $0.id == id }) {
+                            if let collapsed = body["collapsed"] as? Bool { saved.categories[index].collapsed = collapsed }
+                            if let target = body["index"] as? Int {
+                                let group = saved.categories.remove(at: index)
+                                saved.categories.insert(group, at: min(target, saved.categories.count))
+                            }
+                            saved.revision += 1
+                        } else { status = 400; saved.errors.append("Unknown organization write") }
+                    }
+                    let groups: [String: Any] = ["sessionCategories": ["revision": saved.revision,
+                        "collapsedShows": "none", "categories": saved.categories.map(\.json)]]
+                    func row(_ id: String, _ title: String) -> [String: Any] {
+                        ["id": id, "title": title, "cwd": "/synthetic/trails", "computerId": "forge", "computerName": "Forge",
+                         "status": "idle", "provider": "copilot", "executionMode": "sdk",
+                         "updatedAt": "2026-12-21T18:00:00Z", "messages": []]
+                    }
+                    switch path {
+                    case "/api/computers":
+                        json = ["computers": [["id": "forge", "name": "Forge", "online": true, "isLocal": true,
+                                                "lifecycleGeneration": "g", "providers": []]]]
+                    case "/api/sessions":
+                        saved.reads += 1
+                        var rows = [row("one", "Plan the route"), row("two", "Review trail maps"),
+                                    row("spare", "Pack the bags"), row("third", "Book the train")]
+                        if saved.longList { rows += (0..<30).map { row("bulk-\($0)", "Trail stop \($0)") } }
+                        json = ["sessions": rows, "answeredComputerIds": ["forge"], "pairingGenerations": ["forge": "g"]]
+                    case "/api/session-order", "/api/session-order/forge":
+                        json = ["supportsGuardedReorder": true, "sessionOrder": ["revision": saved.orderRevision,
+                            "order": ["forge": saved.order]]]
+                    case let path where path.hasPrefix("/api/session-categories"): json = groups
+                    case "/api/computers/forge/sessions/one": json = ["session": row("one", "Plan the route")]
+                    default: status = 404
+                    }
+                    return (status, try! JSONSerialization.data(withJSONObject: json))
+                }
+                let responseHead = "HTTP/1.1 \(reply.0) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(reply.1.count)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(responseHead.utf8) + reply.1, completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.newConnectionHandler = { connection in connection.start(queue: .global()); receive(connection) }
+        listener.start(queue: .global())
+        addTeardownBlock { listener.cancel() }
+        wait(for: [ready], timeout: 5)
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_FIXTURE_PORT"] = String(try XCTUnwrap(listener.port).rawValue)
+        app.launch()
+        func button(_ title: String) -> XCUIElement {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", title)).firstMatch
+        }
+        func drag(_ source: XCUIElement, _ destination: XCUIElement, editor: Bool = false) {
+            XCTAssertTrue(source.isHittable && destination.isHittable)
+            let x: CGFloat = editor ? -2 : 0.35
+            source.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.5))
+                .press(forDuration: 0.6, thenDragTo: destination.coordinate(withNormalizedOffset: CGVector(dx: x, dy: 0.35)),
+                       withVelocity: .slow, thenHoldForDuration: 0.15)
+        }
+        func waitFor(_ condition: @escaping () -> Bool, file: StaticString = #filePath, line: UInt = #line) {
+            let until = Date().addingTimeInterval(6)
+            while !condition() && Date() < until { RunLoop.current.run(until: Date().addingTimeInterval(0.1)) }
+            XCTAssertTrue(condition(), file: file, line: line)
+        }
+        func members(_ id: String) -> [String] { state.withLock { $0.categories.first { $0.id == id }!.sessions } }
+        let plan = button("Plan the route"), review = button("Review trail maps")
+        let pack = button("Pack the bags"), train = button("Book the train")
+        let field = button("Fieldwork"), later = button("Later")
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        XCTAssertFalse(app.textViews["session-composer"].exists)
+        capture(app, "Before session hold")
+        plan.press(forDuration: 0.6)
+        capture(app, "After session hold")
+        XCTAssertEqual(state.withLock { $0.writes }, 0, "Holding without moving is not a save")
+        XCTAssertFalse(app.textViews["session-composer"].exists, "A lifted session must not open")
+        plan.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.7, dy: 0.12)))
+        XCTAssertEqual(state.withLock { $0.writes }, 0, "Dropping outside the list cancels the move")
+        XCTAssertFalse(app.textViews["session-composer"].exists)
+        plan.tap()
+        XCTAssertTrue(app.textViews["session-composer"].waitForExistence(timeout: 5), "A quick tap must still open")
+        app.navigationBars.buttons.element(boundBy: 0).tap()
+        XCTAssertTrue(plan.waitForExistence(timeout: 5))
+        let search = app.textFields["Search sessions by title, computer, folder or provider"]
+        search.tap()
+        search.typeText("route")
+        app.buttons["Finish search"].tap()
+        XCTAssertFalse(review.exists)
+        drag(plan, field)
+        XCTAssertEqual(state.withLock { $0.writes }, 0, "Dragging a filtered list must not save")
+        XCTAssertFalse(app.textViews["session-composer"].exists)
+        app.buttons["Clear search"].tap()
+        drag(plan, review)
+        waitFor { members("field") == ["forge:one", "forge:two", "forge:unknown"] }
+        XCTAssertEqual(state.withLock { $0.writes }, 1)
+        XCTAssertLessThan(plan.frame.minY, review.frame.minY)
+        capture(app, "Sessions hold-drag saved exact category order")
+        let initialLane = state.withLock { $0.order }
+        drag(pack, later)
+        waitFor { members("later") == ["forge:spare"] }
+        XCTAssertTrue(state.withLock { $0.categories[1].collapsed }, "A drop must not expand the shared category")
+        XCTAssertFalse(pack.exists)
+        later.tap()
+        XCTAssertTrue(pack.waitForExistence(timeout: 5))
+        drag(pack, review)
+        waitFor { members("field") == ["forge:one", "forge:spare", "forge:two", "forge:unknown"] }
+        drag(review, app.staticTexts["Forge"].firstMatch)
+        waitFor { members("field") == ["forge:one", "forge:spare", "forge:unknown"] }
+        XCTAssertEqual(state.withLock { $0.order }, initialLane, "Leaving a category keeps the existing computer slot")
+        drag(train, review)
+        waitFor { state.withLock { $0.order } == [
+            "forge:prefix", "forge:third", "forge:unknown", "forge:two", "forge:one", "forge:spare", "forge:hidden"] }
+        // Keep this category-order drop outside the edge-scroll band.
+        drag(later, plan)
+        waitFor { state.withLock { $0.categories.map(\.id) } == ["later", "field", "archive"] }
+        XCTAssertFalse(state.withLock { $0.categories.first { $0.id == "field" }!.collapsed })
+        capture(app, "Sessions categories and guarded computer order")
+        app.buttons["Organize sessions"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
+        drag(app.buttons["Edit Archive"], app.buttons["Edit Later"], editor: true)
+        waitFor { state.withLock { $0.categories.map(\.id) } == ["archive", "later", "field"] }
+        drag(app.buttons["Organize Pack the bags"], app.buttons["Organize Plan the route"], editor: true)
+        waitFor { members("field") == ["forge:spare", "forge:one", "forge:unknown"] }
+        capture(app, "Organize direct dragging replaces move buttons")
+        let writes = state.withLock { $0.conflict = true; return $0.writes }
+        drag(app.buttons["Organize Plan the route"], app.buttons["Organize Pack the bags"], editor: true)
+        XCTAssertTrue(app.buttons["Review latest organization"].waitForExistence(timeout: 5))
+        XCTAssertEqual(state.withLock { $0.writes }, writes + 1, "A concurrent edit must not be replayed")
+        XCTAssertEqual(members("field"), ["forge:spare", "forge:one", "forge:unknown"])
+        app.buttons["Review latest organization"].tap()
+        waitFor { !app.buttons["Review latest organization"].exists }
+        app.buttons["Organize Pack the bags"].tap()
+        XCTAssertFalse(app.buttons["Move up"].exists, "Move actions belong to accessibility, not the visible menu")
+        app.buttons["No category"].tap()
+        waitFor { members("field") == ["forge:one", "forge:unknown"] }
+        app.buttons["Done"].tap()
+        let savedOrder = state.withLock { $0.order }
+        let savedWrites = state.withLock { $0.writes }
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        XCTAssertLessThan(later.frame.minY, field.frame.minY)
+        XCTAssertLessThan(train.frame.minY, review.frame.minY)
+        XCTAssertEqual(state.withLock { $0.order }, savedOrder)
+        XCTAssertEqual(state.withLock { $0.writes }, savedWrites)
+        capture(app, "Hub organization restored after relaunch")
+        state.withLock {
+            $0.longList = true
+            $0.order += (0..<30).map { "forge:bulk-\($0)" }
+            $0.orderRevision += 1
+        }
+        let scroll = app.scrollViews.element(boundBy: 1)
+        scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.12))
+            .press(forDuration: 0.05, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.85)))
+        XCTAssertTrue(button("Trail stop 0").waitForExistence(timeout: 8))
+        let edgeBefore = state.withLock { $0.order }
+        train.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: scroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.96)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        waitFor { state.withLock { $0.order.firstIndex(of: "forge:third")! } > 10 }
+        let edgeAfter = state.withLock { $0.order }
+        XCTAssertEqual(edgeAfter.filter { !["forge:third", "forge:unknown"].contains($0) },
+                       edgeBefore.filter { !["forge:third", "forge:unknown"].contains($0) })
+        XCTAssertEqual(Set(edgeAfter), Set(edgeBefore), "Edge scrolling must not drop unloaded or hidden keys")
+        XCTAssertFalse(app.textViews["session-composer"].exists)
+        XCTAssertEqual(state.withLock { $0.errors }, [])
+        capture(app, "Long-list drag edge scrolling with preserved unknown entries")
+        for _ in 0..<4 where !app.buttons["Organize sessions"].firstMatch.isHittable { scroll.swipeDown(velocity: .fast) }
+        XCTAssertTrue(app.buttons["Organize sessions"].firstMatch.isHittable)
+        app.buttons["Organize sessions"].firstMatch.tap()
+        XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
+        let editorScroll = app.scrollViews.element(boundBy: app.scrollViews.count - 1)
+        let editorPack = app.buttons["Organize Pack the bags"]
+        for _ in 0..<3 where !editorPack.isHittable { editorScroll.swipeUp() }
+        XCTAssertTrue(editorPack.isHittable)
+        let editorBefore = state.withLock { $0.order }
+        // The sheet's accessibility frame includes its bottom safe area; stay inside the content viewport.
+        editorPack.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: editorScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.94)),
+                   withVelocity: .slow, thenHoldForDuration: 2)
+        waitFor { state.withLock { $0.order.firstIndex(of: "forge:spare")! } > 10 }
+        let editorAfter = state.withLock { $0.order }
+        XCTAssertEqual(editorAfter.filter { !["forge:spare", "forge:hidden"].contains($0) },
+                       editorBefore.filter { !["forge:spare", "forge:hidden"].contains($0) })
+        XCTAssertEqual(Set(editorAfter), Set(editorBefore))
+        XCTAssertEqual(state.withLock { $0.errors }, [])
+        capture(app, "Organize edge scrolling preserves the complete lane")
+    }
+
     func testSharedSessionOrganization() throws {
         continueAfterFailure = false
         let parameters = NWParameters.tcp
@@ -552,10 +814,11 @@ final class PhoneUITests: XCTestCase {
         app.buttons["Clear search"].tap()
         app.buttons["Organize sessions"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
-        app.buttons["Organize Review trail maps"].tap()
-        XCTAssertTrue(app.buttons["Move down"].waitForExistence(timeout: 5))
-        capture(app, "Accessible session organization actions")
-        app.buttons["Move down"].tap()
+        let moving = app.buttons["Organize Review trail maps"]
+        let destination = app.buttons["Organize Plan the route"]
+        XCTAssertTrue(moving.waitForExistence(timeout: 5))
+        moving.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
+            .press(forDuration: 0.6, thenDragTo: destination.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.6)))
         XCTAssertTrue(app.buttons["Organize Plan the route"].waitForExistence(timeout: 5))
         XCTAssertLessThan(app.buttons["Organize Plan the route"].frame.minY, app.buttons["Organize Review trail maps"].frame.minY)
         capture(app, "Reordered sessions in native editor")

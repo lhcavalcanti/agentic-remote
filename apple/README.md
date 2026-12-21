@@ -224,11 +224,21 @@ a category change; reconnecting restores the hub's organization. Existing
 search, filter and hidden-session rules still apply. If the conversation
 cannot be loaded, its saved draft or unconfirmed send remains readable
 without enabling editing or sending.
-The native editor includes hidden sessions, offers **Move up/down** and
-**Move to category**, and creates, renames, deletes and reorders categories.
-Deleting a category leaves its sessions on their computers.
-Session reordering is disabled for non-custom sorts; no filtered list is
-submitted as a replacement order.
+Press and hold a session row or category header, then drag it on either
+**Sessions** or **Organize**. A lifted card and insertion marker show the
+destination; hold near an edge to scroll a long list. Drop sessions into
+empty or collapsed categories, among their rows, or back onto their own
+computer. Returning to a computer keeps the session's saved slot there;
+it never moves between computers. Hovering, cancelling and dropping in the
+same place do not save anything.
+**Organize** includes hidden sessions and retains **Move to category**,
+category creation, renaming and deletion. Reordering uses dragging rather
+than visible up/down buttons; equivalent **Move up** and **Move down**
+VoiceOver actions remain available. Deleting a category leaves its sessions
+on their computers. Session dragging is disabled for non-custom sorts, and
+all dragging is disabled during search or filtering on Sessions. Category
+placement through Organize remains available with a non-custom sort. No
+filtered list is submitted as a replacement order.
 
 Safe reordering under computers requires the hub to advertise
 `supportsGuardedReorder: true` on `GET /api/session-order` and support
@@ -252,8 +262,11 @@ APPLE_PHONE_CHECKS=1 pnpm vitest run e2e/phone-organization.test.ts
 ```
 
 `PhoneUITests/testSharedSessionOrganization` exercises the native list, search,
-collapse and accessible reorder controls on a synthetic loopback fixture and
-keeps simulator screenshots. It does not contact a live hub.
+collapse, dragging and offline draft recovery. `testDragSessionOrganization`
+checks real long-press drags on both surfaces, exact saved category/lane order,
+collapsed targets, concurrent refusal, relaunch and long-list edge scrolling.
+Both use synthetic loopback fixtures and keep simulator screenshots/recordings;
+neither contacts a live hub.
 
 ## Build inputs
 

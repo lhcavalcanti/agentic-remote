@@ -8,9 +8,13 @@ struct SessionList<Header: View>: View {
     @PhoneState private var search = ""
     @PhoneState private var organizing = false
     @PhoneState private var offline = OfflineCategories()
+    @PhoneState private var drag = OrganizationDrag()
     @FocusState private var searching: Bool
     @Environment(\.dynamicTypeSize) private var type
     @Theme private var theme
+    private var dragEnabled: Bool {
+        filter == .all && search.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    }
 
     private var controls: some View {
         VStack(spacing: type.isAccessibilitySize ? 4 : 8) {
@@ -67,6 +71,7 @@ struct SessionList<Header: View>: View {
     var body: some View {
         let navigation = phone.navigation(filter, search, offline: offline)
         let groups = navigation.lanes
+        let visible = Set((navigation.groups.flatMap(\.shown) + groups.flatMap(\.rows)).map(\.key.orderID))
         VStack(spacing: 8) {
             if !type.isAccessibilitySize { controls }
             ScrollView {
@@ -85,6 +90,7 @@ struct SessionList<Header: View>: View {
                             .disabled(!phone.space.ready || phone.space.busy)
                     }
                     if let error = phone.space.actionError { Notice(text: error) }
+                    if let issue = drag.issue { Notice(text: issue) }
                     if navigation.groups.isEmpty && groups.allSatisfy({ $0.rows.isEmpty }) {
                         if search.isEmpty && filter == .all {
                             ContentUnavailableView("No open sessions", systemImage: "bubble.left.and.bubble.right",
@@ -100,6 +106,7 @@ struct SessionList<Header: View>: View {
                     ForEach(navigation.groups) { group in
                         VStack(alignment: .leading, spacing: 7) {
                             Button {
+                                guard !drag.suppressTap else { return }
                                 if !phone.space.ready {
                                     offline.toggle(group.id, in: phone.space)
                                     return
@@ -124,6 +131,9 @@ struct SessionList<Header: View>: View {
                                     }
                                 }.frame(minHeight: 44).contentShape(Rectangle())
                             }.buttonStyle(.plain)
+                            .organizationAnchor(.categoryHeader(group.id), drag: drag)
+                            .organizationActions(.category(group.id), drag: drag, space: phone.space,
+                                snapshot: phone.space.data, enabled: dragEnabled, visible: visible)
                             .accessibilityValue(group.collapsed ? "Collapsed" : "Expanded")
                             .accessibilityHint(phone.space.ready ? "" : "Show or hide cached sessions temporarily. Not saved to the hub.")
                             .disabled(phone.space.ready ? phone.space.busy || phone.space.actionUncertain :
@@ -134,12 +144,13 @@ struct SessionList<Header: View>: View {
                                 Text("Shown temporarily on this iPhone").font(.caption).foregroundStyle(theme.muted)
                             }
                             if !group.shown.isEmpty {
-                                sessionRows(group.shown, computerName: phone.space.data.computers.count > 1)
+                                sessionRows(group.shown, visible: visible, computerName: phone.space.data.computers.count > 1)
                             }
                             if group.collapsed && group.members.count > group.shown.count {
                                 Text("\(group.members.count - group.shown.count) more").font(.caption).foregroundStyle(theme.muted)
                             }
                         }
+                        .organizationAnchor(.category(group.id), drag: drag)
                     }
                     ForEach(groups) { group in
                         VStack(alignment: .leading, spacing: type.isAccessibilitySize ? 3 : 7) {
@@ -163,9 +174,10 @@ struct SessionList<Header: View>: View {
                             if group.rows.isEmpty {
                                 Text("No uncategorized sessions").font(.caption).foregroundStyle(theme.muted).padding(12)
                             } else {
-                                sessionRows(group.rows)
+                                sessionRows(group.rows, visible: visible)
                             }
                         }
+                        .organizationAnchor(.computer(group.id), drag: drag)
                     }
                     if phone.space.origin != nil, let time = phone.space.lastRefresh {
                         Text("Updated \(time, style: .relative) ago").font(.caption).foregroundStyle(theme.muted)
@@ -174,20 +186,26 @@ struct SessionList<Header: View>: View {
             }
             .scrollDismissesKeyboard(.interactively)
             .refreshable { await phone.space.refresh() }
+            .organizationDrag(drag, space: phone.space, snapshot: phone.space.data,
+                              enabled: dragEnabled, visible: visible, began: { searching = false })
         }
         .sheet(isPresented: $organizing) { OrganizationSheet(phone: phone) }
         .onChange(of: phone.space.epoch) { organizing = false; offline = OfflineCategories() }
     }
 
-    private func sessionRows(_ rows: [Session], computerName: Bool = false) -> some View {
+    private func sessionRows(_ rows: [Session], visible: Set<String>, computerName: Bool = false) -> some View {
         LazyVStack(spacing: 0) {
             ForEach(rows, id: \.key) { row in
                 if row.key != rows.first?.key { Rectangle().fill(theme.line).frame(height: 1) }
                 SessionButton(row: row, space: phone.space, showComputer: computerName) {
+                    guard !drag.suppressTap else { return }
                     searching = false
                     phone.show(row.key)
                 }
-                .contextMenu { Button("Organize sessions", systemImage: "folder") { organizing = true } }
+                .organizationAnchor(.session(row.key), drag: drag)
+                .organizationActions(.session(row.key), drag: drag, space: phone.space,
+                    snapshot: phone.space.data, enabled: dragEnabled, visible: visible)
+                .accessibilityAction(named: "Organize session") { organizing = true; searching = false }
             }
         }
         .background(theme.panel, in: RoundedRectangle(cornerRadius: 16))

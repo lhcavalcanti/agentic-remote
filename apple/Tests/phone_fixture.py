@@ -308,7 +308,7 @@ def check(binary, mode):
 def main(args):
     scenarios = ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
                  "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
-                 "networkRecovery", "organizationProjection", *sorted(actions), *reader_scenarios)
+                 "networkRecovery", "organizationProjection", "organizationDrag", *sorted(actions), *reader_scenarios)
     if not args or set(args[1:]) - set(scenarios):
         raise SystemExit("usage: phone_fixture.py PHONE_CHECKS [SCENARIO ...]\n" + " ".join(scenarios))
     binary, *selected = args

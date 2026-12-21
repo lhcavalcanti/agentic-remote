@@ -121,7 +121,12 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('syncs the real phone and web c
     events.push(event)
     const groups = await fetchSessionCategories()
     const order = await fetchSessionOrder()
-    if (event === 'phone-written') {
+    if (event === 'drag-positioned') {
+      expect(groups.categories.map(({ name }) => name)).toEqual(['Trips', 'Fieldwork'])
+      expect(groups.categories[0]).toMatchObject({ collapsed: true, sessions: ['forge:s-1', 'atlas:s-3'] })
+      expect(groups.categories[1].sessions).toEqual(['forge:s-2'])
+      expect(order.order.forge).toEqual(['forge:s-1', 'forge:hidden', 'forge:s-2', 'forge:s-4', 'forge:unknown'])
+    } else if (event === 'phone-written') {
       expect(groups.categories.map(({ name }) => name)).toEqual(['Trips', 'Fieldwork'])
       expect(groups.categories[0]).toMatchObject({ collapsed: true, sessions: ['atlas:s-3'] })
       expect(groups.collapsedShows).toBe('none')
@@ -160,7 +165,7 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('syncs the real phone and web c
   }
   const [code, signal] = await exit
   expect({ code, signal }).toEqual({ code: 0, signal: null })
-  expect(events).toEqual(['phone-written', 'web-read', 'category-race', 'lane-race', 'unread-race', 'uncertain', 'uncertain-read', 'finished'])
+  expect(events).toEqual(['drag-positioned', 'phone-written', 'web-read', 'category-race', 'lane-race', 'unread-race', 'uncertain', 'uncertain-read', 'finished'])
   expect(personal.writes).toEqual([])
   const reopened = new SessionCategoryStore(work.directory)
   await reopened.initialize()

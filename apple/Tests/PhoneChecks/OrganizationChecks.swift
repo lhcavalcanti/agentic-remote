@@ -3,6 +3,122 @@ import Foundation
 @testable import PhoneUI
 
 extension PhoneChecks {
+    @MainActor static func organizationDrag(_ phone: PhoneModel) throws {
+        var snapshot = phone.space.data
+        let a = Key(computer: "forge", session: "s-1"), b = Key(computer: "forge", session: "s-2")
+        snapshot.categoryRevision = 1
+        snapshot.supportsGuardedReorder = true
+        snapshot.categories = try JSONDecoder().decode([AgenticKit.Category].self, from: Data("""
+        [{"id":"field","name":"Fieldwork","collapsed":false,"sessions":["forge:s-1","forge:unknown","forge:s-2"]},
+         {"id":"empty","name":"Later","collapsed":true,"sessions":[]},
+         {"id":"third","name":"Trips","collapsed":false,"sessions":[]}]
+        """.utf8))
+        let visible: Set<String> = [a.orderID, b.orderID]
+        func drop(_ item: OrganizationItem, _ destination: OrganizationDestination) -> OrganizationEdit? {
+            SessionOrganization.drop(item, at: destination, in: snapshot, visible: visible)
+        }
+        precondition(drop(.session(a), .row(a, after: true)) == nil, "hold and release must not save")
+        precondition(drop(.session(a), .category("field")) == nil, "own header is not a reorder")
+        precondition(drop(.session(a), .row(b, after: false)) == .move(a, category: "field", index: 2),
+                     "same-category drop takes the target's slot, preserving unlisted keys")
+        precondition(drop(.session(b), .row(a, after: true)) == .move(b, category: "field", index: 0))
+        precondition(drop(.session(a), .category("empty")) == .move(a, category: "empty", index: nil),
+                     "empty/collapsed category accepts a session")
+        precondition(drop(.session(a), .computer("atlas")) == nil, "never migrate a session")
+        precondition(drop(.session(a), .computer("forge")) == .move(a, category: nil, index: nil),
+                     "remove membership without changing the saved computer slot")
+        precondition(drop(.category("field"), .categoryOrder("third", after: true)) == .categoryIndex("field", 2))
+        precondition(drop(.category("third"), .categoryOrder("field", after: false)) == .categoryIndex("third", 0))
+        precondition(drop(.category("field"), .categoryOrder("field", after: true)) == nil)
+        snapshot.categories[0] = .init(id: "field", name: "Fieldwork", collapsed: false,
+                                       sessions: [b.orderID, "forge:unknown"])
+        precondition(drop(.session(a), .row(b, after: false)) == .move(a, category: "field", index: 0))
+        precondition(drop(.session(a), .row(b, after: true)) == .move(a, category: "field", index: 1))
+        snapshot.categories[0] = .init(id: "field", name: "Fieldwork", collapsed: false, sessions: [])
+        snapshot.order.order["forge"] = ["forge:prefix", a.orderID, "forge:hidden", b.orderID, "forge:tail"]
+        precondition(drop(.session(b), .row(a, after: false)) ==
+            .lane("forge", expected: ["forge:prefix", a.orderID, "forge:hidden", b.orderID, "forge:tail"],
+                  order: ["forge:prefix", b.orderID, "forge:tail", a.orderID, "forge:hidden"]))
+        snapshot.supportsGuardedReorder = false
+        precondition(drop(.session(b), .row(a, after: false)) == nil)
+        precondition(drop(.session(a), .category("empty")) != nil, "categories do not require lane capability")
+        snapshot.settings = try JSONDecoder().decode(HubSettings.self, from: Data(
+            #"{"profileId":"synthetic","revision":1,"values":{"sessionSort":"name"}}"#.utf8))
+        precondition(drop(.session(a), .category("empty")) == nil, "dragging never changes a non-custom view")
+        precondition(drop(.category("third"), .categoryOrder("field", after: false)) != nil)
+        snapshot.settings = nil
+        snapshot.supportsGuardedReorder = true
+        snapshot.sessions[1].forkedFrom = .init(sessionId: a.session)
+        precondition(drop(.session(b), .row(a, after: false)) == nil, "fork ancestors cannot be reordered")
+        snapshot.sessions[1].forkedFrom = nil
+        snapshot.categories[0] = .init(id: "field", name: "Fieldwork", collapsed: false, sessions: [a.orderID])
+        precondition(SessionOrganization.step(.session(b), by: -1, in: snapshot, visible: visible) == nil,
+                     "VoiceOver lane movement must not file a session into its categorized neighbour")
+        snapshot.categories[0] = .init(id: "field", name: "Fieldwork", collapsed: false, sessions: [b.orderID])
+        snapshot.sessions[1].forkedFrom = .init(sessionId: a.session)
+        precondition(drop(.session(b), .row(a, after: false)) == .move(b, category: nil, index: nil),
+                     "a parent in another section does not block returning a fork to its computer")
+        snapshot.categories[1] = .init(id: "empty", name: "Later", collapsed: true, sessions: [a.orderID])
+        precondition(drop(.session(b), .row(a, after: true)) == .move(b, category: "empty", index: 1),
+                     "cross-category fork placement follows web v2")
+        snapshot.sessions[1].forkedFrom = nil
+        snapshot.categories[0] = .init(id: "field", name: "Fieldwork", collapsed: false, sessions: [])
+        snapshot.categories[1] = .init(id: "empty", name: "Later", collapsed: true, sessions: [])
+        let epoch = UUID()
+        let capture = OrganizationCapture(snapshot, epoch: epoch)
+        precondition(capture.matches(snapshot, epoch: epoch))
+        precondition(!capture.matches(snapshot, epoch: UUID()))
+        var changed = snapshot
+        changed.categoryRevision += 1
+        precondition(!capture.matches(changed, epoch: epoch))
+        changed = snapshot
+        changed.order.order["forge"]?.reverse()
+        precondition(!capture.matches(changed, epoch: epoch))
+        changed = snapshot
+        changed.computers[0].lifecycleGeneration = "replacement"
+        precondition(!capture.matches(changed, epoch: epoch))
+        changed = snapshot
+        changed.sessions.removeLast()
+        precondition(!capture.matches(changed, epoch: epoch))
+        changed = snapshot
+        changed.sessions[0].status = "running"
+        precondition(capture.matches(changed, epoch: epoch), "status refresh alone must not invalidate a drag")
+        changed.order.hidden = [a.orderID]
+        precondition(!capture.matches(changed, epoch: epoch))
+        let drag = OrganizationDrag()
+        drag.viewport = CGRect(x: 0, y: 0, width: 400, height: 600)
+        drag.measure(.session(a), CGRect(x: 0, y: 0, width: 400, height: 60))
+        drag.measure(.computer("forge"), CGRect(x: 0, y: 0, width: 400, height: 250))
+        drag.measure(.category("empty"), CGRect(x: 0, y: 300, width: 400, height: 80))
+        drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: epoch, visible: visible)
+        drag.update(CGPoint(x: 100, y: 330))
+        precondition(drag.hover?.edit == .move(a, category: "empty", index: nil))
+        drag.cancel()
+        precondition(drag.lift == nil && drag.hover == nil && drag.indicator == nil)
+        drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: epoch, visible: visible)
+        drag.update(CGPoint(x: 500, y: 330))
+        precondition(drag.hover == nil, "leaving the list is cancellation, not a nearby target")
+        drag.geometry = .init(contentOffset: CGPoint(x: 0, y: -70),
+                              contentSize: CGSize(width: 400, height: 2000),
+                              contentInsets: .init(top: 70, leading: 0, bottom: 34, trailing: 0),
+                              containerSize: CGSize(width: 400, height: 600))
+        drag.update(CGPoint(x: 100, y: 580))
+        precondition((drag.edgeScrollOffset ?? 0) > 0,
+                     "edge scrolling must leave an inset-adjusted origin, not request a negative logical offset")
+        drag.geometry = .init(contentOffset: .zero, contentSize: CGSize(width: 400, height: 2000),
+                              contentInsets: .init(), containerSize: CGSize(width: 400, height: 600))
+        precondition(abs((drag.edgeScrollOffset ?? 0) - 20 / 3) < 0.001,
+                     "an uninset list retains the same physical scroll step")
+        drag.update(CGPoint(x: 100, y: 1))
+        precondition(drag.edgeScrollOffset == nil, "the top boundary must not keep scrolling")
+        drag.update(CGPoint(x: 100, y: 610))
+        precondition(drag.edgeScrollOffset == nil, "outside-list release must not scroll")
+        drag.update(CGPoint(x: 100, y: 330))
+        drag.finish(space: phone.space) { preconditionFailure("a stale drop must not save") }
+        precondition(drag.lift == nil && drag.issue != nil)
+        phone.space.disconnect()
+    }
+
     @MainActor static func organizationOffline(_ phone: PhoneModel, client: Hub) async throws {
         let space = phone.space
         let key = Key(computer: "forge", session: "s-1")
@@ -72,6 +188,12 @@ extension PhoneChecks {
             let saved = await space.organize(edit, epoch: space.epoch, revision: space.data.categoryRevision)
             precondition(saved, space.actionError ?? "save refused")
         }
+        func drop(_ item: OrganizationItem, _ destination: OrganizationDestination, visible: Set<String>? = nil) async {
+            let edit = SessionOrganization.drop(item, at: destination, in: space.data,
+                visible: visible ?? Set(space.data.sessions.map(\.key.orderID)))
+            guard let edit else { preconditionFailure("valid organization drop was refused") }
+            await save(edit)
+        }
         precondition(phone.navigation(.all, "").groups[0].members.map(\.key.orderID) == ["atlas:s-3", "forge:s-2"])
         for (path, method, body) in [
             ("session-categories", "POST", Data(#"{"revision":1,"name":"Forbidden"}"#.utf8)),
@@ -102,18 +224,17 @@ extension PhoneChecks {
         precondition(!renamedDuplicate && space.actionError == HubError.organizationNameTaken.localizedDescription)
         space.acknowledgeAction()
         await save(.rename(id, "Trips"))
-        await save(.categoryIndex(id, 0))
+        await drop(.category(id), .categoryOrder("field", after: false))
         await save(.collapse(id, true))
         await save(.collapsedShows("none"))
-        await save(.move(c, category: id, index: nil)) // Offline owner: hub-only curation.
-        await save(.move(a, category: id, index: 0))
+        await drop(.session(c), .category(id)) // Offline owner: hub-only curation.
+        await drop(.session(a), .row(c, after: false))
         precondition(space.data.categories[0].sessions == ["forge:s-1", "atlas:s-3"])
-        await save(.move(c, category: id, index: 0))
-        await save(.move(a, category: nil, index: nil))
-        let lane = space.data.order.order["forge"]!
-        let reordered = SessionOrganization.reorder(lane, active: "forge:s-4", over: a.orderID,
-                                                    visible: [a.orderID, "forge:s-4"])
-        await save(.lane("forge", expected: lane, order: reordered))
+        step("drag-positioned")
+        await drop(.session(c), .row(a, after: false))
+        await drop(.session(a), .computer("forge"))
+        await drop(.session(Key(computer: "forge", session: "s-4")), .row(a, after: false),
+                   visible: [a.orderID, "forge:s-4"])
         precondition(space.data.order.order["forge"] == ["forge:s-4", "forge:unknown", "forge:s-1", "forge:hidden", "forge:s-2"])
         step("phone-written")
         await space.refresh(automatic: true)

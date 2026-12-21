@@ -1111,10 +1111,12 @@ describe('ManagerAssistant', () => {
     await waitFor(() => expect(onIndicatorChange).toHaveBeenLastCalledWith(
       expect.objectContaining({ available: false, unavailableReason: 'Oracle could not be reached: offline' }),
     ))
+    // A failed load is no answer about Oracle, so a retry may still find it.
+    expect(onIndicatorChange.mock.lastCall![0]).not.toHaveProperty('confirmedUnavailable')
     vi.mocked(getManager).mockResolvedValueOnce({ ...empty, available: false, unavailableReason: 'Oracle is turned off.' })
     view.rerender(<ManagerAssistant {...props} connectionEpoch={2} />)
     await waitFor(() => expect(onIndicatorChange).toHaveBeenLastCalledWith(
-      expect.objectContaining({ available: false, unavailableReason: 'Oracle is turned off.' }),
+      expect.objectContaining({ available: false, unavailableReason: 'Oracle is turned off.', confirmedUnavailable: true }),
     ))
   })
 

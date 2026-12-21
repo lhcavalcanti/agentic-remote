@@ -17,6 +17,9 @@ enum Page: String, CaseIterable {
 
 public struct PhoneRoot: View {
     @PhoneState private var phone = PhoneModel()
+    #if os(iOS)
+    @PhoneState private var loginAnchor = LoginAnchor.Reference()
+    #endif
     @PhoneState private var page = Page.sessions
     @PhoneState private var foreground = false
     @PhoneState private var sessionChanged = false
@@ -193,11 +196,11 @@ public struct PhoneRoot: View {
         #if os(iOS)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillShowNotification)) { _ in typing = true }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in typing = false }
-        .onChange(of: phone.loginRequired) { _, challenge in
-            // Open the verified hub, never an arbitrary Location returned by an API request.
-            if challenge?.browserOnly == false, !phone.checkingSessions, space.lastRefresh == nil,
-               phone.deliveryWarning == nil, !space.hasUnresolvedWork, phase == .active, phone.safari == nil {
-                phone.openSafari()
+        .background(LoginAnchor(reference: loginAnchor))
+        .onAppear { [loginAnchor] in
+            phone.managedBrowser = { [weak loginAnchor] attempt in
+                guard let window = loginAnchor?.view?.window, window.isKeyWindow else { throw HubError.managedBrowser }
+                return try await PhoneSystemBrowser(anchor: window).authenticate(attempt)
             }
         }
         .fullScreenCover(item: $navigation.safari) { page in
@@ -249,7 +252,7 @@ public struct PhoneRoot: View {
         .task(id: connection) {
             guard foreground, space.origin != nil else { return }
             let epoch = space.epoch
-            await space.refresh(checkingAccess: phone.checkingSessions && !space.tunnelConnected)
+            await phone.refreshConnection()
             while !Task.isCancelled, space.epoch == epoch, space.origin != nil {
                 do { try await Task.sleep(for: .seconds(15)) } catch { return }
                 guard space.epoch == epoch else { return }
@@ -421,15 +424,11 @@ private struct Welcome<Header: View>: View {
                         } else if saved.browserOnly {
                             BrowserLink(phone: phone, title: "Open web", primary: true)
                             SafariNote(browserOnly: true)
-                        } else if phone.usesSafari {
-                            BrowserLink(phone: phone, title: "Login", primary: true)
-                            Button("Retry native sessions") { phone.connect(saved.url.absoluteString) }.frame(minHeight: 44)
-                            SafariNote(browserOnly: false)
                         } else {
-                            Button(action: phone.reconnect) {
+                            Button { phone.connect(saved.url.absoluteString) } label: {
                                 ActionLabel(title: "Connect to \(phone.profiles.active.name)", symbol: "network", primary: true)
                             }
-                            BrowserLink(phone: phone, title: "Sign in with Safari")
+                            BrowserLink(phone: phone, title: "Open web")
                         }
                     }
                     Button(action: settings) {
@@ -450,7 +449,7 @@ private struct ConnectionIssue: View {
         if let issue = phone.storageError ?? phone.issue { Notice(text: issue) }
         if let error = phone.space.error { Notice(text: error) }
         if phone.loginRequired?.browserOnly == false {
-            Text("Safari access is separate. The hub must also authorize this iPhone’s API requests.").font(.footnote)
+            Text("Open web stays in Safari. It doesn’t sign in to native Sessions.").font(.footnote)
         }
     }
 }
@@ -460,7 +459,7 @@ private struct SafariNote: View {
     @Theme private var theme
     var body: some View {
         Text(browserOnly ? "Open web uses Safari only. For native Login, save the full HTTPS Dev Tunnel URL including its port and region." :
-             "After Safari closes, the app checks the hub for native access. Your Safari login stays in the browser.")
+             "Connect uses system sign-in for Cloudflare Access. Open web keeps your Safari login separate.")
             .font(.footnote).foregroundStyle(theme.muted)
     }
 }
@@ -523,7 +522,7 @@ private struct PhoneSettings<Header: View>: View {
     var body: some View {
         let options = type.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 6)) : AnyLayout(HStackLayout(spacing: 6))
         let entered = try? Origin(draft)
-        let preferSafari = entered?.browserOnly == true || (entered == phone.profiles.active.origin && phone.usesSafari)
+        let preferSafari = entered?.browserOnly == true
         ScrollView {
             header
             VStack(alignment: .leading, spacing: 16) {
@@ -559,7 +558,8 @@ private struct PhoneSettings<Header: View>: View {
                         .accessibilityLabel("HTTPS hub URL")
                     if let entered, entered.url.scheme == "https", let saved = phone.profiles.active.origin,
                        saved.tunnel != nil, entered != saved {
-                        Text("Saving a new address removes this profile’s old tunnel pairing from this iPhone.")
+                        Text(entered.tunnel == nil ? "This hub will use a separate profile. Your tunnel pairing stays on this iPhone." :
+                             "Saving a new tunnel removes this profile’s old tunnel pairing from this iPhone.")
                             .font(.footnote).foregroundStyle(theme.amber)
                     }
                     ConnectionIssue(phone: phone)
@@ -576,16 +576,12 @@ private struct PhoneSettings<Header: View>: View {
                         if !preferSafari {
                             Button { connect(web: false) } label: {
                                 ActionLabel(title: "Save and connect", symbol: "arrow.right", primary: true)
-                            }
+                            }.disabled(phone.space.refreshing)
                         }
                         Button { connect(web: true) } label: {
-                            let title = entered?.browserOnly == true ? "Open web" : preferSafari ? "Login" : "Sign in with Safari"
-                            ActionLabel(title: title, symbol: "safari", primary: preferSafari)
-                        }
+                            ActionLabel(title: "Open web", symbol: "safari", primary: preferSafari)
+                        }.disabled(phone.space.refreshing)
                         SafariNote(browserOnly: entered?.browserOnly == true)
-                        if preferSafari && entered?.browserOnly == false {
-                            Button("Try native connection") { connect(web: false) }.frame(minHeight: 44)
-                        }
                     }
                     if phone.space.origin != nil {
                         Button(action: phone.disconnect) {

@@ -352,6 +352,31 @@ package final class Workspace {
         }
     }
 
+    package func eventRequest() async throws -> URLRequest {
+        guard let hub, ready else { throw HubError.stale }
+        let request = try await hub.eventRequest()
+        guard hub === self.hub, !Task.isCancelled else { throw HubError.stale }
+        return request
+    }
+
+    package func observeEvents(_ observe: (URLRequest) async throws -> Void) async throws {
+        guard let client = hub else { throw HubError.stale }
+        let request = try await eventRequest()
+        do { try await observe(request) }
+        catch EventUpgradeError.unauthorized {
+            guard hub === client, !Task.isCancelled,
+                  let rejected = request.value(forHTTPHeaderField: "Authorization")
+            else { throw EventUpgradeError.unauthorized }
+            let renewed = try await client.eventRequest(replacing: rejected)
+            guard hub === client, !Task.isCancelled else { throw HubError.stale }
+            do { try await observe(renewed) }
+            catch EventUpgradeError.unauthorized {
+                client.refuseEvents(for: renewed)
+                throw EventUpgradeError.unauthorized
+            }
+        }
+    }
+
     package func followEvents() async {
         guard let client = hub, !client.signedIn else { return }
         let run = UUID()
@@ -363,9 +388,15 @@ package final class Workspace {
                 continue
             }
             let started = ContinuousClock.now
-            do { try await client.feed.observe(client.eventRequest(), space: self) }
+            do {
+                try await observeEvents { request in
+                    guard eventRun == run, hub === client, !Task.isCancelled else { throw HubError.stale }
+                    try await client.feed.observe(request, space: self)
+                }
+            }
             catch {
                 if !Task.isCancelled, hub === client {
+                    if reportAccess(error) { return }
                     Logger().notice("Live updates unavailable. Continuing passive refreshes.")
                 }
             }
@@ -475,7 +506,7 @@ package final class Workspace {
     }
 
     private func reportAccess(_ failure: Error) -> Bool {
-        guard (failure as? HubError)?.endsConnection == true else { return false }
+        guard let refusal = failure as? HubError, refusal.endsConnection else { return false }
         if hub?.policy == .phone {
             for target in pending where deliveries[target] != nil {
                 uncertain.insert(target)
@@ -490,8 +521,13 @@ package final class Workspace {
                 actionError = "Check the hub before repeating your last response."
             }
             flushDrafts()
-            pauseConnection(origin?.tunnel == nil ? "This hub refused native access." :
+            pauseConnection(refusal.managedFailure ? refusal.localizedDescription :
+                            origin?.tunnel == nil ? "This hub refused native access." :
                             "Native access expired or was refused. Choose Login to reconnect this iPhone.")
+            return true
+        }
+        if refusal.managedFailure {
+            pauseConnection(refusal.localizedDescription)
             return true
         }
         if origin?.tunnel != nil {

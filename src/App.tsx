@@ -11047,12 +11047,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const selectPanelTabRef = useRef(selectPanelTab)
   selectPanelTabRef.current = selectPanelTab
   // So does opening a file in Knowledge while it stands in for Oracle, so
-  // Oracle loading later leaves that file in front.
+  // Oracle loading later leaves that file in front. Knowledge stays as shown,
+  // without replacing the layout it is saved to open in.
   function keepStandInKnowledge() {
     if (!v2Desktop || readerMode !== 'hidden' || knowledgeMode === 'hidden') return
     showPending.current = false
     panelTabFocusRequest.current = false
-    setKnowledgeMode(knowledgeMode)
+    setOverlayOracleOpen(false)
+    setKnowledgeModeState(knowledgeMode)
   }
   useLayoutEffect(() => {
     if (!showPending.current) return

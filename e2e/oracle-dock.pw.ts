@@ -1175,7 +1175,15 @@ test.describe('desktop v2 side panel', () => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const fixture = await launch(page, baseURL!)
     try {
-      await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      // Knowledge is saved to open expanded.
+      await knowledge.click()
+      await page.getByRole('button', { name: 'Expand knowledge panel' }).click()
+      await expect(page.getByRole('button', { name: 'Minimize knowledge panel' })).toBeVisible()
+      await oracle.click()
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
       await page.getByRole('button', { name: 'Hide side panel' }).click()
       const show = page.getByRole('button', { name: 'Show side panel' })
       await expect(show).toBeVisible()
@@ -1187,7 +1195,6 @@ test.describe('desktop v2 side panel', () => {
         } }))
       await page.reload()
       await show.click()
-      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
       await expect(knowledge).toHaveAttribute('aria-selected', 'true')
       const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
       await expect(title).toHaveText('agent-workspace.md')
@@ -1196,12 +1203,16 @@ test.describe('desktop v2 side panel', () => {
       recovered = true
       await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
       // Oracle's tab is back, but the file the user opened stays in front.
-      const oracle = page.getByRole('tab', { name: 'Oracle' })
       await expect(oracle).toBeVisible()
       await expect(oracle).toHaveAttribute('aria-selected', 'false')
       await expect(knowledge).toHaveAttribute('aria-selected', 'true')
       await expect(title).toHaveText('release-checklist.md')
       await expect(title).toBeVisible()
+      // Standing in docked didn't replace the layout Knowledge is saved to open in.
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      await show.click()
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      await expect(page.getByRole('button', { name: 'Minimize knowledge panel' })).toBeVisible()
     } finally { fixture.assertHealthy() }
   })
 

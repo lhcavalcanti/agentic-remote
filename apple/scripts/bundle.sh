@@ -23,6 +23,8 @@ bash scripts/asr-bundle.sh resources "$app"
 bash scripts/document-bundle.sh "$app/Contents/Resources"
 if [[ "$mode" = debug ]]; then
     plutil -replace CFBundleIdentifier -string local.lcavalcanti.agentic-remote.preview5 "$app/Contents/Info.plist"
+    # A preview must not take the installed app's sign-in callback.
+    plutil -remove CFBundleURLTypes "$app/Contents/Info.plist"
 fi
 install -m 755 "$bin/AgenticRemote" "$app/Contents/MacOS/AgenticRemote"
 login="$app/Contents/XPCServices/TunnelLogin.xpc"

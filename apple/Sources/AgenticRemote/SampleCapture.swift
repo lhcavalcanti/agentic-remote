@@ -28,7 +28,14 @@ import AVFoundation
                             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: false)
         panel.ignoresMouseEvents = true
         panel.contentViewController = NSHostingController(rootView:
-            LoginBrowserPicker(login: login, cancel: login.cancel)
+            Group {
+                if ProcessInfo.processInfo.environment["SAMPLE_MANAGED"] == "1" {
+                    AccessSignIn(origin: "https://hub.example", installed: choices.installed, selected: nil,
+                                 choose: { _ in exit(90) }, cancel: login.cancel)
+                } else {
+                    LoginBrowserPicker(login: login, cancel: login.cancel)
+                }
+            }
                 .frame(width: size.width, height: size.height).background(Palette(scheme).page)
                 .v2Appearance(desk).environment(\.colorScheme, scheme))
         panel.display()

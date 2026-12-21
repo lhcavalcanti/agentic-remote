@@ -7,6 +7,13 @@ package struct LoginBrowser: Identifiable, Equatable, Sendable {
     package let url: URL
     package var name: String { url.deletingPathExtension().lastPathComponent }
 
+    @MainActor static func configuration() -> NSWorkspace.OpenConfiguration {
+        let config = NSWorkspace.OpenConfiguration()
+        config.allowsRunningApplicationSubstitution = false
+        config.promptsUserIfNeeded = false
+        return config
+    }
+
     package init(id: String, url: URL) {
         self.id = id
         self.url = url
@@ -140,9 +147,7 @@ package final class BrowserLogin {
                             guard self.code == nil, self.provider.accepts(code: code) else { throw LoginIssue.prompt }
                             guard self.browsers().installed.contains(app) else { throw LoginIssue.browser }
                             self.code = code
-                            let config = NSWorkspace.OpenConfiguration()
-                            config.allowsRunningApplicationSubstitution = false
-                            config.promptsUserIfNeeded = false
+                            let config = LoginBrowser.configuration()
                             do { try await self.open(self.provider.verificationPage, app.url, config) }
                             catch { throw LoginIssue.browser }
                             try self.checkCurrent()

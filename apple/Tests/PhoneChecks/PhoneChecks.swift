@@ -6,6 +6,10 @@ import SwiftUI
 @main
 struct PhoneChecks {
     @MainActor static func main() async throws {
+        if CommandLine.arguments[1] == "delivery-status" {
+            try await deliveryStatusChecks()
+            return
+        }
         if CommandLine.arguments[1] == "paired" {
             try await pairedLoginChecks(issuer: CommandLine.arguments[2])
             return
@@ -17,7 +21,10 @@ struct PhoneChecks {
             try await deliveryReopen(origin, accepted: mode == "archiveClear")
             return
         }
-        if mode == "success" { try await profilesAndDemo() }
+        if mode == "success" {
+            try await deliveryStatusChecks()
+            try await profilesAndDemo()
+        }
         if mode == "success" {
             await documents()
             previewTiming()

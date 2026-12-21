@@ -192,8 +192,10 @@ Only Debug simulator tests can opt into the synthetic phone workspace.
 After a refresh fails, Sessions and Oracle keep the saved content with a compact
 **Updates paused** status. Tap it for the full explanation and last successful
 update. **Reconnect needed** means access must be restored; **Check delivery**
-means outstanding requests need checking before they are repeated. The status
-clears after recovery. At accessibility text sizes, Oracle keeps the same details
+means outstanding requests need checking before they are repeated. Resolving the
+last unconfirmed send, response, or launch retires that delivery status; a later
+refresh outage does not bring it back. The status clears after recovery.
+At accessibility text sizes, Oracle keeps the same details
 behind a status icon beside its title.
 
 With the root pnpm dependencies installed, `make phone-login-check` drives

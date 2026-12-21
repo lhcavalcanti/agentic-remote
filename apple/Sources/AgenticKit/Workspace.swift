@@ -43,7 +43,9 @@ package final class Workspace {
     package private(set) var knowledge: Knowledge?
     package private(set) var background: Background?
     package private(set) var error: String?
-    package private(set) var deliveryCheckRequired = false
+    package var deliveryCheckRequired: Bool {
+        busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+    }
     package private(set) var detailError: String?
     package private(set) var knowledgeError: String?
     package private(set) var backgroundError: String?
@@ -238,7 +240,6 @@ package final class Workspace {
         failures = [:]
         uncertain = []
         error = nil
-        deliveryCheckRequired = false
         oracleError = nil
         acting = false
         acknowledgeAction()
@@ -536,9 +537,8 @@ package final class Workspace {
         }
         let endpoint = origin
         let target = selection?.key
-        let unknown = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
+        let unknown = deliveryCheckRequired
         disconnect()
-        deliveryCheckRequired = unknown
         challengedOrigin = endpoint
         challengedKey = target
         error = failure.localizedDescription + (unknown ? " Check delivery before repeating any outstanding requests." : "")
@@ -576,7 +576,6 @@ package final class Workspace {
         resetReading()
         refreshAgain = false
         endRefresh()
-        deliveryCheckRequired = busy || !uncertain.isEmpty || creationBlocked || actionUncertain
         error = reason + (deliveryCheckRequired
                            ? " Check delivery before repeating outstanding requests." : "")
     }

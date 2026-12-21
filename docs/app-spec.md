@@ -2922,6 +2922,8 @@ people sharing a hub share its profile. See
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.
+  While Oracle can't be opened, its button is disabled and, once the hub
+  says why, describes the reason to assistive technology.
 - Above 960 px, v2 MUST keep Sessions on the left and use one resizable
   side panel on the right. It starts open with Oracle first when available;
   Knowledge contains both the tree and reader. Oracle MUST NOT float over
@@ -2934,6 +2936,12 @@ people sharing a hub share its profile. See
   NOT cover the chat's scrollbar or a panel control. Reserve 360 px for
   chat, collapsing Sessions to its rail first. If both surfaces cannot fit,
   show one with a way back. Hiding and reopening restores the selected tab.
+  Reopened while Oracle loads, the panel opens on Oracle once it does;
+  Knowledge stands in while Oracle can't be reached, and becomes the
+  selected tab when the hub answers that Oracle is unavailable or when a
+  file opened in it arrives, staying in front while that file is read
+  unless Oracle's tab is chosen. Either way, it still reopens in its saved
+  layout.
   Arrow keys, Home and End switch tabs without moving focus into a composer.
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and
@@ -2946,9 +2954,21 @@ people sharing a hub share its profile. See
   never the same label on another message after a reorder or removal.
   If Sessions collapses while its controls have focus, focus moves to the
   Sessions rail button. A focused side-panel divider stays focused while visible.
+  A file focused in the phone drawer's tree stays focused in the side panel's
+  tree when the window widens. Show side panel's selected tab takes the focus
+  once it shows, and focus left in Knowledge or on its tab as it gives way to
+  Oracle moves to Oracle's tab; neither happens after a click elsewhere in
+  the meantime.
 - Switching to Oracle MUST let a pending Knowledge file selection finish
   without changing focus. Closing the panel, changing session or root, or
-  navigating elsewhere in Knowledge MUST invalidate that pending read.
+  navigating elsewhere in Knowledge, including expanding another branch,
+  collapsing the current one or collapsing all folders, MUST invalidate that
+  pending read. Expanding or collapsing branches drops only the file being
+  read: folder listings and retries already on their way still arrive. A
+  section link that finishes loading while Knowledge is hidden scrolls to its
+  heading once Knowledge shows. The heading takes focus only if focus has not
+  moved elsewhere since the link was followed, and a reader who moves focus
+  into the new document before then keeps their place there.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full

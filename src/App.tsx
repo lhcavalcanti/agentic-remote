@@ -101,6 +101,7 @@ import type {
   ChangeEvent,
   ClipboardEvent as ReactClipboardEvent,
   DragEvent as ReactDragEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   KeyboardEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -535,6 +536,25 @@ function knowledgeExpansionKey(rootId: string, rootPath: string): string {
   return normalized === knowledgeRootPath
     ? rootId
     : `${rootId}:${normalized}`
+}
+
+/** The child positions from `root` down to `element`, to find its twin in another copy of the same markup. */
+function childSteps(root: Element, element: Element): number[] {
+  const steps: number[] = []
+  let node = element
+  while (node !== root) {
+    const parent: HTMLElement | null = node.parentElement
+    if (!parent) break
+    steps.unshift(Array.prototype.indexOf.call(parent.children, node))
+    node = parent
+  }
+  return steps
+}
+
+function elementAtSteps(root: Element, steps: readonly number[]): Element | undefined {
+  let node: Element | undefined = root
+  for (const step of steps) node = node?.children[step]
+  return node
 }
 
 function isAudioFile(file: File): boolean {
@@ -1434,13 +1454,13 @@ function readSelectionFromLocation(): LocationSelection {
   }
 }
 
+function readSavedKnowledgeOpenMode(): VisibleKnowledgePanelMode | undefined {
+  const stored = readStoredOrder<unknown>('agentic-remote:knowledge-open-mode', undefined)
+  return stored === 'docked' || stored === 'expanded' ? stored : undefined
+}
+
 function readVisibleKnowledgeMode(): VisibleKnowledgePanelMode {
-  return readStoredOrder<unknown>(
-    'agentic-remote:knowledge-open-mode',
-    'docked',
-  ) === 'expanded'
-    ? 'expanded'
-    : 'docked'
+  return readSavedKnowledgeOpenMode() ?? 'docked'
 }
 
 function readKnowledgeMode(file?: string): KnowledgePanelMode {
@@ -3037,6 +3057,17 @@ function knowledgeTreeVisible(node: HTMLElement): boolean {
     (!panel || getComputedStyle(panel).display !== 'none')
 }
 
+/**
+ * Whether focus is still where following a link leaves it: on the document
+ * itself, or the reader, panel or page around it, where focus falls when the
+ * link's old document is replaced. Not on anything the user has moved to
+ * since, whether a control such as Preview or a link in the new document.
+ */
+function focusLeftWithReader(content: HTMLElement | null): boolean {
+  const active = document.activeElement
+  return !content || !active || active === content || active.contains(content)
+}
+
 function KnowledgeReader({
   file,
   fragment,
@@ -3110,7 +3141,9 @@ function KnowledgeReader({
   // Opening a file or a section is a navigation. The top is there at once. A
   // section waits for the drawn Preview, through a switch to Source and back,
   // so one further down is never reported missing. A reader who scrolls the
-  // Preview before then keeps their place.
+  // Preview, or moves focus into it, before then keeps their place. A hidden
+  // reader has nothing to scroll, so its navigation waits to be shown. The
+  // section's heading takes focus only if focus is still where the link left it.
   const navigation = useRef<{ handled: boolean; fragment?: string }>({ handled: true })
   // Taken before the browser handles more input, so a reader's first scroll counts.
   useLayoutEffect(() => {
@@ -3118,19 +3151,22 @@ function KnowledgeReader({
   }, [file?.path, fragment])
   useEffect(() => {
     const pending = navigation.current
-    if (pending.handled || (pending.fragment !== undefined && !previewReady)) return undefined
+    if (pending.handled || mode === 'hidden' || (pending.fragment !== undefined && !previewReady)) return undefined
     const frame = requestAnimationFrame(() => {
+      // The reader may have taken their place since this was scheduled.
+      if (pending.handled) return
       pending.handled = true
+      const content = contentRef.current
       if (pending.fragment !== undefined) {
-        if (!scrollToDocumentFragment(contentRef.current, pending.fragment)) {
+        if (!scrollToDocumentFragment(content, pending.fragment, focusLeftWithReader(content))) {
           setLinkError(missingDocumentFragment(pending.fragment))
         }
-      } else if (contentRef.current) {
-        contentRef.current.scrollTop = 0
+      } else if (content) {
+        content.scrollTop = 0
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [file?.path, fragment, previewReady])
+  }, [file?.path, fragment, mode, previewReady])
   // A section of this document: shown now if it is drawn, else once it is.
   const showSection = (section: string) => {
     navigation.current.handled = true
@@ -3142,6 +3178,13 @@ function KnowledgeReader({
     if (documentReady || !isReaderScroll(event)) return
     navigation.current.handled = true
     // Nor is a remembered offset restored over the reader's own.
+    contentScrollTop.current = 0
+  }
+  // Moving focus into the new document, as to one of its links, takes the
+  // reader's place there too, where it stays in view.
+  const keepFocusedPlace = (event: ReactFocusEvent<HTMLDivElement>) => {
+    if (navigation.current.handled || event.target === event.currentTarget) return
+    navigation.current.handled = true
     contentScrollTop.current = 0
   }
 
@@ -3250,6 +3293,7 @@ function KnowledgeReader({
         onClick={(event) =>
           followMarkdownLink(event, file.path, onOpenFile, setLinkError, showSection)
         }
+        onFocus={keepFocusedPlace}
         onKeyDown={keepReaderPlace}
         onPointerDown={keepReaderPlace}
         onScroll={(event) => {
@@ -4171,11 +4215,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   })
   const [oracleHost, setOracleHost] = useState<HTMLDivElement | null>(null)
   const panelTrigger = useRef<HTMLButtonElement>(null)
+  // Show side panel was pressed, and its selected tab takes the focus once
+  // shown. While Knowledge stands in for an Oracle still loading, this holds
+  // Knowledge's focused tab, which hands the focus to Oracle's when it opens.
+  const panelTabFocusRequest = useRef<boolean | HTMLElement>(false)
+  // Show side panel was pressed while Oracle's availability was still loading.
+  const showPending = useRef(false)
+  // A file being opened in Knowledge while it stands in for Oracle keeps it
+  // in front until the read ends; arriving makes Knowledge the chosen tab.
+  const [standInOpen, setStandInOpen] = useState<{ read: number; arrived: boolean }>()
   // An Oracle notification takes precedence over a remembered reader. While
   // the hub is still loading, don't start a Knowledge restore speculatively.
   const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
     ? 'hidden'
-    : v2Desktop && readerMode === 'hidden' && !closedPanel && oracleIndicator.unavailableReason
+    : v2Desktop && readerMode === 'hidden' && !closedPanel && (oracleIndicator.unavailableReason || standInOpen)
       ? 'docked' : readerMode
   const oracleOpen = v2Desktop
     ? !closedPanel && knowledgeMode === 'hidden' && oracleIndicator.available
@@ -4192,6 +4245,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
   const knowledgeEntryRef = useRef<HTMLElement>(undefined)
   const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
+  // A file or control focused in the phone drawer's tree as the window widens.
+  const knowledgeTreeFocus = useRef<{ path?: string; steps?: number[] }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4297,6 +4352,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // need ordering of their own so a mode toggle cannot cancel navigation or
   // let an older refresh replace a newer one.
   const knowledgeFileRefreshRequest = useRef(0)
+  // Moving within the tree abandons the file being read without changing the
+  // view, so folder listings and retries already on their way still land.
+  const knowledgeFileRead = useRef(0)
   // A view generation can contain several refreshes of the same branch.
   // Only the latest request owns its payload and loading indicator.
   const knowledgeFolderRequestId = useRef(0)
@@ -4305,8 +4363,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOwnerKey = useRef<string>(undefined)
   // The session whose content the panel is actually showing.
   const knowledgeViewOwnerKey = useRef<string>(undefined)
+  // Knowledge reopens in the layout it is saved to open in, which Knowledge
+  // kept from standing in for Oracle shows without replacing.
   const knowledgeOpenModeRef = useRef<VisibleKnowledgePanelMode>(
-    knowledgeMode === 'hidden' ? readVisibleKnowledgeMode() : knowledgeMode,
+    readSavedKnowledgeOpenMode() ?? (knowledgeMode === 'hidden' ? 'docked' : knowledgeMode),
   )
   // Sessions being cleared. Clear removes a session and creates a replacement,
   // and the removal reaches this client before the replacement id does, so
@@ -4986,6 +5046,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // files, takes the focus.
             knowledgeFocusRequest.current = { opening: true, origin }
           }
+        } else if (knowledgeMode !== 'hidden') {
+          // The phone drawer's file tree moves into the side panel. The same
+          // file or control there takes the focus: a file by its path, any
+          // other control by its place in the tree's identical markup.
+          const origin = document.activeElement
+          const tree = origin instanceof HTMLElement ? origin.closest('.sidebar .sidebar-knowledge') : null
+          if (origin instanceof HTMLElement && tree) {
+            knowledgeTreeFocus.current = origin.dataset.knowledgePath !== undefined
+              ? { path: origin.dataset.knowledgePath }
+              : { steps: childSteps(tree, origin) }
+          }
         }
       }
       setViewportWidth(window.innerWidth)
@@ -5016,6 +5087,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       document.querySelector<HTMLElement>('.v2-phone-nav [aria-controls="oracle-panel"]')?.focus({ preventScroll: true })
     }
   }, [modalOpen, sessionsCollapsed, settingsOpen, v2Phone])
+  useLayoutEffect(() => {
+    const request = knowledgeTreeFocus.current
+    if (!request || !v2Desktop) return
+    knowledgeTreeFocus.current = undefined
+    if (document.activeElement !== document.body) return
+    const tree = document.querySelector('#knowledge-panel .sidebar-knowledge')
+    if (!tree) return
+    const target = request.path !== undefined
+      ? tree.querySelector(`[data-knowledge-path="${CSS.escape(request.path)}"]`)
+      : elementAtSteps(tree, request.steps ?? [])
+    if (!(target instanceof HTMLElement)) return
+    target.focus({ preventScroll: true })
+    // The side panel's tree is shorter than the drawer: show what has focus.
+    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' })
+  }, [v2Desktop])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
     if (!signInExpired) {
@@ -7583,12 +7669,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const remembered = knowledgeScrollTops.current[key]
     if (remembered !== undefined) {
+      // A row that has the focus stays in view over the remembered offset,
+      // as when a file focused in the phone drawer moves into the side panel.
+      const keepFocusInView = () => {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && active !== node && node.contains(active)) {
+          active.scrollIntoView?.({ block: 'nearest' })
+        }
+      }
       node.scrollTop = remembered
+      keepFocusInView()
       // The tree grows as folders finish loading, so the offset is applied
       // again once that layout settles.
       requestAnimationFrame(() => {
         if (knowledgeTreeVisible(node)) {
           node.scrollTop = remembered
+          keepFocusInView()
         }
       })
     }
@@ -10924,6 +11020,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function hideSidePanel(restoreFocus = true) {
+    panelTabFocusRequest.current = false
+    showPending.current = false
     if (knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
@@ -10935,17 +11033,100 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function selectPanelTab(tab: PanelTab) {
+    // Choosing a tab outright ends Knowledge standing in, while a file it was
+    // reading still arrives in the background.
+    setStandInOpen(undefined)
     setOverlayOracleOpen(false)
     setClosedPanel(undefined)
     setKnowledgeMode(tab === 'knowledge' ? knowledgeOpenModeRef.current : 'hidden')
   }
 
   function showSidePanel() {
-    selectPanelTab(closedPanel === 'knowledge' || !oracleIndicator.available ? 'knowledge' : 'oracle')
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
-    })
+    // Until the hub says Oracle is unavailable, Oracle's tab is the one to
+    // reopen: the panel opens on it as soon as it loads. A load that failed
+    // is not that answer, so Knowledge only stands in until a retry succeeds.
+    const knowledge = closedPanel === 'knowledge' || Boolean(oracleIndicator.confirmedUnavailable)
+    showPending.current = !knowledge && !oracleIndicator.available
+    selectPanelTab(knowledge ? 'knowledge' : 'oracle')
+    panelTabFocusRequest.current = true
   }
+  // If the hub says Oracle is unavailable, Knowledge becomes the chosen tab,
+  // so it stays open across the phone breakpoint like any tab the user picked.
+  const selectPanelTabRef = useRef(selectPanelTab)
+  selectPanelTabRef.current = selectPanelTab
+  // So does a file opened in Knowledge while it stands in for Oracle, once it
+  // arrives, so Oracle loading later leaves that file in front. Knowledge
+  // stays as shown, without replacing the layout it is saved to open in.
+  useLayoutEffect(() => {
+    if (!standInOpen?.arrived) return
+    setStandInOpen(undefined)
+    if (!v2Desktop || readerMode !== 'hidden' || knowledgeMode === 'hidden') return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+    setOverlayOracleOpen(false)
+    setKnowledgeModeState(knowledgeMode)
+  }, [standInOpen, v2Desktop, readerMode, knowledgeMode])
+  // A file read abandoned before it arrives, as by another folder, a closed
+  // panel or a removed root, leaves Knowledge only standing in.
+  useEffect(() => {
+    if (!knowledgeLoading) setStandInOpen((held) => (held && !held.arrived ? undefined : held))
+  }, [knowledgeLoading])
+  // Whether focus was last in Knowledge's pane, even once what held it is
+  // gone. A click elsewhere that only blurs it means the user has moved on.
+  const focusWasInKnowledge = useRef(false)
+  useEffect(() => {
+    const inKnowledge = (target: EventTarget | null) => target instanceof Node &&
+      Boolean(document.getElementById('pane-knowledge')?.contains(target))
+    const track = (event: FocusEvent) => {
+      focusWasInKnowledge.current = inKnowledge(event.target)
+    }
+    const leave = (event: PointerEvent) => {
+      const target = event.target
+      if (inKnowledge(target) ||
+        (target instanceof Node && document.getElementById('tab-knowledge')?.contains(target))) return
+      focusWasInKnowledge.current = false
+      // Nor does a hand-off to a side-panel tab outlast it, though a click on
+      // Show side panel sets its own afterwards.
+      panelTabFocusRequest.current = false
+    }
+    document.addEventListener('focusin', track)
+    document.addEventListener('pointerdown', leave, true)
+    return () => {
+      document.removeEventListener('focusin', track)
+      document.removeEventListener('pointerdown', leave, true)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!showPending.current) return
+    if (oracleIndicator.available) showPending.current = false
+    else if (oracleIndicator.confirmedUnavailable) {
+      showPending.current = false
+      selectPanelTabRef.current('knowledge')
+    }
+  }, [oracleIndicator.available, oracleIndicator.confirmedUnavailable])
+  useLayoutEffect(() => {
+    // Show side panel asked for the desktop panel, not for the phone's reader.
+    if (v2Desktop) return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+  }, [v2Desktop])
+  useLayoutEffect(() => {
+    const request = panelTabFocusRequest.current
+    const active = document.activeElement
+    // Focus left in Knowledge as it gives way to Oracle, whether or not Show
+    // side panel opened it, goes to Oracle's tab rather than being lost or
+    // staying on Knowledge's unselected tab.
+    const leftInKnowledge = activeTab === 'oracle' && Boolean(active &&
+      (active === document.getElementById('tab-knowledge') ||
+        document.getElementById('pane-knowledge')?.contains(active) ||
+        (active === document.body && focusWasInKnowledge.current)))
+    if (!activeTab || (!request && !leftInKnowledge)) return
+    panelTabFocusRequest.current = false
+    if (active !== document.body && active !== request && !leftInKnowledge) return
+    const tab = document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')
+    tab?.focus({ preventScroll: true })
+    if (showPending.current && tab) panelTabFocusRequest.current = tab
+  }, [activeTab])
 
   function setOracleOpen(open: boolean) {
     if (!v2Desktop) setOverlayOracleOpen(open)
@@ -11273,19 +11454,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // restore still on its way is abandoned rather than allowed to land on
     // top of that choice.
     cancelKnowledgeRestore()
-    if (expandedKnowledge.includes(path)) {
+    const collapsing = expandedKnowledge.includes(path)
+    // An expanded branch becomes the current folder. Following a collapse
+    // keeps the breadcrumb pointing at something the tree still shows.
+    const folder = !collapsing
+      ? path
+      : knowledgePath === path || knowledgePath.startsWith(`${path}/`)
+        ? knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath
+        : knowledgePath
+    moveKnowledgeFolder(folder)
+    if (collapsing) {
       setExpandedKnowledge((current) => collapseKnowledgeFolder(current, path))
-      // Following the collapse keeps the breadcrumb pointing at something the
-      // tree still shows.
-      if (knowledgePath === path || knowledgePath.startsWith(`${path}/`)) {
-        setKnowledgePath(
-          knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath,
-        )
-      }
       return
     }
     setExpandedKnowledge((current) => expandKnowledgeFolder(current, path))
-    setKnowledgePath(path)
     if (!knowledgeFolders[path]?.listing) {
       await loadKnowledgeFolder(rootId, path)
     }
@@ -11348,10 +11530,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeRestoreStartedKey.current = undefined
   }
 
+  // In the desktop side panel, moving the current folder abandons a file
+  // still being read, as opening a folder does, rather than letting it
+  // arrive over the new one.
+  function moveKnowledgeFolder(folder: string, abandonRead = folder !== knowledgePath) {
+    if (v2Desktop && abandonRead && knowledgeLoadingRef.current) {
+      knowledgeFileRead.current += 1
+      setKnowledgeLoading(false)
+    }
+    setKnowledgePath(folder)
+  }
+
   function collapseKnowledgeTree() {
     cancelKnowledgeRestore()
     setExpandedKnowledge([])
-    setKnowledgePath(knowledgeRootPath)
+    // Collapsing every branch is choosing where to be, as opening a folder
+    // is, so the read is abandoned even when the root was already current.
+    moveKnowledgeFolder(knowledgeRootPath, true)
   }
 
   async function refreshKnowledgeFolder(path = knowledgePath) {
@@ -11445,6 +11640,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = fromRestore
       ? knowledgeRequest.current
       : ++knowledgeRequest.current
+    const read = ++knowledgeFileRead.current
+    const current = () => request === knowledgeRequest.current && read === knowledgeFileRead.current
+    const standIn = !fromRestore && v2Desktop && readerMode === 'hidden' && knowledgeMode !== 'hidden'
+    if (standIn) setStandInOpen({ read, arrived: false })
     setKnowledgeLoading(true)
     setError(undefined)
     try {
@@ -11454,7 +11653,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : await readKnowledgeFile(rootId, path, basePath)
       // Checked before any state write, so a read left over from the previous
       // session cannot land in the one that replaced it.
-      if (request !== knowledgeRequest.current) {
+      if (!current()) {
         return false
       }
       if (!fromRestore) {
@@ -11463,6 +11662,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       setKnowledgeFile(opened)
       setKnowledgeFragment(fragment)
+      if (standIn) setStandInOpen((held) => (held?.read === read ? { ...held, arrived: true } : held))
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
       const origin = document.activeElement
@@ -11472,14 +11672,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSidebarOpen(false)
       return true
     } catch (caught) {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setError(caught instanceof Error ? caught.message : String(caught))
       }
       return false
     } finally {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setKnowledgeLoading(false)
       }
+      // A file that never arrives leaves Knowledge only standing in.
+      if (standIn) setStandInOpen((held) => (held?.read === read && !held.arrived ? undefined : held))
     }
   }
 
@@ -11575,7 +11777,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setRoots((current) => current.filter((root) => root.id !== rootId))
     sessionKnowledgeRoot.refresh()
     if (rootId === activeRootId) {
+      // As losing the root does, removing it ends a read from it.
       knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
       setActiveRootId(undefined)
       setKnowledgeFolders({})
       setKnowledgeExpansion({ paths: [] })

@@ -3057,13 +3057,14 @@ function knowledgeTreeVisible(node: HTMLElement): boolean {
 }
 
 /**
- * Whether focus is still where following a link leaves it: in the document,
- * or on the reader, panel or page around it. Not on a control the user has
- * moved to since, such as Preview or a tab.
+ * Whether focus is still where following a link leaves it: on the document
+ * itself, or the reader, panel or page around it, where focus falls when the
+ * link's old document is replaced. Not on anything the user has moved to
+ * since, whether a control such as Preview or a link in the new document.
  */
 function focusLeftWithReader(content: HTMLElement | null): boolean {
   const active = document.activeElement
-  return !content || !active || content.contains(active) || active.contains(content)
+  return !content || !active || active === content || active.contains(content)
 }
 
 function KnowledgeReader({
@@ -5078,7 +5079,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!(target instanceof HTMLElement)) return
     target.focus({ preventScroll: true })
     // The side panel's tree is shorter than the drawer: show what has focus.
-    if (document.activeElement === target) target.scrollIntoView({ block: 'nearest' })
+    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' })
   }, [v2Desktop])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
@@ -7647,12 +7648,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const remembered = knowledgeScrollTops.current[key]
     if (remembered !== undefined) {
+      // A row that has the focus stays in view over the remembered offset,
+      // as when a file focused in the phone drawer moves into the side panel.
+      const keepFocusInView = () => {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && active !== node && node.contains(active)) {
+          active.scrollIntoView?.({ block: 'nearest' })
+        }
+      }
       node.scrollTop = remembered
+      keepFocusInView()
       // The tree grows as folders finish loading, so the offset is applied
       // again once that layout settles.
       requestAnimationFrame(() => {
         if (knowledgeTreeVisible(node)) {
           node.scrollTop = remembered
+          keepFocusInView()
         }
       })
     }

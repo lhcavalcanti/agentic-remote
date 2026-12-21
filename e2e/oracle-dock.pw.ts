@@ -460,6 +460,57 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('leaves focus on a link the reader moves to while a linked section draws', async ({ page, baseURL }) => {
+    const fixture = await launch(page, baseURL!)
+    const reader = page.locator('#knowledge-panel')
+    const title = reader.locator('.workspace-preview__header strong').first()
+    const checklistPath = 'handbook/release-checklist.md'
+    const file = (path: string) => (url: URL) => url.pathname.endsWith('/file') && url.searchParams.get('path') === path
+    const serve = (path: string, content: string) =>
+      ({ json: { ...fixtureKnowledgeFiles[path], content, size: Buffer.byteLength(content) } })
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    let held = false
+    try {
+      await page.route(file(KNOWLEDGE_FILE_PATH), (route) => route.fulfill(serve(KNOWLEDGE_FILE_PATH,
+        fixtureKnowledgeFiles[KNOWLEDGE_FILE_PATH].content!.replace('(release-checklist.md)', '(release-checklist.md#recovery)'))))
+      await page.route(file(checklistPath), async (route) => {
+        if (!held) {
+          held = true
+          await gate
+        }
+        await route.fulfill(serve(checklistPath, fixtureKnowledgeFiles[checklistPath].content!
+          .replace('## Recovery', `${'Rehearse each step before sharing it.\n\n'.repeat(40)}## Recovery`)))
+      })
+      await page.getByRole('tab', { name: 'Knowledge' }).click()
+      await expect(title).toHaveText('agent-workspace.md')
+      await Promise.all([
+        page.waitForRequest((req) => file(checklistPath)(new URL(req.url()))),
+        reader.getByRole('link', { name: 'release checklist' }).click(),
+      ])
+      // The reader tabs to a link in the new document as soon as it is drawn,
+      // before the section is shown.
+      await page.evaluate(() => {
+        const panel = document.getElementById('knowledge-panel')!
+        const observer = new MutationObserver(() => {
+          const link = [...panel.querySelectorAll<HTMLElement>('.workspace-preview__content a')]
+            .find((anchor) => anchor.textContent?.trim() === 'workspace field guide')
+          if (!link) return
+          observer.disconnect()
+          link.focus()
+        })
+        observer.observe(panel, { childList: true, subtree: true })
+      })
+      release()
+      await expect(title).toHaveText('release-checklist.md')
+      await expect(reader.getByRole('heading', { name: 'Recovery' })).toBeInViewport()
+      await expect(reader.getByRole('link', { name: 'workspace field guide' })).toBeFocused()
+    } finally {
+      release()
+      fixture.assertHealthy()
+    }
+  })
+
   test('keeps drafts, reader position and one width while switching tabs and hiding', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)
     try {
@@ -879,24 +930,48 @@ test.describe('desktop v2 side panel', () => {
     return drawer
   }
 
-  test('scrolls a focused Knowledge file into the side panel tree when the window widens', async ({ page, baseURL }) => {
-    const fixture = await launch(page, baseURL!)
-    try {
-      const drawer = await toPhoneDrawerFiles(page)
-      await drawer.getByRole('treeitem', { name: /^reference/ }).click()
-      const drawerFile = drawer.getByRole('treeitem', { name: /session-context\.md/ })
-      await expect(drawerFile).toBeInViewport({ ratio: 1 })
-      await drawerFile.focus()
-      await page.setViewportSize({ width: 961, height: 700 })
-      const file = page.locator('#knowledge-panel').getByRole('treeitem', { name: /session-context\.md/ })
-      await expect(file).toBeFocused()
-      await expect.poll(() => file.evaluate((element) => {
-        const box = element.getBoundingClientRect()
-        const view = element.closest('.knowledge-tree')!.getBoundingClientRect()
-        return box.top >= view.top - 1 && box.bottom <= view.bottom + 1
-      })).toBe(true)
-    } finally { fixture.assertHealthy() }
-  })
+  for (const offset of ['without', 'with'] as const) {
+    test(`scrolls a focused Knowledge file into the side panel tree when the window widens ${offset} a remembered tree offset`, async ({ page, baseURL }) => {
+      const fixture = await launch(page, baseURL!)
+      try {
+        if (offset === 'with') {
+          // The side panel tree remembers where it was left: here, back at its top.
+          await page.setViewportSize({ width: 961, height: 700 })
+          await page.getByRole('tab', { name: 'Knowledge' }).click()
+          const panel = page.locator('#knowledge-panel')
+          await panel.getByRole('treeitem', { name: /^reference/ }).click()
+          await expect(panel.getByRole('treeitem', { name: /session-context\.md/ })).toBeVisible()
+          const panelTree = panel.locator('.knowledge-tree')
+          await panelTree.evaluate((tree) => { tree.scrollTop = tree.scrollHeight })
+          await nextFrames(page)
+          await panelTree.evaluate((tree) => { tree.scrollTop = 0 })
+          await nextFrames(page)
+        }
+        const drawer = await toPhoneDrawerFiles(page)
+        const reference = drawer.getByRole('treeitem', { name: /^reference/ })
+        if (await reference.getAttribute('aria-expanded') !== 'true') await reference.click()
+        const drawerFile = drawer.getByRole('treeitem', { name: /session-context\.md/ })
+        await expect(drawerFile).toBeInViewport({ ratio: 1 })
+        await drawerFile.focus()
+        await page.setViewportSize({ width: 961, height: 700 })
+        const file = page.locator('#knowledge-panel').getByRole('treeitem', { name: /session-context\.md/ })
+        await expect(file).toBeFocused()
+        await expect.poll(() => file.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const view = element.closest('.knowledge-tree')!.getBoundingClientRect()
+          return box.top >= view.top - 1 && box.bottom <= view.bottom + 1
+        })).toBe(true)
+        // And still in view once the tree's own restore has settled.
+        await nextFrames(page)
+        await nextFrames(page)
+        expect(await file.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const view = element.closest('.knowledge-tree')!.getBoundingClientRect()
+          return box.top >= view.top - 1 && box.bottom <= view.bottom + 1
+        })).toBe(true)
+      } finally { fixture.assertHealthy() }
+    })
+  }
 
   test('keeps a focused Knowledge breadcrumb focused when the window widens', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)

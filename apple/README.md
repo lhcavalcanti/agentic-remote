@@ -50,9 +50,11 @@ authentication, and requires a positive numeric `expires_in` rather than
 guessing the lifetime of an opaque token.
 Discovery alone cannot confirm the redirect allowlist or user entitlement.
 
-Grants stay in memory for that connection. The client uses the hub origin
-as the OAuth resource, refreshes expiring grants for API and live updates,
-and never repeats a write to regain access. After cancellation, refusal
+Grants stay in memory for that connection. Connect retries one initial
+roster timeout; background polls never start sign-in. The client uses the
+hub origin as the OAuth resource and refreshes expiring grants for API and
+live updates, including a rejected event connection. It never repeats a
+write or notification acknowledgment to regain access. After cancellation, refusal
 or an expired grant, check the account and choose Connect again. Check
 outstanding deliveries before resending. If native setup is unavailable,
 use **Open web** separately. Keep a single installed Mac copy registered

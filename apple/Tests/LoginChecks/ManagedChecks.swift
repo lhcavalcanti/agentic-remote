@@ -14,6 +14,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     struct Run {
         var scenario = ""
         var challenge = ""
+        var rosterAttempts = 0
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
     }
     static let run = Mutex(Run())
@@ -52,13 +53,18 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 precondition(auth == nil)
             } else if auth == nil {
                 precondition(url.path == "/api/computers")
+                let attempt = Self.run.withLock { $0.rosterAttempts += 1; return $0.rosterAttempts }
+                if scenario == "timeout" && attempt == 1 || scenario == "unreachable" {
+                    client?.urlProtocol(self, didFailWithError: URLError(.timedOut))
+                    return
+                }
                 if scenario == "unconfigured" { return reply("", 401, ["Content-Type": "text/html"]) }
                 let host = scenario == "foreign" ? "https://other.example" : hubURL
                 let path = scenario == "standard" ? "oauth-protected-resource" : "cloudflare-access-protected-resource/api/computers"
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
             } else {
                 precondition(["Bearer oauth:first", "Bearer oauth:next"].contains(auth!))
-                if request.httpMethod == "POST" {
+                if request.httpMethod == "POST" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
@@ -178,6 +184,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     let origin = try Origin(hubURL)
     try await scopedResourceChecks(origin)
     try await interruptionChecks(origin)
+    try await notificationCheck(origin)
+    try await eventUpgradeChecks(origin)
+    try await connectTimeoutChecks(origin)
     for scenario in ["foreign", "path", "mismatch", "resource", "issuer", "endpoint", "unconfigured",
                      "cancel", "callback", "duplicate", "stale", "denied", "refused"] {
         AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
@@ -227,6 +236,82 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     }
     print("PASS Mac and phone direct/Managed OAuth roster, events, discovery, PKCE, cancellation, refresh and no write replay")
     try await profileChecks(origin)
+}
+
+@MainActor private func connectTimeoutChecks(_ origin: Origin) async throws {
+    for policy in [Hub.Policy.desktop, .phone] {
+        AccessFixture.run.withLock { $0 = .init(scenario: "timeout") }
+        let client = Hub(origin, policy: policy, transport: AccessFixture.self)
+        client.enableLogin(current: { true }, open: approve)
+        defer { client.close() }
+        do {
+            let snapshot = try await client.snapshot()
+            precondition(snapshot.sessions.map(\.title) == ["North loop"])
+        } catch HubError.offline {
+            print("FAIL one roster timeout lost the explicit Connect action")
+            exit(1)
+        }
+        AccessFixture.run.withLock { precondition($0.rosterAttempts == 2 && $0.registrations == 1) }
+    }
+    AccessFixture.run.withLock { $0 = .init(scenario: "unreachable") }
+    let client = Hub(origin, transport: AccessFixture.self)
+    client.enableLogin(current: { true }, open: approve)
+    defer { client.close() }
+    do { _ = try await client.snapshot(); preconditionFailure("unreachable roster succeeded") }
+    catch HubError.offline {}
+    AccessFixture.run.withLock { precondition($0.rosterAttempts == 2); $0.scenario = "" }
+    do { _ = try await client.snapshot(automatic: true); preconditionFailure("a later poll started login") }
+    catch HubError.access {}
+    AccessFixture.run.withLock { precondition($0.registrations == 0) }
+    print("PASS Connect tolerates one roster timeout without leaving a browser prompt for passive polls")
+}
+
+@MainActor private func eventUpgradeChecks(_ origin: Origin) async throws {
+    for policy in [Hub.Policy.desktop, .phone] {
+        AccessFixture.run.withLock { $0 = .init() }
+        let client = Hub(origin, policy: policy, transport: AccessFixture.self)
+        client.enableLogin(current: { true }, open: approve)
+        let space = Workspace(sample: false)
+        space.inspector = .none
+        space.beginConnection(client: client)
+        defer { space.disconnect() }
+        await space.refresh()
+        var attempts = 0
+        do {
+            try await space.observeEvents { request in
+                attempts += 1
+                if attempts == 1 {
+                    precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:first")
+                    throw EventUpgradeError.unauthorized
+                }
+                precondition(request.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:next")
+            }
+        } catch EventUpgradeError.unauthorized {
+            print("FAIL event upgrade 401 did not refresh a rejected bearer")
+            exit(1)
+        }
+        precondition(attempts == 2 && space.ready)
+        AccessFixture.run.withLock { precondition($0.registrations == 1 && $0.refreshes == 1) }
+    }
+    print("PASS Mac and phone replace a rejected event bearer without waiting for the next API poll")
+}
+
+@MainActor private func notificationCheck(_ origin: Origin) async throws {
+    AccessFixture.run.withLock { $0 = .init() }
+    let client = Hub(origin, transport: AccessFixture.self)
+    defer { client.close() }
+    client.enableLogin(current: { true }, open: approve)
+    let snapshot = try await client.snapshot()
+    do {
+        _ = try await client.detail(snapshot.sessions[0].key, opening: true)
+        preconditionFailure("refused notification read was accepted")
+    } catch HubError.managedRefused {}
+    let counts = AccessFixture.run.withLock { ($0.writes, $0.refreshes) }
+    guard counts == (1, 0) else {
+        print("FAIL opened=1 GET: \(counts.0) attempts and \(counts.1) refreshes")
+        exit(1)
+    }
+    print("PASS notification read receipt was not replayed after 401")
 }
 
 @MainActor private func scopedResourceChecks(_ origin: Origin) async throws {

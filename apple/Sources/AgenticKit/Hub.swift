@@ -115,7 +115,7 @@ package final class Hub {
         login = (current, open)
     }
 
-    package func eventRequest() async throws -> URLRequest {
+    package func eventRequest(replacing rejected: String? = nil) async throws -> URLRequest {
         guard !closed, !signedIn, origin?.browserOnly != true || authenticatedTunnel,
               var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { throw HubError.stale }
         parts.scheme = address.scheme == "https" ? "wss" : "ws"
@@ -124,7 +124,7 @@ package final class Hub {
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         try grant?.authorizeEvents(&request)
-        try await access?.authorize(&request)
+        try await access?.authorize(&request, replacing: rejected)
         return request
     }
 
@@ -151,8 +151,9 @@ package final class Hub {
         switch connection {
         case .direct(let network):
             var request = call.request
-            // Only the first read after an explicit Connect can launch a browser.
-            let invitation = login
+            // Keep the one timeout retry inside Connect. A later poll must never open a browser.
+            let roster = request.httpMethod == "GET" && request.url?.absoluteString == address.absoluteString + "/api/computers"
+            let invitation = roster ? login : nil
             login = nil
             try grant?.authorize(&request)
             try await access?.authorize(&request)
@@ -162,16 +163,22 @@ package final class Hub {
                 guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
                 return (data, http)
             }
-            let result = try await send(request)
+            let result: (Data, HTTPURLResponse)
+            do { result = try await send(request) }
+            catch let error as URLError where error.code == .timedOut && invitation?.current() == true {
+                result = try await send(request)
+            }
             guard !closed, !Task.isCancelled, request.httpMethod == "GET" else { return result }
-            if let invitation, let origin, request.url?.absoluteString == address.absoluteString + "/api/computers",
-               result.1.statusCode == 401 || ManagedAccess.accessRedirect(result.1) {
+            if let invitation, let origin, result.1.statusCode == 401 || ManagedAccess.accessRedirect(result.1) {
                 let manager = ManagedAccess(origin: origin, network: network)
                 access = manager
                 try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
             } else if let access, ManagedAccess.bearerChallenge(result.1) {
+                // An explicit session open acknowledges notifications even on a passive GET.
+                guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
+                      parts.queryItems?.contains(where: { $0.name == "opened" }) != true else { return result }
                 let rejected = request.value(forHTTPHeaderField: "Authorization")
                 try await access.authorize(&request, replacing: rejected)
             } else {

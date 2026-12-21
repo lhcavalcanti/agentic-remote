@@ -359,6 +359,21 @@ package final class Workspace {
         return request
     }
 
+    package func observeEvents(_ observe: (URLRequest) async throws -> Void) async throws {
+        guard let client = hub else { throw HubError.stale }
+        let request = try await eventRequest()
+        do { try await observe(request) }
+        catch EventUpgradeError.unauthorized {
+            guard hub === client, !Task.isCancelled,
+                  let rejected = request.value(forHTTPHeaderField: "Authorization")
+            else { throw EventUpgradeError.unauthorized }
+            let renewed = try await client.eventRequest(replacing: rejected)
+            guard hub === client, !Task.isCancelled else { throw HubError.stale }
+            do { try await observe(renewed) }
+            catch EventUpgradeError.unauthorized { throw HubError.managedRefused }
+        }
+    }
+
     package func followEvents() async {
         guard let client = hub, !client.signedIn else { return }
         let run = UUID()
@@ -371,9 +386,10 @@ package final class Workspace {
             }
             let started = ContinuousClock.now
             do {
-                let request = try await eventRequest()
-                guard eventRun == run, hub === client, !Task.isCancelled else { return }
-                try await client.feed.observe(request, space: self)
+                try await observeEvents { request in
+                    guard eventRun == run, hub === client, !Task.isCancelled else { throw HubError.stale }
+                    try await client.feed.observe(request, space: self)
+                }
             }
             catch {
                 if !Task.isCancelled, hub === client {

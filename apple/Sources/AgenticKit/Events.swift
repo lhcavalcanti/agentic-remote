@@ -1,5 +1,7 @@
 import Foundation
 
+package enum EventUpgradeError: Error { case unauthorized }
+
 enum HubSignal: Int, Comparable {
     case oracle, tail, tasks, roster, catalog, opened
     static func < (lhs: Self, rhs: Self) -> Bool { lhs.rawValue < rhs.rawValue }
@@ -101,7 +103,15 @@ private struct EventHeader: Decodable {
         task.resume()
         try await withTaskCancellationHandler {
             while !Task.isCancelled, attempt == id {
-                let message = try await task.receive()
+                let message: URLSessionWebSocketTask.Message
+                do { message = try await task.receive() }
+                catch {
+                    // Foundation exposes a failed upgrade on the task, not the receive error.
+                    if !Task.isCancelled, attempt == id, (task.response as? HTTPURLResponse)?.statusCode == 401 {
+                        throw EventUpgradeError.unauthorized
+                    }
+                    throw error
+                }
                 guard !Task.isCancelled, attempt == id else { return }
                 let bytes: Data
                 switch message {

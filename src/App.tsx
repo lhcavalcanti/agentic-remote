@@ -11071,15 +11071,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     if (!knowledgeLoading) setStandInOpen((held) => (held && !held.arrived ? undefined : held))
   }, [knowledgeLoading])
-  // Whether focus was last in Knowledge's pane, even once what held it is gone.
+  // Whether focus was last in Knowledge's pane, even once what held it is
+  // gone. A click elsewhere that only blurs it means the user has moved on.
   const focusWasInKnowledge = useRef(false)
   useEffect(() => {
+    const inKnowledge = (target: EventTarget | null) => target instanceof Node &&
+      Boolean(document.getElementById('pane-knowledge')?.contains(target))
     const track = (event: FocusEvent) => {
-      focusWasInKnowledge.current = event.target instanceof Node &&
-        Boolean(document.getElementById('pane-knowledge')?.contains(event.target))
+      focusWasInKnowledge.current = inKnowledge(event.target)
+    }
+    const leave = (event: PointerEvent) => {
+      if (!inKnowledge(event.target)) focusWasInKnowledge.current = false
     }
     document.addEventListener('focusin', track)
-    return () => document.removeEventListener('focusin', track)
+    document.addEventListener('pointerdown', leave, true)
+    return () => {
+      document.removeEventListener('focusin', track)
+      document.removeEventListener('pointerdown', leave, true)
+    }
   }, [])
   useLayoutEffect(() => {
     if (!showPending.current) return

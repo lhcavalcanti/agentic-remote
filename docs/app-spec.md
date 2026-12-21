@@ -2956,7 +2956,8 @@ people sharing a hub share its profile. See
   Sessions rail button. A focused side-panel divider stays focused while visible.
   A file focused in the phone drawer's tree stays focused in the side panel's
   tree when the window widens. Focus left in Knowledge as it gives way to
-  Oracle moves to Oracle's tab.
+  Oracle moves to Oracle's tab, unless a click elsewhere has since moved on
+  from Knowledge.
 - Switching to Oracle MUST let a pending Knowledge file selection finish
   without changing focus. Closing the panel, changing session or root, or
   navigating elsewhere in Knowledge, including expanding another branch,

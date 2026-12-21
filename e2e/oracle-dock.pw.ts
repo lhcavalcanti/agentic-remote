@@ -1348,10 +1348,13 @@ test.describe('desktop v2 side panel', () => {
         // The file still arrives, without taking the panel back from Oracle.
         release()
         await (await response).finished()
-        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+        await expect(title).toHaveText('release-checklist.md')
+        await expect(page.getByRole('tabpanel', { name: 'Knowledge', includeHidden: true })).toBeHidden()
         await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await expect(oracle).toBeFocused()
         await knowledge.click()
         await expect(title).toHaveText('release-checklist.md')
+        await expect(title).toBeVisible()
       } finally {
         release()
         fixture.assertHealthy()
@@ -1407,6 +1410,36 @@ test.describe('desktop v2 side panel', () => {
       }
     })
   }
+
+  test('leaves focus on the page when Knowledge standing in gives way to Oracle after a click elsewhere', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      let recovered = false
+      await page.route((url) => url.pathname === '/api/manager', (route) => recovered
+        ? route.fallback()
+        : route.fulfill({ status: 500, json: {
+          statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+        } }))
+      await page.reload()
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      const reference = page.getByRole('treeitem', { name: 'reference' })
+      await reference.click()
+      await expect(reference).toBeFocused()
+      // Clicking blank conversation space only blurs Knowledge.
+      await page.locator('.timeline').click({ position: { x: 4, y: 4 } })
+      await expect.poll(() => page.evaluate(() => document.activeElement === document.body)).toBe(true)
+      recovered = true
+      await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+      await expect(oracle).toHaveAttribute('aria-selected', 'true')
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(oracle).not.toBeFocused()
+      expect(await page.evaluate(() => document.activeElement === document.body)).toBe(true)
+    } finally { fixture.assertHealthy() }
+  })
 
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })

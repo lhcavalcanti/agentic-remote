@@ -2939,7 +2939,7 @@ people sharing a hub share its profile. See
   Reopened while Oracle loads, the panel opens on Oracle once it does;
   Knowledge stands in while Oracle can't be reached, and becomes the
   selected tab when the hub answers that Oracle is unavailable or when a
-  file is opened in it.
+  file is opened in it. Either way, it still reopens in its saved layout.
   Arrow keys, Home and End switch tabs without moving focus into a composer.
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and

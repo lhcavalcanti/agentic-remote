@@ -1454,13 +1454,13 @@ function readSelectionFromLocation(): LocationSelection {
   }
 }
 
+function readSavedKnowledgeOpenMode(): VisibleKnowledgePanelMode | undefined {
+  const stored = readStoredOrder<unknown>('agentic-remote:knowledge-open-mode', undefined)
+  return stored === 'docked' || stored === 'expanded' ? stored : undefined
+}
+
 function readVisibleKnowledgeMode(): VisibleKnowledgePanelMode {
-  return readStoredOrder<unknown>(
-    'agentic-remote:knowledge-open-mode',
-    'docked',
-  ) === 'expanded'
-    ? 'expanded'
-    : 'docked'
+  return readSavedKnowledgeOpenMode() ?? 'docked'
 }
 
 function readKnowledgeMode(file?: string): KnowledgePanelMode {
@@ -4360,8 +4360,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOwnerKey = useRef<string>(undefined)
   // The session whose content the panel is actually showing.
   const knowledgeViewOwnerKey = useRef<string>(undefined)
+  // Knowledge reopens in the layout it is saved to open in, which Knowledge
+  // kept from standing in for Oracle shows without replacing.
   const knowledgeOpenModeRef = useRef<VisibleKnowledgePanelMode>(
-    knowledgeMode === 'hidden' ? readVisibleKnowledgeMode() : knowledgeMode,
+    readSavedKnowledgeOpenMode() ?? (knowledgeMode === 'hidden' ? 'docked' : knowledgeMode),
   )
   // Sessions being cleared. Clear removes a session and creates a replacement,
   // and the removal reaches this client before the replacement id does, so

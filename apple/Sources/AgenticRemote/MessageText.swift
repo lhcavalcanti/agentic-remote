@@ -62,7 +62,11 @@ struct MessageText: View {
         }.task(id: source) {
             guard parsed?.source != source else { return }
             #if DEBUG
-            if ConnectedSweep.background, fragment?.block.message == "pending-middle" {
+            if ConnectedSweep.background, fragment?.block.message == "pending-middle", ConnectedSweep.holdMiddle {
+                ConnectedSweep.heldMiddleSource = source.text
+                defer {
+                    if ConnectedSweep.heldMiddleSource == source.text { ConnectedSweep.heldMiddleSource = nil }
+                }
                 await ConnectedSweep.waitFor("release delayed Markdown") { Task.isCancelled || !ConnectedSweep.holdMiddle }
                 guard !Task.isCancelled else { return }
             }

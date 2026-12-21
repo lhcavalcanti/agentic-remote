@@ -74,8 +74,13 @@ For Managed OAuth, only the issuer, public client ID and refresh token are
 saved. The app checks the hub challenge and issuer metadata again on startup,
 and replaces rotated refresh tokens before using the new access token.
 If a new sign-in cannot be saved securely, the app shows a warning and
-retries storage. It keeps the previous saved login available only for the
-same profile, origin and sign-in identity, subject to provider approval.
+retries storage. A previous login can be recovered only for the same profile,
+origin and method. For Managed OAuth the issuer must still match. A new
+public client ID identifies a registration, not a person: the app renews
+only the previously saved client and its own refresh token. If you intend to
+switch accounts, disconnect first. Older failed-save markers must match the
+saved registration exactly; otherwise, connect again. Dev Tunnels still
+require the same cached account or device pairing.
 A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.

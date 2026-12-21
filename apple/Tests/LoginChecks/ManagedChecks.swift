@@ -15,6 +15,7 @@ private let callback = "io.github.lhcavalcanti.agenticremote:/oauth/callback"
 private final class AccessFixture: URLProtocol, @unchecked Sendable {
     struct Run {
         var scenario = ""
+        var clientID = "public"
         var challenge = ""
         var rosterAttempts = 0
         var tunnelFirewall = false
@@ -40,7 +41,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
 
     override func startLoading() {
         let url = request.url!
-        let scenario = Self.run.withLock { $0.scenario }
+        let (scenario, clientID) = Self.run.withLock { ($0.scenario, $0.clientID) }
+        let issuerBase = scenario == "different-issuer" ? "https://second.cloudflareaccess.com" : team
         let auth = request.value(forHTTPHeaderField: "Authorization")
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
         func reply(_ json: String, _ status: Int = 200, _ headers: [String: String] = [:]) {
@@ -122,7 +124,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         switch url.absoluteString {
         case hubURL + "/.well-known/cloudflare-access-protected-resource/api/computers":
             let path = scenario == "path" ? "/api/sessions" : "/api/computers"
-            let issuer = ["mismatch", "changed-team"].contains(scenario) ? "https://other.cloudflareaccess.com" : team
+            let issuer = ["mismatch", "changed-team"].contains(scenario) ? "https://other.cloudflareaccess.com" : issuerBase
             let methods = switch scenario {
             case "missing-methods": ""
             case "wrong-method": #""authentication_methods":[{"name":"cloudflared","description":"oauth","documentation":"https://docs.example/oauth"}],"#
@@ -150,26 +152,29 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if scenario == "unconfigured" {
                 return reply("", 302, ["Location": team + "/cdn-cgi/access/login/hub.example"])
             }
-            let issuer = scenario == "issuer" ? team + ".example" : scenario == "changed-team" ? "https://other.cloudflareaccess.com" : team
+            let issuer = scenario == "issuer" ? team + ".example" : scenario == "changed-team" ? "https://other.cloudflareaccess.com" : issuerBase
             let resource = scenario == "resource" ? "https://other.example" : hubURL
             reply(#"{"resource":"\#(resource)","authorization_servers":["\#(issuer)"]}"#)
-        case team + "/.well-known/oauth-authorization-server":
+        case issuerBase + "/.well-known/oauth-authorization-server":
             if scenario == "offline" {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
-            let token = scenario == "endpoint" ? "https://other.example" : team
-            reply(#"{"issuer":"\#(team)","authorization_endpoint":"\#(team)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(team)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
-        case team + "/cdn-cgi/access/oauth/registration":
+            let token = scenario == "endpoint" ? "https://other.example" : issuerBase
+            reply(#"{"issuer":"\#(issuerBase)","authorization_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
+        case issuerBase + "/cdn-cgi/access/oauth/registration":
             let json = try! JSONSerialization.jsonObject(with: body) as! [String: Any]
             precondition(json["redirect_uris"] as? [String] == [callback] && json["token_endpoint_auth_method"] as? String == "none")
             Self.run.withLock { $0.registrations += 1 }
-            reply(#"{"client_id":"public","redirect_uris":["\#(callback)"],"token_endpoint_auth_method":"none"}"#, 201)
-        case team + "/cdn-cgi/access/oauth/token":
+            reply(#"{"client_id":"\#(clientID)","redirect_uris":["\#(callback)"],"token_endpoint_auth_method":"none"}"#, 201)
+        case issuerBase + "/cdn-cgi/access/oauth/token":
             let form = URLComponents(string: "?" + String(decoding: body, as: UTF8.self))!.queryItems!
             let fields = Dictionary(uniqueKeysWithValues: form.map { ($0.name, $0.value!) })
-            precondition(fields["client_id"] == "public" && fields["client_secret"] == nil && fields["resource"] == hubURL)
+            precondition(fields["client_id"] == clientID && fields["client_secret"] == nil && fields["resource"] == hubURL)
+            let renewal = clientID == "public" ? "renew+1" : "renew-\(clientID)"
             if fields["grant_type"] == "refresh_token" {
+                precondition(fields["refresh_token"] == (scenario == "restore-events" ? "renew2" : renewal),
+                             "refresh credential did not belong to the expected registration")
                 Self.run.withLock { $0.refreshes += 1 }
                 if scenario == "separate" || scenario == "separate-list" {
                     return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900}"#)
@@ -182,10 +187,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 if scenario == "portal" { return reply("offline", 200, ["Content-Type": "text/html"]) }
                 if scenario == "slow" { Thread.sleep(forTimeInterval: 0.2) }
                 if scenario == "restore-events" {
-                    precondition(fields["refresh_token"] == "renew2")
                     return reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#)
                 }
-                precondition(fields["refresh_token"] == "renew+1", "unexpected rotation in \(scenario)")
                 if scenario == "transient" { return reply("", 503) }
                 return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#)
             }
@@ -201,7 +204,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if scenario == "no-refresh" {
                 return reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":900}"#)
             }
-            reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":\#(lifetime),"refresh_token":"renew+1"}"#)
+            reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":\#(lifetime),"refresh_token":"\#(renewal)"}"#)
         default: preconditionFailure("unexpected destination")
         }
     }
@@ -209,10 +212,12 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor private func approve(_ attempt: ManagedAuthorization) throws -> URL {
     let url = attempt.url
-    precondition(url.absoluteString.hasPrefix(team + "/cdn-cgi/access/oauth/authorization?"))
+    let issuer = AccessFixture.run.withLock { $0.scenario == "different-issuer" ? "https://second.cloudflareaccess.com" : team }
+    precondition(url.absoluteString.hasPrefix(issuer + "/cdn-cgi/access/oauth/authorization?"))
     let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
     let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) })
-    precondition(values["resource"] == hubURL && values["redirect_uri"] == callback && values["client_id"] == "public")
+    precondition(values["resource"] == hubURL && values["redirect_uri"] == callback &&
+                 values["client_id"] == AccessFixture.run.withLock { $0.clientID })
     precondition(values["response_type"] == "code" && values["code_challenge_method"] == "S256")
     let state = values["state"]!
     precondition(state.count >= 32 && state != values["code_challenge"] && values["code_verifier"] == nil)
@@ -238,6 +243,7 @@ private struct LockedVault: LoginVault {
     }
     let store = UserDefaults.standard
     let replacing = step.hasSuffix("-replace")
+    if replacing { AccessFixture.run.withLock { $0.clientID = "public-b" } }
     let logins = NativeLogins(defaults: store, vault: replacing ? LockedVault() : nil)
     let phone = PhoneModel(store: store, transport: AccessFixture.self, logins: logins)
     phone.space.inspector = .none
@@ -306,6 +312,7 @@ import SwiftUI
 #else
 @MainActor private final class FixtureVault: LoginVault {
     var records = [UUID: Data]()
+    var changes = [String]()
     var locked = false
     var rejectSave = false
     func load(_ id: UUID) throws -> Data? {
@@ -315,11 +322,86 @@ import SwiftUI
     func save(_ data: Data, id: UUID, paired: Bool) throws {
         guard !locked, !rejectSave else { throw HubError.offline }
         records[id] = data
+        changes.append("saved")
     }
     func remove(_ id: UUID) throws {
         guard !locked else { throw HubError.offline }
         records[id] = nil
+        changes.append("removed")
     }
+}
+
+@MainActor private func managedReplacementChecks() async throws {
+    let suite = "local.synthetic.registration." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let vault = FixtureVault()
+    var profiles = try Profiles.load(from: defaults)
+    var profile = profiles.active
+    let origin = try Origin(hubURL)
+    profile.origin = origin
+    try profiles.update(profile)
+    try profiles.save(to: defaults)
+    var failures = [String]()
+    for scenario in ["restart", "repeat", "retry", "legacy", "legacy-mismatch", "changed-team",
+                     "revoked", "disconnect", "interrupted", "origin", "method", "issuer-change"] {
+        let logins = NativeLogins(defaults: defaults, vault: vault)
+        func connect(_ clientID: String, using setup: String = "") async throws {
+            AccessFixture.run.withLock { $0 = .init(scenario: setup, clientID: clientID) }
+            let hub = Hub(origin, policy: .phone, transport: AccessFixture.self)
+            defer { hub.close() }
+            logins.remember(hub, profile: profile)
+            hub.enableLogin(current: { true }, open: approve)
+            _ = try await hub.snapshot()
+        }
+        try await connect("public", using: scenario == "method" ? "direct" : "")
+        let original = vault.records
+        precondition(original.count == 1)
+        let saved = original.keys.first!
+        if scenario.hasPrefix("legacy") {
+            let registration = scenario == "legacy" ? "public" : "other"
+            let prior = Data("\(saved)|managed|\(team)|\(registration)".utf8)
+            defaults.set(Data(SHA256.hash(data: prior)), forKey: "replacement.\(saved)")
+        }
+        if scenario == "interrupted" { defaults.set(true, forKey: "renewing.\(saved)") }
+        vault.changes = []
+        vault.rejectSave = true
+        try await connect("public-b", using: scenario == "issuer-change" ? "different-issuer" : "")
+        if scenario == "repeat" { try await connect("public-c") }
+        logins.retryStorage()
+        if vault.records != original || !vault.changes.isEmpty { failures.append("\(scenario): prior login retired before save") }
+        vault.rejectSave = false
+        if scenario == "disconnect" { logins.forget(profile.id); logins.retryStorage() }
+        if scenario == "retry" {
+            logins.retryStorage()
+            precondition(vault.changes == ["saved", "removed"] && vault.records.count == 1 && vault.records[saved] == nil)
+        }
+        let fresh = NativeLogins(defaults: defaults, vault: vault)
+        var other = profiles.items[1]
+        other.origin = origin
+        let foreign = try await fresh.restore(other, policy: .phone, transport: AccessFixture.self)
+        precondition(foreign == nil)
+        var selected = profile
+        if scenario == "origin" { selected.origin = try Origin("https://other.example") }
+        AccessFixture.run.withLock { $0 = .init(scenario: scenario, clientID: scenario == "retry" ? "public-b" : "public") }
+        let shouldRestore = ["restart", "repeat", "retry", "legacy"].contains(scenario)
+        var ready = false
+        do {
+            if let restored = try await fresh.restore(selected, policy: .phone, transport: AccessFixture.self) {
+                defer { restored.close() }
+                ready = try await restored.snapshot().sessions.map(\.title) == ["North loop"]
+            }
+        } catch HubError.access, HubError.managedRefused {}
+        let run = AccessFixture.run.withLock { $0 }
+        if ready != shouldRestore || run.refreshes != (shouldRestore || scenario == "revoked" ? 1 : 0) ||
+            run.registrations != 0 || run.grants != 0 || run.writes != 0 {
+            failures.append("\(scenario): ready=\(ready), renewals=\(run.refreshes)")
+        }
+        fresh.forget(profile.id)
+        precondition(vault.records.isEmpty)
+    }
+    if !failures.isEmpty { print("FAIL managed replacement: \(failures)"); exit(1) }
+    print("PASS dynamic OAuth registration replacement, original renewal pairing, secure retry and scoped refusal")
 }
 
 @MainActor private func replacementChecks() async throws -> [String] {
@@ -404,6 +486,7 @@ import SwiftUI
 }
 
 @MainActor func relaunchChecks() async throws {
+    try await managedReplacementChecks()
     var issues = try await replacementChecks()
     for expireFirst in [true, false] {
         var ends = 0
@@ -525,12 +608,13 @@ import SwiftUI
     AccessFixture.run.withLock { $0 = .init(scenario: "slow") }
     let renewing = Task { await replacing.restore() }
     for _ in 0..<200 where AccessFixture.run.withLock({ $0.refreshes == 0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    AccessFixture.run.withLock { $0.clientID = "public-b" }
     replacing.managedBrowser = { _ in throw CancellationError() }
     replacing.connect(hubURL)
     await replacing.refreshConnection()
     await renewing.value
     let again = launch()
-    AccessFixture.run.withLock { $0.scenario = "restore-events" }
+    AccessFixture.run.withLock { $0 = .init(scenario: "restore-events") }
     await again.restore()
     await again.refreshConnection()
     if !again.space.ready { issues.append("cancelled replacement stranded rotation") }

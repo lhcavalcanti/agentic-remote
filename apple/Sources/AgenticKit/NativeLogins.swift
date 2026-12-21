@@ -12,12 +12,13 @@ enum NativeAuthorization: Codable {
     case cli(Data)
     case phone(TunnelGrant.PhoneAuthorization)
 
-    // A failed save can coincide with a locked vault. Bind any fallback to
-    // the same public identity before it can be used after process restart.
-    func recoveryBinding(for id: UUID) -> Data {
+    // Dynamic registration identifies a client, not an account. Only the
+    // original vault record supplies the client ID and its paired refresh token.
+    func recoveryBinding(for id: UUID, legacy: Bool = false) -> Data {
         let identity: String = switch self {
         case .direct: "direct"
-        case .managed(let renewal): "managed|\(renewal.issuer)|\(renewal.client)"
+        case .managed(let renewal):
+            legacy ? "managed|\(renewal.issuer)|\(renewal.client)" : "managed|\(renewal.issuer)"
         case .cli(let account): "cli|\(account.base64EncodedString())"
         case .phone(let grant): "phone|\(grant.binding.base64EncodedString())"
         }
@@ -157,9 +158,14 @@ private struct LoginRecord: Codable {
     private func retire(_ id: UUID) {
         defaults.removeObject(forKey: "focus.\(id)")
         defaults.removeObject(forKey: "renewing.\(id)")
-        defaults.removeObject(forKey: "replacement.\(id)")
+        clearBindings(id)
         defaults.set((defaults.stringArray(forKey: retired) ?? []) + [id.uuidString], forKey: retired)
         clean()
+    }
+
+    private func clearBindings(_ id: UUID) {
+        defaults.removeObject(forKey: "replacement.\(id)")
+        defaults.removeObject(forKey: "replacement.v2.\(id)")
     }
 
     package func forget(_ profile: UUID) {
@@ -192,9 +198,9 @@ private struct LoginRecord: Codable {
             if let previous, previous != lease.id { retire(previous) }
         } catch {
             if let previous, previous != lease.id {
-                let key = "replacement.\(previous)"
+                let key = "replacement.v2.\(previous)"
                 let binding = authorization.recoveryBinding(for: previous)
-                if let expected = defaults.data(forKey: key), expected != binding {
+                if defaults.object(forKey: key) != nil, defaults.data(forKey: key) != binding {
                     defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
                     retire(previous)
                 } else {
@@ -244,12 +250,16 @@ private struct LoginRecord: Codable {
             lease.revoke()
             throw HubError.access
         }
-        if let expected = defaults.data(forKey: "replacement.\(id)"),
-           expected != record.authorization.recoveryBinding(for: id) {
-            lease.revoke()
-            throw HubError.access
+        // A legacy digest cannot be decomposed to prove issuer continuity.
+        // Require its exact match too, even after another failed replacement.
+        for (key, legacy) in [("replacement.\(id)", true), ("replacement.v2.\(id)", false)] {
+            if defaults.object(forKey: key) != nil,
+               defaults.data(forKey: key) != record.authorization.recoveryBinding(for: id, legacy: legacy) {
+                lease.revoke()
+                throw HubError.access
+            }
         }
-        defaults.removeObject(forKey: "replacement.\(id)")
+        clearBindings(id)
         let client: Hub
         lease.verified = true
         do {

@@ -224,10 +224,12 @@ Deleting a category leaves its sessions on their computers.
 Session reordering is disabled for non-custom sorts; no filtered list is
 submitted as a replacement order.
 
-Safe reordering under computers requires hub 3.11.0 or later: its additive
-`PATCH /api/session-order/:computerId` checks the exact expected lane inside
-the serialized commit. Older hubs still provide category reads and supported
-category edits, but the phone never falls back to an unchecked lane write.
+Safe reordering under computers requires the hub to advertise
+`supportsGuardedReorder: true` on `GET /api/session-order` and support
+`PATCH /api/session-order/:computerId` with the expected order checked inside
+the serialized commit. Hubs without this capability still show server order
+and support the category edits they offer, but the phone never falls back
+to an unchecked lane write.
 Category writes use the existing revision-checked routes and work even when
 the session's owning computer is offline. Generic phone preference writes
 and all reader writes remain blocked.

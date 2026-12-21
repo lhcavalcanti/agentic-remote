@@ -1078,7 +1078,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "4c9dd56f75095f730a8be3abd536025fe438cfeda28a79b73914af8b6bacce84",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "a0755abe849437adf07f1d1f331bd3d3088533545a40259afba2bac6e15559a9",
+    "apple/README.md": "13e4f3139de38b7b9e694b0bf1c2068f4a69d399ac6a15dc4826be192dda1c7f",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "9f4422ce29e2703901d038426cf0194319138fbd6faf7a6f619287293f506efe",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -2969,35 +2969,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "fccd6d3d4624490b45513f71d6f01fd0af85c6c5367b9afd299fcfdd9454c976",
+    "GRAPH_REPORT.md": "ffca0ca6d318eb28b08d5d24707a1938c5c9d98561581f267daad8b209787218",
     "communities.json": "dbd83a5dc4ae9af4537629ac5e74997c2f2beb22229379087ecf74737357627f",
-    "graph.html": "c13194598edcd1fd00d088914048bd13822354e079e761f307f895dcf2bba9f8",
-    "graph.json": "5b389af0c84fc81a81064b04f345e6cc82765fc1c474f508a6486bf4c1268456"
+    "graph.html": "5933b5eb535b134a69b39996c05fd5463c0cb131412d6a61a8250ec7ea9a2356",
+    "graph.json": "7d0bc50d55c3599651018c91e86b2523f6a060ee65463a53c6fda3a21a47956b"
   },
   "schema_version": 1,
-  "source_commit": "51a441862483187805401fbb4453f47cbf83cd6e",
-  "source_fingerprint": "16b3545cc240218ca3d1749f675dbf592107778228214aafbddc5a92967edc34",
+  "source_commit": "a471a8b363cd7616fca053ac6622f64bfa2826c9",
+  "source_fingerprint": "eb7c3361347d9fca67574f7a2ed631039c5a622996d58b4c0c997e163694870c",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/Hub.swift",
-    "apple/Sources/AgenticKit/Inbox.swift",
-    "apple/Sources/AgenticKit/Models.swift",
-    "apple/Sources/AgenticKit/Origin.swift",
-    "apple/Sources/AgenticKit/SessionOrganization.swift",
-    "apple/Sources/PhoneUI/PhoneModel.swift",
-    "apple/Sources/PhoneUI/SessionList.swift",
-    "apple/Sources/PhoneUI/SessionOrganization.swift",
-    "apple/Tests/PhoneChecks/OrganizationChecks.swift",
-    "apple/Tests/PhoneChecks/PhoneChecks.swift",
-    "apple/Tests/phone_fixture.py",
-    "apple/iPhone/PhoneUITests.swift",
-    "e2e/phone-organization.test.ts",
-    "package.json",
-    "server/hub-routes.ts",
-    "server/session-order-store.test.ts",
-    "server/session-order-store.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "apple/README.md"
   ]
 }

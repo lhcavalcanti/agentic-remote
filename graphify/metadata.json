@@ -2069,7 +2069,7 @@
     "server/terminal-approval-fixtures.ts": "c7434c32abe2dc708c36ad26cc0ad983fe43da73a9a96ddb6c9b944ce5662639",
     "server/terminal-form-controls.test.ts": "102050c5ca97831f37ee5c4119680ff5b32870e11646447d40a327821dec156c",
     "server/terminal-form-deadline.test.ts": "4abe7cd75cba5123c99150dad748baeb8b8ed29e3a3f5ecff9eea094799695a9",
-    "server/terminal-form-viewport.test.ts": "c4c91c1faf204c76fabfd853b89820af6a168e7cfe2aa4490bdb64efbc25dab7",
+    "server/terminal-form-viewport.test.ts": "543497dbf91ea2f3c22d43e3d17ac996ca466e6db04478db6ec1627718f3ff25",
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-question.test.ts": "b9abee901f6788aa907b09ab3e64b337d1de58d2c717b42e7bc4943421cda4e8",
     "server/terminal-queue-delivery.test.ts": "ab7474a37b572b72c9d24b51d992cfd2516c4872fa806599a74a66a46a2d1dee",
@@ -2961,18 +2961,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0020002810efe2fe5ccdb2459f37d286f34abafbe423a7bb70d9aa2722fe87ff",
+    "GRAPH_REPORT.md": "bd05e603c11057aa6d71a12dc39ea76064fe933710756f0e477d74ffa1be08a8",
     "communities.json": "4d2ea3493376a1ea0d46034d2f0ec1f7d63062c6f4977caac9fcbf51c4e741b5",
-    "graph.html": "5b8a14eb3d647c8465877492b2cc04e49219f680d3daba671c07c543d34eed72",
-    "graph.json": "5e63faede28023c430cde1ee500f4ac8d380ed5e02c2157b04025cf6ef98905b"
+    "graph.html": "99073e7c0fb76ba9cb77b8ef06c9f36542b562217742fd633af4e94d713baac5",
+    "graph.json": "d1a5d2efb20fcb9ad403e2d58c65ca7e105e0f1f48e577b4dd50cabff215dd33"
   },
   "schema_version": 1,
-  "source_commit": "b26de331215645b1b1b4e53b8a07567ae93b4105",
-  "source_fingerprint": "5934dff2cfdb383616d78d07a7e4008945866780d75733fc0b0d8dc61a4dc9a9",
-  "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "60ee98aea9f503a62aca5d4dc566a0655d6dfaf8",
+  "source_fingerprint": "c3afe199d980a6f08490538b2405f2786c088c7fdb3ff5c9f9b8b8b6788c50b0",
+  "working_tree_changes": []
 }

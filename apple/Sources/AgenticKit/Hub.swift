@@ -172,7 +172,8 @@ package final class Hub {
             let roster = request.httpMethod == "GET" && request.url?.absoluteString == address.absoluteString + "/api/computers"
             let invitation = roster ? login : nil
             login = nil
-            try grant?.authorize(&request)
+            do { try grant?.authorize(&request) }
+            catch { lease?.revoke(); throw error }
             try await access?.authorize(&request)
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
                 guard !closed, !Task.isCancelled else { throw HubError.stale }
@@ -275,8 +276,10 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
-                if lease != nil {
-                    if ![401, 403].contains(http.statusCode) { throw HubError.offline }
+                let denied = [401, 403].contains(http.statusCode)
+                if restoring && catalogDate == nil && !denied { throw HubError.offline }
+                // A forbidden hub operation is not evidence that the login was revoked.
+                if denied && (path == "computers" || path == "sessions" || http.mimeType != "application/json") {
                     if access == nil || http.statusCode == 403 { lease?.revoke() }
                 }
                 if access != nil { throw HubError.managedRefused }
@@ -307,11 +310,7 @@ package final class Hub {
             guard !closed, !Task.isCancelled else { throw HubError.stale }
             return value
         } catch let error as HubError {
-            if error.endsConnection {
-                if !closed, error == .access, grant != nil { lease?.revoke() }
-                close()
-                throw error
-            }
+            if error.endsConnection { close(); throw error }
             if error == .guardedActionUnavailable { throw error }
             if case .response = error { throw error }
             if delivery { throw HubError.uncertain }

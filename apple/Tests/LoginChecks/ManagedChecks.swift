@@ -62,6 +62,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     return
                 }
                 if scenario == "unconfigured" { return reply("", 401, ["Content-Type": "text/html"]) }
+                if scenario == "html" { return reply("", 200, ["Content-Type": "text/html"]) }
+                if scenario == "redirect" { return reply("", 307, ["Location": "https://login.example"]) }
                 let host = scenario == "foreign" ? "https://other.example" : hubURL
                 let path = scenario == "standard" ? "oauth-protected-resource" : "cloudflare-access-protected-resource/api/computers"
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
@@ -69,6 +71,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
                 if request.httpMethod != "GET" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
+                    if scenario == "action-denied" { return reply(#"{"error":"Permission denied"}"#, 403) }
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if scenario == "refused" || (["rotate", "transient"].contains(scenario) && auth == "Bearer oauth:first") ||
@@ -149,6 +152,10 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if fields["grant_type"] == "refresh_token" {
                 Self.run.withLock { $0.refreshes += 1 }
                 if scenario == "revoked" { return reply(#"{"error":"invalid_grant"}"#, 400) }
+                if scenario == "background-revocation" {
+                    Thread.sleep(forTimeInterval: 0.2)
+                    return reply(#"{"error":"invalid_grant"}"#, 400)
+                }
                 if scenario == "portal" { return reply("offline", 200, ["Content-Type": "text/html"]) }
                 if scenario == "slow" { Thread.sleep(forTimeInterval: 0.2) }
                 if scenario == "restore-events" {
@@ -160,6 +167,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900,"refresh_token":"renew2"}"#)
             }
             precondition(fields["grant_type"] == "authorization_code" && fields["redirect_uri"] == callback && fields["code"] == "safe+code")
+            if scenario == "bad-code" { return reply(#"{"error":"invalid_grant"}"#, 400) }
             let hash = Data(SHA256.hash(data: Data(fields["code_verifier"]!.utf8))).base64EncodedString()
                 .replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")
             Self.run.withLock { run in
@@ -302,6 +310,39 @@ import SwiftUI
         phone.show(Key(computer: "forge", session: "one"))
         return phone
     }
+    var issues = [String]()
+    for scenario in ["redirect", "html"] {
+        AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+        let manual = launch()
+        manual.connect(hubURL)
+        await manual.refreshConnection()
+        if manual.space.origin != nil || manual.space.handoffOrigin == nil { issues.append(scenario) }
+    }
+    _ = await login()
+    let logins = NativeLogins(defaults: defaults, vault: vault)
+    let prior = vault.records
+    let profile = try Profiles.load(from: defaults).active
+    AccessFixture.run.withLock { $0.scenario = "bad-code" }
+    let retry = Hub(profile.origin!, policy: .phone, transport: AccessFixture.self)
+    logins.remember(retry, profile: profile)
+    retry.enableLogin(current: { true }, open: approve)
+    do { _ = try await retry.snapshot(); preconditionFailure("invalid code accepted") }
+    catch HubError.managedRefused {}
+    if vault.records != prior { issues.append("failed new sign-in erased old login") }
+    AccessFixture.run.withLock { $0 = .init() }
+    let client = Hub(profile.origin!, transport: AccessFixture.self)
+    logins.remember(client, profile: profile)
+    client.enableLogin(current: { true }, open: approve)
+    _ = try await client.snapshot()
+    _ = try await client.oracle()
+    AccessFixture.run.withLock { $0.scenario = "action-denied" }
+    do { try await client.ask("Synthetic"); preconditionFailure("refused action succeeded") }
+    catch HubError.managedRefused {}
+    if vault.records.count != 1 { issues.append("action refusal erased login") }
+    AccessFixture.run.withLock { precondition($0.writes == 1 && $0.refreshes == 0) }
+    logins.forget(profile.id)
+    if !issues.isEmpty { print("FAIL \(issues)"); exit(1) }
+    print("PASS manual redirect and HTML handoff, denied action and rejected new code preserve prior login")
     let original = await login()
     let work = original.profiles.active.id
     let personal = original.profiles.items[1].id
@@ -347,6 +388,18 @@ import SwiftUI
         await fresh.restore()
         await fresh.refreshConnection()
         precondition(!fresh.space.ready && vault.records.isEmpty && !fresh.reconnecting)
+    }
+    _ = await login()
+    let background = launch()
+    AccessFixture.run.withLock { $0.scenario = "background-revocation" }
+    let foreground = Task { await background.restore() }
+    for _ in 0..<200 where AccessFixture.run.withLock({ $0.refreshes == 0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    foreground.cancel()
+    await foreground.value
+    await background.restore()
+    guard !background.reconnecting && background.space.origin == nil && vault.records.isEmpty else {
+        print("FAIL background revocation left an endless reconnect")
+        exit(1)
     }
     let delayed = await login()
     AccessFixture.run.withLock { $0.scenario = "slow" }

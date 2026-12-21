@@ -71,7 +71,7 @@ package final class ProfileSession {
             restoreError = nil
             if let client { startNative(client) }
         } catch {
-            guard ticket == owner, !Task.isCancelled else { return }
+            guard ticket == owner else { return }
             reconnecting = logins.hasLogin(active.id)
             restoreError = reconnecting ? "Reconnecting. Check your network and unlock this Mac." :
                 "Native sign-in is no longer available. Check your account and choose Connect."

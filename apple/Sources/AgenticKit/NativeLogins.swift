@@ -54,7 +54,8 @@ private struct LoginRecord: Codable {
     var current: Bool { owner?.leases[scope.profile] === self }
 
     func revoke() {
-        if current { owner?.forget(scope.profile) }
+        // A rejected authorization code is not a rejection of the prior sign-in.
+        if current, verified || owner?.identifier(scope.profile) == id { owner?.forget(scope.profile) }
     }
 
     func commit(_ authorization: NativeAuthorization?) {
@@ -110,7 +111,7 @@ private struct LoginRecord: Codable {
         clean()
     }
 
-    private func identifier(_ profile: UUID) -> UUID? {
+    fileprivate func identifier(_ profile: UUID) -> UUID? {
         defaults.string(forKey: "nativeLogin.v1.\(profile)").flatMap(UUID.init(uuidString:))
     }
 

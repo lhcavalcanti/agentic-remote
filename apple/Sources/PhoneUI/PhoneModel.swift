@@ -122,12 +122,12 @@ package final class PhoneModel {
         reconnecting = true
         defer { if restoring == epoch { restoring = nil } }
         func current() -> Bool {
-            restoring == epoch && space.epoch == epoch && !Task.isCancelled && !loggingIn &&
+            restoring == epoch && space.epoch == epoch && !loggingIn &&
                 safari == nil && pendingChange == nil && !space.busy
         }
         do {
             let client = try await logins.restore(profiles.active, policy: .phone, transport: transport, pairing: pairing)
-            guard current() else { client?.close(); return }
+            guard current(), !Task.isCancelled else { client?.close(); return }
             reconnecting = false
             issue = nil
             if let client, let origin = client.origin {

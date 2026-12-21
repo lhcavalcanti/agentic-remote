@@ -1041,9 +1041,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 360,
+  "communities": 350,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45980,
+  "edges": 46038,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1080,7 +1080,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "6f4ea09013ce0f9cce1bb53536b3bc4accd25e76ea6399e9733c2f24c65102c7",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "2d470ba8b775f531bb7d453385cfa9d6cabc610a78ae7eb67a548dcb9a80c785",
+    "apple/README.md": "c7251b37a03979b6059fdd963b1088992a94dfc890ef6efece1c46b926e764ce",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "7bc20b05981424cf6c0da7b0f04135d75177b04288d19d05543272f9a76525d3",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -1120,9 +1120,9 @@
     "apple/Sources/AgenticKit/LocalSpeech.swift": "c3ab1aa6b2785f5fac3bc6fd9940e8211ac685f72585a1813a89e5a8d316582b",
     "apple/Sources/AgenticKit/LocalSpeechReply.swift": "d3140b71e64ee5c0a5d03aba518a50a219e56be12c9cb1e82ea9734623093032",
     "apple/Sources/AgenticKit/LoginVault.swift": "f4f8aac57a5792bc3ca0911ce0c82ef4f9101cbd2578a9ab109b0e4769fe6e21",
-    "apple/Sources/AgenticKit/ManagedAccess.swift": "08d0dee97fc4a2352665d576213e39dc9389ae7d48573e648382a523e1bae854",
+    "apple/Sources/AgenticKit/ManagedAccess.swift": "63a51def6510f64c6de71ac29761ace4f97cfc9c00ca423fd5118c30a3e89974",
     "apple/Sources/AgenticKit/Models.swift": "4bf5ad310d41353e888f36c6161e37afa91efb1ea0904a261d365ad31453fc14",
-    "apple/Sources/AgenticKit/NativeLogins.swift": "63ac9204a6848f6992485d89a60b5c26af2202339b98a38b3a69998159ec9743",
+    "apple/Sources/AgenticKit/NativeLogins.swift": "31e36130d4fe2c48c7a572cee8c82c04011580c6b4b6dfec5d6480da43362398",
     "apple/Sources/AgenticKit/OracleActions.swift": "e5545a715600c849f9fa277362d643caba231b6db04943b1c6b6b9f5c47ca9e5",
     "apple/Sources/AgenticKit/OracleMode.swift": "be9d17cdfc787444911dd6412c32425d9ab74277e0edb3bf4280ef2a59cc030a",
     "apple/Sources/AgenticKit/Origin.swift": "d7d9d006de3cd367174edce587a24e64ec3370d7c4d17084405411a6168b51aa",
@@ -1141,7 +1141,7 @@
     "apple/Sources/AgenticKit/SideQuestions.swift": "b34b87d71b0a8ab64a0265e0200284092804a580209fcce92bd5b19063e030ff",
     "apple/Sources/AgenticKit/SidebarRows.swift": "dd4593934a6b76772a44cbbc38d33766e1ad93bb216a554f47df7cbcd61c8395",
     "apple/Sources/AgenticKit/VoiceDraft.swift": "ff5d00563281bb76707d2e9b2cec555b96fa0aff58589df9790d800ec8a7c38f",
-    "apple/Sources/AgenticKit/Workspace.swift": "0e97060f60662e7ff524d4e5db36433ce0949485bef158eb41973c6635b38460",
+    "apple/Sources/AgenticKit/Workspace.swift": "886683739b0a9f6f67ef063f4cffc823cab87b4f24e89202c44acf12942cc55e",
     "apple/Sources/AgenticRemote/ASRSettings.swift": "331750535e588bdc8698cc6e6fe2c7ea344c52aaf2f6ef2cc555586f51aedd6d",
     "apple/Sources/AgenticRemote/AdminLayout.swift": "ffb475c6df551d68eb7081e0046304f09dad4b894b407b7efd065a405ec4364c",
     "apple/Sources/AgenticRemote/AgenticRemoteApp.swift": "6bc30b661b7eaf94c72d76e3fca1c0db9f4121c7ba7efa2b15bfac1f993dc183",
@@ -1214,7 +1214,7 @@
     "apple/Sources/PhoneUI/OraclePage.swift": "d2782dba8defa2afc76ff0192d994c10a2e56c7d020bb04ca3ac3edb37065953",
     "apple/Sources/PhoneUI/PhoneComposer.swift": "d5fe0411bc8d995f1bec9166d8f46e3f8b6a7e49976f1596073f4aabcbee70b7",
     "apple/Sources/PhoneUI/PhoneDocument.swift": "02361b712e95e00eb96281ffb46e5685cc66be110b34c3f6188493d14cc87dd8",
-    "apple/Sources/PhoneUI/PhoneModel.swift": "bd76c367e4b39dcde753854d06370026bbca35cc74a0019de07468901fd9029b",
+    "apple/Sources/PhoneUI/PhoneModel.swift": "2bcc28b6d4de6a3d3ce98771bad4f4e101bda766bd9341862791ccd66527d95a",
     "apple/Sources/PhoneUI/PhonePairing.swift": "6735ef0fe40e848284601f4eec2e4e98500103ec46ecb68f2bb5ce84d006319c",
     "apple/Sources/PhoneUI/PhoneRoot.swift": "4172643986f93d3005da98061c635c424a9e224dc38a9778dae7c533a41e6040",
     "apple/Sources/PhoneUI/PhoneSystemBrowser.swift": "96d7599ce61a30a589be8a0b75ca4241c3df70f6e86f23b57ebe25866f47e865",
@@ -1251,7 +1251,7 @@
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "175ae2aae2d442e33e51265409f90b1107092301103cb91d50648921d7f3e086",
-    "apple/Tests/LoginChecks/ManagedChecks.swift": "5ef3d794b6152c555ccb6be88d183923500b4a6a59f25a0bdad0c5c9ee18148c",
+    "apple/Tests/LoginChecks/ManagedChecks.swift": "7193e119908a54a907957bd3b2aa02bacaf662999648b8886169ab77d7b8a111",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "7754dfede3ba9ad6ec078ebd030d29427b1241633f397f947f26aa52345abb7b",
@@ -1272,9 +1272,9 @@
     "apple/Tests/phone_fixture.py": "33ff31a8832b63dcb82084ea5fda516327d75e16941838db1054ed7676767e1c",
     "apple/Tests/protected_fixture.py": "c287f937dc96923b4d63acc8c3c1c1343e82311b49cf7c2bd8409c3eb067f03c",
     "apple/Tests/reading_fixture.py": "30fe7e5d24f7c81e48d0a52b7708194a8aad99cd57c6e54e00a0ff37fd8ac511",
-    "apple/Tests/relaunch.sh": "bfb515f2c7ca8b05f11a3c18b3f967fd4528669247b2f70e4c475ac494b36154",
+    "apple/Tests/relaunch.sh": "dcb3551f5bfa8701a169ce38c43bc48382988de368739e12472dc9d5d6677062",
     "apple/Tests/resize_fixture.py": "1d46690d74df8f543cce261fd06462c911b3aaec62ac57e8432a889f6d83063e",
-    "apple/Tests/simulator-relaunch.sh": "63d48064790cfbf8e80abf7102daab53487ba213457f097b5b406b70760279f0",
+    "apple/Tests/simulator-relaunch.sh": "7c5c2b935aae250c03e76b0c53adb912275d61f7b95047f306e0ae2a2c581d10",
     "apple/Tests/visit_fixture.py": "4f151c5a7f0b69281f91a4dd4e2680b47bb0a09eee63f1157e0fcaae18b0e3aa",
     "apple/Tests/web_fixture.py": "234111934f0788445ab3c56e75f9b680d6d3e8c3d7a96fcc0d1e7769b7c25ded",
     "apple/iPhone/AgenticPhoneApp.swift": "361ae4db5d3835008fc17e11b8ad89ebdec107b9603b48f5a0a6bd25d8546527",
@@ -2529,7 +2529,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15833,
+  "nodes": 15838,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2973,15 +2973,22 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3b9cbd6ad0bd1b59683f6dcf00338c8aff43577aa205a4077b7a2eee481d60b4",
-    "communities.json": "176e7eb63d9f58791e19e1a8ef9883334296b4d6eaf98322f7d40f7052884d30",
-    "graph.html": "f2aa20ee0ea7feaf5a78a6a4afce350810086f0e54505233004afff8f94e649e",
-    "graph.json": "379b050eee4399ef7e8da6fe40645ba90daa03965c39f1fc88a54be8a730d84c"
+    "GRAPH_REPORT.md": "c624b3081f11128a3e53f2724beda67f9a0479a43acae3445812af655559f132",
+    "communities.json": "9af4a17df194a97f38ea6822db54634bc1a046be70d63ceb135965e369f58c4c",
+    "graph.html": "96e9f79ab6fdb66593292b8e0128e1112b935858ad3c7be0e7cfe633f4c409f4",
+    "graph.json": "6d9a2583a89d0a697b9e18130a757188ab4f35109b84d9e7b883fb813d2a52bd"
   },
   "schema_version": 1,
-  "source_commit": "3e4a138bd0e336788657c004a417b57c3f1a0ae5",
-  "source_fingerprint": "3424f6704902df3d6edbd979d0e08682d60593bf60a709173e499ef761fa18fe",
+  "source_commit": "fb63050742d9015d5ff5f033312445be48cad11a",
+  "source_fingerprint": "c6b130f99be6b6cb4295de0c5ca3870a21468db14688c901113c49cff4463d09",
   "working_tree_changes": [
-    "apple/README.md"
+    "apple/README.md",
+    "apple/Sources/AgenticKit/ManagedAccess.swift",
+    "apple/Sources/AgenticKit/NativeLogins.swift",
+    "apple/Sources/AgenticKit/Workspace.swift",
+    "apple/Sources/PhoneUI/PhoneModel.swift",
+    "apple/Tests/LoginChecks/ManagedChecks.swift",
+    "apple/Tests/relaunch.sh",
+    "apple/Tests/simulator-relaunch.sh"
   ]
 }

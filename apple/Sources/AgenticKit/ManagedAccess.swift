@@ -83,6 +83,7 @@ private struct Token: Decodable {
 /// Browser access belongs only to the explicit connect. Renewal never registers a client.
 @MainActor final class ManagedAccess {
     private struct Rejection: Decodable { let error: String }
+    private struct NotDispatched: Error {}
     struct Grant {
         let server: Server
         let client: String
@@ -130,7 +131,15 @@ private struct Token: Decodable {
             request.httpBody = body
             request.setValue(form ? "application/x-www-form-urlencoded" : "application/json", forHTTPHeaderField: "Content-Type")
         }
-        let (bytes, response) = try await network.bytes(for: request)
+        let (bytes, response): (URLSession.AsyncBytes, URLResponse)
+        do {
+            (bytes, response) = try await network.bytes(for: request)
+        } catch let error as URLError where form &&
+            [.cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains(error.code) {
+            // Only connection establishment can prove non-delivery. A body
+            // read can also fail with a network error after the issuer rotated.
+            throw NotDispatched()
+        }
         defer { bytes.task.cancel() }
         if let http = response as? HTTPURLResponse, http.statusCode == 429 || (500...599).contains(http.statusCode) {
             throw HubError.offline
@@ -309,16 +318,13 @@ private struct Token: Decodable {
                     needsRefresh = false
                 }
                 return next
+            } catch is NotDispatched {
+                guard lease?.current != false else { throw HubError.stale }
+                lease?.commit(.managed(saved))
+                throw HubError.offline
             } catch {
-                guard lease?.current != false else { throw HubError.managedRefused }
-                let notSent = (error as? URLError).map {
-                    [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains($0.code)
-                } == true
-                if notSent || (error as? HubError) == .offline {
-                    lease?.commit(.managed(saved))
-                    throw HubError.offline
-                }
-                // A timeout or a lost reply cannot prove the old token is still usable.
+                // Even a gateway error can hide a successful token exchange.
+                grant = nil
                 lease?.revoke()
                 throw HubError.managedRefused
             }
@@ -376,6 +382,7 @@ private struct Token: Decodable {
             grant = result
         } catch is CancellationError { throw HubError.managedCancelled }
         catch where task.isCancelled { throw HubError.managedCancelled }
+        catch is NotDispatched { throw HubError.managedOffline }
         catch is URLError { throw HubError.managedOffline }
         catch HubError.offline { throw HubError.managedOffline }
         catch let error as HubError { throw error }

@@ -337,7 +337,8 @@ package final class Workspace {
         hub == nil && pausedDesktopAddress == address && connectionProfile == profile
     }
 
-    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil) {
+    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil,
+                                 restoreFocus: Bool = true) {
         let identity = archive?.profile ?? profile
         // Resume only a paused phone connection to the exact same origin. Its draft
         // targets and delivery checks still belong to the current workspace epoch.
@@ -359,7 +360,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
-        awaitingFocus = client.restoring && client.lease?.hasFocus == true
+        awaitingFocus = restoreFocus && client.restoring && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {

@@ -28,6 +28,12 @@ for platform in mac phone; do
         "$app/Contents/MacOS/Relaunch" --cold "$platform-$step" || { failed=1; break; }
     done
     "$app/Contents/MacOS/Relaunch" --cold "$platform-clean"
+    for step in login uncertain blocked clean; do
+        "$app/Contents/MacOS/Relaunch" --cold "$platform-$step"
+    done
+done
+for step in transitions settings-seed settings-pick settings-startup clean settings-seed settings-late settings-startup clean; do
+    "$app/Contents/MacOS/Relaunch" --cold "phone-$step"
 done
 if [[ -n "${2:-}" ]]; then
     # Link the same offline driver against the unmodified prior product.

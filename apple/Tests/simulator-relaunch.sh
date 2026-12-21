@@ -35,7 +35,11 @@ build() {
     codesign --force --sign - "$app"
     codesign --verify --strict "$app"
 }
-build "${2:-$PWD}" 1
+if [[ "${3:-}" == settings ]]; then
+    build "${2:-$PWD}" 1 "$PWD"
+else
+    build "${2:-$PWD}" 1
+fi
 sim="$(xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-17-Pro "${1:?Specify an installed iOS runtime identifier}")"
 trap 'xcrun simctl delete "$sim"' EXIT
 xcrun simctl bootstatus "$sim" -b > "$root/boot.log"
@@ -74,6 +78,15 @@ run() {
     fi
     xcrun simctl terminate "$sim" "$id"
 }
+settings() {
+    for step in settings-seed settings-pick settings-startup clean settings-seed settings-late settings-startup clean; do
+        run "phone-$step"
+    done
+}
+if [[ "${3:-}" == settings ]]; then
+    settings
+    exit 0
+fi
 run phone-login "${2:-}"
 if [[ -n "${2:-}" ]]; then
     build "$PWD" 2
@@ -82,6 +95,10 @@ fi
 for step in phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
     run "$step"
 done
+for step in phone-login phone-uncertain phone-blocked phone-clean phone-transitions; do
+    run "$step"
+done
+settings
 if [[ "${3:-}" == rollback ]]; then
     # Reuse only the driver; link the old libraries without changing them.
     cp -R "$app" "$root/Current.app"

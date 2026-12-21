@@ -376,7 +376,8 @@ package final class PhoneModel {
             }
             try next.save(to: store)
             restoring = nil
-            tabChosen = false
+            // Picking a saved profile is a Settings action, not a request to open Sessions.
+            tabChosen = if case .pick = change { true } else { false }
             reconnecting = false
             safari = nil
             checkingSessions = false
@@ -413,8 +414,7 @@ package final class PhoneModel {
         let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
             Hub(origin, policy: .phone, transport: transport)
         if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
-        space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
-        if restored != nil && tabChosen && space.awaitingFocus { space.returnToList() }
+        space.beginConnection(client: client, archive: archive, profile: profiles.active.id, restoreFocus: !tabChosen)
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch

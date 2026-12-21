@@ -83,6 +83,8 @@ private struct OwnershipLost: Error {}
     fileprivate let scope: LoginScope
     fileprivate let id: UUID
     fileprivate var pending: NativeAuthorization?
+    // Evidence for retaining a prior slot during a lock, never authority to restore it.
+    fileprivate var prior: (slot: UUID, binding: Data, client: String?)?
     var renewal: Task<ManagedAccess.Grant, Error>?
     var verified = false
 
@@ -103,7 +105,7 @@ private struct OwnershipLost: Error {}
         // A rejected authorization code is not a rejection of the prior sign-in.
         guard let owner else { return }
         if owner.leases[scope.profile] === self { owner.clearSaved(scope.profile) }
-        else if verified, owner.candidates[scope.profile] === self { owner.forget(scope.profile) }
+        else if verified, owner.candidates[scope.profile] === self { owner.rejectCandidate(self) }
     }
 
     func commit(_ authorization: NativeAuthorization?, issuer: String? = nil) {
@@ -113,7 +115,7 @@ private struct OwnershipLost: Error {}
     }
 
     func beginRotation(_ saved: Renewal) throws {
-        guard verified, let owner, owner.leases[scope.profile] === self else { return }
+        guard verified, let owner, current else { return }
         try owner.beginRotation(saved, for: self)
     }
 
@@ -340,9 +342,38 @@ private struct OwnershipLost: Error {}
         return slot
     }
 
-    private func matchesKnownIdentity(_ profile: UUID, binding: (UUID) -> Data) -> Bool {
-        guard let state = known[profile], let slot = state.slot else { return false }
-        return state.binding == binding(slot)
+    private func observePrior(_ data: Data?, slot: UUID, lease: LoginLease) {
+        lease.prior = nil
+        guard let data, let record = readRecord(data, legacy: true), record.scope == lease.scope else { return }
+        let client: String? = if case .managed(let saved) = record.authorization { saved.client } else { nil }
+        lease.prior = (slot, record.authorization.recoveryBinding(for: slot), client)
+    }
+
+    private func canRetainSaved(_ lease: LoginLease, binding: (UUID) -> Data) -> Bool {
+        let profile = lease.scope.profile
+        guard let slot = pointer(profile), !blocked.contains(profile) else { return false }
+        let state = known[profile]
+        let expected = binding(slot)
+        if state?.slot == slot, state?.suspended == true || state?.binding == expected { return true }
+        // The index can name an attempted issuer, not the actual registration.
+        // Keep the record if it matches or is already blocked by that index.
+        guard let prior = lease.prior, prior.slot == slot else { return false }
+        return prior.binding == expected || (state?.slot == slot && state?.binding.map { $0 != prior.binding } == true)
+    }
+
+    fileprivate func rejectCandidate(_ lease: LoginLease) {
+        let profile = lease.scope.profile
+        guard case .managed(let attempted) = lease.pending,
+              let prior = lease.prior, prior.slot == pointer(profile), let client = prior.client,
+              prior.binding != NativeAuthorization.managedBinding(attempted.issuer, slot: prior.slot) ||
+                client != attempted.client else {
+            forget(profile)
+            return
+        }
+        candidates[profile] = nil
+        lease.pending = nil
+        defaults.removeObject(forKey: "focus.\(lease.id)")
+        warning = "The replacement sign-in was refused. The previously saved login may reopen next time."
     }
 
     fileprivate func sessionOnly(_ lease: LoginLease, issuer: String?) {
@@ -358,8 +389,10 @@ private struct OwnershipLost: Error {}
                 _ = try prepare(lease, managed: true, binding: binding)
                 warning = "This sign-in can’t be renewed. The previous login may reopen next time."
             } else { warning = "This sign-in can’t be renewed. Connect again after quitting." }
+        } catch is OwnershipLost {
+            requireReconnect(profile)
         } catch {
-            if !matchesKnownIdentity(profile, binding: binding) { clearSaved(profile) }
+            if !canRetainSaved(lease, binding: binding) { clearSaved(profile) }
             warning = "This sign-in can’t be renewed. Unlock this device to check the previous login."
         }
     }
@@ -375,6 +408,20 @@ private struct OwnershipLost: Error {}
     }
 
     fileprivate func beginRotation(_ saved: Renewal, for lease: LoginLease) throws {
+        if candidates[lease.scope.profile] === lease {
+            // Never rotate a possibly committed candidate without a durable intent.
+            guard case .managed(let attempted) = lease.pending, attempted == saved else { throw HubError.offline }
+            if let slot = try control(lease.scope.profile).slot {
+                let data = try vault.load(slot)
+                observePrior(data, slot: slot, lease: lease)
+                if data != nil && lease.prior == nil { throw OwnershipLost() }
+                if lease.prior?.client == saved.client,
+                   lease.prior?.binding == NativeAuthorization.managedBinding(saved.issuer, slot: slot) {
+                    throw HubError.offline
+                }
+            }
+            return
+        }
         guard lease.pending == nil else { throw HubError.offline }
         let (slot, record) = try committed(lease)
         guard case .managed(let stored) = record.authorization, stored == saved, record.rotating != true else {
@@ -403,7 +450,7 @@ private struct OwnershipLost: Error {}
             requireReconnect(profile)
             return
         } catch {
-            if replacement, !matchesKnownIdentity(profile, binding: { authorization.recoveryBinding(for: $0) }) {
+            if replacement, !canRetainSaved(lease, binding: { authorization.recoveryBinding(for: $0) }) {
                 clearSaved(profile)
             }
             lease.pending = authorization
@@ -421,11 +468,16 @@ private struct OwnershipLost: Error {}
                 }
             }
             try verifySlot(slot, profile: profile)
+            lease.prior = nil
             do {
                 try vault.save(data, id: slot, paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
             } catch {
                 // A file replacement may have committed before a later metadata update failed.
-                guard try vault.load(slot) == data else { throw error }
+                let stored = try vault.load(slot)
+                guard stored == data else {
+                    observePrior(stored, slot: slot, lease: lease)
+                    throw error
+                }
             }
             if replacement {
                 candidates[profile] = nil
@@ -457,19 +509,20 @@ private struct OwnershipLost: Error {}
     package func remember(_ client: Hub, profile: Profile) {
         guard client.lease == nil, !client.signedIn, let scope = LoginScope(profile, phone: client.policy == .phone),
               scope.origin == client.origin else { return }
+        let lease = LoginLease(owner: self, scope: scope, id: UUID())
         do {
             let state = try control(profile.id)
             if let slot = state.slot {
                 guard let prior = try vault.load(slot) else { throw OwnershipLost() }
                 try verifyOwner(prior, state: state, profile: profile.id)
                 try verifySlot(slot, profile: profile.id)
+                observePrior(prior, slot: slot, lease: lease)
             }
         } catch is OwnershipLost {
             requireReconnect(profile.id)
         } catch {
             warning = "Couldn’t verify secure storage. Unlock this device before quitting."
         }
-        let lease = LoginLease(owner: self, scope: scope, id: UUID())
         // Keep an already approved rotation alive until the replacement has
         // completed its own authenticated roster, even if its browser is cancelled.
         candidates[profile.id] = lease

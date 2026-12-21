@@ -62,7 +62,10 @@ the selection unless you already navigated elsewhere. No notification is
 acknowledged or pending write retried.
 Unlock the device or restore the network to let a pending reconnect continue.
 If you switch to Settings or Oracle on iPhone during reconnect, the first
-roster and later computer responses leave that tab in place. A Dev Tunnel
+roster and later computer responses leave that tab in place. Picking a
+saved profile in Settings keeps Settings visible without discarding the
+profile's selection for the next launch. **Connect** opens Sessions.
+A Dev Tunnel
 refusal on Sessions triggers one read of the computer roster to check the
 login, not a replay of the refused request.
 **Disconnect** stops automatic reconnect for that profile. Removing it or
@@ -80,7 +83,10 @@ token does not delete an eligible renewable login. The previous login can
 be recovered only for the same profile, origin and method. For Managed
 OAuth the issuer must still match. A new
 public client ID identifies a registration, not a person: the app renews
-only the previously saved client and its own refresh token. If you intend to
+only the previously saved client and its own refresh token. Rejecting an
+unsaved replacement does not revoke a different saved registration. If an
+issuer change cannot be recorded, a mismatched login stays unavailable
+until the app can verify and save the correct issuer. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the
@@ -106,8 +112,10 @@ saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
 Verify the access policy with the operator before choosing Connect again.
 Before renewal, the app marks the saved token as in use in secure storage.
-If the process is interrupted or loses the reply, it will not replay a
-possibly spent token. Connect again in that case, after revocation, or
+Discovery failures and failure to establish a connection can be retried.
+A gateway error, interrupted exchange or incomplete reply may hide a
+successful rotation. The app will not replay a possibly spent token.
+Connect again in that case, after revocation, or
 when no renewable login remains. The iPhone uses non-synchronizing,
 device-only Keychain storage. On Mac the sandbox stores a Secure Enclave
 sealed record excluded from backup, like encrypted drafts. Ad hoc Mac builds
@@ -297,6 +305,9 @@ For a downgrade and re-upgrade check, pass the built legacy `apple`
 directory as a second Mac argument (after its `LoginChecks` executable),
 or append `rollback` as the third simulator argument. These tests link
 the offline driver to the unchanged prior libraries in a disposable identity.
+Use `settings` instead of `rollback` to check just the iPhone profile picker,
+immediate and late results, explicit Connect and startup selection against
+the built `apple` directory supplied as the second argument.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

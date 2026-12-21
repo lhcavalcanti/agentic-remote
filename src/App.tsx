@@ -11455,8 +11455,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // In the desktop side panel, moving the current folder abandons a file
   // still being read, as opening a folder does, rather than letting it
   // arrive over the new one.
-  function moveKnowledgeFolder(folder: string) {
-    if (v2Desktop && folder !== knowledgePath && knowledgeLoadingRef.current) {
+  function moveKnowledgeFolder(folder: string, abandonRead = folder !== knowledgePath) {
+    if (v2Desktop && abandonRead && knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
     }
@@ -11466,7 +11466,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function collapseKnowledgeTree() {
     cancelKnowledgeRestore()
     setExpandedKnowledge([])
-    moveKnowledgeFolder(knowledgeRootPath)
+    // Collapsing every branch is choosing where to be, as opening a folder
+    // is, so the read is abandoned even when the root was already current.
+    moveKnowledgeFolder(knowledgeRootPath, true)
   }
 
   async function refreshKnowledgeFolder(path = knowledgePath) {

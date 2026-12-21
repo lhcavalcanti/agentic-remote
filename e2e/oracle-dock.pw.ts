@@ -332,7 +332,7 @@ test.describe('desktop v2 side panel', () => {
     }
   })
 
-  for (const collapsing of ['the current branch', 'another branch', 'all folders'] as const) {
+  for (const collapsing of ['the current branch', 'another branch', 'all folders', 'all folders at the root'] as const) {
     test(`${collapsing === 'another branch' ? 'keeps' : 'abandons'} a pending Knowledge file when collapsing ${collapsing}`, async ({ page, baseURL }) => {
       const fixture = await launch(page, baseURL!)
       const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
@@ -350,6 +350,10 @@ test.describe('desktop v2 side panel', () => {
           await page.getByRole('treeitem', { name: 'reference' }).click()
           await expect(folder.getByRole('button', { name: 'reference' })).toHaveAttribute('aria-current', 'true')
         }
+        if (collapsing === 'all folders at the root') {
+          await folder.getByRole('button', { name: 'Field notes' }).click()
+          await expect(folder.getByRole('button', { name: 'Field notes' })).toHaveAttribute('aria-current', 'true')
+        }
         await page.route(checklist, async (route) => {
           await gate
           await route.fallback()
@@ -359,7 +363,7 @@ test.describe('desktop v2 side panel', () => {
           page.waitForRequest((req) => checklist(new URL(req.url()))),
           page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
         ])
-        if (collapsing === 'all folders') {
+        if (collapsing.startsWith('all folders')) {
           await page.getByRole('button', { name: 'Collapse all folders' }).click()
         } else {
           await handbook.click()
@@ -374,7 +378,12 @@ test.describe('desktop v2 side panel', () => {
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
         if (collapsing !== 'another branch') {
           await expect(folder.getByRole('button', { name: 'Field notes' })).toHaveAttribute('aria-current', 'true')
-          await expect(title).toHaveText('agent-workspace.md')
+          // The root breadcrumb closed the document before the file was chosen.
+          if (collapsing === 'all folders at the root') {
+            await expect(page.locator('#knowledge-panel').getByRole('heading', { name: 'Choose a document' })).toBeVisible()
+          } else {
+            await expect(title).toHaveText('agent-workspace.md')
+          }
         } else {
           await expect(folder.getByRole('button', { name: 'reference' })).toHaveAttribute('aria-current', 'true')
           await expect(title).toHaveText('release-checklist.md')

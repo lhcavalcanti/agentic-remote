@@ -194,6 +194,12 @@ package final class Hub {
                 try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
                 try await manager.authorize(&request)
                 guard invitation.current() else { throw HubError.managedCancelled }
+            } else if grant != nil, result.1.statusCode == 401,
+                      request.url?.absoluteString == address.absoluteString + "/api/sessions" {
+                // The list may have its own policy. Confirm the tunnel grant
+                // once on the roster; never replay the denied request.
+                _ = try await computers()
+                throw HubError.response(401)
             } else if let access, ManagedAccess.bearerChallenge(result.1) {
                 if restoring, roster, catalogDate == nil {
                     // The first restored request already used a freshly renewed grant.

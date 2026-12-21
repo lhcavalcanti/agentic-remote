@@ -49,6 +49,7 @@ package final class PhoneModel {
     private let logins: NativeLogins?
     private let pairing: NativeLogins.Pairing
     private var restoring: UUID?
+    private var tabChosen = false
     package private(set) var reconnecting = false
     var loginWarning: String? { logins?.warning }
     private enum Change {
@@ -255,8 +256,15 @@ package final class PhoneModel {
         if profiles.active.origin != origin || space.isSample { request(.connect(origin, web: false)) }
     }
 
-    func sessionsLoaded() {
-        checkingSessions = false
+    package func chooseTab(changing: Bool) {
+        tabChosen = true
+        if space.selection != nil || space.awaitingFocus { path = [] }
+        else if changing { space.interruptVoice() }
+    }
+
+    package func sessionsLoaded(first: Bool, inSettings: Bool) -> Bool {
+        defer { checkingSessions = false }
+        return checkingSessions || (first && inSettings && !tabChosen)
     }
 
     package func refreshConnection() async {
@@ -319,6 +327,7 @@ package final class PhoneModel {
             switch change {
             case .disconnect:
                 logins?.forget(profiles.active.id)
+                tabChosen = false
                 restoring = nil
                 reconnecting = false
                 safari = nil
@@ -367,6 +376,7 @@ package final class PhoneModel {
             }
             try next.save(to: store)
             restoring = nil
+            tabChosen = false
             reconnecting = false
             safari = nil
             checkingSessions = false
@@ -398,11 +408,13 @@ package final class PhoneModel {
         reconnecting = false
         issue = nil
         checkingSessions = afterLogin
+        if restored == nil { tabChosen = false }
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
         let client = restored ?? grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ??
             Hub(origin, policy: .phone, transport: transport)
         if interactive || grant != nil { logins?.remember(client, profile: profiles.active) }
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
+        if restored != nil && tabChosen && space.awaitingFocus { space.returnToList() }
         if interactive, let managedBrowser {
             let profile = profiles.active.id
             let epoch = space.epoch

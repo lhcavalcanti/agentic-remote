@@ -24,6 +24,7 @@ for platform in mac phone; do
     sign "${1:-$checks}" 1
     "$app/Contents/MacOS/Relaunch" --cold "$platform-login"
     sign "$checks" 2
+    "$app/Contents/MacOS/Relaunch" --cold "$platform-replace" || failed=1
     "$app/Contents/MacOS/Relaunch" --cold "$platform-restore" || failed=1
     "$app/Contents/MacOS/Relaunch" --cold "$platform-clean"
 done

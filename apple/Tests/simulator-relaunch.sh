@@ -40,8 +40,8 @@ sim="$(xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-17
 trap 'xcrun simctl delete "$sim"' EXIT
 xcrun simctl bootstatus "$sim" -b > "$root/boot.log"
 xcrun simctl install "$sim" "$app"
-for step in phone-login phone-restore phone-clean; do
-    if [[ "$step" == phone-restore && -n "${2:-}" ]]; then
+for step in phone-login phone-replace phone-restore phone-clean; do
+    if [[ "$step" == phone-replace && -n "${2:-}" ]]; then
         build "$PWD" 2
         xcrun simctl install "$sim" "$app"
     fi
@@ -53,7 +53,7 @@ for step in phone-login phone-restore phone-clean; do
     done
     if ! grep "PASS $step" "$result"; then
         grep -E '^(PASS|FAIL) phone-' "$result" || true
-        grep -E '^phone-(login|restore): profile=' "$root/$step.log" || true
+        grep -E '^phone-(login|replace|restore): profile=' "$root/$step.log" || true
         xcrun simctl spawn "$sim" log show --last 45s --style compact \
             --predicate "process == 'Relaunch'" | tail -12
         exit 1

@@ -56,7 +56,7 @@ public struct PhoneRoot: View {
 
     private func showRequests() {
         attentionBanner = false
-        if phone.space.selection != nil || phone.space.awaitingFocus { phone.path = [] }
+        phone.chooseTab(changing: page != .sessions)
         page = .sessions
     }
 
@@ -156,7 +156,10 @@ public struct PhoneRoot: View {
                         }
                     }
                 } else {
-                    Welcome(phone: phone, header: scrollingHeading) { page = .settings }
+                    Welcome(phone: phone, header: scrollingHeading) {
+                        phone.chooseTab(changing: true)
+                        page = .settings
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -227,8 +230,7 @@ public struct PhoneRoot: View {
         .onChange(of: phone.profiles.active.alerts) { if !phone.profiles.active.alerts { attentionBanner = false } }
         .onChange(of: space.lastRefresh) { previous, current in
             guard current != nil && space.ready else { return }
-            if phone.checkingSessions || (previous == nil && page == .settings) { page = .sessions }
-            phone.sessionsLoaded()
+            if phone.sessionsLoaded(first: previous == nil, inSettings: page == .settings) { page = .sessions }
         }
         .onChange(of: space.selection) { old, current in
             if let old, current == nil, space.origin != nil, !space.stillPresent(old) {
@@ -286,8 +288,7 @@ struct PhoneDock: View {
     @Theme private var theme
 
     private func select(_ tab: Page) {
-        if phone.space.selection != nil || phone.space.awaitingFocus { phone.path = [] }
-        else if page != tab { phone.space.interruptVoice() }
+        phone.chooseTab(changing: page != tab)
         page = tab
     }
 

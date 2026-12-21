@@ -61,6 +61,10 @@ and open session. If that computer answers later, the app can still restore
 the selection unless you already navigated elsewhere. No notification is
 acknowledged or pending write retried.
 Unlock the device or restore the network to let a pending reconnect continue.
+If you switch to Settings or Oracle on iPhone during reconnect, the first
+roster and later computer responses leave that tab in place. A Dev Tunnel
+refusal on Sessions triggers one read of the computer roster to check the
+login, not a replay of the refused request.
 **Disconnect** stops automatic reconnect for that profile. Removing it or
 changing its address, mode or provider also clears that sign-in. Private HTTP
 still needs fresh approval. Trying the sample or a temporary Hub Web view
@@ -69,6 +73,9 @@ does not disconnect the saved native login. WebKit and Safari stay separate.
 For Managed OAuth, only the issuer, public client ID and refresh token are
 saved. The app checks the hub challenge and issuer metadata again on startup,
 and replaces rotated refresh tokens before using the new access token.
+If a new sign-in cannot be saved securely, the app shows a warning and
+retries storage. It keeps the previous saved login available only for the
+same profile, origin and sign-in identity, subject to provider approval.
 A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
@@ -243,7 +250,8 @@ physical-device pairing or the production callback.
 To test an upgrade, pass the prior build's `LoginChecks` executable as the
 Mac script's first argument or the prior checkout's built `apple` directory
 as the simulator script's second argument. Use only trusted synthetic test
-builds. The earlier build saves a login and the new one reopens it.
+builds. The earlier build saves a login. The new build simulates a locked
+vault during replacement, then reopens the previous login in a fresh process.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

@@ -11,6 +11,18 @@ enum NativeAuthorization: Codable {
     case managed(Renewal)
     case cli(Data)
     case phone(TunnelGrant.PhoneAuthorization)
+
+    // A failed save can coincide with a locked vault. Bind any fallback to
+    // the same public identity before it can be used after process restart.
+    func recoveryBinding(for id: UUID) -> Data {
+        let identity: String = switch self {
+        case .direct: "direct"
+        case .managed(let renewal): "managed|\(renewal.issuer)|\(renewal.client)"
+        case .cli(let account): "cli|\(account.base64EncodedString())"
+        case .phone(let grant): "phone|\(grant.binding.base64EncodedString())"
+        }
+        return Data(SHA256.hash(data: Data("\(id)|\(identity)".utf8)))
+    }
 }
 
 private struct LoginScope: Equatable, Codable {
@@ -145,6 +157,7 @@ private struct LoginRecord: Codable {
     private func retire(_ id: UUID) {
         defaults.removeObject(forKey: "focus.\(id)")
         defaults.removeObject(forKey: "renewing.\(id)")
+        defaults.removeObject(forKey: "replacement.\(id)")
         defaults.set((defaults.stringArray(forKey: retired) ?? []) + [id.uuidString], forKey: retired)
         clean()
     }
@@ -155,20 +168,19 @@ private struct LoginRecord: Codable {
     }
 
     fileprivate func clearSaved(_ profile: UUID) {
-        if leases[profile]?.pending != nil { warning = nil }
-        leases[profile] = nil
+        let lease = leases.removeValue(forKey: profile)
         let old = identifier(profile)
         defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
+        if let lease, lease.pending != nil {
+            warning = nil
+            if lease.id != old { retire(lease.id) }
+        }
         if let old { retire(old) }
     }
 
     fileprivate func save(_ authorization: NativeAuthorization, for lease: LoginLease) {
         let profile = lease.scope.profile
         let previous = identifier(profile)
-        if let previous, previous != lease.id {
-            defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
-            retire(previous)
-        }
         do {
             let record = LoginRecord(scope: lease.scope, authorization: authorization)
             let data = try PropertyListEncoder().encode(record)
@@ -177,7 +189,18 @@ private struct LoginRecord: Codable {
             lease.pending = nil
             lease.rotating(false)
             warning = nil
+            if let previous, previous != lease.id { retire(previous) }
         } catch {
+            if let previous, previous != lease.id {
+                let key = "replacement.\(previous)"
+                let binding = authorization.recoveryBinding(for: previous)
+                if let expected = defaults.data(forKey: key), expected != binding {
+                    defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
+                    retire(previous)
+                } else {
+                    defaults.set(binding, forKey: key)
+                }
+            }
             lease.pending = authorization
             warning = "Couldn’t save sign-in securely. Unlock this device before quitting. Otherwise, connect again next time."
         }
@@ -202,6 +225,7 @@ private struct LoginRecord: Codable {
 
     package func restore(_ profile: Profile, policy: Hub.Policy, transport: URLProtocol.Type?,
                          cached: CachedTunnel? = nil, pairing: Pairing? = nil) async throws -> Hub? {
+        guard leases[profile.id]?.pending == nil else { throw HubError.offline }
         guard let id = identifier(profile.id), let scope = LoginScope(profile, phone: policy == .phone) else { return nil }
         let lease: LoginLease
         if let existing = leases[profile.id], existing.id == id {
@@ -220,6 +244,12 @@ private struct LoginRecord: Codable {
             lease.revoke()
             throw HubError.access
         }
+        if let expected = defaults.data(forKey: "replacement.\(id)"),
+           expected != record.authorization.recoveryBinding(for: id) {
+            lease.revoke()
+            throw HubError.access
+        }
+        defaults.removeObject(forKey: "replacement.\(id)")
         let client: Hub
         lease.verified = true
         do {

@@ -18,6 +18,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var challenge = ""
         var rosterAttempts = 0
         var tunnelFirewall = false
+        var denyTunnelList = false
+        var tunnelReads = [String]()
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
     }
     static let run = Mutex(Run())
@@ -52,6 +54,11 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if scenario == "tunnel" || scenario == "revoked-tunnel" {
                 precondition(url.host == "test-work-4317.usw2.devtunnels.ms" && auth == nil)
                 precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
+                let denied = Self.run.withLock { state in
+                    state.tunnelReads.append(url.path)
+                    return state.denyTunnelList && url.path == "/api/sessions"
+                }
+                if denied { return reply("", 401) }
                 if scenario == "revoked-tunnel" { return reply("", 401) }
                 if Self.run.withLock({ $0.tunnelFirewall }) { return reply("{}", 403) }
             } else if scenario == "direct" {
@@ -219,12 +226,19 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     return URL(string: "\(base)?code=safe%2Bcode&state=\(scenario == "stale" ? "old" : state)\(extra)")!
 }
 
+private struct LockedVault: LoginVault {
+    func load(_ id: UUID) throws -> Data? { throw HubError.offline }
+    func save(_ data: Data, id: UUID, paired: Bool) throws { throw HubError.offline }
+    func remove(_ id: UUID) throws { throw HubError.offline }
+}
+
 @MainActor func coldLaunch(_ step: String) async throws {
     guard let id = Bundle.main.bundleIdentifier, id.hasPrefix("local.synthetic.relaunch.") else {
         throw ProfileError.unavailable
     }
     let store = UserDefaults.standard
-    let logins = NativeLogins(defaults: store)
+    let replacing = step.hasSuffix("-replace")
+    let logins = NativeLogins(defaults: store, vault: replacing ? LockedVault() : nil)
     let phone = PhoneModel(store: store, transport: AccessFixture.self, logins: logins)
     phone.space.inspector = .none
     if step.hasSuffix("-clean") {
@@ -237,7 +251,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     #if os(macOS)
     let mac = ProfileSession(defaults: store, transport: AccessFixture.self, logins: logins)
     mac.space.inspector = .none
-    if step == "mac-login" {
+    if step == "mac-login" || step == "mac-replace" {
         var item = mac.active
         item.origin = try Origin(hubURL)
         mac.managedBrowser = approve
@@ -248,7 +262,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         space = mac.space
     }
     #endif
-    if step == "phone-login" {
+    if step == "phone-login" || step == "phone-replace" {
         phone.managedBrowser = approve
         phone.connect(hubURL)
         await phone.refreshConnection()
@@ -263,10 +277,11 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     let configured = try Profiles.load(from: store).active
     let evidence = "\(step): profile=\(configured.origin != nil) saved=\(logins.hasLogin(configured.id)) ready=\(space.ready) sessions=\(space.data.sessions.count) browser=\(runs.grants) refresh=\(runs.refreshes) retry=\(phone.reconnecting) challenge=\(runs.rosterAttempts)"
     FileHandle.standardOutput.write(Data((evidence + "\n").utf8))
-    if let warning = logins.warning { print(warning) }
-    guard logins.warning == nil, space.ready, space.data.sessions.map(\.title) == ["North loop"], !space.isSample,
-          runs.refreshes == (step.hasSuffix("-login") ? 0 : 1),
-          runs.writes == 0, runs.grants == (step.hasSuffix("-login") ? 1 : 0) else { throw HubError.stale }
+    let restoring = step.hasSuffix("-restore")
+    guard (logins.warning != nil) == replacing, space.ready,
+          space.data.sessions.map(\.title) == ["North loop"], !space.isSample,
+          runs.refreshes == (restoring ? 1 : 0), runs.writes == 0,
+          runs.grants == (restoring ? 0 : 1) else { throw HubError.stale }
 }
 
 #if os(iOS) && targetEnvironment(simulator)
@@ -292,12 +307,13 @@ import SwiftUI
 @MainActor private final class FixtureVault: LoginVault {
     var records = [UUID: Data]()
     var locked = false
+    var rejectSave = false
     func load(_ id: UUID) throws -> Data? {
         guard !locked else { throw HubError.offline }
         return records[id]
     }
     func save(_ data: Data, id: UUID, paired: Bool) throws {
-        guard !locked else { throw HubError.offline }
+        guard !locked, !rejectSave else { throw HubError.offline }
         records[id] = data
     }
     func remove(_ id: UUID) throws {
@@ -306,7 +322,89 @@ import SwiftUI
     }
 }
 
+@MainActor private func replacementChecks() async throws -> [String] {
+    let suite = "local.synthetic.replace." + UUID().uuidString
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let vault = FixtureVault()
+    var profiles = try Profiles.load(from: defaults)
+    var profile = profiles.active
+    profile.origin = try Origin("https://test-work-4317.usw2.devtunnels.ms")
+    try profiles.update(profile)
+    try profiles.save(to: defaults)
+    let tunnel = profile.origin!.tunnel!
+    let first = Data(repeating: 4, count: 32)
+    let second = Data(repeating: 8, count: 32)
+    let bytes = Data("synthetic.fixture.only".utf8)
+    var problems = [String]()
+    func connect(_ logins: NativeLogins, account: Data) async throws -> Hub {
+        let grant = try TunnelGrant(tunnel, data: bytes, account: account)
+        let hub = Hub(grant: grant, transport: AccessFixture.self)
+        logins.remember(hub, profile: profile)
+        _ = try await hub.snapshot()
+        return hub
+    }
+    for scenario in ["restart", "retry", "disconnect", "revoke", "account", "list", "revoked-list"] {
+        AccessFixture.run.withLock { $0 = .init(scenario: "tunnel") }
+        let logins = NativeLogins(defaults: defaults, vault: vault)
+        let initial = try await connect(logins, account: first)
+        let old = vault.records
+        precondition(old.count == 1)
+        if scenario.hasSuffix("list") {
+            AccessFixture.run.withLock { state in
+                state.denyTunnelList = true
+                state.tunnelReads = []
+                if scenario == "revoked-list" { state.scenario = "revoked-tunnel" }
+            }
+            do { _ = try await initial.snapshot(automatic: true); preconditionFailure("denied roster accepted") }
+            catch HubError.response(401), HubError.access {}
+            let calls = AccessFixture.run.withLock { $0.tunnelReads }
+            if calls != ["/api/sessions", "/api/computers"] { problems.append("\(scenario) reads: \(calls)") }
+            if logins.hasLogin(profile.id) != (scenario == "list") { problems.append("\(scenario) login state") }
+            AccessFixture.run.withLock { $0 = .init(scenario: "tunnel") }
+            if scenario == "list", (try? await initial.snapshot(automatic: true).sessions.count) != 1 {
+                problems.append("tunnel failed to recover")
+            }
+            initial.close()
+            logins.forget(profile.id)
+            continue
+        }
+        initial.close()
+        vault.rejectSave = true
+        let replacement = try await connect(logins, account: scenario == "account" ? second : first)
+        precondition(logins.warning != nil)
+        if scenario != "account", vault.records != old { problems.append("\(scenario) discarded prior login") }
+        if scenario == "disconnect" { logins.forget(profile.id) }
+        if scenario == "revoke" {
+            AccessFixture.run.withLock { $0.scenario = "revoked-tunnel" }
+            do { _ = try await replacement.computers(); preconditionFailure("revoked roster accepted") }
+            catch HubError.access {}
+        }
+        replacement.close()
+        vault.rejectSave = false
+        if ["retry", "disconnect", "revoke"].contains(scenario) { logins.retryStorage() }
+        if scenario == "retry", old.keys.first == vault.records.keys.first || vault.records.count != 1 {
+            problems.append("retry did not replace login")
+        }
+        let restarted = NativeLogins(defaults: defaults, vault: vault)
+        let shouldRestore = ["restart", "retry"].contains(scenario)
+        let reopened: Hub?
+        do {
+            reopened = try await restarted.restore(profile, policy: .desktop, transport: AccessFixture.self) { requested, _, pin in
+                guard shouldRestore, requested == tunnel, pin == first else { preconditionFailure("retired identity reached CLI") }
+                return try TunnelGrant(requested, data: bytes, account: pin)
+            }
+        } catch HubError.access { reopened = nil }
+        if (reopened != nil) != shouldRestore { problems.append("\(scenario) restart") }
+        reopened?.close()
+        restarted.forget(profile.id)
+        precondition(vault.records.isEmpty)
+    }
+    return problems
+}
+
 @MainActor func relaunchChecks() async throws {
+    var issues = try await replacementChecks()
     for expireFirst in [true, false] {
         var ends = 0
         var expire: (@MainActor () -> Void)?
@@ -340,7 +438,38 @@ import SwiftUI
         phone.show(Key(computer: "forge", session: "one"))
         return phone
     }
-    var issues = [String]()
+    _ = await login()
+    let navigating = launch()
+    AccessFixture.run.withLock { $0 = .init(scenario: "slow") }
+    let preflight = Task { await navigating.restore() }
+    for _ in 0..<200 where AccessFixture.run.withLock({ $0.refreshes == 0 }) { try await Task.sleep(for: .milliseconds(5)) }
+    precondition(navigating.reconnecting && !navigating.space.awaitingFocus)
+    navigating.chooseTab(changing: true)
+    await preflight.value
+    AccessFixture.run.withLock { $0.scenario = "late" }
+    await navigating.refreshConnection()
+    if navigating.sessionsLoaded(first: true, inSettings: true) { issues.append("first roster left Settings") }
+    AccessFixture.run.withLock { $0.scenario = "recovered" }
+    await navigating.space.refresh(automatic: true)
+    if !navigating.path.isEmpty { issues.append("late session covered a tab chosen during renewal") }
+    precondition(navigating.space.data.unread.contains("forge:one"))
+    AccessFixture.run.withLock { precondition($0.writes == 0) }
+    navigating.disconnect()
+    _ = await login()
+    let oracle = launch()
+    oracle.chooseTab(changing: true)
+    await oracle.restore()
+    await oracle.refreshConnection()
+    if oracle.sessionsLoaded(first: true, inSettings: false) || !oracle.path.isEmpty {
+        issues.append("immediate roster covered Oracle")
+    }
+    oracle.disconnect()
+    oracle.chooseTab(changing: true)
+    oracle.managedBrowser = approve
+    oracle.connect(hubURL)
+    await oracle.refreshConnection()
+    precondition(oracle.space.ready && oracle.sessionsLoaded(first: true, inSettings: true))
+    oracle.disconnect()
     let seeded = await login()
     let savedProfile = seeded.profiles.active
     AccessFixture.run.withLock { $0.scenario = "separate" }
@@ -421,6 +550,7 @@ import SwiftUI
         precondition(vault.records.isEmpty)
     }
     if !issues.isEmpty { print("FAIL \(issues)"); exit(1) }
+    print("PASS failed replacement, restart, retry, disconnect, identity change and bounded tunnel roster checks")
     print("PASS separate protection, firewall recovery, changed gateway, late passive session, cancelled replacement and temporary views")
     for scenario in ["redirect", "html"] {
         AccessFixture.run.withLock { $0 = .init(scenario: scenario) }

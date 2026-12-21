@@ -1963,7 +1963,7 @@
     "server/remote-node-errors.ts": "81a328c08ddb92285b4276962444db0bcaa30fd1b61992ccc15c14ed35e5ab20",
     "server/remote-voice-client.test.ts": "3ba631b4a0b4f9b4fa113d8b78ca53e12d04efce8a86b8358fc010aeb1af9e05",
     "server/remote-voice-client.ts": "e7c0acc1b4310c3a22a173385eb298c469c36d63e68de9701457645ce4085c36",
-    "server/response-compression.test.ts": "d64d724b8e5055e8e867db39f1470b8b07969098a91271d88c1ae4c166d4c806",
+    "server/response-compression.test.ts": "e4366cb2c412b5f62a34b86db873c03d4d6a93833b67c40890ba3f727f65fd2b",
     "server/response-compression.ts": "deb78e4776d088d0c09cf02aac794bdc62dc1cbd74aa197184b1e1573e4ba5f6",
     "server/safe-area.test.ts": "528bbfad9c5cf4dca776d0e5e35933790d0a283de02acbc3cb7e88ffcbdf325c",
     "server/schedule-launcher.test.ts": "d12df5697382fff187b8e9680b76c47c04e6903812fbb38e8ca41cbdaaf23195",
@@ -2961,13 +2961,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "f657bd529bbc0778585ddbc4e0ddbcc34d488e1af6ddf4e89188e5133d8898da",
+    "GRAPH_REPORT.md": "d64bc7d0f88c35f7d24b0303e427a0180e24b1aae78c809bd9b6a42e85730a4a",
     "communities.json": "c9b8e4541235e6a066c3c75ed1433192c85ba0c750c8ddb7f0be1691b6d8f450",
-    "graph.html": "dedb6e805a3beb6615258214253ad1a5b17408bad904d63fdb70aea9b564a278",
-    "graph.json": "e895620eb4a3e5631d4a685c9c92900c940cf0c9eeba66f9cabc5696b07222f7"
+    "graph.html": "7d7ba429235c5b7d5ff341b6dca718c98c2d7d463845b33c8598c81c8cb97d97",
+    "graph.json": "e9f6e527d6253f6501914dcd5c5465d0a0e15198432591ab3c218db26f3701c9"
   },
   "schema_version": 1,
-  "source_commit": "00adb4880b92d46f3467260ee973548b93c73758",
-  "source_fingerprint": "6a50e89b25f92376afc0ec7b2b76c4e4aedbeb2bc53a1996e080308640eb8bf8",
+  "source_commit": "a1215e0c7b949176eb091d1f9b58d50e3c263f1f",
+  "source_fingerprint": "2a59d720e7eaaa17a6cc2eb71524a8998db3f54c8aa54821a547baba8b321b4f",
   "working_tree_changes": []
 }

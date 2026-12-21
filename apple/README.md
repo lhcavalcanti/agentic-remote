@@ -189,6 +189,13 @@ issuer as well. Switching profiles does not remove either pairing.
 Check outstanding deliveries after renewing access; the app does not replay writes.
 Only Debug simulator tests can opt into the synthetic phone workspace.
 
+After a refresh fails, Sessions and Oracle keep the saved content with a compact
+**Updates paused** status. Tap it for the full explanation and last successful
+update. **Reconnect needed** means access must be restored; **Check delivery**
+means outstanding requests need checking before they are repeated. The status
+clears after recovery. At accessibility text sizes, Oracle keeps the same details
+behind a status icon beside its title.
+
 With the root pnpm dependencies installed, `make phone-login-check` drives
 the Swift client and Fastify routes with temporary keys, a fake CLI and a
 synthetic roster. It substitutes the browser and network, not the grant

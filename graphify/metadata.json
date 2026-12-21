@@ -1035,9 +1035,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 364,
+  "communities": 358,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45211,
+  "edges": 45234,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1074,7 +1074,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "4c9dd56f75095f730a8be3abd536025fe438cfeda28a79b73914af8b6bacce84",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "6752185d760f0f5f94038b6cf099ee9775c69b8a4259af9eaf15d74ebae1466f",
+    "apple/README.md": "d96ef35859744ffdd81badc948dff5ebf7abe5462deb45d0096080b0f910452f",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "9f4422ce29e2703901d038426cf0194319138fbd6faf7a6f619287293f506efe",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -1208,7 +1208,7 @@
     "apple/Sources/PhoneUI/PhoneDocument.swift": "02361b712e95e00eb96281ffb46e5685cc66be110b34c3f6188493d14cc87dd8",
     "apple/Sources/PhoneUI/PhoneModel.swift": "9afa18f13fdc81fb936b8b969c4aafaf85fd5b8e4da86e3444de1210df3bd0c6",
     "apple/Sources/PhoneUI/PhonePairing.swift": "b10000a851da382229ecd470b384aca98a1d863a3ccdf6aea55e5b9dea63c38b",
-    "apple/Sources/PhoneUI/PhoneRoot.swift": "7d265e6c57c0882a948fa4fde235d8503818907ccd676057977053b965c804b9",
+    "apple/Sources/PhoneUI/PhoneRoot.swift": "ac1955ba5a6bdfc7823109071ecceb6d0f1d9747876292cc96fe521ded950451",
     "apple/Sources/PhoneUI/PhoneSystemBrowser.swift": "96d7599ce61a30a589be8a0b75ca4241c3df70f6e86f23b57ebe25866f47e865",
     "apple/Sources/PhoneUI/Renderer/LICENSE": "ec9fb67dcb25eccc416ed56e1aab819222c805a2a4bfe4cb19e7556bf2ffde80",
     "apple/Sources/PhoneUI/Renderer/ORIGIN": "a26c6f33096650c3e80925ffc5eef1f97645e89263d7dfa2736e878f46cf8447",
@@ -1271,7 +1271,7 @@
     "apple/iPhone/AgenticRemote.xcodeproj/xcshareddata/xcschemes/AgenticPhoneComposition.xcscheme": "94cf55feeece53996fc00079d82cde7943f97f6d4351fad90fcd3c8c6b18197d",
     "apple/iPhone/Assets.xcassets/AppIcon.appiconset/Contents.json": "8997a90fa87cae4eb0c35682f3a928b50b0d422ed793557907687187ccc93b87",
     "apple/iPhone/Assets.xcassets/Contents.json": "2320eb3e02f9e3419d35676c6fd470ec13d5aa314c0d29700e09ec76d8e2360a",
-    "apple/iPhone/PhoneUITests.swift": "7fa66fddaf763bbb8ca5482a93532af01466bdcd5c1982cbdaffad79487d6c51",
+    "apple/iPhone/PhoneUITests.swift": "93af42fd809d060e3fa41cc93fedb820b863427bfb7241a81b9b4a655790af89",
     "apple/scripts/asr-bundle.sh": "dbcc7dbf0479734f6d8109d5570bad7b0e259a82363fe6a43ccfa99c110cc58b",
     "apple/scripts/asr-proof.sh": "fdc3c1019ce4544f4b8c9286ee542af6db0bd3cf888a84fca160ff6b2efbb6a2",
     "apple/scripts/bundle.sh": "b3698df0bf33c3acc5403949ddf7c7c1f529970c9992d0d2771cb8742eaaf253",
@@ -2517,7 +2517,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15643,
+  "nodes": 15653,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2961,18 +2961,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1e93592ffd68a48f5368de76fe70391a84f67d0676cdf702219c8f9c180e1b90",
-    "communities.json": "4d2ea3493376a1ea0d46034d2f0ec1f7d63062c6f4977caac9fcbf51c4e741b5",
-    "graph.html": "b796844469cdfb39e68bffa2baf254e1818c6dfc70e3e73d7ef5bb9c805adf8c",
-    "graph.json": "1f1d627925029b7ce39a33f90bfd24b69d6462a8a60068b7cae9e6c5e9b3edca"
+    "GRAPH_REPORT.md": "d3d260e5347be61ef335dbe220e3b83defe9423bb5a7150c95aaaf47a9ed2755",
+    "communities.json": "e864fc35222d17dbb51dbb7e89d66290f003b23797b76ad29749afe381a7807c",
+    "graph.html": "009cd37bf07e216e80522a9250153aaa065ff0b66a525626fea383a060536e9f",
+    "graph.json": "db784b6da0a18018e18e55a00e6bbf551ff73a7e967a31cdaf02c26f2a467a15"
   },
   "schema_version": 1,
-  "source_commit": "013e5a7711e1590e71bbaf24a887e769e701704c",
-  "source_fingerprint": "634308a4efbadc214b959d86067bdd35e09410aeb3764002d7c7d884817f3c85",
+  "source_commit": "51a441862483187805401fbb4453f47cbf83cd6e",
+  "source_fingerprint": "4d95824d020261ed38367b1fc1cea1d7516bac6125ed3cba3ef27c4d78c72538",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "apple/README.md",
+    "apple/Sources/PhoneUI/PhoneRoot.swift",
+    "apple/iPhone/PhoneUITests.swift"
   ]
 }

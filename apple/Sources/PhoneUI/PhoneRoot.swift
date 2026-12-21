@@ -93,12 +93,64 @@ public struct PhoneRoot: View {
             if attentionBanner && !(type.isAccessibilitySize && page == .oracle) {
                 requestBanner
             }
-            if page != .settings, space.lastRefresh != nil, let error = space.error,
+            if page != .settings, space.lastRefresh != nil, space.error != nil,
                !(type.isAccessibilitySize && page == .oracle) {
-                Notice(text: "Showing the last snapshot. " + error)
+                connectionStatus()
             }
         }
         .padding(.horizontal, 16).padding(.vertical, type.isAccessibilitySize ? 4 : 10)
+    }
+
+    private var connectionTitle: String {
+        if phone.deliveryWarning != nil { return "Check delivery" }
+        if phone.space.origin == nil { return "Reconnect needed" }
+        return "Updates paused"
+    }
+
+    private var connectionSymbol: String {
+        if phone.deliveryWarning != nil { return "exclamationmark.triangle.fill" }
+        return phone.space.origin == nil ? "wifi.exclamationmark" : "pause.circle"
+    }
+
+    private func connectionStatus(iconOnly: Bool = false) -> some View {
+        Button { showingConnectionError = true } label: {
+            HStack(spacing: 8) {
+                Image(systemName: connectionSymbol).foregroundStyle(theme.amber)
+                if !iconOnly {
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) {
+                            Text(connectionTitle).fontWeight(.semibold).fixedSize()
+                            Spacer(minLength: 0)
+                            if let updated = phone.space.lastRefresh {
+                                let timestamp = updated.formatted(
+                                    date: Calendar.current.isDateInToday(updated) ? .omitted : .abbreviated,
+                                    time: .shortened
+                                )
+                                Text("As of \(timestamp)").fixedSize()
+                            }
+                        }
+                        Text(connectionTitle).fontWeight(.semibold)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2.weight(.semibold))
+                }
+            }
+            .font(iconOnly ? .system(size: 24) : .caption)
+            .foregroundStyle(theme.muted)
+            .padding(.horizontal, iconOnly ? 0 : 10)
+            .frame(minWidth: 44, minHeight: 44)
+            .background(iconOnly ? Color.clear : theme.raised.opacity(0.5),
+                        in: RoundedRectangle(cornerRadius: 10))
+            .contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("connection-status")
+        .accessibilityLabel(connectionTitle + ". Showing saved content.")
+        .accessibilityValue(phone.space.lastRefresh.map {
+            "Last successful update: " + $0.formatted(date: .abbreviated, time: .standard)
+        } ?? "")
+        .accessibilityHint("Shows connection details")
+        .accessibilityShowsLargeContentViewer()
     }
 
     private var title: some View {
@@ -113,11 +165,7 @@ public struct PhoneRoot: View {
             }
             if type.isAccessibilitySize && page == .oracle && phone.space.lastRefresh != nil,
                phone.space.error != nil {
-                Button { showingConnectionError = true } label: {
-                    Image(systemName: "exclamationmark.triangle.fill").font(.system(size: 24))
-                        .foregroundStyle(theme.amber).frame(width: 44, height: 44)
-                }
-                .accessibilityLabel("Showing the last snapshot. Connection details")
+                connectionStatus(iconOnly: true)
             } else if type.isAccessibilitySize && page == .oracle && attentionBanner {
                 Button(action: showRequests) {
                     Image(systemName: "bell.badge.fill").font(.system(size: 24))
@@ -184,9 +232,14 @@ public struct PhoneRoot: View {
         .background(theme.page.ignoresSafeArea())
         .foregroundStyle(theme.ink).tint(theme.accent).buttonStyle(Press())
         .preferredColorScheme(appearance == .system ? nil : appearance == .graphite ? .dark : .light)
-        .alert("Showing the last snapshot", isPresented: $showingConnectionError, presenting: space.error) { _ in
+        .alert(connectionTitle, isPresented: $showingConnectionError, presenting: space.error) { _ in
             Button("OK", role: .cancel) {}
-        } message: { error in Text(error) }
+        } message: { error in
+            Text("Showing saved content. It may be out of date.\n\n" + error +
+                 (space.lastRefresh.map {
+                     "\n\nLast successful update: " + $0.formatted(date: .abbreviated, time: .standard)
+                 } ?? ""))
+        }
         #if DEBUG && targetEnvironment(simulator)
         .task(id: space.selection) {
             guard space.isSample, let sample = ProcessInfo.processInfo.environment["AGENTIC_SAMPLE_BURST"] else { return }
@@ -215,7 +268,9 @@ public struct PhoneRoot: View {
         } message: { Text(phone.changeMessage) }
         .onChange(of: space.epoch) {
             attentionBanner = false
+            showingConnectionError = false
         }
+        .onChange(of: space.error) { if space.error == nil { showingConnectionError = false } }
         .onChange(of: space.lastRefresh) {
             guard space.ready else { return }
             let keys = Set(phone.today(.needs).map(\.key))

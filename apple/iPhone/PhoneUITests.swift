@@ -480,6 +480,138 @@ final class PhoneUITests: XCTestCase {
     }
 
     #if targetEnvironment(simulator)
+    func testSessionsConnectionStatus() throws { try checkConnectionStatus(oracle: false) }
+    func testOracleConnectionStatus() throws { try checkConnectionStatus(oracle: true) }
+    func testLargeSessionsConnectionStatus() throws { try checkConnectionStatus(oracle: false, large: true) }
+    func testLargeOracleConnectionStatus() throws { try checkConnectionStatus(oracle: true, large: true) }
+    func testConnectionRequiresReconnect() throws { try checkConnectionStatus(oracle: false, refused: true) }
+    func testConnectionKeepsDeliveryWarning() throws {
+        try checkConnectionStatus(oracle: false, refused: true, delivery: true)
+    }
+
+    private func checkConnectionStatus(oracle: Bool, large: Bool = false, refused: Bool = false,
+                                       delivery: Bool = false) throws {
+        continueAfterFailure = false
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Synthetic status hub")
+        let failure = OSAllocatedUnfairLock(initialState: 200)
+        let failedReads = OSAllocatedUnfairLock(initialState: 0)
+        let writes = OSAllocatedUnfairLock(initialState: [String]())
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                let request = String(decoding: data ?? Data(), as: UTF8.self).split(whereSeparator: \.isWhitespace)
+                guard let path = request.dropFirst().first?.split(separator: "?").first else {
+                    connection.cancel()
+                    return
+                }
+                if request.first != "GET" { writes.withLock { $0.append(String(path)) } }
+                var status = 200
+                let body: String
+                switch path {
+                case "/api/computers":
+                    status = failure.withLock { $0 }
+                    body = #"{"supportsPairedSessionWrites":true,"computers":[{"id":"forge","name":"Forge","isLocal":false,"online":true,"version":"1.15.1","lifecycleGeneration":"g","providers":[{"id":"copilot","available":true}]}]}"#
+                case "/api/sessions":
+                    status = failure.withLock { $0 }
+                    if status != 200 { failedReads.withLock { $0 += 1 } }
+                    body = #"{"sessions":[{"id":"one","title":"Trail notes","cwd":"/workspace","computerId":"forge","computerName":"Forge","provider":"copilot","executionMode":"sdk","status":"idle","updatedAt":"2026-12-17T18:31:00Z","messages":[]}],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#
+                case "/api/session-order": body = #"{"sessionOrder":{"revision":1,"order":{}}}"#
+                case "/api/session-categories": body = #"{"sessionCategories":{"revision":1,"categories":[]}}"#
+                case "/api/manager":
+                    body = #"{"available":true,"status":"idle","messages":[{"id":"m","role":"assistant","content":"Your trail notes are ready to review.","createdAt":"2026-12-17T18:31:00Z"}],"queued":0,"managedSessions":[]}"#
+                case "/api/computers/forge/sessions/one":
+                    body = #"{"session":{"id":"one","title":"Trail notes","cwd":"/workspace","computerId":"forge","computerName":"Forge","provider":"copilot","executionMode":"sdk","status":"idle","updatedAt":"2026-12-17T18:31:00Z","messages":[]}}"#
+                case "/api/computers/forge/sessions/one/messages":
+                    status = 502; body = "{}"
+                default: status = 404; body = "{}"
+                }
+                let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        addTeardownBlock { listener.cancel() }
+        wait(for: [ready], timeout: 5)
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_FIXTURE_PORT"] = String(try XCTUnwrap(listener.port).rawValue)
+        app.launchArguments += ["-phoneAppearance", oracle ? "Graphite" : "Light"]
+        if large {
+            app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"]
+        }
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Trail notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        if oracle {
+            app.buttons["Oracle"].tap()
+            XCTAssertTrue(app.staticTexts["Your trail notes are ready to review."].waitForExistence(timeout: 5))
+        }
+        let name = (oracle ? "Oracle dark" : "Sessions light") + (large ? " large" : "")
+        XCTAssertFalse(app.buttons["connection-status"].exists)
+        if delivery {
+            row.tap()
+            app.buttons["Summarize this project"].tap()
+            app.buttons["Send"].tap()
+            XCTAssertTrue(app.buttons["Resolve delivery…"].waitForExistence(timeout: 5))
+            app.buttons["Sessions"].tap()
+        }
+        failure.withLock { $0 = refused ? 401 : 503 }
+        // Wait for the real foreground poll to fail after a successful loaded snapshot.
+        let status = app.buttons["connection-status"]
+        let appeared = status.waitForExistence(timeout: 22)
+        capture(app, name + " stale")
+        XCTAssertTrue(appeared)
+        XCTAssertTrue(status.isHittable)
+        XCTAssertGreaterThanOrEqual(status.frame.height.rounded(), 44)
+        XCTAssertGreaterThanOrEqual(status.frame.width.rounded(), 44)
+        let staleFrame = status.frame
+        XCTAssertTrue(status.label.contains(delivery ? "Check delivery" : refused ? "Reconnect needed" : "Updates paused"))
+        XCTAssertFalse(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'HTTP 503'")).firstMatch.exists)
+        if !oracle && !large && !refused {
+            app.buttons["Settings"].tap()
+            XCTAssertFalse(status.exists)
+            app.buttons["Sessions"].tap()
+            XCTAssertTrue(status.isHittable)
+        }
+        status.tap()
+        let alert = app.alerts.firstMatch
+        XCTAssertTrue(alert.waitForExistence(timeout: 4))
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Last successful update'")).firstMatch.exists)
+        XCTAssertTrue(alert.staticTexts.matching(NSPredicate(format: refused
+            ? "label CONTAINS 'refused native access'" : "label CONTAINS 'HTTP 503'")).firstMatch.exists)
+        if delivery {
+            XCTAssertTrue(alert.staticTexts.matching(NSPredicate(
+                format: "label CONTAINS 'Check delivery before repeating'")).firstMatch.exists)
+        }
+        capture(app, name + " details")
+        if !oracle && !large && !refused {
+            failure.withLock { $0 = 200 }
+            XCTAssertTrue(alert.waitForNonExistence(timeout: 22), "Recovery must retire open stale details")
+        } else {
+            app.buttons["OK"].tap()
+        }
+        if oracle && !large {
+            let anotherPoll = expectation(for: NSPredicate { _, _ in
+                failedReads.withLock { $0 >= 2 }
+            }, evaluatedWith: nil)
+            wait(for: [anotherPoll], timeout: 22)
+            XCTAssertEqual(status.frame.minY, staleFrame.minY, accuracy: 1)
+            XCTAssertEqual(status.frame.height, staleFrame.height, accuracy: 1)
+        }
+        if !refused {
+            failure.withLock { $0 = 200 }
+            XCTAssertTrue(status.waitForNonExistence(timeout: 22))
+            capture(app, name + " recovered")
+            if oracle { XCTAssertTrue(app.staticTexts["Your trail notes are ready to review."].exists) }
+            else { XCTAssertTrue(row.exists) }
+        }
+        XCTAssertEqual(writes.withLock { $0 }, delivery ? ["/api/computers/forge/sessions/one/messages"] : [],
+                       "Status inspection and recovery must not send or replay hub writes")
+    }
+
     private func conversation(question: Bool = false, alerts: Bool = false, large: Bool = false) throws -> XCUIApplication {
         continueAfterFailure = false
         let parameters = NWParameters.tcp

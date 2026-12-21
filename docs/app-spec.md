@@ -2954,7 +2954,8 @@ people sharing a hub share its profile. See
   without changing focus. Closing the panel, changing session or root, or
   navigating elsewhere in Knowledge, including expanding another branch,
   collapsing the current one or collapsing all folders, MUST invalidate that
-  pending read. A section link that finishes loading while Knowledge is
+  pending read, without discarding folder listings or retries already on
+  their way. A section link that finishes loading while Knowledge is
   hidden scrolls to its heading once Knowledge shows. The heading takes focus
   only if focus has not moved elsewhere since the link was followed.
 - In the v2 transcript, agent replies and activity rows use the available

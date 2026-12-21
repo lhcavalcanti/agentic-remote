@@ -19,6 +19,8 @@ package final class ProfileSession {
 
     private let defaults: UserDefaults?
     private let archiveRoot: URL?
+    private let transport: URLProtocol.Type?
+    package var managedBrowser: ManagedBrowser?
     private var profiles: Profiles
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private var receivedPath = false
@@ -30,9 +32,10 @@ package final class ProfileSession {
     package var active: Profile { profiles.active }
     package var ticket: Ticket { Ticket(id: active.id, epoch: space.epoch) }
 
-    package init(defaults: UserDefaults?, archiveRoot: URL? = nil) {
+    package init(defaults: UserDefaults?, archiveRoot: URL? = nil, transport: URLProtocol.Type? = nil) {
         self.defaults = defaults
         self.archiveRoot = archiveRoot
+        self.transport = transport
         let loaded: Profiles
         do {
             loaded = try defaults.map(Profiles.load) ?? Profiles()
@@ -162,7 +165,7 @@ package final class ProfileSession {
         } else if let connect, let origin = active.origin {
             switch connect {
             case .native:
-                startNative(Hub(origin))
+                startNative(Hub(origin, transport: transport), interactive: true)
             case .web, .signedIn:
                 space.disconnect()
                 let page = WebWorkspace(origin: origin, key: key, login: connect == .signedIn)
@@ -175,10 +178,15 @@ package final class ProfileSession {
         return true
     }
 
-    private func startNative(_ client: Hub) {
+    private func startNative(_ client: Hub, interactive: Bool = false) {
         let store = archiveRoot.map { DraftArchive(profile: active.id, origin: client.address, root: $0) }
         space.beginConnection(client: client, archive: store, profile: active.id)
         let owner = ticket
+        if interactive, let managedBrowser {
+            client.enableLogin(current: { [weak self] in
+                self?.ticket == owner && self?.space.origin == self?.active.origin
+            }, open: managedBrowser)
+        }
         Task {
             guard self.ticket == owner, self.space.address == client.address else { return }
             await self.space.refresh()
@@ -226,6 +234,6 @@ package final class ProfileSession {
         guard source == ticket, let guide, guide == grant.tunnel, guide.origin == active.origin,
               !space.busy, web == nil else { throw ProfileError.stale }
         self.guide = nil
-        startNative(Hub(grant: grant))
+        startNative(Hub(grant: grant, transport: transport))
     }
 }

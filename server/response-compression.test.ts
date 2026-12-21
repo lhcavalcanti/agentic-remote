@@ -112,9 +112,9 @@ describe('response compression', () => {
 
   it.each([
     { name: 'HEAD', method: 'HEAD' as const, url: `/json?bytes=${128 * KIB}`, body: '' },
-    { name: '204', url: '/no-content', body: '' },
+    { name: '204', url: '/no-content', status: 204, body: '' },
     // A 304 carries no body: like Node's http server, inject() (light-my-request) drops it.
-    { name: '304', url: '/not-modified', body: '' },
+    { name: '304', url: '/not-modified', status: 304, body: '' },
     { name: 'already encoded', url: '/encoded', encoding: 'br', body: jsonText(128 * KIB) },
     { name: 'no-transform', url: '/no-transform', body: jsonText(128 * KIB) },
     { name: 'text', url: '/text', body: jsonText(128 * KIB) },
@@ -125,11 +125,12 @@ describe('response compression', () => {
       name: 'upgrade', url: `/json?bytes=${128 * KIB}`, body: jsonText(128 * KIB),
       headers: { connection: 'Upgrade', upgrade: 'websocket' },
     },
-  ])('leaves a $name response untouched', async ({ method, url, body, encoding, headers }) => {
+  ])('leaves a $name response untouched', async ({ method, url, status, body, encoding, headers }) => {
     const app = await hookApp()
 
     const response = await app.inject({ method: method ?? 'GET', url, headers: { 'accept-encoding': 'gzip', ...headers } })
 
+    expect(response.statusCode).toBe(status ?? 200)
     expect(response.headers['content-encoding']).toBe(encoding)
     expect(response.body).toBe(body)
   })

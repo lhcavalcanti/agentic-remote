@@ -70,7 +70,8 @@ package final class Workspace {
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
     @ObservationIgnored package private(set) var awaitingFocus = false
     private var reading = UUID()
-    @ObservationIgnored private var selectionVisit = UUID()
+    @ObservationIgnored private(set) var selectionVisit = UUID()
+    @ObservationIgnored private(set) var readingVisit: UUID? = UUID()
     private struct AcceptedTurn {
         let revision: Int?
         let foregroundTurnId: String?
@@ -96,6 +97,36 @@ package final class Workspace {
     private func updateReadingIntent() {
         readUntil = readerVisible && !chatCovered && explicitlyOpened != nil ? .now + .seconds(15) : nil
     }
+
+    func resetReading() {
+        selectionVisit = UUID()
+        resetReadingIntent()
+    }
+
+    private func resetReadingIntent() {
+        if readingVisit != nil { readingVisit = UUID() }
+        explicitlyOpened = nil
+        pendingOpen = false
+        activeOpens = 0
+        clearingUnread = false
+        readUntil = nil
+    }
+
+    #if os(macOS)
+    package func setProfileVisible(_ visible: Bool) {
+        readingVisit = visible ? UUID() : nil
+        guard !visible else { return }
+        // Parking revokes read intent, not the selected session's resources or send handoff.
+        resetReadingIntent()
+        readerVisible = false
+        oracleVisible = false
+        chatCovered = true
+        conversation.reset()
+        voice?.interrupt()
+        cancelVoice()
+        flushDrafts()
+    }
+    #endif
     func invalidateTasks() {
         tasksUpdated = nil
     }
@@ -708,15 +739,6 @@ package final class Workspace {
         }
     }
 
-    func resetReading() {
-        selectionVisit = UUID()
-        explicitlyOpened = nil
-        pendingOpen = false
-        activeOpens = 0
-        clearingUnread = false
-        readUntil = nil
-    }
-
     private func clearDetail() {
         resetReading()
         endHandoff()
@@ -739,9 +761,12 @@ package final class Workspace {
     }
 
     private func recordReading(_ target: Target, opening: Bool) async {
-        guard let hub, let key = target.key, selection == target, ready,
+        guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready,
               opening || (!acting && !recordingRead) else { return }
-        let visit = selectionVisit
+        func current() -> Bool {
+            self.hub === hub && visit == readingVisit && selection == target && stillPresent(target)
+        }
+        // A pending automatic clear already owns the unread PUT, not a later explicit open.
         let clear = !clearingUnread && data.unread.contains(key.orderID)
         guard opening || clear else { return }
         if opening {
@@ -750,7 +775,7 @@ package final class Workspace {
         }
         if clear { clearingUnread = true }
         defer {
-            if visit == selectionVisit {
+            if visit == readingVisit {
                 if opening { activeOpens -= 1 }
                 if clear { clearingUnread = false }
             }
@@ -759,21 +784,20 @@ package final class Workspace {
         readUntil = opening && readerVisible && !chatCovered && !clearingUnread ? .now + .seconds(15) : nil
         do {
             if clear {
-                let order = try await hub.changeOrder(key, field: "unread", value: false)
-                guard self.hub === hub, visit == selectionVisit, selection == target else { return }
+                let order = try await hub.changeOrder(key, field: "unread", value: false, canDispatch: current)
+                guard current() else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
-            if opening { try await hub.recordOpen(key) }
+            if opening { try await hub.recordOpen(key, canDispatch: current) }
         } catch {
-            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
             else { Logger().notice("The hub did not acknowledge an automatic read.") }
         }
-        guard opening, hub.policy == .desktop, self.hub === hub, visit == selectionVisit,
-              selection == target, stillPresent(target), detail?.key == key else { return }
-        do { try await hub.acknowledgeNotifications(target) }
+        guard opening, hub.policy == .desktop, current(), detail?.key == key else { return }
+        do { try await hub.acknowledgeNotifications(target, canDispatch: current) }
         catch {
-            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"
         }
     }
@@ -873,7 +897,8 @@ package final class Workspace {
             detailError = error.localizedDescription
             return
         }
-        // A poll may supersede a slow open. Only the displayed response consumes its intent.
+        // A poll can supersede an open's fetch. Only the response that actually
+        // displays this selection consumes the visit's explicit reading intent.
         if pendingOpen {
             pendingOpen = false
             async let panel: Void = reloadSessionPanel(ifReading: token)
@@ -1067,7 +1092,7 @@ package final class Workspace {
         moveDraft(previous, to: Target(epoch: epoch, key: key, generation: previous.generation))
         if follow && (selection == nil || selection == previous) { select(key); await loadSelection() }
     }
-    package var voiceAvailable: Bool { ready && !conversation.speaking }
+    package var voiceAvailable: Bool { readingVisit != nil && ready && !conversation.speaking }
 
     package func prepareVoice(_ target: Target, selection range: NSRange? = nil) {
         #if os(macOS)

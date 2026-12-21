@@ -22,6 +22,10 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var denyTunnelList = false
         var tunnelReads = [String]()
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
+        var accessLists = 0, tunnelLists = 0
+        var holdRead = false
+        var held: (@Sendable () -> Void)?
+        var effects = [String]()
     }
     static let run = Mutex(Run())
     static let heldRenewal = Mutex<(@Sendable () -> Void)?>(nil)
@@ -54,8 +58,17 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             client?.urlProtocolDidFinishLoading(self)
         }
         if url.path.hasPrefix("/api/") {
-            if scenario == "tunnel" || scenario == "revoked-tunnel" {
-                precondition(url.host == "test-work-4317.usw2.devtunnels.ms" && auth == nil)
+            let tunnel = url.host == "test-work-4317.usw2.devtunnels.ms"
+            if scenario == "profiles" {
+                precondition(request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
+                if url.path == "/api/sessions" {
+                    Self.run.withLock {
+                        if tunnel { $0.tunnelLists += 1 } else { $0.accessLists += 1 }
+                    }
+                }
+            }
+            if scenario == "tunnel" || scenario == "revoked-tunnel" || (scenario == "profiles" && tunnel) {
+                precondition(tunnel && auth == nil)
                 precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
                 let denied = Self.run.withLock { state in
                     state.tunnelReads.append(url.path)
@@ -85,6 +98,32 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 if (scenario == "separate" && url.path == "/api/manager") ||
                     (scenario == "separate-list" && url.path == "/api/sessions") {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
+                }
+                if scenario.hasPrefix("read-") {
+                    let receipt = url.query?.contains("opened=1") == true
+                    let position = request.httpMethod == "PUT" && url.path == "/api/last-opened-session"
+                    let detail = url.path == "/api/computers/forge/sessions/one"
+                    if request.httpMethod == "PUT" || receipt {
+                        Self.run.withLock { $0.effects.append(receipt ? "opened" : position ? "position" : "clear") }
+                    }
+                    if scenario == "read-clear" && url.path == "/api/session-order" {
+                        return reply(#"{"sessionOrder":{"revision":1,"order":{},"unread":["forge:one"]}}"#)
+                    }
+                    if url.path == "/api/session-order/forge/one" {
+                        return reply(#"{"sessionOrder":{"revision":2,"order":{},"unread":[]}}"#)
+                    }
+                    if position || detail {
+                        let json = position ? #"{"lastOpened":{"computerId":"forge","sessionId":"one"}}"# :
+                            #"{"session":{"id":"one","title":"North loop","cwd":"/fixture","provider":"copilot","computerId":"forge","computerName":"Forge","status":"idle","updatedAt":"2026-12-17T18:31:00Z","messages":[]}}"#
+                        let hold = Self.run.withLock { run in
+                            guard run.holdRead, (scenario == "read-opened") == position else { return false }
+                            run.holdRead = false
+                            run.held = { reply(json) }
+                            return true
+                        }
+                        if hold { return }
+                        return reply(json)
+                    }
                 }
                 if request.httpMethod != "GET" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
@@ -174,7 +213,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             precondition(fields["client_id"] == clientID && fields["client_secret"] == nil && fields["resource"] == hubURL)
             let renewal = clientID == "public" ? "renew+1" : "renew-\(clientID)"
             if fields["grant_type"] == "refresh_token" {
-                let rotated = scenario == "restore-events" || scenario == "held-rotated"
+                let rotatedRead = scenario.hasPrefix("read-") && Self.run.withLock({ $0.refreshes == 1 })
+                let rotated = scenario == "restore-events" || scenario == "held-rotated" || rotatedRead
                 precondition(fields["refresh_token"] == (rotated ? "renew2" : renewal),
                              "refresh credential did not belong to the expected registration")
                 Self.run.withLock { $0.refreshes += 1 }
@@ -202,6 +242,17 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 }
                 if scenario == "portal" { return reply("offline", 200, ["Content-Type": "text/html"]) }
                 if scenario == "slow" { Thread.sleep(forTimeInterval: 0.2) }
+                if scenario.hasPrefix("read-") {
+                    if fields["refresh_token"] == "renew+1" {
+                        // Force the next API call to wait for renewal at dispatch.
+                        return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":10,"refresh_token":"renew2"}"#)
+                    }
+                    precondition(fields["refresh_token"] == "renew2")
+                    Self.run.withLock { run in
+                        run.held = { reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#) }
+                    }
+                    return
+                }
                 if scenario == "restore-events" {
                     return reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#)
                 }
@@ -1156,6 +1207,7 @@ import SwiftUI
     try await scopedResourceChecks(origin)
     try await interruptionChecks(origin)
     try await notificationCheck(origin)
+    try await retiredReadChecks(origin)
     try await eventUpgradeChecks(origin)
     try await connectTimeoutChecks(origin)
     for scenario in ["foreign", "path", "mismatch", "resource", "issuer", "endpoint", "unconfigured",
@@ -1321,6 +1373,62 @@ import SwiftUI
     print("PASS notification read receipt was not replayed after 401")
 }
 
+@MainActor private func retiredReadChecks(_ origin: Origin) async throws {
+    func heldResponse() async throws -> @Sendable () -> Void {
+        for _ in 0..<300 {
+            if let release = AccessFixture.run.withLock({ run in
+                defer { run.held = nil }
+                return run.held
+            }) { return release }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw URLError(.timedOut)
+    }
+    var failures = [String]()
+    for scenario in ["read-clear", "read-position", "read-opened"] {
+        AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+        let mac = ProfileSession(defaults: nil, transport: AccessFixture.self)
+        mac.managedBrowser = approve
+        let space = mac.space
+        space.inspector = .none
+        var profile = mac.active
+        profile.origin = origin
+        try mac.apply(.save(profile, connect: true), from: mac.ticket)
+        for _ in 0..<300 where !space.ready || space.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+        guard let target = space.selection, let key = target.key else { throw HubError.stale }
+        space.readerVisible = true
+        AccessFixture.run.withLock { $0.holdRead = true }
+        let opening = Task { await space.open(key) }
+        let releaseRead = try await heldResponse()
+        try await space.observeEvents { request in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:first" {
+                throw EventUpgradeError.unauthorized
+            }
+        }
+        releaseRead()
+        let releaseRenewal = try await heldResponse()
+        precondition(space.recordingRead)
+        try mac.apply(.pick(mac.items[1].id), from: mac.ticket)
+        let before = space.lastRefresh
+        let passive = Task { await space.refresh(automatic: true) }
+        if scenario != "read-position" { try mac.apply(.pick(profile.id), from: mac.ticket) }
+        releaseRenewal()
+        await opening.value
+        await passive.value
+        let expected = scenario == "read-opened" ? ["position"] : []
+        let effects = AccessFixture.run.withLock { $0.effects }
+        if effects != expected || !space.ready || space.lastRefresh == before ||
+            space.selection != target || space.actionError != nil {
+            failures.append("\(scenario): \(effects), expected \(expected)")
+        }
+        AccessFixture.run.withLock { precondition($0.refreshes == 2 && $0.grants == 1) }
+        if mac.active.id != profile.id { try mac.apply(.pick(profile.id), from: mac.ticket) }
+        try mac.apply(.disconnect, from: mac.ticket)
+    }
+    guard failures.isEmpty else { print("FAIL retired read dispatch: \(failures)"); exit(1) }
+    print("PASS parked read effects suppressed after Access renewal without cancelling passive refresh")
+}
+
 @MainActor private func scopedResourceChecks(_ origin: Origin) async throws {
     var failures = [String]()
     for policy in [Hub.Policy.desktop, .phone] {
@@ -1477,5 +1585,113 @@ import SwiftUI
     precondition(events.value(forHTTPHeaderField: "Authorization") == nil)
     try mac.apply(.disconnect, from: mac.ticket)
     print("PASS Mac Dev Tunnel native roster and events")
+    try await authenticatedProfiles(grant)
+}
+
+@MainActor private func authenticatedProfiles(_ grant: TunnelGrant) async throws {
+    AccessFixture.run.withLock { $0 = .init(scenario: "profiles") }
+    let suite = "local.synthetic.mac.dual.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let vault = FixtureVault()
+    func launch() -> ProfileSession {
+        let session = ProfileSession(defaults: defaults, transport: AccessFixture.self,
+                                     logins: NativeLogins(defaults: defaults, vault: vault))
+        session.space.inspector = .none
+        return session
+    }
+    let mac = launch()
+    let tunnel = mac.space
+    var first = mac.active
+    first.origin = grant.tunnel.origin
+    let account = Data(repeating: 5, count: 32)
+    let pinned = try TunnelGrant(grant.tunnel, data: Data("synthetic.fixture.only".utf8), account: account)
+    try mac.apply(.save(first, connect: true), from: mac.ticket)
+    try mac.finishTunnel(pinned, from: mac.ticket)
+    for _ in 0..<300 where !tunnel.ready || tunnel.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+    guard let a = tunnel.selection else { throw HubError.stale }
+    tunnel.edit("Tunnel draft", for: a)
+    try mac.apply(.pick(mac.items[1].id), from: mac.ticket)
+    guard mac.space !== tunnel, tunnel.tunnelConnected, !mac.space.ready else {
+        print("FAIL switching away discarded the authenticated tunnel or auto-connected another profile")
+        exit(1)
+    }
+
+    let access = mac.space
+    access.inspector = .none
+    var second = mac.active
+    second.origin = try Origin(hubURL)
+    var staleReturn = false
+    mac.managedBrowser = { [weak mac] attempt in
+        guard let mac else { throw CancellationError() }
+        let result = try approve(attempt)
+        try mac.apply(.pick(first.id), from: mac.ticket)
+        try mac.apply(.pick(second.id), from: mac.ticket)
+        staleReturn = true
+        return result
+    }
+    try mac.apply(.save(second, connect: true), from: mac.ticket)
+    for _ in 0..<300 where !staleReturn || access.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+    precondition(staleReturn && !access.ready && access.address == nil && access.error != nil)
+    AccessFixture.run.withLock { precondition($0.grants == 0 && $0.writes == 0) }
+
+    mac.managedBrowser = approve
+    try mac.apply(.connect, from: mac.ticket)
+    for _ in 0..<300 where !access.ready || access.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+    guard let b = access.selection else { throw HubError.stale }
+    precondition(a != b && a.key == b.key && access.draft(b).isEmpty)
+    access.edit("Access draft", for: b)
+    try mac.apply(.pick(first.id), from: mac.ticket)
+    // One initial list and one poll per runtime, including the parked one.
+    let deadline = ContinuousClock.now + .seconds(16)
+    while .now < deadline {
+        if AccessFixture.run.withLock({ $0.accessLists >= 2 && $0.tunnelLists >= 2 }),
+           !access.refreshing, !tunnel.refreshing { break }
+        try await Task.sleep(for: .milliseconds(50))
+    }
+    AccessFixture.run.withLock { precondition($0.accessLists == 2 && $0.tunnelLists == 2) }
+    let accessEvents = try await access.eventRequest()
+    precondition(accessEvents.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:first")
+    precondition(accessEvents.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
+    precondition(mac.space === tunnel && tunnel.selection == a && tunnel.draft(a) == "Tunnel draft")
+    try mac.apply(.pick(second.id), from: mac.ticket)
+    await tunnel.refresh()
+    let tunnelEvents = try await tunnel.eventRequest()
+    precondition(tunnelEvents.value(forHTTPHeaderField: "Authorization") == nil)
+    precondition(tunnelEvents.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
+    precondition(mac.space === access && access.selection == b && access.draft(b) == "Access draft")
+    AccessFixture.run.withLock {
+        precondition($0.rosterAttempts == 2 && $0.registrations == 2 && $0.grants == 1 && $0.writes == 0)
+    }
+    let fresh = launch()
+    fresh.managedBrowser = { _ in preconditionFailure("browser during automatic reconnect") }
+    var cached = 0
+    fresh.cachedTunnel = { requested, provider, pin in
+        precondition(requested == grant.tunnel && provider == .entra && pin == account)
+        cached += 1
+        return pinned
+    }
+    await fresh.restore()
+    let restored = fresh.space
+    for _ in 0..<300 where !restored.ready || restored.refreshing || cached == 0 {
+        try await Task.sleep(for: .milliseconds(10))
+    }
+    precondition(fresh.active.id == second.id && restored.ready && restored.selection?.key == b.key && cached == 1)
+    try fresh.apply(.pick(first.id), from: fresh.ticket)
+    let parked = fresh.space
+    for _ in 0..<300 where !parked.ready || parked.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+    precondition(parked.tunnelConnected && parked.ready && parked.selection?.key == a.key && restored !== parked)
+    try fresh.apply(.disconnect, from: fresh.ticket)
+    try fresh.apply(.pick(second.id), from: fresh.ticket)
+    precondition(fresh.space === restored && restored.ready && vault.records.count == 1)
+    try fresh.apply(.disconnect, from: fresh.ticket)
+    precondition(vault.records.isEmpty)
+    AccessFixture.run.withLock { precondition($0.grants == 1 && $0.refreshes == 1 && $0.writes == 0) }
+    print("PASS both native profiles resume independently without a visit, browser or read receipt")
+    try mac.apply(.disconnect, from: mac.ticket) { _ in true }
+    try mac.apply(.pick(first.id), from: mac.ticket)
+    precondition(access.address == nil && tunnel.ready && tunnel.tunnelConnected && tunnel.draft(a) == "Tunnel draft")
+    try mac.apply(.disconnect, from: mac.ticket) { _ in true }
+    print("PASS independent Access and Dev Tunnel profiles, stale round-trip sign-in, retained drafts and no replay")
 }
 #endif

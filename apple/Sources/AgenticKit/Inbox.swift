@@ -37,17 +37,20 @@ extension Hub {
         }
     }
 
-    func recordOpen(_ key: Key) async throws {
+    func recordOpen(_ key: Key, canDispatch: () -> Bool) async throws {
         guard verified.session(key) != nil else { throw HubError.stale }
-        let reply: Opened = try await request("last-opened-session", body: JSONEncoder().encode(Reference(key)), method: "PUT")
+        let reply: Opened = try await request("last-opened-session", body: JSONEncoder().encode(Reference(key)),
+                                              method: "PUT", canDispatch: canDispatch)
         guard reply.lastOpened?.key == key else { throw HubError.uncertain }
     }
 
-    func changeOrder(_ key: Key?, field: String, value: Bool) async throws -> SessionOrder {
+    func changeOrder(_ key: Key?, field: String, value: Bool,
+                     canDispatch: () -> Bool = { true }) async throws -> SessionOrder {
         guard fresh else { throw HubError.stale }
         if let key, verified.session(key) == nil { throw HubError.stale }
         let suffix = key.map { "/\(Origin.encode($0.computer))/\(Origin.encode($0.session))" } ?? ""
-        let reply: Order = try await request("session-order" + suffix, body: JSONEncoder().encode([field: value]), method: "PUT")
+        let reply: Order = try await request("session-order" + suffix, body: JSONEncoder().encode([field: value]),
+                                             method: "PUT", canDispatch: canDispatch)
         let order = reply.sessionOrder
         let saved: Bool
         switch (field, key) {
@@ -129,14 +132,19 @@ extension Workspace {
     }
 
     package func open(_ key: Key) async {
-        guard !acting, data.session(key) != nil else { return }
+        guard readingVisit != nil, !acting, data.session(key) != nil else { return }
         select(key)
         guard !isSample else { return }
         await loadSelection(opening: true)
     }
 
+    package var canMarkUnread: Bool {
+        readingVisit != nil && selection?.key != nil && ready && !busy && !actionUncertain && !recordingRead
+    }
+
     package func markUnread(_ target: Target) async -> Bool {
-        guard target == selection, let key = target.key, ready, !busy, !actionUncertain, !recordingRead else { return false }
+        guard canMarkUnread, target == selection, let key = target.key else { return false }
+        // Read Later supersedes the open even if its transcript is still loading.
         resetReading()
         guard await setOrder(key, field: "unread", value: true), selection == target else { return false }
         returnToList()

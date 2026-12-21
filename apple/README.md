@@ -166,8 +166,20 @@ may redirect to GitHub or Microsoft in the app's private WebKit session;
 they require that session to verify the hub and enable **Use Native**.
 
 With multiple profiles, select a name above Sessions or press **Option-Command-1**
-through **Option-Command-9** in saved profile order. A saved address by
-itself never starts a connection. **Command-1** through **Command-9** open sessions
+through **Option-Command-9** in saved profile order. Connect each profile once.
+Switching changes the view, not the connection: connected profiles keep
+refreshing, with separate selections, drafts and side questions. Background
+refreshes don't mark sessions read. Switching stops dictation and playback
+and cancels unfinished sign-ins, including private WebKit login pages.
+Established native and Hub Web sessions stay connected. Choose **Connect**
+again to start a new sign-in attempt.
+Disconnect, remove or change the hub or sign-in method to end that profile's
+connection. Previously authorized native profiles can resume independently
+when the app reopens. A saved address alone never starts a connection.
+Switching never starts an interactive sign-in. Private HTTP connections
+pause on sleep or a network change.
+
+**Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
 
 Use the matching hub for pairing-checked session actions and revision-checked

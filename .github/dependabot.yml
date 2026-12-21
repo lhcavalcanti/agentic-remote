@@ -27,6 +27,11 @@ updates:
       # fails 266 tests. Keep 31.0 until the tests are fixed (#914).
       - dependency-name: jsdom
         versions: [">=31.1.0"]
+      # oxlint 1.98 needs about 10.5 GB to lint the repository and takes 86s
+      # instead of 5s, so two lint runs on the 15 GB host get OOM-killed. Keep
+      # 1.97 until a release lints within 1.97's budget (#991).
+      - dependency-name: oxlint
+        versions: [">=1.98.0"]
     groups:
       production-dependencies:
         dependency-type: production

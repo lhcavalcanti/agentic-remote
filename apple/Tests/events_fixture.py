@@ -39,7 +39,10 @@ class Events(Handler):
                 self.wfile.write(bytes([129,len(data)]) + data)
             try:
                 emit(dict(type="keepalive"))
-                time.sleep(.65)
+                if s.mode == "profiles":
+                    self.check(s.release.wait(20), "no foreground refresh from the signed hub")
+                else:
+                    time.sleep(.65)
                 if s.mode == "otherStream":
                     for _ in range(20):
                         emit(dict(type="session.patched",session=dict(computerId="forge",id="s-2",status="running")))
@@ -98,10 +101,15 @@ class Events(Handler):
         super().do_GET()
 
     def do_PUT(self):
+        if self.server.mode == "profiles" and self.path == "/api/last-opened-session":
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.server.writes.append(body)
+            return self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
         self.check(False,"event-driven mutation")
         self.reply({},400)
 
-for mode in sys.argv[2:] or ["changes","replacement","redirect","auth","hintError","otherStream","taskEvents"]:
+cases = sys.argv[2:] or ["changes","replacement","redirect","auth","hintError","otherStream","taskEvents"]
+for mode in cases if __name__ == "__main__" else []:
     with ThreadingHTTPServer(("127.0.0.1",0),Events) as s:
         s.origin=f"http://127.0.0.1:{s.server_port}"
         s.mode,s.errors,s.writes,s.snapshots=mode,[],[],0

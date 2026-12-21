@@ -4,13 +4,13 @@ import SwiftUI
 
 extension Desk {
     private var canNavigate: Bool {
-        web == nil && !guided && offers.isEmpty && !showSettings && !showTasks &&
+        offers.isEmpty && !showSettings && !showTasks &&
             (NSApp.keyWindow?.firstResponder as? NSTextInputClient)?.hasMarkedText() != true &&
             !newSession && !showPrevious && sessionTool == nil && profilePrompt == nil
     }
 
     func chooseProfile(_ id: UUID, from ticket: ProfileSession.Ticket) {
-        guard ticket == session.ticket, canNavigate, !space.busy, session.storageError == nil,
+        guard ticket == session.ticket, canNavigate, session.storageError == nil,
               profile.id != id, session.items.contains(where: { $0.id == id }) else { return }
         request(.pick(id), from: ticket)
     }
@@ -18,7 +18,7 @@ extension Desk {
     func openSidebarRow(_ row: Session, from ticket: ProfileSession.Ticket, slot: Int? = nil) {
         let generation = space.data.generation(row.computerId)
         Task { @MainActor in
-            guard ticket == session.ticket, canNavigate, !space.acting,
+            guard ticket == session.ticket, canNavigate, web == nil, !guided, !space.acting,
                   space.data.generation(row.computerId) == generation,
                   let current = space.data.session(row.key), current.launchId == row.launchId else { return }
             if let slot {
@@ -36,11 +36,11 @@ extension Desk {
     func navigate(slot: Int, profile: Bool, ticket: ProfileSession.Ticket) -> Bool {
         guard canNavigate, ticket == session.ticket, (0..<9).contains(slot) else { return false }
         if profile {
-            guard session.items.indices.contains(slot), !space.busy, session.storageError == nil else { return false }
+            guard session.items.indices.contains(slot), session.storageError == nil else { return false }
             chooseProfile(session.items[slot].id, from: ticket)
         } else {
             let rows = sidebarRows.numbered
-            guard !space.acting, rows.indices.contains(slot) else { return false }
+            guard web == nil, !guided, !space.acting, rows.indices.contains(slot) else { return false }
             openSidebarRow(rows[slot], from: ticket, slot: slot)
         }
         return true

@@ -89,7 +89,29 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         case hubURL + "/.well-known/cloudflare-access-protected-resource/api/computers":
             let path = scenario == "path" ? "/api/sessions" : "/api/computers"
             let issuer = scenario == "mismatch" ? "https://other.cloudflareaccess.com" : team
-            reply(#"{"resource":"\#(hubURL + path)","protected":true,"authentication_methods":["oauth"],"authorization_servers":["\#(issuer)"]}"#)
+            let methods = switch scenario {
+            case "missing-methods": ""
+            case "wrong-method": #""authentication_methods":[{"name":"cloudflared","description":"oauth","documentation":"https://docs.example/oauth"}],"#
+            case "string-method": #""authentication_methods":["oauth"],"#
+            case "malformed-method": #""authentication_methods":[{"name":"oauth"},{"name":false}],"#
+            case "missing-name": #""authentication_methods":[{"description":"oauth"}],"#
+            default:
+                #"""
+                "authentication_methods":[
+                  {"name":"cloudflared","description":"Cloudflare CLI","documentation":"https://docs.example/cli"},
+                  {"name":"oauth","description":"Managed OAuth","documentation":"https://docs.example/oauth"}
+                ],
+                """#
+            }
+            reply(#"""
+                {
+                  "resource":"\#(hubURL + path)",
+                  "authorization_servers":["\#(issuer)"],
+                  "team_domain":"fixture.cloudflareaccess.com",
+                  \#(methods)
+                  "protected":true
+                }
+                """#)
         case hubURL + "/.well-known/oauth-protected-resource":
             if scenario == "unconfigured" {
                 return reply("", 302, ["Location": team + "/cdn-cgi/access/login/hub.example"])
@@ -154,6 +176,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor func managedChecks() async throws {
     let origin = try Origin(hubURL)
+    try await scopedResourceChecks(origin)
     try await interruptionChecks(origin)
     for scenario in ["foreign", "path", "mismatch", "resource", "issuer", "endpoint", "unconfigured",
                      "cancel", "callback", "duplicate", "stale", "denied", "refused"] {
@@ -206,7 +229,33 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     try await profileChecks(origin)
 }
 
+@MainActor private func scopedResourceChecks(_ origin: Origin) async throws {
+    var failures = [String]()
+    for policy in [Hub.Policy.desktop, .phone] {
+        for scenario in ["scoped", "missing-methods", "wrong-method", "string-method", "malformed-method", "missing-name"] {
+            AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+            let client = Hub(origin, policy: policy, transport: AccessFixture.self)
+            defer { client.close() }
+            client.enableLogin(current: { true }, open: approve)
+            do {
+                let snapshot = try await client.snapshot()
+                if scenario != "scoped" || snapshot.sessions.map(\.title) != ["North loop"] {
+                    failures.append("\(policy) accepted \(scenario)")
+                }
+            } catch HubError.managedSetup {
+                if scenario == "scoped" { failures.append("\(policy) rejected scoped method objects") }
+            }
+            if scenario != "scoped", AccessFixture.run.withLock({ $0.registrations != 0 || $0.grants != 0 }) {
+                failures.append("\(policy) continued past invalid discovery: \(scenario)")
+            }
+        }
+    }
+    if !failures.isEmpty { print("FAIL: \(failures)"); exit(1) }
+    print("PASS Mac and phone scoped Access method objects; malformed or missing OAuth stops before registration")
+}
+
 @MainActor private func interruptionChecks(_ origin: Origin) async throws {
+    AccessFixture.run.withLock { $0 = .init() }
     let suite = "local.synthetic.interrupt." + UUID().uuidString
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }

@@ -31,10 +31,14 @@ package struct ManagedAuthorization {
 package typealias ManagedBrowser = @MainActor (ManagedAuthorization) async throws -> URL
 
 private struct Resource: Decodable {
+    struct AuthenticationMethod: Decodable {
+        let name: String
+    }
+
     let resource: String
     let authorization_servers: [String]
     let protected: Bool?
-    let authentication_methods: [String]?
+    let authentication_methods: [AuthenticationMethod]?
 }
 
 private struct Server: Decodable {
@@ -150,7 +154,8 @@ private struct Token: Decodable {
         if value == scoped {
             let path: Resource = try await fetch(scoped)
             guard path.resource == resource + "/api/computers", path.protected == true,
-                  path.authentication_methods?.contains("oauth") == true, path.authorization_servers.count == 1
+                  path.authentication_methods?.contains(where: { $0.name == "oauth" }) == true,
+                  path.authorization_servers.count == 1
             else { throw HubError.managedSetup }
             pathIssuer = path.authorization_servers[0]
         }

@@ -40,9 +40,14 @@ Keep unrestricted localhost and loopback clients off. Do not add a bypass
 policy, client secret or service token. Protect the whole hub, including
 `/api/events`, with the same Access application. A native request should
 return a 401 Bearer `resource_metadata` challenge, not an HTML login page.
-If Access advertises a path-specific resource, that document and the hub's
-`/.well-known/oauth-protected-resource` must agree on the team issuer.
-The issuer must advertise public clients, authorization code and S256.
+If Access advertises a path-specific resource, that document must identify
+the exact protected API URL and list a method with `"name":"oauth"` in
+`authentication_methods`. The hub's `/.well-known/oauth-protected-resource`
+must identify the hub origin and the same team issuer; it needs no method list.
+The issuer must advertise public clients, authorization code and S256. The
+client checks that registration confirms the exact redirect and `none`
+authentication, and requires a positive numeric `expires_in` rather than
+guessing the lifetime of an opaque token.
 Discovery alone cannot confirm the redirect allowlist or user entitlement.
 
 Grants stay in memory for that connection. The client uses the hub origin

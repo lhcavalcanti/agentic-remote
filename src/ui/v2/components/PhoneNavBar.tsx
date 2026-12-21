@@ -51,7 +51,13 @@ export function PhoneNavBar({
         {oracle.available ? (
           <OracleButton navigation className="v2-phone-nav__action" indicator={oracle} onToggle={(event) => onOracle(event.detail === 0)} open={oracleOpen && !settingsOpen} />
         ) : (
-          <button aria-label="Oracle, unavailable" className="v2-phone-nav__action" disabled type="button">
+          <button
+            aria-description={oracle.unavailableReason}
+            aria-label="Oracle, unavailable"
+            className="v2-phone-nav__action"
+            disabled
+            type="button"
+          >
             <OracleIcon aria-hidden="true" size={22} strokeWidth={2} />
             <span>Oracle</span>
           </button>

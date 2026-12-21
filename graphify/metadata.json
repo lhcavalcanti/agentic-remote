@@ -1120,7 +1120,7 @@
     "apple/Sources/AgenticKit/LoginVault.swift": "c8026f58ae0a786dc8b16c8519eb68a919ae68b17dfe6f434390c1d4d61ca725",
     "apple/Sources/AgenticKit/ManagedAccess.swift": "d064332c516399bcaab9b5b2cb2136327c8e756c7fd60188269584ce273d9879",
     "apple/Sources/AgenticKit/Models.swift": "4bf5ad310d41353e888f36c6161e37afa91efb1ea0904a261d365ad31453fc14",
-    "apple/Sources/AgenticKit/NativeLogins.swift": "65981e0728969d9953120c03628cd115f97fb4170ff8bb103966c8c7842ff80f",
+    "apple/Sources/AgenticKit/NativeLogins.swift": "b82c9b7a9c0abe7ea8a010299fc2406636432feec6d193ff1f502ae7da0e9a31",
     "apple/Sources/AgenticKit/OracleActions.swift": "e5545a715600c849f9fa277362d643caba231b6db04943b1c6b6b9f5c47ca9e5",
     "apple/Sources/AgenticKit/OracleMode.swift": "be9d17cdfc787444911dd6412c32425d9ab74277e0edb3bf4280ef2a59cc030a",
     "apple/Sources/AgenticKit/Origin.swift": "d7d9d006de3cd367174edce587a24e64ec3370d7c4d17084405411a6168b51aa",
@@ -1248,7 +1248,7 @@
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "4ff426d5c2e5716bf7f389291ba0cc199d5f5a820773b29928c3ea17e045e384",
-    "apple/Tests/LoginChecks/ManagedChecks.swift": "5ad3d40e56e89f0fcf590f45e7dc767215bd2f0eaf39a5438b61224db4949eab",
+    "apple/Tests/LoginChecks/ManagedChecks.swift": "60d1a2fff0e263629fd98b3d8941d3144e9149470476b4f6dc2d6ace100d43f1",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "7754dfede3ba9ad6ec078ebd030d29427b1241633f397f947f26aa52345abb7b",
@@ -2969,16 +2969,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ac30052257d2bfb012464d1e4a41b69e63b4225f27a6b4ab428cce3447c8a108",
+    "GRAPH_REPORT.md": "9d38f60d871c243838e6f36f144d607337d5519390c5d45c73866b0d1b3eb975",
     "communities.json": "ea88491655cfb2893939b4517bd3c59a8e943fb07ccd0a5ec9e6d7262c712400",
-    "graph.html": "66e6c4528c08e0ecb341af189b437fff8fe3a4181459c065926126ca038b64ab",
-    "graph.json": "d693de1b7235799047fc47caadcb344c1c136868f8cb5a36f6e407c34aa139f4"
+    "graph.html": "bc0532631bf986ebdb4e2016fae232b1f998a7508705d4f299f8d8848bd3aec2",
+    "graph.json": "a985e84a31329d27cd267947d82ab60bc80796e422a64066948b1fdaaf1a2a29"
   },
   "schema_version": 1,
-  "source_commit": "063c0d365acd365a016f105f7e0e6663f934b134",
-  "source_fingerprint": "7d24bbbef97506fc8bcf22dc9e1e623733425323e54590661bd7310c2b7cc096",
+  "source_commit": "ecb91adcbbd19e1edeac3cdeb428af7d166e1d84",
+  "source_fingerprint": "6060daa9b1b865ce385adfe6d6431f1fff360a589e58d42d1071286e46912fdf",
   "working_tree_changes": [
-    "apple/README.md",
     "apple/Sources/AgenticKit/NativeLogins.swift",
     "apple/Tests/LoginChecks/ManagedChecks.swift"
   ]

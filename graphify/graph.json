@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "063c0d365acd365a016f105f7e0e6663f934b134",
+  "built_at_commit": "ecb91adcbbd19e1edeac3cdeb428af7d166e1d84",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -35295,7 +35295,7 @@
       "relation": "method",
       "source": "apple_sources_agentickit_nativelogins_nativelogins",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L222",
+      "source_location": "L226",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -35306,7 +35306,7 @@
       "relation": "method",
       "source": "apple_sources_agentickit_nativelogins_nativelogins",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232",
+      "source_location": "L236",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "weight": 1.0
     },
@@ -35328,7 +35328,7 @@
       "relation": "method",
       "source": "apple_sources_agentickit_nativelogins_nativelogins",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L215",
+      "source_location": "L219",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_retrystorage",
       "weight": 1.0
     },
@@ -35558,7 +35558,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L222",
+      "source_location": "L226",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -35570,7 +35570,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L225",
+      "source_location": "L229",
       "target": "apple_sources_agentickit_nativelogins_loginlease",
       "weight": 1.0
     },
@@ -35582,7 +35582,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L223",
+      "source_location": "L227",
       "target": "apple_sources_agentickit_nativelogins_loginscope",
       "weight": 1.0
     },
@@ -35594,7 +35594,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L222",
+      "source_location": "L226",
       "target": "apple_sources_agentickit_nativelogins_swift_profile",
       "weight": 1.0
     },
@@ -35606,7 +35606,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L281",
+      "source_location": "L285",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -35618,7 +35618,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L268",
+      "source_location": "L272",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -35630,7 +35630,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L247",
+      "source_location": "L251",
       "target": "apple_sources_agentickit_loginvault_loginvault",
       "weight": 1.0
     },
@@ -35642,7 +35642,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L240",
+      "source_location": "L244",
       "target": "apple_sources_agentickit_nativelogins_loginlease",
       "weight": 1.0
     },
@@ -35654,7 +35654,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L250",
+      "source_location": "L254",
       "target": "apple_sources_agentickit_nativelogins_loginlease_revoke",
       "weight": 1.0
     },
@@ -35666,7 +35666,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L235",
+      "source_location": "L239",
       "target": "apple_sources_agentickit_nativelogins_loginscope",
       "weight": 1.0
     },
@@ -35678,7 +35678,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L278",
+      "source_location": "L282",
       "target": "apple_sources_agentickit_nativelogins_nativeauthorization",
       "weight": 1.0
     },
@@ -35690,7 +35690,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L257",
+      "source_location": "L261",
       "target": "apple_sources_agentickit_nativelogins_nativeauthorization_recoverybinding",
       "weight": 1.0
     },
@@ -35702,7 +35702,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L262",
+      "source_location": "L266",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_clearbindings",
       "weight": 1.0
     },
@@ -35714,7 +35714,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L235",
+      "source_location": "L239",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_identifier",
       "weight": 1.0
     },
@@ -35726,7 +35726,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232",
+      "source_location": "L236",
       "target": "apple_sources_agentickit_nativelogins_swift_profile",
       "weight": 1.0
     },
@@ -35738,7 +35738,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232",
+      "source_location": "L236",
       "target": "apple_sources_agentickit_nativelogins_swift_urlprotocol",
       "weight": 1.0
     },
@@ -35750,7 +35750,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L274",
+      "source_location": "L278",
       "target": "apple_sources_loginkit_loginkit_loginmode_cached",
       "weight": 1.0
     },
@@ -35762,7 +35762,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232",
+      "source_location": "L236",
       "target": "cachedtunnel",
       "weight": 1.0
     },
@@ -35774,7 +35774,7 @@
       "relation": "references",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232",
+      "source_location": "L236",
       "target": "pairing",
       "weight": 1.0
     },
@@ -35822,7 +35822,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_retrystorage",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L219",
+      "source_location": "L223",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_clean",
       "weight": 1.0
     },
@@ -35834,7 +35834,7 @@
       "relation": "calls",
       "source": "apple_sources_agentickit_nativelogins_nativelogins_retrystorage",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L217",
+      "source_location": "L221",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_save",
       "weight": 1.0
     },
@@ -131596,7 +131596,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L894",
+      "source_location": "L898",
       "target": "apple_tests_loginchecks_managedchecks_connecttimeoutchecks",
       "weight": 1.0
     },
@@ -131607,7 +131607,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L922",
+      "source_location": "L926",
       "target": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "weight": 1.0
     },
@@ -131629,7 +131629,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1031",
+      "source_location": "L1035",
       "target": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "weight": 1.0
     },
@@ -131651,7 +131651,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L836",
+      "source_location": "L840",
       "target": "apple_tests_loginchecks_managedchecks_managedchecks",
       "weight": 1.0
     },
@@ -131673,7 +131673,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L988",
+      "source_location": "L992",
       "target": "apple_tests_loginchecks_managedchecks_notificationcheck",
       "weight": 1.0
     },
@@ -131684,7 +131684,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1075",
+      "source_location": "L1079",
       "target": "apple_tests_loginchecks_managedchecks_profilechecks",
       "weight": 1.0
     },
@@ -131695,7 +131695,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L488",
+      "source_location": "L492",
       "target": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "weight": 1.0
     },
@@ -131706,7 +131706,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L407",
+      "source_location": "L411",
       "target": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "weight": 1.0
     },
@@ -131717,7 +131717,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1006",
+      "source_location": "L1010",
       "target": "apple_tests_loginchecks_managedchecks_scopedresourcechecks",
       "weight": 1.0
     },
@@ -131739,7 +131739,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L762",
+      "source_location": "L766",
       "target": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "weight": 1.0
     },
@@ -131750,7 +131750,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1147",
+      "source_location": "L1151",
       "target": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "weight": 1.0
     },
@@ -132220,7 +132220,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_connecttimeoutchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L897",
+      "source_location": "L901",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -132232,7 +132232,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_connecttimeoutchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L894",
+      "source_location": "L898",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132244,7 +132244,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_connecttimeoutchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L896",
+      "source_location": "L900",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132256,7 +132256,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L925",
+      "source_location": "L929",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -132268,7 +132268,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L922",
+      "source_location": "L926",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132280,7 +132280,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L927",
+      "source_location": "L931",
       "target": "apple_sources_agentickit_workspace_workspace",
       "weight": 1.0
     },
@@ -132292,7 +132292,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L929",
+      "source_location": "L933",
       "target": "apple_sources_agentickit_workspace_workspace_beginconnection",
       "weight": 1.0
     },
@@ -132304,7 +132304,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L930",
+      "source_location": "L934",
       "target": "apple_sources_agentickit_workspace_workspace_disconnect",
       "weight": 1.0
     },
@@ -132316,7 +132316,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L967",
+      "source_location": "L971",
       "target": "apple_sources_agentickit_workspace_workspace_draft",
       "weight": 1.0
     },
@@ -132328,7 +132328,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L955",
+      "source_location": "L959",
       "target": "apple_sources_agentickit_workspace_workspace_edit",
       "weight": 1.0
     },
@@ -132340,7 +132340,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L979",
+      "source_location": "L983",
       "target": "apple_sources_agentickit_workspace_workspace_eventrequest",
       "weight": 1.0
     },
@@ -132352,7 +132352,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L934",
+      "source_location": "L938",
       "target": "apple_sources_agentickit_workspace_workspace_observeevents",
       "weight": 1.0
     },
@@ -132364,7 +132364,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L931",
+      "source_location": "L935",
       "target": "apple_sources_agentickit_workspace_workspace_refresh",
       "weight": 1.0
     },
@@ -132376,7 +132376,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L924",
+      "source_location": "L928",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132504,7 +132504,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1051",
+      "source_location": "L1055",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -132516,7 +132516,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1031",
+      "source_location": "L1035",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132528,7 +132528,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1037",
+      "source_location": "L1041",
       "target": "apple_sources_phoneui_phonemodel_phonemodel",
       "weight": 1.0
     },
@@ -132540,7 +132540,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1044",
+      "source_location": "L1048",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_connect",
       "weight": 1.0
     },
@@ -132552,7 +132552,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1048",
+      "source_location": "L1052",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_disconnect",
       "weight": 1.0
     },
@@ -132564,7 +132564,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1045",
+      "source_location": "L1049",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_refreshconnection",
       "weight": 1.0
     },
@@ -132576,7 +132576,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1032",
+      "source_location": "L1036",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132588,7 +132588,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1042",
+      "source_location": "L1046",
       "target": "apple_tests_loginchecks_managedchecks_approve",
       "weight": 1.0
     },
@@ -132716,7 +132716,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L846",
+      "source_location": "L850",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -132728,7 +132728,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L837",
+      "source_location": "L841",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132740,7 +132740,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L874",
+      "source_location": "L878",
       "target": "apple_sources_agentickit_origin_origin_link",
       "weight": 1.0
     },
@@ -132752,7 +132752,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L845",
+      "source_location": "L849",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132764,7 +132764,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L842",
+      "source_location": "L846",
       "target": "apple_tests_loginchecks_managedchecks_connecttimeoutchecks",
       "weight": 1.0
     },
@@ -132776,7 +132776,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L841",
+      "source_location": "L845",
       "target": "apple_tests_loginchecks_managedchecks_eventupgradechecks",
       "weight": 1.0
     },
@@ -132788,7 +132788,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L839",
+      "source_location": "L843",
       "target": "apple_tests_loginchecks_managedchecks_interruptionchecks",
       "weight": 1.0
     },
@@ -132800,7 +132800,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L840",
+      "source_location": "L844",
       "target": "apple_tests_loginchecks_managedchecks_notificationcheck",
       "weight": 1.0
     },
@@ -132812,7 +132812,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L891",
+      "source_location": "L895",
       "target": "apple_tests_loginchecks_managedchecks_profilechecks",
       "weight": 1.0
     },
@@ -132824,7 +132824,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L838",
+      "source_location": "L842",
       "target": "apple_tests_loginchecks_managedchecks_scopedresourcechecks",
       "weight": 1.0
     },
@@ -132848,7 +132848,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedreplacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L374",
+      "source_location": "L378",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_forget",
       "weight": 1.0
     },
@@ -132860,7 +132860,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_managedreplacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L382",
+      "source_location": "L386",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "weight": 1.0
     },
@@ -132896,7 +132896,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_managedreplacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L386",
+      "source_location": "L390",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132944,7 +132944,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_notificationcheck",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L990",
+      "source_location": "L994",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -132956,7 +132956,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_notificationcheck",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L988",
+      "source_location": "L992",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132968,7 +132968,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_notificationcheck",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L989",
+      "source_location": "L993",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -132980,7 +132980,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1075",
+      "source_location": "L1079",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -132992,7 +132992,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1110",
+      "source_location": "L1114",
       "target": "apple_sources_hubweb_profilesession_profilesession",
       "weight": 1.0
     },
@@ -133004,7 +133004,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1116",
+      "source_location": "L1120",
       "target": "apple_sources_hubweb_profilesession_profilesession_apply",
       "weight": 1.0
     },
@@ -133016,7 +133016,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1116",
+      "source_location": "L1120",
       "target": "apple_sources_hubweb_profilesession_profilesession_items",
       "weight": 1.0
     },
@@ -133028,7 +133028,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1126",
+      "source_location": "L1130",
       "target": "apple_sources_loginkit_accessbrowser_accessbrowser",
       "weight": 1.0
     },
@@ -133040,7 +133040,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1129",
+      "source_location": "L1133",
       "target": "apple_sources_loginkit_accessbrowser_accessbrowser_authenticate",
       "weight": 1.0
     },
@@ -133052,7 +133052,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1133",
+      "source_location": "L1137",
       "target": "apple_sources_loginkit_accessbrowser_accessbrowser_choose",
       "weight": 1.0
     },
@@ -133064,7 +133064,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1135",
+      "source_location": "L1139",
       "target": "apple_sources_loginkit_accessbrowser_accessbrowser_receive",
       "weight": 1.0
     },
@@ -133076,7 +133076,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1124",
+      "source_location": "L1128",
       "target": "apple_sources_loginkit_browserlogin_loginbrowser",
       "weight": 1.0
     },
@@ -133088,7 +133088,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1079",
+      "source_location": "L1083",
       "target": "apple_sources_phoneui_phonemodel_phonemodel",
       "weight": 1.0
     },
@@ -133100,7 +133100,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1086",
+      "source_location": "L1090",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_connect",
       "weight": 1.0
     },
@@ -133112,7 +133112,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1108",
+      "source_location": "L1112",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_disconnect",
       "weight": 1.0
     },
@@ -133124,7 +133124,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1083",
+      "source_location": "L1087",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_pick",
       "weight": 1.0
     },
@@ -133136,7 +133136,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1081",
+      "source_location": "L1085",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -133148,7 +133148,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_profilechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1084",
+      "source_location": "L1088",
       "target": "apple_tests_loginchecks_managedchecks_approve",
       "weight": 1.0
     },
@@ -133160,7 +133160,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L625",
+      "source_location": "L629",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -133172,7 +133172,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L494",
+      "source_location": "L498",
       "target": "apple_sources_agentickit_managedaccess_renewalbudget",
       "weight": 1.0
     },
@@ -133184,7 +133184,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L499",
+      "source_location": "L503",
       "target": "apple_sources_agentickit_managedaccess_renewalbudget_end",
       "weight": 1.0
     },
@@ -133196,7 +133196,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L623",
+      "source_location": "L627",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -133208,7 +133208,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L668",
+      "source_location": "L672",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_forget",
       "weight": 1.0
     },
@@ -133220,7 +133220,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L627",
+      "source_location": "L631",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
       "weight": 1.0
     },
@@ -133232,7 +133232,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L713",
+      "source_location": "L717",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "weight": 1.0
     },
@@ -133244,7 +133244,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L624",
+      "source_location": "L628",
       "target": "apple_sources_hubweb_profilesession_profilesession",
       "weight": 1.0
     },
@@ -133256,7 +133256,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L630",
+      "source_location": "L634",
       "target": "apple_sources_hubweb_profilesession_profilesession_apply",
       "weight": 1.0
     },
@@ -133268,7 +133268,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L691",
+      "source_location": "L695",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_connect",
       "weight": 1.0
     },
@@ -133280,7 +133280,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L699",
+      "source_location": "L703",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_disconnect",
       "weight": 1.0
     },
@@ -133292,7 +133292,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L707",
+      "source_location": "L711",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_forget",
       "weight": 1.0
     },
@@ -133304,7 +133304,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L689",
+      "source_location": "L693",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_pick",
       "weight": 1.0
     },
@@ -133316,7 +133316,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L686",
+      "source_location": "L690",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_refreshconnection",
       "weight": 1.0
     },
@@ -133328,7 +133328,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L676",
+      "source_location": "L680",
       "target": "apple_sources_phoneui_phonemodel_phonemodel_restore",
       "weight": 1.0
     },
@@ -133340,7 +133340,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L526",
+      "source_location": "L530",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -133352,7 +133352,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L506",
+      "source_location": "L510",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault",
       "weight": 1.0
     },
@@ -133364,7 +133364,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L649",
+      "source_location": "L653",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault_load",
       "weight": 1.0
     },
@@ -133376,7 +133376,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L489",
+      "source_location": "L493",
       "target": "apple_tests_loginchecks_managedchecks_managedreplacementchecks",
       "weight": 1.0
     },
@@ -133388,7 +133388,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L490",
+      "source_location": "L494",
       "target": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "weight": 1.0
     },
@@ -133400,7 +133400,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_relaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L758",
+      "source_location": "L762",
       "target": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "weight": 1.0
     },
@@ -133412,7 +133412,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L407",
+      "source_location": "L411",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -133424,7 +133424,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L477",
+      "source_location": "L481",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -133436,7 +133436,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L431",
+      "source_location": "L435",
       "target": "apple_sources_agentickit_nativelogins_nativelogins",
       "weight": 1.0
     },
@@ -133448,7 +133448,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L451",
+      "source_location": "L455",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_forget",
       "weight": 1.0
     },
@@ -133460,7 +133460,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L445",
+      "source_location": "L449",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_haslogin",
       "weight": 1.0
     },
@@ -133472,7 +133472,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L475",
+      "source_location": "L479",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
       "weight": 1.0
     },
@@ -133484,7 +133484,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L467",
+      "source_location": "L471",
       "target": "apple_sources_agentickit_nativelogins_nativelogins_retrystorage",
       "weight": 1.0
     },
@@ -133496,7 +133496,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L414",
+      "source_location": "L418",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -133508,7 +133508,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L430",
+      "source_location": "L434",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -133520,7 +133520,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L411",
+      "source_location": "L415",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault",
       "weight": 1.0
     },
@@ -133532,7 +133532,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L412",
+      "source_location": "L416",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault_load",
       "weight": 1.0
     },
@@ -133544,7 +133544,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_replacementchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L416",
+      "source_location": "L420",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault_save",
       "weight": 1.0
     },
@@ -133556,7 +133556,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_scopedresourcechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1011",
+      "source_location": "L1015",
       "target": "apple_sources_agentickit_hub_hub",
       "weight": 1.0
     },
@@ -133568,7 +133568,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_scopedresourcechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1006",
+      "source_location": "L1010",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -133580,7 +133580,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_scopedresourcechecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1010",
+      "source_location": "L1014",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -133638,104 +133638,8 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L780",
+      "source_location": "L784",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.85,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L781",
-      "target": "apple_sources_agentickit_hub_hub",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.85,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L779",
-      "target": "apple_sources_agentickit_nativelogins_nativelogins",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.8,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L782",
-      "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.8,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L791",
-      "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L763",
-      "target": "apple_sources_agentickit_origin_origin",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.85,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L809",
-      "target": "apple_sources_hubweb_profilesession_profilesession",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.8,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L814",
-      "target": "apple_sources_hubweb_profilesession_profilesession_apply",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "INFERRED",
-      "confidence_score": 0.8,
-      "context": "call",
-      "relation": "calls",
-      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
-      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L815",
-      "target": "apple_sources_hubweb_profilesession_profilesession_finishtunnel",
       "weight": 1.0
     },
     {
@@ -133747,6 +133651,102 @@
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
       "source_location": "L785",
+      "target": "apple_sources_agentickit_hub_hub",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L783",
+      "target": "apple_sources_agentickit_nativelogins_nativelogins",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L786",
+      "target": "apple_sources_agentickit_nativelogins_nativelogins_remember",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L795",
+      "target": "apple_sources_agentickit_nativelogins_nativelogins_restore",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L767",
+      "target": "apple_sources_agentickit_origin_origin",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L813",
+      "target": "apple_sources_hubweb_profilesession_profilesession",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L818",
+      "target": "apple_sources_hubweb_profilesession_profilesession_apply",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.8,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L819",
+      "target": "apple_sources_hubweb_profilesession_profilesession_finishtunnel",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "INFERRED",
+      "confidence_score": 0.85,
+      "context": "call",
+      "relation": "calls",
+      "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
+      "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
+      "source_location": "L789",
       "target": "apple_sources_phoneui_phonemodel_phonemodel",
       "weight": 1.0
     },
@@ -133758,7 +133758,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L773",
+      "source_location": "L777",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -133770,7 +133770,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L762",
+      "source_location": "L766",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault",
       "weight": 1.0
     },
@@ -133782,7 +133782,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L774",
+      "source_location": "L778",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault_load",
       "weight": 1.0
     },
@@ -133794,7 +133794,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L778",
+      "source_location": "L782",
       "target": "apple_tests_loginchecks_managedchecks_fixturevault_save",
       "weight": 1.0
     },
@@ -133806,7 +133806,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_tunnelrelaunchchecks",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L762",
+      "source_location": "L766",
       "target": "apple_tests_loginchecks_managedchecks_swift_userdefaults",
       "weight": 1.0
     },
@@ -133818,7 +133818,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1147",
+      "source_location": "L1151",
       "target": "apple_sources_agentickit_devtunnel_tunnelgrant",
       "weight": 1.0
     },
@@ -133830,7 +133830,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1149",
+      "source_location": "L1153",
       "target": "apple_sources_hubweb_profilesession_profilesession",
       "weight": 1.0
     },
@@ -133842,7 +133842,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1153",
+      "source_location": "L1157",
       "target": "apple_sources_hubweb_profilesession_profilesession_apply",
       "weight": 1.0
     },
@@ -133854,7 +133854,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1154",
+      "source_location": "L1158",
       "target": "apple_sources_hubweb_profilesession_profilesession_finishtunnel",
       "weight": 1.0
     },
@@ -133866,7 +133866,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_managedchecks_tunnelroster",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1148",
+      "source_location": "L1152",
       "target": "apple_tests_loginchecks_managedchecks_accessfixture",
       "weight": 1.0
     },
@@ -549140,7 +549140,7 @@
       "label": ".remember()",
       "norm_label": ".remember()",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L222"
+      "source_location": "L226"
     },
     {
       "_callable": true,
@@ -549152,7 +549152,7 @@
       "label": ".restore()",
       "norm_label": ".restore()",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L232"
+      "source_location": "L236"
     },
     {
       "_callable": true,
@@ -549176,7 +549176,7 @@
       "label": ".retryStorage()",
       "norm_label": ".retrystorage()",
       "source_file": "apple/Sources/AgenticKit/NativeLogins.swift",
-      "source_location": "L215"
+      "source_location": "L219"
     },
     {
       "_callable": true,
@@ -584590,7 +584590,7 @@
       "label": "connectTimeoutChecks()",
       "norm_label": "connecttimeoutchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L894"
+      "source_location": "L898"
     },
     {
       "_callable": true,
@@ -584602,7 +584602,7 @@
       "label": "eventUpgradeChecks()",
       "norm_label": "eventupgradechecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L922"
+      "source_location": "L926"
     },
     {
       "_callable": true,
@@ -584666,14 +584666,14 @@
           {
             "callee": "checkCancellation",
             "lang": "swift",
-            "line": "L1041",
+            "line": "L1045",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "interruptionchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1031"
+      "source_location": "L1035"
     },
     {
       "_callable": true,
@@ -584734,7 +584734,7 @@
       "label": "managedChecks()",
       "norm_label": "managedchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L836"
+      "source_location": "L840"
     },
     {
       "_callable": true,
@@ -584758,7 +584758,7 @@
       "label": "notificationCheck()",
       "norm_label": "notificationcheck()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L988"
+      "source_location": "L992"
     },
     {
       "_callable": true,
@@ -584773,20 +584773,20 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L1121",
+            "line": "L1125",
             "receiver_type": "Task"
           },
           {
             "callee": "yield",
             "lang": "swift",
-            "line": "L1130",
+            "line": "L1134",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "profilechecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1075"
+      "source_location": "L1079"
     },
     {
       "_callable": true,
@@ -584801,20 +584801,20 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L528",
+            "line": "L532",
             "receiver_type": "Task"
           },
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L722",
+            "line": "L726",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "relaunchchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L488"
+      "source_location": "L492"
     },
     {
       "_callable": true,
@@ -584826,7 +584826,7 @@
       "label": "replacementChecks()",
       "norm_label": "replacementchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L407"
+      "source_location": "L411"
     },
     {
       "_callable": true,
@@ -584851,7 +584851,7 @@
       "label": "scopedResourceChecks()",
       "norm_label": "scopedresourcechecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1006"
+      "source_location": "L1010"
     },
     {
       "_callable": true,
@@ -584966,14 +584966,14 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L816",
+            "line": "L820",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "tunnelrelaunchchecks()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L762"
+      "source_location": "L766"
     },
     {
       "_callable": true,
@@ -584988,14 +584988,14 @@
           {
             "callee": "sleep",
             "lang": "swift",
-            "line": "L1155",
+            "line": "L1159",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "tunnelroster()",
       "source_file": "apple/Tests/LoginChecks/ManagedChecks.swift",
-      "source_location": "L1147"
+      "source_location": "L1151"
     },
     {
       "_origin": "ast",

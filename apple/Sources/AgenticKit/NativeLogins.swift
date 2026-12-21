@@ -208,7 +208,11 @@ private struct LoginRecord: Codable {
                 }
             }
             lease.pending = authorization
-            warning = "Couldn’t save sign-in securely. Unlock this device before quitting. Otherwise, connect again next time."
+            if let saved = identifier(profile), saved != lease.id {
+                warning = "Couldn’t save this sign-in. Unlock this device before quitting. The previous login may reopen next time. Disconnect before switching accounts."
+            } else {
+                warning = "Couldn’t save sign-in securely. Unlock this device before quitting. Otherwise, connect again next time."
+            }
         }
     }
 

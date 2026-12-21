@@ -344,7 +344,7 @@ import SwiftUI
     try profiles.save(to: defaults)
     var failures = [String]()
     for scenario in ["restart", "repeat", "retry", "legacy", "legacy-mismatch", "changed-team",
-                     "revoked", "disconnect", "interrupted", "origin", "method", "issuer-change"] {
+                     "revoked", "disconnect", "interrupted", "origin", "method", "issuer-change", "repeat-switch"] {
         let logins = NativeLogins(defaults: defaults, vault: vault)
         func connect(_ clientID: String, using setup: String = "") async throws {
             AccessFixture.run.withLock { $0 = .init(scenario: setup, clientID: clientID) }
@@ -370,6 +370,10 @@ import SwiftUI
         if scenario == "repeat" { try await connect("public-c") }
         logins.retryStorage()
         if vault.records != original || !vault.changes.isEmpty { failures.append("\(scenario): prior login retired before save") }
+        if scenario == "repeat-switch" {
+            try await connect("public-c", using: "different-issuer")
+            precondition(vault.records.isEmpty)
+        }
         vault.rejectSave = false
         if scenario == "disconnect" { logins.forget(profile.id); logins.retryStorage() }
         if scenario == "retry" {

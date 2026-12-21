@@ -1032,9 +1032,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 378,
+  "communities": 370,
   "community_algorithm": "louvain-seed-42",
-  "edges": 44885,
+  "edges": 44889,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1190,7 +1190,7 @@
     "apple/Sources/HubWeb/SignedChannel.swift": "97d58c354e3e3264305b823e6fbd4a24f9684511658b69b21193ea1052d1c182",
     "apple/Sources/HubWeb/WebWorkspace.swift": "c46aa71fae2a1134d4f309bbc994bdbc8a84ae0d9b11ff4af010b4f272696999",
     "apple/Sources/LoginKit/BrowserLogin.swift": "7351c43f0f50e138cd9045a81ca1c7df04a87ffeb0df0c852ee4a69a72cb01ff",
-    "apple/Sources/LoginKit/DevicePrompt.swift": "2e8eb5a1c3b87d112cd315c5908cfc2c3f4f6fe1ba86a6ea1532651961bef4d2",
+    "apple/Sources/LoginKit/DevicePrompt.swift": "792e0e485d625f532f274f3f7e7e10f277e6c94f6ed8d8d41b90488baa0a382c",
     "apple/Sources/LoginKit/LoginClient.swift": "405239528141dd24faee6fde21ea59f427d44b813a6403032fb67261c7ac5caf",
     "apple/Sources/LoginKit/LoginKit.swift": "028cd900ea62fe607ba70229c893186b5c10ed2a33ab6e3a78096c9f359b958b",
     "apple/Sources/PhoneUI/Conversation.swift": "b7174ab01de17bdfb2364b4437d0389c46ae62a377d37bbebacf861bb23c401c",
@@ -1235,7 +1235,7 @@
     "apple/Tests/Checks/Reading.swift": "1c435b55737afb44fcc766473cacf74683649d6fa41eb442a64b1cfca805031f",
     "apple/Tests/Checks/Voice.swift": "a0bb495db1e2bb267e700494b82e97dcf3437c9696407f374d43cb1c31df632f",
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
-    "apple/Tests/LoginChecks/BrowserChecks.swift": "6c4cc64131992730a73e2ac1f3f79c77dd0ff93d8a1d6f81b789ce4f3dc1fd09",
+    "apple/Tests/LoginChecks/BrowserChecks.swift": "792e6f67d940f2dda68c8c9f1472463a16ba87c8c6af88f27f291c7aa0651dee",
     "apple/Tests/LoginChecks/LoginChecks.swift": "74b7bfcf73cf8b78ac2744968bc843b604f0ce14dd44e958418725b7da41644d",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "2bc60f5b51a680e9b0a789cea68a1129ebde2c4ab7b77190d65f5998b7d97d6a",
@@ -2511,7 +2511,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15538,
+  "nodes": 15539,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2955,13 +2955,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e3acb42019f865c7bee967d32e0658a2cc8a4a76aa5af57fc195c0ef23a81ab2",
-    "communities.json": "5e865650747ec07b0cedad2b935e63d4d42a7eb31efc2bddfcda3f1045d8a847",
-    "graph.html": "f1be561c2f36d0a6698228391f05e26c55f104cd7c4e7221c56c43a3f1cc25dc",
-    "graph.json": "c32a70f5fafb43adc5c0ac8f9f91d4398ec18ba688178f10000f3b44f867379b"
+    "GRAPH_REPORT.md": "493f3b5222e05cdda3a9e864a54f975c4c02ccffd31abb7977d8325a849a1a3f",
+    "communities.json": "d635f1122e0736c300112168e68483533a121cf0639e81d9a6b597b9b03a4b98",
+    "graph.html": "f8d04b97bbc9a47187f98430a2630520472fc881c94c2781b9fc1b1d1740fe9d",
+    "graph.json": "e17e5d0c1b048df8b70fb710c371a4ff22b580834e6544d1f83961a682000019"
   },
   "schema_version": 1,
-  "source_commit": "1aea0f11ab4802a040d7255d22e054eab3e5aa2c",
-  "source_fingerprint": "17b52ddf80e78794a7936850247c8f7aed293187962e8229b4f4ef14bb64c2df",
+  "source_commit": "14bde0e13cbf2044cab40a9f979aae6bca23ea7d",
+  "source_fingerprint": "59936e61de85c86354835a260eb1c25627d7245b825e70e1938fa92962a1faf5",
   "working_tree_changes": []
 }

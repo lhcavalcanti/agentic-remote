@@ -6,6 +6,36 @@ import Security
     func load(_ id: UUID) throws -> Data?
     func save(_ data: Data, id: UUID, paired: Bool) throws
     func remove(_ id: UUID) throws
+    func loadControl(_ profile: UUID) throws -> Data?
+    func saveControl(_ data: Data, profile: UUID) throws
+}
+
+// Only a stable slot ID, a scoped identity digest and deletion intent go
+// here. Unlike preferences this file is replaced before the call returns.
+extension LoginVault {
+    private func controlFile(_ profile: UUID) -> URL {
+        URL.applicationSupportDirectory.appending(path: "NativeLogins-v1/\(profile.uuidString).index")
+    }
+
+    package func loadControl(_ profile: UUID) throws -> Data? {
+        do { return try Data(contentsOf: controlFile(profile)) }
+        catch CocoaError.fileReadNoSuchFile { return nil }
+    }
+
+    package func saveControl(_ data: Data, profile: UUID) throws {
+        let file = controlFile(profile)
+        var directory = file.deletingLastPathComponent()
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true,
+                                                attributes: [.posixPermissions: 0o700])
+        var flags = URLResourceValues()
+        flags.isExcludedFromBackup = true
+        try directory.setResourceValues(flags)
+        #if os(iOS)
+        try data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        #else
+        try data.write(to: file, options: .atomic)
+        #endif
+    }
 }
 
 struct DeviceLoginVault: LoginVault {

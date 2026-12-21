@@ -40,7 +40,7 @@ sim="$(xcrun simctl create "$id" com.apple.CoreSimulator.SimDeviceType.iPhone-17
 trap 'xcrun simctl delete "$sim"' EXIT
 xcrun simctl bootstatus "$sim" -b > "$root/boot.log"
 xcrun simctl install "$sim" "$app"
-for step in phone-login phone-replace phone-restore phone-clean; do
+for step in phone-login phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
     if [[ "$step" == phone-replace && -n "${2:-}" ]]; then
         build "$PWD" 2
         xcrun simctl install "$sim" "$app"
@@ -59,14 +59,20 @@ for step in phone-login phone-replace phone-restore phone-clean; do
         exit 1
     fi
     if [[ "$step" == phone-login && -n "${2:-}" ]]; then
-        # Test an upgrade of an existing login, not a kill during the old
-        # build's asynchronous first write of profile preferences.
+        # Older builds published the slot in preferences. New builds use an
+        # atomic per-profile index, but the profile itself still must exist.
         prefs="$(xcrun simctl get_app_container "$sim" "$id" data)/Library/Preferences/$id.plist"
+        saved=0
         for _ in {1..100}; do
-            if [[ -f "$prefs" ]] && plutil -p "$prefs" | grep -q 'nativeLogin.v1.'; then break; fi
+            if [[ -f "$prefs" ]] && plutil -extract profiles raw "$prefs" >/dev/null 2>&1 &&
+               { plutil -p "$prefs" | grep -q 'nativeLogin.v1.' ||
+                 compgen -G "$(dirname "$prefs")/../Application Support/NativeLogins-v1/*.index" >/dev/null; }; then
+                saved=1
+                break
+            fi
             sleep 0.1
         done
-        plutil -p "$prefs" | grep -q 'nativeLogin.v1.' || { echo 'Old login was not persisted'; exit 1; }
+        [[ "$saved" == 1 ]] || { echo 'Old login was not persisted'; exit 1; }
         echo 'PASS existing login saved before upgrade'
     fi
     xcrun simctl terminate "$sim" "$id"

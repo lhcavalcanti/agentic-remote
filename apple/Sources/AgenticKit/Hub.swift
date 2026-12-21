@@ -407,7 +407,7 @@ package final class Hub {
             guard !closed, !Task.isCancelled else { throw HubError.stale }
             if let lease, !lease.verified {
                 lease.verified = true
-                if let access { lease.commit(access.renewal.map(NativeAuthorization.managed)) }
+                if let access { lease.commit(access.renewal.map(NativeAuthorization.managed), issuer: access.issuer) }
                 else if let grant { lease.commit(grant.saved) }
                 else { lease.commit(.direct) }
             }

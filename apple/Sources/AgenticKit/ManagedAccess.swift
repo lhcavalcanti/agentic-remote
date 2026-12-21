@@ -104,6 +104,7 @@ private struct Token: Decodable {
     private var closed = false
     private var needsRefresh = false
     var renewal: Renewal? { grant?.renewal }
+    var issuer: String? { grant?.server.issuer }
 
     init(origin: Origin, transport: URLProtocol.Type?, lease: LoginLease?) {
         resource = origin.url.absoluteString
@@ -132,6 +133,9 @@ private struct Token: Decodable {
         let (bytes, response) = try await network.bytes(for: request)
         defer { bytes.task.cancel() }
         if let http = response as? HTTPURLResponse, http.statusCode == 429 || (500...599).contains(http.statusCode) {
+            throw HubError.offline
+        }
+        if form, let http = response as? HTTPURLResponse, http.url == url, http.mimeType == "text/html" {
             throw HubError.offline
         }
         guard let http = response as? HTTPURLResponse, http.url == url,
@@ -293,7 +297,7 @@ private struct Token: Decodable {
                 if closed { network.finishTasksAndInvalidate() }
             }
             guard lease?.current != false else { throw HubError.stale }
-            lease?.rotating(true)
+            try lease?.beginRotation(saved)
             do {
                 let next = try await exchange(server, client: saved.client, parameters: [
                     "grant_type": "refresh_token", "refresh_token": saved.refresh
@@ -307,8 +311,16 @@ private struct Token: Decodable {
                 return next
             } catch {
                 guard lease?.current != false else { throw HubError.managedRefused }
-                lease?.rotating(false)
-                throw HubError.offline
+                let notSent = (error as? URLError).map {
+                    [.notConnectedToInternet, .cannotFindHost, .cannotConnectToHost, .dnsLookupFailed].contains($0.code)
+                } == true
+                if notSent || (error as? HubError) == .offline {
+                    lease?.commit(.managed(saved))
+                    throw HubError.offline
+                }
+                // A timeout or a lost reply cannot prove the old token is still usable.
+                lease?.revoke()
+                throw HubError.managedRefused
             }
         }
         flight = task

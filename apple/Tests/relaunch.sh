@@ -24,8 +24,9 @@ for platform in mac phone; do
     sign "${1:-$checks}" 1
     "$app/Contents/MacOS/Relaunch" --cold "$platform-login"
     sign "$checks" 2
-    "$app/Contents/MacOS/Relaunch" --cold "$platform-replace" || failed=1
-    "$app/Contents/MacOS/Relaunch" --cold "$platform-restore" || failed=1
+    for step in replace restore commit temporary reopen interrupt blocked blocked; do
+        "$app/Contents/MacOS/Relaunch" --cold "$platform-$step" || { failed=1; break; }
+    done
     "$app/Contents/MacOS/Relaunch" --cold "$platform-clean"
 done
 exit "$failed"

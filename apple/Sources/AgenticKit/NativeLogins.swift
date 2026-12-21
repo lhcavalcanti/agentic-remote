@@ -2,7 +2,7 @@ import CryptoKit
 import Foundation
 import Observation
 
-struct Renewal: Codable {
+struct Renewal: Codable, Equatable {
     let issuer, client, refresh: String
 }
 
@@ -12,15 +12,21 @@ enum NativeAuthorization: Codable {
     case cli(Data)
     case phone(TunnelGrant.PhoneAuthorization)
 
+    static func managedBinding(_ issuer: String, slot: UUID) -> Data {
+        Data(SHA256.hash(data: Data("\(slot)|managed|\(issuer)".utf8)))
+    }
+
     // Dynamic registration identifies a client, not an account. Only the
     // original vault record supplies the client ID and its paired refresh token.
     func recoveryBinding(for id: UUID, legacy: Bool = false) -> Data {
-        let identity: String = switch self {
-        case .direct: "direct"
+        let identity: String
+        switch self {
+        case .direct: identity = "direct"
         case .managed(let renewal):
-            legacy ? "managed|\(renewal.issuer)|\(renewal.client)" : "managed|\(renewal.issuer)"
-        case .cli(let account): "cli|\(account.base64EncodedString())"
-        case .phone(let grant): "phone|\(grant.binding.base64EncodedString())"
+            if !legacy { return Self.managedBinding(renewal.issuer, slot: id) }
+            identity = "managed|\(renewal.issuer)|\(renewal.client)"
+        case .cli(let account): identity = "cli|\(account.base64EncodedString())"
+        case .phone(let grant): identity = "phone|\(grant.binding.base64EncodedString())"
         }
         return Data(SHA256.hash(data: Data("\(id)|\(identity)".utf8)))
     }
@@ -47,6 +53,16 @@ private struct LoginScope: Equatable, Codable {
 private struct LoginRecord: Codable {
     let scope: LoginScope
     let authorization: NativeAuthorization
+    var generation: UUID?
+    var rotating: Bool?
+}
+
+private struct LoginControl: Codable {
+    var slot: UUID?
+    var binding: Data?
+    var managed: Bool?
+    var suspended: Bool?
+    var retiring: UUID?
 }
 
 /// One lifetime per successful sign-in, independent of the current profile visit.
@@ -68,34 +84,25 @@ private struct LoginRecord: Codable {
     var hasFocus: Bool { current && owner?.defaults.data(forKey: "focus.\(id)") != nil }
 
     func cancelCandidate() {
-        if owner?.candidates[scope.profile] === self { owner?.candidates[scope.profile] = nil }
+        if pending == nil, owner?.candidates[scope.profile] === self { owner?.candidates[scope.profile] = nil }
     }
 
     func revoke() {
         // A rejected authorization code is not a rejection of the prior sign-in.
-        guard let owner, owner.leases[scope.profile] === self else { return }
-        owner.clearSaved(scope.profile)
+        guard let owner else { return }
+        if owner.leases[scope.profile] === self { owner.clearSaved(scope.profile) }
+        else if verified, owner.candidates[scope.profile] === self { owner.forget(scope.profile) }
     }
 
-    func commit(_ authorization: NativeAuthorization?) {
-        guard current, let owner else { return }
-        if owner.candidates[scope.profile] === self {
-            guard verified else { return }
-            owner.candidates[scope.profile] = nil
-            owner.leases[scope.profile] = self
-        }
-        guard let authorization else {
-            revoke()
-            owner.warning = "This sign-in can’t be renewed. Connect again after quitting."
-            return
-        }
-        owner.save(authorization, for: self)
-    }
-
-    func rotating(_ value: Bool) {
+    func commit(_ authorization: NativeAuthorization?, issuer: String? = nil) {
         guard verified, current, let owner else { return }
-        if value { owner.defaults.set(true, forKey: "renewing.\(id)") }
-        else { owner.defaults.removeObject(forKey: "renewing.\(id)") }
+        if let authorization { owner.save(authorization, for: self) }
+        else { owner.sessionOnly(self, issuer: issuer) }
+    }
+
+    func beginRotation(_ saved: Renewal) throws {
+        guard verified, let owner, owner.leases[scope.profile] === self else { return }
+        try owner.beginRotation(saved, for: self)
     }
 
     private func fingerprint(_ key: Key, _ generation: String) -> Data {
@@ -127,20 +134,46 @@ private struct LoginRecord: Codable {
     private let vault: any LoginVault
     @ObservationIgnored fileprivate var leases = [UUID: LoginLease]()
     @ObservationIgnored fileprivate var candidates = [UUID: LoginLease]()
+    @ObservationIgnored private var known = [UUID: LoginControl]()
+    @ObservationIgnored private var blocked = Set<UUID>()
     package fileprivate(set) var warning: String?
     private let retired = "retiredNativeLogins.v1"
+    private let pendingRemoval = "pendingNativeLogout.v1"
 
     package init(defaults: UserDefaults, vault: (any LoginVault)? = nil) {
         self.defaults = defaults
         self.vault = vault ?? DeviceLoginVault()
+        blocked = Set((defaults.stringArray(forKey: pendingRemoval) ?? []).compactMap(UUID.init(uuidString:)))
         clean()
     }
 
-    private func identifier(_ profile: UUID) -> UUID? {
-        defaults.string(forKey: "nativeLogin.v1.\(profile)").flatMap(UUID.init(uuidString:))
+    private func control(_ profile: UUID) throws -> LoginControl {
+        if let data = try vault.loadControl(profile) {
+            let state = try PropertyListDecoder().decode(LoginControl.self, from: data)
+            guard (state.slot == nil) == (state.binding == nil),
+                  state.retiring == nil || state.slot == nil else { throw ProfileError.unavailable }
+            known[profile] = state
+            return state
+        }
+        let old = defaults.string(forKey: "nativeLogin.v1.\(profile)").flatMap(UUID.init(uuidString:))
+        return LoginControl(slot: old)
     }
 
-    package func hasLogin(_ profile: UUID) -> Bool { identifier(profile) != nil || leases[profile]?.pending != nil }
+    private func publish(_ control: LoginControl, profile: UUID) throws {
+        try vault.saveControl(PropertyListEncoder().encode(control), profile: profile)
+        known[profile] = control
+        defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
+    }
+
+    package func hasLogin(_ profile: UUID) -> Bool {
+        guard !blocked.contains(profile) else { return false }
+        if candidates[profile]?.pending != nil { return true }
+        do {
+            let state = try control(profile)
+            return state.slot != nil && state.suspended != true
+        }
+        catch { return true } // Unreadable is not signed out. Retry without opening a browser.
+    }
 
     private func clean() {
         guard let queued = defaults.stringArray(forKey: retired), !queued.isEmpty else { return }
@@ -174,41 +207,123 @@ private struct LoginRecord: Codable {
     }
 
     fileprivate func clearSaved(_ profile: UUID) {
-        let lease = leases.removeValue(forKey: profile)
-        let old = identifier(profile)
-        defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
-        if let lease, lease.pending != nil {
+        if let lease = leases.removeValue(forKey: profile) { defaults.removeObject(forKey: "focus.\(lease.id)") }
+        blocked.insert(profile)
+        defer { defaults.set(blocked.map(\.uuidString), forKey: pendingRemoval) }
+        var old = known[profile]?.slot ?? defaults.string(forKey: "nativeLogin.v1.\(profile)").flatMap(UUID.init(uuidString:))
+        do {
+            let previous = try control(profile)
+            old = previous.slot ?? previous.retiring
+            try publish(LoginControl(retiring: old), profile: profile)
+            blocked.remove(profile)
             warning = nil
-            if lease.id != old { retire(lease.id) }
+            if let old { retire(old) }
+        } catch {
+            // If the index cannot be written, still remove the known secure
+            // record and keep the profile blocked until the tombstone lands.
+            if let old { retire(old) }
+            warning = "Couldn’t finish removing this sign-in. Unlock this device before quitting."
         }
-        if let old { retire(old) }
+    }
+
+    private func prepare(_ lease: LoginLease, managed: Bool, binding: (UUID) -> Data) throws -> UUID {
+        let profile = lease.scope.profile
+        guard !blocked.contains(profile) else { throw HubError.offline }
+        let previous = try control(profile)
+        if let retiring = previous.retiring { retire(retiring) }
+        let slot = previous.slot ?? UUID()
+        let expected = binding(slot)
+        if previous.binding != expected || previous.suspended == true {
+            try publish(LoginControl(slot: slot, binding: expected, managed: managed), profile: profile)
+        }
+        return slot
+    }
+
+    private func matchesKnownIdentity(_ profile: UUID, binding: (UUID) -> Data) -> Bool {
+        guard let state = known[profile], let slot = state.slot else { return false }
+        return state.binding == binding(slot)
+    }
+
+    fileprivate func sessionOnly(_ lease: LoginLease, issuer: String?) {
+        let profile = lease.scope.profile
+        guard let issuer else {
+            clearSaved(profile)
+            warning = "This sign-in can’t be renewed. Connect again after quitting."
+            return
+        }
+        func binding(_ slot: UUID) -> Data { NativeAuthorization.managedBinding(issuer, slot: slot) }
+        do {
+            if try control(profile).slot != nil {
+                _ = try prepare(lease, managed: true, binding: binding)
+                warning = "This sign-in can’t be renewed. The previous login may reopen next time."
+            } else { warning = "This sign-in can’t be renewed. Connect again after quitting." }
+        } catch {
+            if !matchesKnownIdentity(profile, binding: binding) { clearSaved(profile) }
+            warning = "This sign-in can’t be renewed. Unlock this device to check the previous login."
+        }
+    }
+
+    private func committed(_ lease: LoginLease) throws -> (UUID, LoginRecord) {
+        let profile = lease.scope.profile
+        guard leases[profile] === lease, let slot = try control(profile).slot,
+              let data = try vault.load(slot) else { throw HubError.stale }
+        let record = try PropertyListDecoder().decode(LoginRecord.self, from: data)
+        guard (record.generation ?? slot) == lease.id, record.scope == lease.scope else { throw HubError.stale }
+        return (slot, record)
+    }
+
+    fileprivate func beginRotation(_ saved: Renewal, for lease: LoginLease) throws {
+        guard lease.pending == nil else { throw HubError.offline }
+        let (slot, record) = try committed(lease)
+        guard case .managed(let stored) = record.authorization, stored == saved, record.rotating != true else {
+            throw HubError.managedRefused
+        }
+        var intent = record
+        intent.rotating = true
+        try vault.save(PropertyListEncoder().encode(intent), id: slot, paired: false)
     }
 
     fileprivate func save(_ authorization: NativeAuthorization, for lease: LoginLease) {
         let profile = lease.scope.profile
-        let previous = identifier(profile)
+        let replacement = candidates[profile] === lease
+        let slot: UUID
         do {
-            let record = LoginRecord(scope: lease.scope, authorization: authorization)
-            let data = try PropertyListEncoder().encode(record)
-            try vault.save(data, id: lease.id, paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
-            defaults.set(lease.id.uuidString, forKey: "nativeLogin.v1.\(profile)")
-            lease.pending = nil
-            lease.rotating(false)
-            warning = nil
-            if let previous, previous != lease.id { retire(previous) }
+            if replacement {
+                let managed = if case .managed = authorization { true } else { false }
+                slot = try prepare(lease, managed: managed) { authorization.recoveryBinding(for: $0) }
+            } else {
+                let (current, record) = try committed(lease)
+                guard record.rotating == true else { return }
+                slot = current
+            }
         } catch {
-            if let previous, previous != lease.id {
-                let key = "replacement.v2.\(previous)"
-                let binding = authorization.recoveryBinding(for: previous)
-                if defaults.object(forKey: key) != nil, defaults.data(forKey: key) != binding {
-                    defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
-                    retire(previous)
-                } else {
-                    defaults.set(binding, forKey: key)
-                }
+            if replacement, !matchesKnownIdentity(profile, binding: { authorization.recoveryBinding(for: $0) }) {
+                clearSaved(profile)
             }
             lease.pending = authorization
-            if let saved = identifier(profile), saved != lease.id {
+            warning = "Couldn’t verify secure storage. Unlock this device before quitting."
+            return
+        }
+
+        do {
+            let record = LoginRecord(scope: lease.scope, authorization: authorization, generation: lease.id)
+            let data = try PropertyListEncoder().encode(record)
+            do {
+                try vault.save(data, id: slot, paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
+            } catch {
+                // A file replacement may have committed before a later metadata update failed.
+                guard try vault.load(slot) == data else { throw error }
+            }
+            if replacement {
+                candidates[profile] = nil
+                if let old = leases[profile] { defaults.removeObject(forKey: "focus.\(old.id)") }
+                leases[profile] = lease
+            }
+            lease.pending = nil
+            if candidates[profile]?.pending == nil { warning = nil }
+        } catch {
+            lease.pending = authorization
+            if replacement {
                 warning = "Couldn’t save this sign-in. Unlock this device before quitting. The previous login may reopen next time. Disconnect before switching accounts."
             } else {
                 warning = "Couldn’t save sign-in securely. Unlock this device before quitting. Otherwise, connect again next time."
@@ -217,8 +332,9 @@ private struct LoginRecord: Codable {
     }
 
     package func retryStorage() {
-        for lease in leases.values {
-            if let pending = lease.pending { save(pending, for: lease) }
+        for profile in blocked { clearSaved(profile) }
+        for lease in Array(leases.values) + Array(candidates.values) {
+            if lease.current, lease.renewal == nil, let pending = lease.pending { save(pending, for: lease) }
         }
         clean()
     }
@@ -235,8 +351,47 @@ private struct LoginRecord: Codable {
 
     package func restore(_ profile: Profile, policy: Hub.Policy, transport: URLProtocol.Type?,
                          cached: CachedTunnel? = nil, pairing: Pairing? = nil) async throws -> Hub? {
-        guard leases[profile.id]?.pending == nil else { throw HubError.offline }
-        guard let id = identifier(profile.id), let scope = LoginScope(profile, phone: policy == .phone) else { return nil }
+        guard !blocked.contains(profile.id), let scope = LoginScope(profile, phone: policy == .phone) else { return nil }
+        if let pending = leases[profile.id]?.renewal { _ = try await pending.value }
+        try Task.checkCancellation()
+        guard leases[profile.id]?.pending == nil, candidates[profile.id]?.pending == nil else { throw HubError.offline }
+        var state = try control(profile.id)
+        guard state.suspended != true else { return nil }
+        guard let slot = state.slot else {
+            if let retiring = state.retiring { retire(retiring) }
+            return nil
+        }
+        guard let data = try vault.load(slot), let record = try? PropertyListDecoder().decode(LoginRecord.self, from: data),
+              record.scope == scope, record.rotating != true else {
+            clearSaved(profile.id)
+            throw HubError.access
+        }
+        if let binding = state.binding, binding != record.authorization.recoveryBinding(for: slot) {
+            if state.managed == true, case .managed = record.authorization {
+                // Never send a grant to a different issuer. Only a new verified
+                // sign-in can make the original issuer eligible again.
+                state.suspended = true
+                try publish(state, profile: profile.id)
+            } else { clearSaved(profile.id) }
+            throw HubError.access
+        }
+        let id = record.generation ?? slot
+        if record.generation == nil {
+            guard !defaults.bool(forKey: "renewing.\(slot)") else {
+                clearSaved(profile.id)
+                throw HubError.access
+            }
+            for (key, legacy) in [("replacement.\(slot)", true), ("replacement.v2.\(slot)", false)] {
+                if defaults.object(forKey: key) != nil,
+                   defaults.data(forKey: key) != record.authorization.recoveryBinding(for: slot, legacy: legacy) {
+                    clearSaved(profile.id)
+                    throw HubError.access
+                }
+            }
+            if state.binding == nil {
+                try publish(LoginControl(slot: slot, binding: record.authorization.recoveryBinding(for: slot)), profile: profile.id)
+            }
+        }
         let lease: LoginLease
         if let existing = leases[profile.id], existing.id == id {
             lease = existing
@@ -244,26 +399,6 @@ private struct LoginRecord: Codable {
             lease = LoginLease(owner: self, scope: scope, id: id)
             leases[profile.id] = lease
         }
-        if let pending = lease.renewal { _ = try await pending.value }
-        guard lease.current, !Task.isCancelled else { throw HubError.stale }
-        guard lease.pending == nil else { throw HubError.offline }
-        guard !defaults.bool(forKey: "renewing.\(id)"),
-              let data = try vault.load(id),
-              let record = try? PropertyListDecoder().decode(LoginRecord.self, from: data),
-              record.scope == scope, lease.scope == scope else {
-            lease.revoke()
-            throw HubError.access
-        }
-        // A legacy digest cannot be decomposed to prove issuer continuity.
-        // Require its exact match too, even after another failed replacement.
-        for (key, legacy) in [("replacement.\(id)", true), ("replacement.v2.\(id)", false)] {
-            if defaults.object(forKey: key) != nil,
-               defaults.data(forKey: key) != record.authorization.recoveryBinding(for: id, legacy: legacy) {
-                lease.revoke()
-                throw HubError.access
-            }
-        }
-        clearBindings(id)
         let client: Hub
         lease.verified = true
         do {
@@ -290,7 +425,10 @@ private struct LoginRecord: Codable {
             lease.revoke()
             throw HubError.access
         }
-        guard lease.current, !Task.isCancelled else { client.close(); throw HubError.stale }
+        guard lease.current, candidates[profile.id]?.verified != true, !Task.isCancelled else {
+            client.close()
+            throw HubError.stale
+        }
         client.lease = lease
         client.restoring = true
         return client

@@ -182,11 +182,11 @@ package final class ProfileSession {
             lanClient = Hub(approved: approval)
         }
         if remove, let archiveRoot { try space.forgetDrafts(profile: active.id, root: archiveRoot) }
-        if persist, let defaults { try next.save(to: defaults) }
         if remove || (active.id == next.active.id && (active.address != next.active.address ||
             active.mode != next.active.mode || active.tunnelProvider != next.active.tunnelProvider)) {
             logins?.forget(active.id)
         }
+        if persist, let defaults { try next.save(to: defaults) }
         if reset {
             reconnecting = false
             restoreError = nil

@@ -74,19 +74,26 @@ For Managed OAuth, only the issuer, public client ID and refresh token are
 saved. The app checks the hub challenge and issuer metadata again on startup,
 and replaces rotated refresh tokens before using the new access token.
 If a new sign-in cannot be saved securely, the app shows a warning and
-retries storage. A previous login can be recovered only for the same profile,
+retries storage. A verified replacement takes over only when it atomically
+replaces the prior device record. A session-only login without a refresh
+token does not delete an eligible renewable login. The previous login can
+be recovered only for the same profile,
 origin and method. For Managed OAuth the issuer must still match. A new
 public client ID identifies a registration, not a person: the app renews
 only the previously saved client and its own refresh token. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
-require the same cached account or device pairing.
+require the same cached account or device pairing. Upgrading reuses the
+existing secure record. A private, nonsecret per-profile index supersedes
+the old preference pointer and records disconnects before cleanup.
 A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
 Verify the access policy with the operator before choosing Connect again.
-An interrupted rotation, invalid grant or a provider that does not issue a
-refresh token can require a new Connect. The iPhone uses non-synchronizing,
+Before renewal, the app marks the saved token as in use in secure storage.
+If the process is interrupted or loses the reply, it will not replay a
+possibly spent token. Connect again in that case, after revocation, or
+when no renewable login remains. The iPhone uses non-synchronizing,
 device-only Keychain storage. On Mac the sandbox stores a Secure Enclave
 sealed record excluded from backup, like encrypted drafts. Ad hoc Mac builds
 have no data-protection Keychain entitlement; classic Keychain access can
@@ -255,8 +262,10 @@ physical-device pairing or the production callback.
 To test an upgrade, pass the prior build's `LoginChecks` executable as the
 Mac script's first argument or the prior checkout's built `apple` directory
 as the simulator script's second argument. Use only trusted synthetic test
-builds. The earlier build saves a login. The new build simulates a locked
-vault during replacement, then reopens the previous login in a fresh process.
+builds. The earlier build saves a login. The new build tests a locked vault
+during replacement, a successful replacement with stale preferences, a
+session-only grant and termination while a renewal is outstanding. Fresh
+processes check both successful reopen and refusal to reuse the spent token.
 
 The bottom bar keeps **Settings**, **Sessions**, **Oracle** and **+** within
 reach in a conversation or Knowledge. It hides while typing. **Sessions**

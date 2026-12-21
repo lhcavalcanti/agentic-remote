@@ -113,7 +113,7 @@ describe('response compression', () => {
   it.each([
     { name: 'HEAD', method: 'HEAD' as const, url: `/json?bytes=${128 * KIB}`, body: '' },
     { name: '204', url: '/no-content', body: '' },
-    // A 304 carries no body, which Fastify itself drops.
+    // A 304 carries no body: like Node's http server, inject() (light-my-request) drops it.
     { name: '304', url: '/not-modified', body: '' },
     { name: 'already encoded', url: '/encoded', encoding: 'br', body: jsonText(128 * KIB) },
     { name: 'no-transform', url: '/no-transform', body: jsonText(128 * KIB) },

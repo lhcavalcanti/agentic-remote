@@ -2939,8 +2939,9 @@ people sharing a hub share its profile. See
   Reopened while Oracle loads, the panel opens on Oracle once it does;
   Knowledge stands in while Oracle can't be reached, and becomes the
   selected tab when the hub answers that Oracle is unavailable or when a
-  file opened in it arrives, staying in front while that file is read.
-  Either way, it still reopens in its saved layout.
+  file opened in it arrives, staying in front while that file is read
+  unless Oracle's tab is chosen. Either way, it still reopens in its saved
+  layout.
   Arrow keys, Home and End switch tabs without moving focus into a composer.
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and
@@ -2954,7 +2955,8 @@ people sharing a hub share its profile. See
   If Sessions collapses while its controls have focus, focus moves to the
   Sessions rail button. A focused side-panel divider stays focused while visible.
   A file focused in the phone drawer's tree stays focused in the side panel's
-  tree when the window widens.
+  tree when the window widens. Focus left in Knowledge as it gives way to
+  Oracle moves to Oracle's tab.
 - Switching to Oracle MUST let a pending Knowledge file selection finish
   without changing focus. Closing the panel, changing session or root, or
   navigating elsewhere in Knowledge, including expanding another branch,

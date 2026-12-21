@@ -11033,6 +11033,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function selectPanelTab(tab: PanelTab) {
+    // Choosing a tab outright ends Knowledge standing in, while a file it was
+    // reading still arrives in the background.
+    setStandInOpen(undefined)
     setOverlayOracleOpen(false)
     setClosedPanel(undefined)
     setKnowledgeMode(tab === 'knowledge' ? knowledgeOpenModeRef.current : 'hidden')
@@ -11063,10 +11066,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setOverlayOracleOpen(false)
     setKnowledgeModeState(knowledgeMode)
   }, [standInOpen, v2Desktop, readerMode, knowledgeMode])
-  // A file read abandoned before it arrives leaves Knowledge only standing in.
+  // A file read abandoned before it arrives, as by another folder, a closed
+  // panel or a removed root, leaves Knowledge only standing in.
   useEffect(() => {
     if (!knowledgeLoading) setStandInOpen((held) => (held && !held.arrived ? undefined : held))
   }, [knowledgeLoading])
+  // Whether focus was last in Knowledge's pane, even once what held it is gone.
+  const focusWasInKnowledge = useRef(false)
+  useEffect(() => {
+    const track = (event: FocusEvent) => {
+      focusWasInKnowledge.current = event.target instanceof Node &&
+        Boolean(document.getElementById('pane-knowledge')?.contains(event.target))
+    }
+    document.addEventListener('focusin', track)
+    return () => document.removeEventListener('focusin', track)
+  }, [])
   useLayoutEffect(() => {
     if (!showPending.current) return
     if (oracleIndicator.available) showPending.current = false
@@ -11083,12 +11097,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [v2Desktop])
   useLayoutEffect(() => {
     const request = panelTabFocusRequest.current
-    if (!activeTab || !request) return
-    panelTabFocusRequest.current = false
     const active = document.activeElement
-    // Focus left in Knowledge as it gives way to Oracle goes to Oracle's tab too.
-    const leftInKnowledge = request !== true && activeTab === 'oracle' &&
-      Boolean(active && document.getElementById('pane-knowledge')?.contains(active))
+    // Focus left in Knowledge as it gives way to Oracle, whether or not Show
+    // side panel opened it, goes to Oracle's tab rather than being lost.
+    const leftInKnowledge = activeTab === 'oracle' && Boolean(active &&
+      (document.getElementById('pane-knowledge')?.contains(active) ||
+        (active === document.body && focusWasInKnowledge.current)))
+    if (!activeTab || (!request && !leftInKnowledge)) return
+    panelTabFocusRequest.current = false
     if (active !== document.body && active !== request && !leftInKnowledge) return
     const tab = document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')
     tab?.focus({ preventScroll: true })
@@ -11629,7 +11645,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       setKnowledgeFile(opened)
       setKnowledgeFragment(fragment)
-      if (standIn) setStandInOpen((held) => (held?.read === read ? { read, arrived: true } : held))
+      if (standIn) setStandInOpen((held) => (held?.read === read ? { ...held, arrived: true } : held))
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
       const origin = document.activeElement
@@ -11744,7 +11760,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setRoots((current) => current.filter((root) => root.id !== rootId))
     sessionKnowledgeRoot.refresh()
     if (rootId === activeRootId) {
+      // As losing the root does, removing it ends a read from it.
       knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
       setActiveRootId(undefined)
       setKnowledgeFolders({})
       setKnowledgeExpansion({ paths: [] })

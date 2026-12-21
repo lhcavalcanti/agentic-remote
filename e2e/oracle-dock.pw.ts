@@ -1298,6 +1298,116 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  for (const input of ['pointer', 'keyboard'] as const) {
+    test(`switches to Oracle with the ${input} while a file opened in stand-in Knowledge is still read`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const fixture = await launch(page, baseURL!)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      try {
+        const oracle = page.getByRole('tab', { name: 'Oracle' })
+        const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await page.getByRole('button', { name: 'Hide side panel' }).click()
+        const show = page.getByRole('button', { name: 'Show side panel' })
+        await expect(show).toBeVisible()
+        let recovered = false
+        await page.route((url) => url.pathname === '/api/manager', (route) => recovered
+          ? route.fallback()
+          : route.fulfill({ status: 500, json: {
+            statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+          } }))
+        await page.reload()
+        await show.click()
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+        await expect(title).toHaveText('agent-workspace.md')
+        const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+          url.searchParams.get('path') === 'handbook/release-checklist.md'
+        await page.route(checklist, async (route) => {
+          await gate
+          await route.fallback()
+        }, { times: 1 })
+        const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+        await Promise.all([
+          page.waitForRequest((req) => checklist(new URL(req.url()))),
+          page.getByRole('treeitem', { name: /release-checklist\.md/ }).click(),
+        ])
+        recovered = true
+        await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+        await expect(oracle).toBeVisible()
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        if (input === 'pointer') {
+          await oracle.click()
+        } else {
+          await knowledge.focus()
+          await page.keyboard.press('ArrowLeft')
+        }
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await expect(oracle).toBeFocused()
+        // The file still arrives, without taking the panel back from Oracle.
+        release()
+        await (await response).finished()
+        await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await knowledge.click()
+        await expect(title).toHaveText('release-checklist.md')
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
+  }
+
+  for (const focus of ['the file', 'the session composer'] as const) {
+    test(focus === 'the file'
+      ? 'hands focus left in Knowledge standing in since startup to Oracle when a file read fails'
+      : 'leaves focus in the session composer when Knowledge standing in since startup gives way to Oracle', async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const fixture = await launch(page, baseURL!)
+      let release!: () => void
+      const gate = new Promise<void>((resolve) => { release = resolve })
+      try {
+        const oracle = page.getByRole('tab', { name: 'Oracle' })
+        const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        let recovered = false
+        await page.route((url) => url.pathname === '/api/manager', (route) => recovered
+          ? route.fallback()
+          : route.fulfill({ status: 500, json: {
+            statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+          } }))
+        // Oracle was open, so Knowledge stands in on its own after the reload.
+        await page.reload()
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+        await expect(title).toHaveText('agent-workspace.md')
+        const checklist = (url: URL) => url.pathname.endsWith('/file') &&
+          url.searchParams.get('path') === 'handbook/release-checklist.md'
+        await page.route(checklist, async (route) => {
+          await gate
+          await route.fulfill({ status: 500, json: { error: 'The file could not be read.' } })
+        }, { times: 1 })
+        const response = page.waitForResponse((res) => checklist(new URL(res.url())))
+        const file = page.getByRole('treeitem', { name: /release-checklist\.md/ })
+        await Promise.all([page.waitForRequest((req) => checklist(new URL(req.url()))), file.click()])
+        const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+        if (focus === 'the session composer') await composer.focus()
+        recovered = true
+        await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+        await expect(oracle).toBeVisible()
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        release()
+        await (await response).finished()
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await expect(focus === 'the file' ? oracle : composer).toBeFocused()
+      } finally {
+        release()
+        fixture.assertHealthy()
+      }
+    })
+  }
+
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const fixture = await launch(page, baseURL!)

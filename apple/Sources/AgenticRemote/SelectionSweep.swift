@@ -574,8 +574,15 @@ extension ConnectedSweep {
         await noCopy("replaced result preview remained selected")
         drag(locate("Full displayed", 0), locate("Full displayed", 14))
         require(copy("output") == "Full displayed", "loaded output not selectable")
+        drag(locate("Full displayed", 2))
         await nextSurvey()
-        await waitFor("no group caption") { field("Read 2 files") != nil }
+        await waitFor("no group caption") { field("Read 2 files") != nil && field("Full displayed") == nil }
+        shiftClick(locate("Final status.", 5))
+        await noCopy("regrouped output anchor survived Shift-click")
+        let regrouped = board.changeCount
+        choose("Copy", responder.contextMenu(for: "tool:preview"))
+        await responder.finishCopy()
+        require(board.changeCount == regrouped, "menu copied a regrouped output anchor")
         drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
         require(copy("group") == "Read 2 file", "missing group selection")
         await hideSurvey()

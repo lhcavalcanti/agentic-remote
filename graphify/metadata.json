@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 374,
+  "communities": 361,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45710,
+  "edges": 45713,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1180,13 +1180,13 @@
     "apple/Sources/AgenticRemote/Resources.swift": "0ed7a3741be37b1d1c8cdc482bb993993dfa9ea695427996f0b63f75764f0599",
     "apple/Sources/AgenticRemote/ReviewCard.swift": "56a4c7401add4db32d5c7b983500225e693a719d6276f7fb5952504b0dabb396",
     "apple/Sources/AgenticRemote/SampleCapture.swift": "6cdde835783237c73e1d1d578aaf330931e9e2a13fa5797dc967672bfbb09ad7",
-    "apple/Sources/AgenticRemote/SelectionSweep.swift": "7902f404495b7b1e83b6171a417edbfcbb2cbbad9a319ce046ec76ac021a4daf",
+    "apple/Sources/AgenticRemote/SelectionSweep.swift": "1e9cea9f88a1d49c9af984e839c78cccb561bc22032f8918db8637f486032824",
     "apple/Sources/AgenticRemote/SessionNavigation.swift": "8415a41f75b6990b51bfd5e11a65bcd479589e5b28475e4defe7c9c23b2f4266",
     "apple/Sources/AgenticRemote/SessionTools.swift": "ec1a985588c5a02557fb6e7a09d0fbbc9a5caf2ebf2c62add256d4da94c78fd1",
     "apple/Sources/AgenticRemote/SideComposer.swift": "9f1befbc5017d658a393000fa2bbcf90f58d16bf266de2ae47923f2903fd2f20",
     "apple/Sources/AgenticRemote/Style.swift": "52d2edfba5188557edbbda921fb149660b94e7d72371bae643ef8defdf5df73f",
     "apple/Sources/AgenticRemote/TranscriptRichText.swift": "6fcba83c6cf8f530854eb4cb2e90c068ea6c2e123e38c27956a09ce651c75671",
-    "apple/Sources/AgenticRemote/TranscriptSelection.swift": "812e61210b49f17d273d1c480b24323c43e7294513675d47b5d6aa17bbd9768c",
+    "apple/Sources/AgenticRemote/TranscriptSelection.swift": "99af464673d26c79d3c90904a9bca6837cbccf363e5f7ec6503502724ba5e741",
     "apple/Sources/AgenticRemote/TunnelSignIn.swift": "7408320a22f9e031d6974936348da99b8c0bd3ca922e19e8e87e5781479decfc",
     "apple/Sources/AgenticRemote/UnifiedSettingsControls.swift": "0da6f3eae9c902e7ec9faa18fc95bb3cd241558a37b99160184522d53b02e377",
     "apple/Sources/AgenticRemote/V2Controls.swift": "e7e57e566b77bc60dd8f80efd00264129094651b156e59c431e848bb4e9a0f5e",
@@ -2965,14 +2965,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "31707da976bc14b1e0ea5c8fabd47a0b0d3b0b6c9dbab2b997e4c44e65354fd2",
-    "communities.json": "51ab71cd6268e894903f930e2d331d5bcdfa136a7320fa5e5a782d0ba6130244",
-    "graph.html": "df978f347518c973c40a6b8b52b822b592bb9921797a14f85497f32ecdfab5e5",
-    "graph.json": "848c657888a451a79cdac44c2d7dfb1137c721aaf79681e834f111c3c8602bc6"
+    "GRAPH_REPORT.md": "056fd624c0746f69a8dd658c2d3771547b6453346ee34fcb25c140afa22319f2",
+    "communities.json": "b22c957aee10177887d16ff55f777045b0982962127a149a719a329a4d82061f",
+    "graph.html": "2503493c6c65b36ff94afee3412ae548b673f478639c4926343fd4c02a862abd",
+    "graph.json": "e2b7f1950d6e3bbe4a758b9c4141753d95a7a1070783342cc7b3f27af47308e6"
   },
   "schema_version": 1,
-  "source_commit": "845b50e5ab39c77c3258f359b573bb23b9a6db99",
-  "source_fingerprint": "58cb99c8c78311cbcfdcdd689536e12c7a0b6fe3a91d812ecdba41ed864ed4de",
+  "source_commit": "c421ce38ed03483dc7b334ab7538dee6e58ea54c",
+  "source_fingerprint": "399fbcc143c666be87a16880a3f3b3f29a486e04ede263a22a98a257946c4f0a",
   "working_tree_changes": [
     "apple/Sources/AgenticRemote/SelectionSweep.swift",
     "apple/Sources/AgenticRemote/TranscriptSelection.swift"

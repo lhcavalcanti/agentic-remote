@@ -25,7 +25,9 @@ struct TranscriptFragment {
 
     func forActivity(_ message: Message, output: Bool) -> Self {
         var result = self
-        result.source = message.appGenerated == true ? .excluded : .activity(TranscriptActivity(message, output: output))
+        let slot: Int? = if case .summary = source { call } else { nil }
+        result.source = message.appGenerated == true ? .excluded :
+            .activity(TranscriptActivity(message, output: output, row: block.message, slot: slot))
         return result
     }
 }
@@ -78,6 +80,8 @@ struct TranscriptSummary: Equatable {
 // A folded row's ID and call index describe position, not the call whose
 // text the user saw. Keep that identity even after the view is recycled.
 struct TranscriptActivity: Equatable {
+    let row: String
+    let slot: Int?
     let id: String
     let role: String
     let kind: String?
@@ -86,7 +90,9 @@ struct TranscriptActivity: Equatable {
     let result: String?
     let output: Bool
 
-    init(_ message: Message, output: Bool) {
+    init(_ message: Message, output: Bool, row: String, slot: Int?) {
+        self.row = row
+        self.slot = slot
         id = message.id
         role = message.role
         kind = message.activityKind
@@ -96,9 +102,23 @@ struct TranscriptActivity: Equatable {
         result = output ? message.activityResult : nil
     }
 
-    func matches(_ message: Message?) -> Bool {
-        guard let message else { return false }
-        return self == TranscriptActivity(message, output: output)
+    func matches(_ current: ReadingRow?) -> Bool {
+        guard let current else { return false }
+        // A standalone row can become a collapsed fold without a disclosure
+        // click. Its previous output no longer occupies the same visible slot.
+        let message: Message?
+        if let slot {
+            guard current.message == nil else { return false }
+            switch slot {
+            case 0: message = current.parent
+            case 1: message = current.running
+            default:
+                guard current.calls.indices.contains(slot - 2) else { return false }
+                message = current.calls[slot - 2]
+            }
+        } else { message = current.message }
+        guard let message, message.appGenerated != true else { return false }
+        return self == TranscriptActivity(message, output: output, row: current.id, slot: slot)
     }
 }
 
@@ -695,6 +715,10 @@ final class TranscriptSelection: NSView {
         }
         for view in mounted {
             guard includes(view.key) else { view.highlight(nil); continue }
+            if view.key == anchor.key, case .activity = field.source, !field.stillSelected(in: view) {
+                view.highlight(nil)
+                continue
+            }
             if field.patch != nil, view.key.samePatch(as: anchor.key),
                !field.ownsPatch(view, from: anchorStart, to: anchorEnd) {
                 view.highlight(nil)
@@ -774,17 +798,18 @@ final class TranscriptSelection: NSView {
             for message in session.messages where selectedIDs.contains(message.id) && message.appGenerated != true {
                 result[message.id] = message
             }
-            if !summaries.isEmpty {
-                let rows = ReadingRow.group(Transcript.matching(session.messages, query: query))
+            if !summaries.isEmpty || !activities.isEmpty {
+                let grouped = ReadingRow.group(Transcript.matching(session.messages, query: query))
+                let rows = Dictionary(grouped.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+                guard activities.allSatisfy({ $0.matches(rows[$0.row]) }) else { return [:] }
                 for summary in summaries {
-                    guard let row = rows.first(where: { $0.id == summary.id }),
-                          TranscriptSummary(row) == summary else { return [:] }
+                    guard let row = rows[summary.id], TranscriptSummary(row) == summary else { return [:] }
                 }
             }
             return result
         }
         let live = selectedMessages(session)
-        guard live.count == selectedIDs.count, activities.allSatisfy({ $0.matches(live[$0.id]) }) else { return }
+        guard live.count == selectedIDs.count else { return }
         var changed = Set<String>()
         var checked = Set<String>()
         var excerpts = [Excerpt]()
@@ -858,7 +883,7 @@ final class TranscriptSelection: NSView {
                 }
                 guard let current = self?.session else { return nil }
                 let latest = selectedMessages(current)
-                guard latest.count == selectedIDs.count, activities.allSatisfy({ $0.matches(latest[$0.id]) }) else { return nil }
+                guard latest.count == selectedIDs.count else { return nil }
                 pending = selectedIDs.filter { id in
                     latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content
                 }

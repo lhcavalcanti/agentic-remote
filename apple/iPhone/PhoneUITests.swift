@@ -196,7 +196,24 @@ final class PhoneUITests: XCTestCase {
         capture(app, "HTTPS required")
         XCTAssertFalse(app.buttons["Explore offline demo"].exists)
         XCTAssertFalse(app.buttons["Leave demo"].exists)
-        XCTAssertTrue(app.buttons["Sign in with Safari"].exists)
+        XCTAssertTrue(app.buttons["Open web"].exists)
+        #endif
+    }
+
+    func testNativeConnectIsSeparateFromWeb() throws {
+        #if targetEnvironment(simulator)
+        let app = try demo("Settings")
+        let address = app.textFields["HTTPS hub URL"].firstMatch
+        address.tap(withNumberOfTaps: 3, numberOfTouches: 1)
+        address.typeText("https://hub.example")
+        XCTAssertEqual(address.value as? String, "https://hub.example")
+        XCTAssertTrue(app.buttons["Save and connect"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Open web"].exists)
+        XCTAssertFalse(app.buttons["Device pairing"].exists)
+        XCTAssertFalse(app.secureTextFields.firstMatch.exists)
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Cloudflare Access'"))
+            .firstMatch.waitForExistence(timeout: 5))
+        capture(app, "Native HTTPS hub")
         #endif
     }
 
@@ -302,7 +319,7 @@ final class PhoneUITests: XCTestCase {
         let address = app.textFields["HTTPS hub URL"].firstMatch
         address.tap()
         address.typeText("https://127.0.0.1:1")
-        let safari = app.buttons["Sign in with Safari"]
+        let safari = app.buttons["Open web"]
         XCTAssertTrue(safari.waitForExistence(timeout: 5))
         if !safari.isHittable { app.swipeUp() }
         safari.tap()
@@ -314,11 +331,11 @@ final class PhoneUITests: XCTestCase {
         XCTAssertEqual(address.value as? String, "https://127.0.0.1:1")
         XCTAssertFalse(app.buttons["Disconnect"].exists)
         app.buttons["Sessions"].tap()
-        let login = app.buttons["Login"]
+        let login = app.buttons["Open web"]
         XCTAssertTrue(login.waitForExistence(timeout: 5))
         XCTAssertTrue(login.isHittable)
         XCTAssertFalse(app.secureTextFields.firstMatch.exists)
-        capture(app, "Saved hub login")
+        capture(app, "Saved hub web access")
         login.tap()
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         done.tap()
@@ -362,8 +379,8 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.buttons["Open web"].exists)
         app.buttons["Settings"].tap()
         let browserOnly = "https://sample-4317.usw2.devtunnels.ms:8443"
-        address.tap()
-        address.typeKey("a", modifierFlags: .command)
+        // The simulator's software keyboard can ignore Command-A and insert in the middle.
+        address.tap(withNumberOfTaps: 3, numberOfTouches: 1)
         address.typeText(browserOnly)
         XCTAssertEqual(address.value as? String, browserOnly)
         XCTAssertTrue(login.waitForNonExistence(timeout: 5))

@@ -137,13 +137,66 @@ struct LoginBrowserPicker: View {
                         .frame(width: 28, height: 28).accessibilityHidden(true)
                     Text("Use default browser")
                 case .device(let app):
-                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
-                        .frame(width: 28, height: 28).accessibilityHidden(true)
-                    Text(verbatim: app.name)
+                    BrowserLabel(app: app)
                 }
                 Spacer()
                 Image(systemName: "arrow.up.right").foregroundStyle(Palette(scheme).green).accessibilityHidden(true)
             }.padding(.vertical, 6)
         }.controlSize(.large)
+    }
+}
+
+private struct BrowserLabel: View {
+    let app: LoginBrowser
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
+            .frame(width: 28, height: 28).accessibilityHidden(true)
+        Text(verbatim: app.name)
+    }
+}
+
+struct AccessSignIn: View {
+    let origin: String
+    let installed: [LoginBrowser]
+    let selected: LoginBrowser?
+    let choose: (LoginBrowser) -> Void
+    let cancel: () -> Void
+    @Environment(\.v2Scheme) private var scheme
+
+    var body: some View {
+        let p = Palette(scheme)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                BrandTile(size: 34)
+                Text("Cloudflare Access").font(.title2.bold())
+            }
+            Text(verbatim: origin).textSelection(.enabled).foregroundStyle(p.muted)
+            if let selected {
+                ProgressView("Finish signing in with \(selected.name), then return here.")
+            } else {
+                Text("Choose a browser to sign in and return to Sessions.")
+                ScrollView {
+                    VStack(spacing: 9) {
+                        ForEach(installed) { app in
+                            Button { choose(app) } label: {
+                                HStack(spacing: 10) {
+                                    BrowserLabel(app: app)
+                                    Spacer()
+                                    Image(systemName: "arrow.up.right").foregroundStyle(p.green).accessibilityHidden(true)
+                                }.padding(.vertical, 6)
+                            }.controlSize(.large)
+                        }
+                    }.padding(3)
+                }.frame(maxHeight: CGFloat(installed.count) * 60)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: cancel).keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(22).frame(maxWidth: 440).v2Surface()
+        .clipShape(RoundedRectangle(cornerRadius: 18)).padding(12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity).background(p.page)
     }
 }

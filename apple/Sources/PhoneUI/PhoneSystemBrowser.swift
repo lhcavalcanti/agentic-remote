@@ -34,12 +34,12 @@ final class PhoneSystemBrowser: NSObject, PhoneLoginBrowser, ASWebAuthentication
     }
 
     private let anchor: UIWindow
-    private let origin: URL
+    private let origin: URL?
     private var pending: Pending?
     private var round = 0
     private var cancelled = false
 
-    init(anchor: UIWindow, origin: URL) {
+    init(anchor: UIWindow, origin: URL? = nil) {
         self.anchor = anchor
         self.origin = origin
     }
@@ -47,11 +47,21 @@ final class PhoneSystemBrowser: NSObject, PhoneLoginBrowser, ASWebAuthentication
     func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor { anchor }
 
     func authenticate(_ url: URL, proof: String?) async throws -> URL {
-        guard !cancelled else { throw CancellationError() }
-        guard pending == nil, round < 2, (proof == nil) == (round == 0),
+        guard let origin, round < 2, (proof == nil) == (round == 0),
               url.scheme == "https", url.host == origin.host, url.port == origin.port,
-              url.user == nil, url.password == nil, url.fragment == nil,
-              !anchor.isHidden, let scene = anchor.windowScene,
+              url.user == nil, url.password == nil, url.fragment == nil else { throw Unavailable() }
+        return try await present(url, scheme: "agenticremote-login", proof: proof)
+    }
+
+    func authenticate(_ attempt: ManagedAuthorization) async throws -> URL {
+        guard origin == nil, round == 0 else { throw HubError.managedBrowser }
+        do { return try await present(attempt.url, scheme: ManagedAuthorization.scheme, proof: nil) }
+        catch is Unavailable { throw HubError.managedBrowser }
+    }
+
+    private func present(_ url: URL, scheme: String, proof: String?) async throws -> URL {
+        guard !cancelled else { throw CancellationError() }
+        guard pending == nil, !anchor.isHidden, let scene = anchor.windowScene,
               scene.activationState == .foregroundActive || scene.activationState == .foregroundInactive
         else { throw Unavailable() }
 
@@ -60,7 +70,7 @@ final class PhoneSystemBrowser: NSObject, PhoneLoginBrowser, ASWebAuthentication
         return try await withTaskCancellationHandler {
             try Task.checkCancellation()
             return try await withCheckedThrowingContinuation { continuation in
-                let session = ASWebAuthenticationSession(url: url, callback: .customScheme("agenticremote-login")) {
+                let session = ASWebAuthenticationSession(url: url, callback: .customScheme(scheme)) {
                     [weak self] callback, error in
                     Task { @MainActor in
                         if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin {
@@ -73,7 +83,7 @@ final class PhoneSystemBrowser: NSObject, PhoneLoginBrowser, ASWebAuthentication
                     }
                 }
                 session.presentationContextProvider = self
-                session.prefersEphemeralWebBrowserSession = false
+                session.prefersEphemeralWebBrowserSession = origin == nil
                 if let proof { session.additionalHeaderFields = ["X-Agentic-Phone-Proof": proof] }
                 pending = Pending(round: current, session: session, continuation: continuation)
                 if !session.start() { finish(current, .failure(Unavailable())) }

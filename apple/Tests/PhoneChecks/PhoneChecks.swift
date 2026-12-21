@@ -450,7 +450,12 @@ struct PhoneChecks {
         switching.saveTunnel(replacement)
         precondition(removed == [savedTunnel.url] && switching.browserURL?.absoluteString == replacement)
         switching.connect("https://ordinary.example")
-        precondition(removed.map(\.absoluteString) == [savedTunnel.url.absoluteString, replacement])
+        guard removed == [savedTunnel.url], switching.profiles.active.id != personal,
+              switching.profiles.items.first(where: { $0.id == personal })?.address?.absoluteString == replacement,
+              switching.space.origin?.url.host == "ordinary.example" else {
+            print("FAIL adding a direct hub removed the existing tunnel pairing")
+            exit(1)
+        }
         restored.forget()
         precondition(restored.browserURL == nil && restored.safari == nil)
         store.set(Data([0]), forKey: "profiles")

@@ -6,6 +6,7 @@ import HubWeb
 @main
 struct LoginChecks {
     @MainActor static func main() async throws {
+        try await managedChecks()
         let origin = try Origin("https://test-work-4317.usw2.devtunnels.ms/")
         guard let tunnel = origin.tunnel else { throw HubError.invalidOrigin }
         let login = Data(#"{"status":"Logged in","provider":"GitHub"}"#.utf8)
@@ -26,6 +27,7 @@ struct LoginChecks {
         let data = try PortCheck.connectGrant(fixture)
         var call = URLRequest(url: origin.url.appending(path: "api/computers"))
         let grant = try TunnelGrant(tunnel, data: data)
+        try await tunnelRoster(grant)
         var events = URLRequest(url: URL(string: "wss://test-work-4317.usw2.devtunnels.ms/api/events?patches=1&window=1&tasks=changes&keepalive=1")!)
         try grant.authorizeEvents(&events)
         precondition(events.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")

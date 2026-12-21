@@ -5,9 +5,15 @@ package enum HubError: LocalizedError, Equatable {
     case unsupportedTunnel, invalidAttachment, settingsConflict
     case readOnly, passiveUnavailable
     case pairingGuardUnavailable, guardedActionUnavailable
+    case managedSetup, managedCancelled, managedRefused, managedBrowser, managedOffline
 
     package var errorDescription: String? {
         switch self {
+        case .managedSetup: "Cloudflare Access isn’t ready for native sign-in. Ask the hub owner to enable Managed OAuth and allow the app callback for public clients."
+        case .managedCancelled: "Sign-in cancelled or expired. Choose Connect to try again."
+        case .managedRefused: "Cloudflare Access expired or refused the request. Check your account and choose Connect again."
+        case .managedBrowser: "Couldn’t open the sign-in browser. Check your browser and choose Connect again."
+        case .managedOffline: "Can’t reach the sign-in service. Check your connection and choose Connect again."
         case .readOnly: "This connection is read-only."
         case .pairingGuardUnavailable: "Update the hub to confirm this action against the selected computer pairing."
         case .guardedActionUnavailable: "This action is unavailable. Update the hub and owning computer, then refresh before trying again."
@@ -30,7 +36,11 @@ package enum HubError: LocalizedError, Equatable {
     }
 
     var endsConnection: Bool {
-        self == .access || self == .lanAccess
+        self == .access || self == .lanAccess || managedFailure
+    }
+
+    var managedFailure: Bool {
+        [.managedSetup, .managedCancelled, .managedRefused, .managedBrowser, .managedOffline].contains(self)
     }
 }
 

@@ -66,6 +66,13 @@ final class Desk {
         appearance.activate(profile: model.active.id, address: model.active.address, defaults: layoutDefaults)
         oracleMode.activate(profile: model.active.id, address: model.active.address, defaults: layoutDefaults, restored: false)
         form = ProfileForm(model.active)
+        model.managedBrowser = { [weak self] attempt in
+            guard let self, accessLogin == nil else { throw CancellationError() }
+            let login = AccessBrowser(attempt: attempt)
+            accessLogin = login
+            defer { if accessLogin === login { accessLogin = nil } }
+            return try await login.authenticate()
+        }
         do {
             #if DEBUG
             if preview {
@@ -120,6 +127,7 @@ final class Desk {
     var notificationMessage: String?
     private(set) var signInTask: Task<Void, Never>?
     private(set) var signIn: BrowserLogin?
+    private(set) var accessLogin: AccessBrowser?
     private(set) var signInError: LoginIssue?
     private var known = Set<Key>()
     private var notificationEpoch: UUID?
@@ -449,6 +457,8 @@ final class Desk {
     }
 
     func clearWorkspaceUI() {
+        accessLogin?.cancel()
+        accessLogin = nil
         if let signIn { cancelSignIn(signIn) }
         signInError = nil
         search = ""
@@ -523,6 +533,11 @@ final class Desk {
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
+    func application(_ application: NSApplication, open urls: [URL]) {
+        guard urls.count == 1, Desk.shared.accessLogin?.receive(urls[0]) == true else { return }
+        Desk.shared.reveal()
+    }
+
     #if DEBUG
     func applicationWillFinishLaunching(_ notification: Notification) {
         if Desk.shared.backgroundPreview && !NSApp.setActivationPolicy(.prohibited) { exit(89) }

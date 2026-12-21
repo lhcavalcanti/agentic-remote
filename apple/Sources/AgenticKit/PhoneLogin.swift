@@ -6,7 +6,7 @@ import Foundation
     func cancel()
 }
 
-private extension Data {
+extension Data {
     var webValue: String {
         base64EncodedString().replacingOccurrences(of: "+", with: "-")
             .replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "")

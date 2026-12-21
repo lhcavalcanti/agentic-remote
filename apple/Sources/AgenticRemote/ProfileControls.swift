@@ -269,7 +269,7 @@ struct ProfileSettings<Additional: View>: View {
                     Group {
                         switch form.mode {
                         case .native:
-                            Text("Direct HTTPS or localhost. Private HTTP requires a literal LAN IPv4 address, port and confirmation on every connection.")
+                            Text("Connect directly or choose a browser for Cloudflare Access. Private HTTP requires a LAN IPv4 address, port and confirmation on every connection.")
                         case .signedIn:
                             Text("Sign in here to your HTTPS gateway, then choose Use Native. An external browser can’t sign this private session in.")
                         case .web:

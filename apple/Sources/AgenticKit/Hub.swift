@@ -56,6 +56,8 @@ package final class Hub {
     package enum Policy { case desktop, reader, phone }
     let policy: Policy
     private var grant: TunnelGrant?
+    private var login: (current: () -> Bool, open: ManagedBrowser)?
+    private var access: ManagedAccess?
     let feed = EventFeed()
     package var authenticatedTunnel: Bool { grant != nil }
     var signedIn: Bool {
@@ -107,7 +109,13 @@ package final class Hub {
         return URLSession(configuration: config, delegate: Transport(opened), delegateQueue: nil)
     }
 
-    func eventRequest() throws -> URLRequest {
+    package func enableLogin(current: @escaping () -> Bool, open: @escaping ManagedBrowser) {
+        guard !closed, !signedIn, origin?.browserOnly == false, address.scheme == "https",
+              grant == nil, access == nil, catalogDate == nil else { return }
+        login = (current, open)
+    }
+
+    package func eventRequest() async throws -> URLRequest {
         guard !closed, !signedIn, origin?.browserOnly != true || authenticatedTunnel,
               var parts = URLComponents(url: address, resolvingAgainstBaseURL: false) else { throw HubError.stale }
         parts.scheme = address.scheme == "https" ? "wss" : "ws"
@@ -116,6 +124,7 @@ package final class Hub {
         request.setValue(address.absoluteString, forHTTPHeaderField: "Origin")
         request.setValue("XMLHttpRequest", forHTTPHeaderField: "X-Requested-With")
         try grant?.authorizeEvents(&request)
+        try await access?.authorize(&request)
         return request
     }
 
@@ -123,6 +132,9 @@ package final class Hub {
         closed = true
         feed.close()
         grant = nil
+        login = nil
+        access?.close()
+        access = nil
         expiry = nil
         verified = Snapshot()
         oracleAvailable = false
@@ -139,10 +151,33 @@ package final class Hub {
         switch connection {
         case .direct(let network):
             var request = call.request
+            // Only the first read after an explicit Connect can launch a browser.
+            let invitation = login
+            login = nil
             try grant?.authorize(&request)
-            let (data, response) = try await network.data(for: request)
-            guard let http = response as? HTTPURLResponse else { throw HubError.malformed }
-            return (data, http)
+            try await access?.authorize(&request)
+            func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+                guard !closed, !Task.isCancelled else { throw HubError.stale }
+                let (data, response) = try await network.data(for: request)
+                guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
+                return (data, http)
+            }
+            let result = try await send(request)
+            guard !closed, !Task.isCancelled, request.httpMethod == "GET" else { return result }
+            if let invitation, let origin, request.url?.absoluteString == address.absoluteString + "/api/computers",
+               result.1.statusCode == 401 || ManagedAccess.accessRedirect(result.1) {
+                let manager = ManagedAccess(origin: origin, network: network)
+                access = manager
+                try await manager.signIn(result.1, current: invitation.current, open: invitation.open)
+                try await manager.authorize(&request)
+                guard invitation.current() else { throw HubError.managedCancelled }
+            } else if let access, ManagedAccess.bearerChallenge(result.1) {
+                let rejected = request.value(forHTTPHeaderField: "Authorization")
+                try await access.authorize(&request, replacing: rejected)
+            } else {
+                return result
+            }
+            return try await send(request)
         case .signed(let channel):
             return try await channel.perform(call)
         }
@@ -209,7 +244,7 @@ package final class Hub {
             }
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
-                close()
+                if access != nil { throw HubError.managedRefused }
                 throw origin == nil ? HubError.lanAccess : HubError.access
             }
             guard (200...299).contains(http.statusCode) else {

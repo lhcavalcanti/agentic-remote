@@ -20,6 +20,9 @@ struct MainWindow: View {
             Group {
             if !desk.offers.isEmpty {
                 ConnectionOffers(desk: desk)
+            } else if let login = desk.accessLogin, let origin = desk.profile.origin {
+                AccessSignIn(origin: origin.url.absoluteString, installed: login.installed, selected: login.browser,
+                             choose: { app in Task { await login.choose(app) } }, cancel: login.cancel)
             } else if let tunnel = desk.session.guide {
                 TunnelSignIn(desk: desk, tunnel: tunnel).id(space.epoch)
             } else if let web = desk.web {
@@ -63,7 +66,10 @@ struct MainWindow: View {
             get: { prompt != nil && desk.profilePrompt?.id == prompt?.id },
             set: { if !$0 && desk.profilePrompt?.id == prompt?.id { desk.profilePrompt = nil } }
         ), action: prompt?.button ?? "", destructive: true) { prompt?.approve() }
-        .onDisappear { desk.profilePrompt = nil }
+        .onDisappear {
+            desk.accessLogin?.cancel()
+            desk.profilePrompt = nil
+        }
     }
 
     private var scope: InspectorScope {

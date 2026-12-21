@@ -43,6 +43,7 @@ package final class PhoneModel {
     private var browser: (any PhoneLoginBrowser)?
     var loggingIn: Bool { loginAttempt != nil }
     private let transport: URLProtocol.Type?
+    package var managedBrowser: ManagedBrowser?
     private let removePairing: (UUID, URL) throws -> Void
     private let store: UserDefaults
     private enum Change {
@@ -110,7 +111,7 @@ package final class PhoneModel {
     }
 
     var usesSafari: Bool {
-        profiles.active.origin?.browserOnly == true || profiles.active.mode == .web || loginRequired != nil
+        profiles.active.origin?.browserOnly == true || profiles.active.mode == .web
     }
 
     package var tunnelEntry: TunnelEntry? {
@@ -201,10 +202,28 @@ package final class PhoneModel {
         checkingSessions = false
     }
 
+    package func refreshConnection() async {
+        let checking = checkingSessions && !space.tunnelConnected
+        guard !space.tunnelConnected, space.lastRefresh == nil || checking else {
+            await space.refresh(checkingAccess: checking)
+            return
+        }
+        // A scene can go into the background to approve MFA. The Hub owns
+        // cancellation of the initial sign-in, not the foreground poll.
+        let epoch = space.epoch
+        await Task {
+            guard space.epoch == epoch else { return }
+            await space.refresh(checkingAccess: checking)
+        }.value
+    }
+
     package func disconnect() { request(.disconnect) }
     package func pick(_ id: UUID) { request(.pick(id)) }
     package func forget() { request(.forget) }
-    package func reconnect() { request(.reconnect) }
+    package func reconnect() {
+        if let origin = loginRequired, !origin.browserOnly { connect(origin.url.absoluteString) }
+        else { request(.reconnect) }
+    }
     package func cancelChange() { pendingChange = nil }
     func forgetDrafts() { request(.clearDrafts) }
 
@@ -217,8 +236,8 @@ package final class PhoneModel {
         let web = inSafari || origin.browserOnly
         if web && profiles.active.origin == origin && !space.isSample {
             openSafari()
-        } else if !web && origin == loginRequired && !space.busy {
-            beginNative(origin)
+        } else if !web && origin == loginRequired && !space.busy && storageError == nil && pendingChange == nil {
+            beginNative(origin, interactive: true)
         } else {
             request(.connect(origin, web: web))
         }
@@ -249,6 +268,17 @@ package final class PhoneModel {
                 profile.mode = .native
                 try next.update(profile)
             case .connect(let origin, let web):
+                if next.active.origin?.tunnel != nil, origin.tunnel == nil {
+                    // A direct hub must never retire a paired Dev Tunnel's device key.
+                    let name = String((origin.url.host ?? "Hub").prefix(42))
+                    var candidate = name
+                    var index = 1
+                    while next.items.contains(where: { $0.name.caseInsensitiveCompare(candidate) == .orderedSame }) {
+                        index += 1
+                        candidate = "\(name) \(index)"
+                    }
+                    try next.add(candidate)
+                }
                 var profile = next.active
                 try profile.setAddress(origin.url.absoluteString)
                 profile.mode = web ? .web : .native
@@ -288,15 +318,24 @@ package final class PhoneModel {
         }
         if origin.tunnel != nil { return }
         if usesSafari { openSafari(); return }
-        beginNative(origin, afterLogin: false)
+        beginNative(origin, afterLogin: false, interactive: true)
     }
 
-    private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true) {
+    private func beginNative(_ origin: Origin, grant: TunnelGrant? = nil, afterLogin: Bool = true, interactive: Bool = false) {
         issue = nil
         checkingSessions = afterLogin
         let archive = usesEncryptedDrafts ? DraftArchive(profile: profiles.active.id, origin: origin.url) : nil
-        let client = grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ?? Hub(origin, policy: .phone)
+        let client = grant.map { Hub(grant: $0, policy: .phone, transport: transport) } ?? Hub(origin, policy: .phone, transport: transport)
         space.beginConnection(client: client, archive: archive, profile: profiles.active.id)
+        if interactive, let managedBrowser {
+            let profile = profiles.active.id
+            let epoch = space.epoch
+            client.enableLogin(current: { [weak self] in
+                guard let self else { return false }
+                return profiles.active.id == profile && space.epoch == epoch && space.origin == origin &&
+                    profiles.active.origin == origin && safari == nil && pendingChange == nil
+            }, open: managedBrowser)
+        }
     }
 
     package func groups(_ filter: AgenticKit.Filter, _ search: String) -> [Group] {

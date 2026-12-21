@@ -95,7 +95,8 @@ fi
 for step in phone-replace phone-restore phone-commit phone-temporary phone-reopen phone-interrupt phone-blocked phone-clean; do
     run "$step"
 done
-for step in phone-login phone-uncertain phone-blocked phone-clean phone-transitions; do
+for step in phone-login phone-uncertain phone-blocked phone-clean phone-login phone-other-issuer \
+            phone-locked-return phone-locked-session phone-blocked phone-temporary phone-restore phone-clean phone-transitions; do
     run "$step"
 done
 settings

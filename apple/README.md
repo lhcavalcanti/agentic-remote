@@ -86,7 +86,10 @@ public client ID identifies a registration, not a person: the app renews
 only the previously saved client and its own refresh token. Rejecting an
 unsaved replacement does not revoke a different saved registration. If an
 issuer change cannot be recorded, a mismatched login stays unavailable
-until the app can verify and save the correct issuer. If you intend to
+until the app can verify and save the correct issuer. If secure storage is
+locked during that check, the app keeps the saved login without scheduling
+its deletion. A nonsecret identity check can block automatic use but cannot
+authorize a login. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the

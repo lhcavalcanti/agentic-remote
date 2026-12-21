@@ -316,10 +316,15 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     return URL(string: "\(base)?code=safe%2Bcode&state=\(scenario == "stale" ? "old" : state)\(extra)")!
 }
 
-private struct LockedVault: LoginVault {
+private protocol LockedRecords: LoginVault {}
+extension LockedRecords {
     func load(_ id: UUID) throws -> Data? { throw HubError.offline }
     func save(_ data: Data, id: UUID, paired: Bool) throws { throw HubError.offline }
     func remove(_ id: UUID) throws { throw HubError.offline }
+}
+private struct LockedVault: LockedRecords {}
+private struct LockedIndex: LockedRecords {
+    func saveControl(_ data: Data, profile: UUID) throws { throw HubError.offline }
 }
 
 @MainActor func coldLaunch(_ step: String) async throws {
@@ -327,7 +332,9 @@ private struct LockedVault: LoginVault {
         throw ProfileError.unavailable
     }
     let store = UserDefaults.standard
-    let replacing = step.hasSuffix("-replace")
+    let switchIssuer = step.hasSuffix("-other-issuer")
+    let returning = step.hasSuffix("-locked-return") || step.hasSuffix("-locked-session")
+    let replacing = step.hasSuffix("-replace") || switchIssuer || returning
     let accessOnly = step.hasSuffix("-temporary")
     let restoring = step.hasSuffix("-restore") || step.hasSuffix("-reopen") || step.hasSuffix("-unchanged")
     let committing = step.hasSuffix("-commit")
@@ -338,10 +345,12 @@ private struct LockedVault: LoginVault {
     AccessFixture.run.withLock {
         if replacing || committing || step.hasSuffix("-switch") || step.hasSuffix("-reopen") || interrupted { $0.clientID = "public-b" }
         if rollbackCheck || step.hasSuffix("-unchanged") { $0.scenario = "restore-events" }
-        if accessOnly { $0 = .init(scenario: "no-refresh", clientID: "public-c") }
+        if switchIssuer { $0.scenario = "different-issuer" }
+        if accessOnly || step.hasSuffix("-locked-session") { $0 = .init(scenario: "no-refresh", clientID: "public-c") }
         if interrupted { $0.scenario = "held-rotated" }
     }
-    let logins = NativeLogins(defaults: store, vault: replacing ? LockedVault() : nil)
+    let vault: (any LoginVault)? = returning ? LockedIndex() : replacing ? LockedVault() : nil
+    let logins = NativeLogins(defaults: store, vault: vault)
     let phone = PhoneModel(store: store, transport: AccessFixture.self, logins: logins)
     phone.space.inspector = .none
     if step == "phone-transitions" {
@@ -465,6 +474,15 @@ private struct LockedVault: LoginVault {
     }
     let runs = AccessFixture.run.withLock { $0 }
     let configured = try Profiles.load(from: store).active
+    if returning {
+        logins.retryStorage()
+        guard let priorPointer, store.string(forKey: "nativeLogin.v1.\(configured.id)") == priorPointer,
+              !(store.stringArray(forKey: "pendingNativeLogout.v1") ?? []).contains(configured.id.uuidString),
+              !(store.stringArray(forKey: "retiredNativeLogins.v1") ?? []).contains(priorPointer) else {
+            print("FAIL \(step) lost or queued the saved login for deletion")
+            throw HubError.stale
+        }
+    }
     if committing {
         // Restore the preferences actually visible before this replacement.
         store.set(priorPointer, forKey: "nativeLogin.v1.\(configured.id)")
@@ -501,6 +519,7 @@ import SwiftUI
     var records = [UUID: Data]()
     var changes = [String]()
     var locked = false
+    var failNextRead = false
     var unreadable: UUID?
     var rejectSave = false
     var throwAfterSave = false
@@ -516,6 +535,7 @@ import SwiftUI
         controls[profile] = data
     }
     func load(_ id: UUID) throws -> Data? {
+        if failNextRead { failNextRead = false; throw HubError.offline }
         guard !locked, id != unreadable else { throw HubError.offline }
         return records[id]
     }
@@ -620,8 +640,9 @@ import SwiftUI
         }
         next.disconnect()
     }
-    for scenario in ["index-return", "session-only-return", "index-away", "reject-candidate", "held-rejection",
-                     "reject-same", "disconnect"] {
+    for scenario in ["index-return", "session-only-return", "first-read-return", "locked-return", "locked-session-return",
+                     "retry-return", "index-away", "locked-away", "retry-away", "locked-roundtrip", "unavailable-away",
+                     "reject-candidate", "held-rejection", "reject-same", "disconnect"] {
         let owner = NativeLogins(defaults: defaults, vault: vault)
         let phone = launch(owner)
         phone.managedBrowser = approve
@@ -638,23 +659,58 @@ import SwiftUI
         if scenario.hasSuffix("-return") {
             await connect("public-b", "different-issuer")
             vault.rejectIndexWrite = true
-            await connect("public-c", scenario == "session-only-return" ? "no-refresh" : "")
+            vault.failNextRead = scenario == "first-read-return"
+            vault.locked = scenario.hasPrefix("locked") || scenario == "retry-return"
+            await connect("public-c", scenario.contains("session") ? "no-refresh" : "")
             vault.locked = true
             owner.retryStorage()
             vault.locked = false
-            if vault.records != saved { failures.append("\(scenario) removed original slot") }
-            vault.rejectIndexWrite = false
-            let restart = launch(NativeLogins(defaults: defaults, vault: vault))
-            AccessFixture.run.withLock { $0 = .init() }
-            await restart.restore()
-            if restart.space.origin != nil || AccessFixture.run.withLock({ $0.refreshes != 0 }) {
-                failures.append("\(scenario) resumed despite issuer mismatch")
+            if vault.records != saved || defaults.string(forKey: "nativeLogin.v1.\(id)") != saved.keys.first?.uuidString ||
+                (defaults.stringArray(forKey: "pendingNativeLogout.v1") ?? []).contains(id.uuidString) ||
+                !(defaults.stringArray(forKey: "retiredNativeLogins.v1") ?? []).isEmpty {
+                failures.append("\(scenario) lost or queued original slot")
             }
-            await connect("public-d")
-        } else if scenario == "index-away" {
-            vault.rejectIndexWrite = true
-            await connect("public-b", "different-issuer")
             vault.rejectIndexWrite = false
+            if scenario == "retry-return" {
+                vault.rejectSave = false
+                owner.retryStorage()
+                if vault.records == saved || owner.warning != nil { failures.append("verified retry did not commit") }
+            } else {
+                let restart = launch(NativeLogins(defaults: defaults, vault: vault))
+                AccessFixture.run.withLock { $0 = .init() }
+                await restart.restore()
+                if restart.space.origin != nil || vault.records != saved ||
+                    AccessFixture.run.withLock({ $0.refreshes != 0 || $0.rosterAttempts != 0 }) {
+                    failures.append("\(scenario) resumed or deleted despite issuer mismatch")
+                }
+                await connect("public-d")
+            }
+        } else if scenario.hasSuffix("-away") || scenario == "locked-roundtrip" {
+            vault.rejectIndexWrite = true
+            vault.locked = scenario != "index-away"
+            if scenario == "unavailable-away" {
+                vault.rejectControl = true
+                let other = launch(NativeLogins(defaults: defaults, vault: vault))
+                other.managedBrowser = approve
+                AccessFixture.run.withLock { $0 = .init(scenario: "different-issuer", clientID: "public-b") }
+                other.connect(hubURL)
+                await other.refreshConnection()
+                precondition(other.space.ready)
+                vault.rejectControl = false
+            } else {
+                await connect("public-b", "different-issuer")
+            }
+            if scenario == "locked-roundtrip" { await connect("public-c") }
+            if vault.locked && (vault.records != saved || defaults.string(forKey: "nativeLogin.v1.\(id)") == nil) {
+                failures.append("\(scenario) removed while locked")
+            }
+            vault.locked = false
+            vault.rejectIndexWrite = false
+            if scenario == "retry-away" {
+                vault.rejectSave = false
+                owner.retryStorage()
+                if vault.records == saved || owner.warning != nil { failures.append("issuer switch retry did not commit") }
+            }
         } else {
             if scenario == "reject-same" { vault.rejectSave = false }
             await connect(scenario == "reject-same" ? "public" : "public-b")
@@ -681,13 +737,20 @@ import SwiftUI
             }
         }
         vault.rejectSave = false
-        if !scenario.hasSuffix("-return") && scenario != "index-away" { owner.retryStorage() }
+        if !scenario.hasSuffix("-return") && !scenario.hasSuffix("-away") && scenario != "locked-roundtrip" {
+            owner.retryStorage()
+        }
         let fresh = NativeLogins(defaults: defaults, vault: vault)
         let next = launch(fresh)
-        AccessFixture.run.withLock { $0 = .init() }
+        AccessFixture.run.withLock {
+            $0 = .init()
+            if scenario == "retry-return" { $0.clientID = "public-c" }
+            if scenario == "retry-away" { $0 = .init(scenario: "different-issuer", clientID: "public-b") }
+        }
         await next.restore()
         if next.space.origin != nil { await next.refreshConnection() }
-        let allowed = scenario.hasSuffix("-return") || scenario == "reject-candidate" || scenario == "held-rejection"
+        let allowed = scenario.hasSuffix("-return") || scenario == "retry-away" || scenario == "locked-roundtrip" ||
+            scenario == "reject-candidate" || scenario == "held-rejection"
         if next.space.ready != allowed || AccessFixture.run.withLock({ $0.refreshes != (allowed ? 1 : 0) || $0.writes != 0 }) {
             failures.append("\(scenario) wrong registration on restart")
         }
@@ -722,8 +785,8 @@ import SwiftUI
     var second = profiles.items[1]
     second.origin = first.origin
     func key(_ profile: Profile) -> String { "nativeLogin.v1.\(profile.id)" }
-    func connect(_ profile: Profile, store: NativeLogins) async throws {
-        AccessFixture.run.withLock { $0 = .init() }
+    func connect(_ profile: Profile, store: NativeLogins, scenario: String = "") async throws {
+        AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
         let client = Hub(profile.origin!, policy: .phone, transport: AccessFixture.self)
         defer { client.close() }
         store.remember(client, profile: profile)
@@ -786,6 +849,26 @@ import SwiftUI
         // Only the test knows the original slot when both references are lost.
         vault.records[slot] = nil
     }
+    defaults.set(other.uuidString, forKey: key(first))
+    vault.controls[first.id] = nil
+    vault.locked = true
+    vault.rejectIndexWrite = true
+    let unknown = NativeLogins(defaults: defaults, vault: vault)
+    try await connect(first, store: unknown, scenario: "different-issuer")
+    vault.locked = false
+    vault.rejectIndexWrite = false
+    let reopened = NativeLogins(defaults: defaults, vault: vault)
+    AccessFixture.run.withLock { $0 = .init() }
+    do {
+        guard let client = try await reopened.restore(second, policy: .phone, transport: AccessFixture.self) else {
+            throw HubError.access
+        }
+        client.close()
+    } catch HubError.access {
+        print("FAIL unverifiable profile wrote a veto on another profile's grant")
+        exit(1)
+    }
+    reopened.forget(first.id)
     secondOwner.forget(second.id)
     precondition(vault.records.isEmpty)
     print("PASS rollback ownership, prior-format refusal, stale retry and independent profile cleanup")

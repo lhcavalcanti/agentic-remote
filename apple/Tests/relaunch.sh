@@ -31,6 +31,9 @@ for platform in mac phone; do
     for step in login uncertain blocked clean; do
         "$app/Contents/MacOS/Relaunch" --cold "$platform-$step"
     done
+    for step in login other-issuer locked-return locked-session blocked temporary restore clean; do
+        "$app/Contents/MacOS/Relaunch" --cold "$platform-$step"
+    done
 done
 for step in transitions settings-seed settings-pick settings-startup clean settings-seed settings-late settings-startup clean; do
     "$app/Contents/MacOS/Relaunch" --cold "phone-$step"

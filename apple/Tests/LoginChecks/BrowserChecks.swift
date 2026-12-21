@@ -9,7 +9,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
     let safari = LoginBrowser(id: "com.apple.Safari", url: URL(filePath: "/Fixture/Safari.app"))
     let chrome = LoginBrowser(id: "com.google.Chrome", url: URL(filePath: "/Fixture/Google Chrome.app"))
     let apps = [edge, safari, chrome]
-    let catalog = LoginBrowsers(installed: apps, standard: edge)
+    let catalog = LoginBrowsers(installed: apps, standard: edge.url)
     let model = ProfileSession(defaults: nil)
     var profile = model.active
     profile.origin = grant.tunnel.origin
@@ -44,6 +44,8 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         let banner = "CLI update: https://example.org/news\n"
         for instruction in [banner + line, "Open \(page). Enter the code: \(code).\n",
                             "Open \(page)\nEnter the code \(code) to continue.\n",
+                            "Open \(page)\nEnter the code: \(code)\n" + banner,
+                            "Browse to \(page)\nand enter the code: \(code)\n" + banner,
                             "Your one-time code: \(code)\nOpen \(page)\n"] {
             var parser = DevicePrompt(provider: provider)
             guard (try? parser.consume(Data(instruction.utf8))) == code else {
@@ -83,7 +85,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
             }
             await waitForChoices(login)
             precondition(routes.isEmpty && modes == (app == edge ? [] : [.cached]))
-            precondition(login.choices?.standard == (provider == .entra ? edge : nil))
+            precondition(login.choices?.standard == (provider == .entra ? edge.url : nil))
             login.choose(.device(app))
             login.choose(.device(edge))
             let result = try await task.value
@@ -105,21 +107,26 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         return grant
     }
     var available = catalog
+    let chromium = URL(filePath: "/Fixture/Chromium.app")
     let direct = BrowserLogin(provider: .entra, current: { true }, discover: { available },
                               open: { _, _, _ in preconditionFailure("direct login opened verification") })
     let standard = Task {
         try await direct.connect(chooseAccount: true) { mode, show in
-            precondition(mode == .standard && show == nil && available.standard == safari)
+            precondition(mode == .standard && show == nil && available.standard == chromium)
             return grant
         }
     }
     await waitForChoices(direct)
-    available = LoginBrowsers(installed: apps, standard: safari)
-    direct.choose(.standard(edge))
+    available = LoginBrowsers(installed: [], standard: chromium)
+    direct.choose(.standard(edge.url))
     await waitForChoices(direct)
-    precondition(direct.problem == .browser && direct.choices?.standard == safari)
-    direct.choose(.standard(safari))
+    guard direct.problem == .browser, direct.choices?.standard == chromium, direct.choices?.installed.isEmpty == true else {
+        print("FAIL an unlisted default handler lost standard Microsoft sign-in")
+        exit(1)
+    }
+    direct.choose(.standard(chromium))
     _ = try await standard.value
+    available = catalog
 
     var current = true
     var attempts = 0
@@ -139,9 +146,9 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         }
     }
     await waitForChoices(retry)
-    retry.choose(.standard(safari))
+    retry.choose(.standard(safari.url))
     precondition(attempts == 0)
-    available = LoginBrowsers(installed: [chrome], standard: chrome)
+    available = LoginBrowsers(installed: [chrome], standard: chrome.url)
     retry.choose(.device(safari))
     await waitForChoices(retry)
     precondition(retry.problem == .browser && retry.choices?.installed == [chrome] && attempts == 0)

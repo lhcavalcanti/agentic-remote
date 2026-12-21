@@ -15,9 +15,9 @@ package struct LoginBrowser: Identifiable, Equatable, Sendable {
 
 package struct LoginBrowsers {
     package let installed: [LoginBrowser]
-    package let standard: LoginBrowser?
+    package let standard: URL?
 
-    package init(installed: [LoginBrowser], standard: LoginBrowser?) {
+    package init(installed: [LoginBrowser], standard: URL?) {
         self.installed = installed
         self.standard = standard
     }
@@ -36,13 +36,12 @@ package struct LoginBrowsers {
                   Bundle(url: url)?.bundleIdentifier == id else { return nil }
             return LoginBrowser(id: id, url: url)
         }
-        let current = workspace.urlForApplication(toOpen: https)
-        return Self(installed: apps, standard: apps.first { $0.url == current })
+        return Self(installed: apps, standard: workspace.urlForApplication(toOpen: https))
     }
 }
 
 package enum LoginChoice: Equatable {
-    case standard(LoginBrowser), device(LoginBrowser)
+    case standard(URL), device(LoginBrowser)
 }
 
 package typealias LoginPrompt = @MainActor @Sendable (String) async throws -> Void
@@ -80,7 +79,7 @@ package final class BrowserLogin {
     package func choose(_ choice: LoginChoice) {
         guard let waiting, let choices, current() else { return }
         switch choice {
-        case .standard(let app): guard choices.standard == app else { return }
+        case .standard(let handler): guard choices.standard == handler else { return }
         case .device(let app): guard choices.installed.contains(app) else { return }
         }
         self.choices = nil
@@ -129,8 +128,8 @@ package final class BrowserLogin {
                 do {
                     let grant: TunnelGrant
                     switch choice {
-                    case .standard(let app):
-                        guard self.browsers().standard == app else { throw LoginIssue.browser }
+                    case .standard(let handler):
+                        guard self.browsers().standard == handler else { throw LoginIssue.browser }
                         grant = try await request(.standard, nil)
                     case .device(let app):
                         guard self.browsers().installed.contains(app) else { throw LoginIssue.browser }

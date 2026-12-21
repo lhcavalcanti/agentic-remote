@@ -88,22 +88,20 @@ struct LoginBrowserPicker: View {
             if let choices = login.choices {
                 let options = VStack(alignment: .leading, spacing: 9) {
                     if let problem = login.problem { Notice(text: problem.localizedDescription) }
-                    if let app = choices.standard {
+                    if let handler = choices.standard {
                         Text("Standard sign-in").font(.headline)
-                        row(app, label: "Use default browser · \(app.name)", choice: .standard(app))
+                        row(.standard(handler))
                         Text("The Dev Tunnels CLI controls which browser opens. No device code needed.")
                             .foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
-                        Divider().padding(.vertical, 3)
+                        if !choices.installed.isEmpty { Divider().padding(.vertical, 3) }
                     }
-                    Text("Choose a browser").font(.headline)
-                    if choices.installed.isEmpty {
+                    if choices.installed.isEmpty && choices.standard == nil {
                         Notice(text: "No supported browser is available. Install a browser, then try again.")
-                    } else {
+                    } else if !choices.installed.isEmpty {
+                        Text("Choose a browser").font(.headline)
                         Text("Enter the one-time device code shown here in the browser you choose.")
                             .foregroundStyle(p.muted).fixedSize(horizontal: false, vertical: true)
-                        ForEach(choices.installed) { app in
-                            row(app, label: app.name, choice: .device(app))
-                        }
+                        ForEach(choices.installed) { app in row(.device(app)) }
                     }
                 }.fixedSize(horizontal: false, vertical: true)
                 ViewThatFits(in: .vertical) {
@@ -130,12 +128,19 @@ struct LoginBrowserPicker: View {
         .clipShape(RoundedRectangle(cornerRadius: 18)).padding(12)
     }
 
-    private func row(_ app: LoginBrowser, label: String, choice: LoginChoice) -> some View {
+    private func row(_ choice: LoginChoice) -> some View {
         Button { login.choose(choice) } label: {
             HStack(spacing: 10) {
-                Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
-                    .frame(width: 28, height: 28).accessibilityHidden(true)
-                Text(verbatim: label)
+                switch choice {
+                case .standard:
+                    Image(systemName: "globe").font(.title2)
+                        .frame(width: 28, height: 28).accessibilityHidden(true)
+                    Text("Use default browser")
+                case .device(let app):
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: app.url.path)).resizable()
+                        .frame(width: 28, height: 28).accessibilityHidden(true)
+                    Text(verbatim: app.name)
+                }
                 Spacer()
                 Image(systemName: "arrow.up.right").foregroundStyle(Palette(scheme).green).accessibilityHidden(true)
             }.padding(.vertical, 6)

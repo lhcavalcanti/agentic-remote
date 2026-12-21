@@ -53,10 +53,12 @@ package struct DevicePrompt {
                   provider.accepts(code: String(match.1)) else { continue }
             var context = instruction
             if !line.contains("://") {
-                if index + 1 < lines.count, lines[index + 1].contains("://") {
-                    context = String(lines[index + 1]) + (index + 2 < lines.count ? "\n" : "")
-                } else if index > 0, lines[index - 1].localizedCaseInsensitiveContains("open") {
+                if index > 0, lines[index - 1].contains("://"),
+                   lines[index - 1].localizedCaseInsensitiveContains("open") ||
+                   lines[index - 1].localizedCaseInsensitiveContains("browse to") {
                     context = String(lines[index - 1]) + "\n"
+                } else if index + 1 < lines.count, lines[index + 1].contains("://") {
+                    context = String(lines[index + 1]) + (index + 2 < lines.count ? "\n" : "")
                 }
             }
             guard let page = context.firstMatch(of: /(?:^|\s|\()(https:\/\/[^\s]+)\s/) else { continue }

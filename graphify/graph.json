@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "14bde0e13cbf2044cab40a9f979aae6bca23ea7d",
+  "built_at_commit": "a7186f3d438474ed98d45f513641f2f4fe0a92d7",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -99964,7 +99964,7 @@
       "relation": "method",
       "source": "apple_sources_loginkit_deviceprompt_deviceprompt",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L74",
+      "source_location": "L76",
       "target": "apple_sources_loginkit_deviceprompt_deviceprompt_hasverificationpage",
       "weight": 1.0
     },
@@ -100022,7 +100022,7 @@
       "relation": "calls",
       "source": "apple_sources_loginkit_deviceprompt_deviceprompt_consume",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L58",
+      "source_location": "L60",
       "target": "apple_sources_agentickit_readingdocument_readingpatch_lines",
       "weight": 1.0
     },
@@ -100034,7 +100034,7 @@
       "relation": "calls",
       "source": "apple_sources_loginkit_deviceprompt_deviceprompt_consume",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L55",
+      "source_location": "L57",
       "target": "apple_sources_loginkit_deviceprompt_deviceprompt_hasverificationpage",
       "weight": 1.0
     },
@@ -100058,7 +100058,7 @@
       "relation": "references",
       "source": "apple_sources_loginkit_deviceprompt_deviceprompt_hasverificationpage",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L74",
+      "source_location": "L76",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -100073,7 +100073,7 @@
       "relation": "references",
       "source": "apple_sources_loginkit_deviceprompt_deviceprompt_hasverificationpage",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L74",
+      "source_location": "L76",
       "target": "apple_sources_loginkit_deviceprompt_swift_bool",
       "weight": 1.0
     },
@@ -124417,7 +124417,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L217",
+      "source_location": "L228",
       "target": "apple_tests_loginchecks_browserchecks_waitforchoices",
       "weight": 1.0
     },
@@ -124428,7 +124428,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L225",
+      "source_location": "L236",
       "target": "apple_tests_loginchecks_browserchecks_xpcchecks",
       "weight": 1.0
     },
@@ -124500,7 +124500,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L109",
+      "source_location": "L120",
       "target": "apple_sources_hubweb_profilesession_profilesession_apply",
       "weight": 1.0
     },
@@ -124512,7 +124512,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L110",
+      "source_location": "L121",
       "target": "apple_sources_hubweb_profilesession_profilesession_finishtunnel",
       "weight": 1.0
     },
@@ -124524,7 +124524,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L82",
+      "source_location": "L93",
       "target": "apple_sources_loginkit_browserlogin_browserlogin",
       "weight": 1.0
     },
@@ -124536,7 +124536,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L200",
+      "source_location": "L211",
       "target": "apple_sources_loginkit_browserlogin_browserlogin_cancel",
       "weight": 1.0
     },
@@ -124548,7 +124548,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L103",
+      "source_location": "L114",
       "target": "apple_sources_loginkit_browserlogin_browserlogin_choose",
       "weight": 1.0
     },
@@ -124560,7 +124560,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L91",
+      "source_location": "L102",
       "target": "apple_sources_loginkit_browserlogin_browserlogin_connect",
       "weight": 1.0
     },
@@ -124632,7 +124632,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L100",
+      "source_location": "L111",
       "target": "apple_tests_loginchecks_browserchecks_waitforchoices",
       "weight": 1.0
     },
@@ -124644,7 +124644,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_browserchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L213",
+      "source_location": "L224",
       "target": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "weight": 1.0
     },
@@ -124655,7 +124655,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L226",
+      "source_location": "L237",
       "target": "apple_sources_loginkit_loginkit_tunnelloginprotocol",
       "weight": 1.0
     },
@@ -124666,7 +124666,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L235",
+      "source_location": "L246",
       "target": "apple_tests_loginchecks_browserchecks_promptloopback_authorize",
       "weight": 1.0
     },
@@ -124677,7 +124677,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L227",
+      "source_location": "L238",
       "target": "apple_tests_loginchecks_browserchecks_promptloopback_listener",
       "weight": 1.0
     },
@@ -124688,7 +124688,7 @@
       "relation": "inherits",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L226",
+      "source_location": "L237",
       "target": "nsobject",
       "weight": 1.0
     },
@@ -124699,7 +124699,7 @@
       "relation": "implements",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L226",
+      "source_location": "L237",
       "target": "nsxpclistenerdelegate",
       "weight": 1.0
     },
@@ -124711,7 +124711,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback_authorize",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L235",
+      "source_location": "L246",
       "target": "apple_sources_agentickit_computeradminvoice_string",
       "weight": 1.0
     },
@@ -124723,7 +124723,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback_authorize",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L235",
+      "source_location": "L246",
       "target": "apple_tests_loginchecks_browserchecks_swift_sendable",
       "weight": 1.0
     },
@@ -124738,7 +124738,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback_listener",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L227",
+      "source_location": "L238",
       "target": "apple_tests_loginchecks_browserchecks_swift_bool",
       "weight": 1.0
     },
@@ -124750,7 +124750,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback_listener",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L227",
+      "source_location": "L238",
       "target": "apple_tests_loginchecks_browserchecks_swift_nsxpcconnection",
       "weight": 1.0
     },
@@ -124762,7 +124762,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_promptloopback_listener",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L227",
+      "source_location": "L238",
       "target": "apple_tests_loginchecks_browserchecks_swift_nsxpclistener",
       "weight": 1.0
     },
@@ -124774,7 +124774,7 @@
       "relation": "references",
       "source": "apple_tests_loginchecks_browserchecks_waitforchoices",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L217",
+      "source_location": "L228",
       "target": "apple_sources_loginkit_browserlogin_browserlogin",
       "weight": 1.0
     },
@@ -124785,7 +124785,7 @@
       "relation": "contains",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L226",
+      "source_location": "L237",
       "target": "apple_tests_loginchecks_browserchecks_promptloopback",
       "weight": 1.0
     },
@@ -124796,7 +124796,7 @@
       "relation": "method",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L245",
+      "source_location": "L256",
       "target": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "weight": 1.0
     },
@@ -124808,7 +124808,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L255",
+      "source_location": "L266",
       "target": "apple_sources_loginkit_loginclient_promptreceiver",
       "weight": 1.0
     },
@@ -124820,7 +124820,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L247",
+      "source_location": "L258",
       "target": "apple_tests_loginchecks_browserchecks_promptloopback",
       "weight": 1.0
     },
@@ -124832,7 +124832,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L264",
+      "source_location": "L275",
       "target": "apple_tests_loginchecks_browserchecks_promptloopback_authorize",
       "weight": 1.0
     },
@@ -124844,7 +124844,7 @@
       "relation": "calls",
       "source": "apple_tests_loginchecks_browserchecks_xpcchecks_promptroundtrip",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L250",
+      "source_location": "L261",
       "target": "apple_tests_loginchecks_browserchecks_swift_nsxpcconnection",
       "weight": 1.0
     },
@@ -563795,7 +563795,7 @@
       "label": ".hasVerificationPage()",
       "norm_label": ".hasverificationpage()",
       "source_file": "apple/Sources/LoginKit/DevicePrompt.swift",
-      "source_location": "L74"
+      "source_location": "L76"
     },
     {
       "_callable": true,
@@ -572961,7 +572961,7 @@
           {
             "callee": "cancel",
             "lang": "swift",
-            "line": "L172",
+            "line": "L183",
             "receiver_type": "Task"
           }
         ]
@@ -572981,7 +572981,7 @@
       "label": "PromptLoopback",
       "norm_label": "promptloopback",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L226"
+      "source_location": "L237"
     },
     {
       "_callable": true,
@@ -572996,14 +572996,14 @@
           {
             "callee": "current",
             "lang": "swift",
-            "line": "L237",
+            "line": "L248",
             "receiver_type": "NSXPCConnection"
           }
         ]
       },
       "norm_label": ".authorize()",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L235"
+      "source_location": "L246"
     },
     {
       "_callable": true,
@@ -573018,14 +573018,14 @@
           {
             "callee": "activate",
             "lang": "swift",
-            "line": "L231",
+            "line": "L242",
             "receiver_type": "NSXPCConnection"
           }
         ]
       },
       "norm_label": ".listener()",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L227"
+      "source_location": "L238"
     },
     {
       "_origin": "ast",
@@ -573084,14 +573084,14 @@
           {
             "callee": "yield",
             "lang": "swift",
-            "line": "L220",
+            "line": "L231",
             "receiver_type": "Task"
           }
         ]
       },
       "norm_label": "waitforchoices()",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L217"
+      "source_location": "L228"
     },
     {
       "_callable": true,
@@ -573104,7 +573104,7 @@
       "label": "XPCChecks",
       "norm_label": "xpcchecks",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L225"
+      "source_location": "L236"
     },
     {
       "_callable": true,
@@ -573119,44 +573119,44 @@
           {
             "callee": "anonymous",
             "lang": "swift",
-            "line": "L246",
+            "line": "L257",
             "receiver_type": "NSXPCListener"
           },
           {
             "callee": "activate",
             "lang": "swift",
-            "line": "L249",
+            "line": "L260",
             "receiver_type": "NSXPCListener"
           },
           {
             "callee": "invalidate",
             "lang": "swift",
-            "line": "L251",
+            "line": "L262",
             "receiver_type": "NSXPCConnection"
           },
           {
             "callee": "invalidate",
             "lang": "swift",
-            "line": "L251",
+            "line": "L262",
             "receiver_type": "NSXPCListener"
           },
           {
             "callee": "activate",
             "lang": "swift",
-            "line": "L259",
+            "line": "L270",
             "receiver_type": "NSXPCConnection"
           },
           {
             "callee": "remoteObjectProxyWithErrorHandler",
             "lang": "swift",
-            "line": "L262",
+            "line": "L273",
             "receiver_type": "NSXPCConnection"
           }
         ]
       },
       "norm_label": ".promptroundtrip()",
       "source_file": "apple/Tests/LoginChecks/BrowserChecks.swift",
-      "source_location": "L245"
+      "source_location": "L256"
     },
     {
       "_origin": "ast",

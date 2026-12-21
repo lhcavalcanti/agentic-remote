@@ -1190,7 +1190,7 @@
     "apple/Sources/HubWeb/SignedChannel.swift": "97d58c354e3e3264305b823e6fbd4a24f9684511658b69b21193ea1052d1c182",
     "apple/Sources/HubWeb/WebWorkspace.swift": "c46aa71fae2a1134d4f309bbc994bdbc8a84ae0d9b11ff4af010b4f272696999",
     "apple/Sources/LoginKit/BrowserLogin.swift": "7351c43f0f50e138cd9045a81ca1c7df04a87ffeb0df0c852ee4a69a72cb01ff",
-    "apple/Sources/LoginKit/DevicePrompt.swift": "792e0e485d625f532f274f3f7e7e10f277e6c94f6ed8d8d41b90488baa0a382c",
+    "apple/Sources/LoginKit/DevicePrompt.swift": "13c5adcf3ccc8a4cab2907bc041012d9c0ab196bb6d871061cca506c949b604e",
     "apple/Sources/LoginKit/LoginClient.swift": "405239528141dd24faee6fde21ea59f427d44b813a6403032fb67261c7ac5caf",
     "apple/Sources/LoginKit/LoginKit.swift": "028cd900ea62fe607ba70229c893186b5c10ed2a33ab6e3a78096c9f359b958b",
     "apple/Sources/PhoneUI/Conversation.swift": "b7174ab01de17bdfb2364b4437d0389c46ae62a377d37bbebacf861bb23c401c",
@@ -1235,7 +1235,7 @@
     "apple/Tests/Checks/Reading.swift": "1c435b55737afb44fcc766473cacf74683649d6fa41eb442a64b1cfca805031f",
     "apple/Tests/Checks/Voice.swift": "a0bb495db1e2bb267e700494b82e97dcf3437c9696407f374d43cb1c31df632f",
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
-    "apple/Tests/LoginChecks/BrowserChecks.swift": "792e6f67d940f2dda68c8c9f1472463a16ba87c8c6af88f27f291c7aa0651dee",
+    "apple/Tests/LoginChecks/BrowserChecks.swift": "647371e8e853cb39b08dcd6da71c5a5f4e058dcb7d621db1f19bc44628ba0c74",
     "apple/Tests/LoginChecks/LoginChecks.swift": "74b7bfcf73cf8b78ac2744968bc843b604f0ce14dd44e958418725b7da41644d",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "2bc60f5b51a680e9b0a789cea68a1129ebde2c4ab7b77190d65f5998b7d97d6a",
@@ -2955,13 +2955,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "493f3b5222e05cdda3a9e864a54f975c4c02ccffd31abb7977d8325a849a1a3f",
+    "GRAPH_REPORT.md": "14c65ef6f3f8a5ad4b512caa0a588110c858cd83fd50a46456172d8b24c3ed21",
     "communities.json": "d635f1122e0736c300112168e68483533a121cf0639e81d9a6b597b9b03a4b98",
-    "graph.html": "f8d04b97bbc9a47187f98430a2630520472fc881c94c2781b9fc1b1d1740fe9d",
-    "graph.json": "e17e5d0c1b048df8b70fb710c371a4ff22b580834e6544d1f83961a682000019"
+    "graph.html": "8557b99eb0d058836012a7fcfba12d26a562440888ad5e00a465998c951ab237",
+    "graph.json": "55667d0a7cbcfdc9c8c886a76f4c9051c8b1cd3a36c6489ea943ec844b5eedca"
   },
   "schema_version": 1,
-  "source_commit": "14bde0e13cbf2044cab40a9f979aae6bca23ea7d",
-  "source_fingerprint": "59936e61de85c86354835a260eb1c25627d7245b825e70e1938fa92962a1faf5",
+  "source_commit": "a7186f3d438474ed98d45f513641f2f4fe0a92d7",
+  "source_fingerprint": "2d102d7a87956c2f391baeacca51a46f90cd60381411ae35460ad0b4cf114906",
   "working_tree_changes": []
 }

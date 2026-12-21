@@ -16,7 +16,7 @@ import AVFoundation
     static func capture(_ desk: Desk, provider: TunnelProvider) async {
         guard desk.layoutDefaults == nil, desk.space.isSample, !NSApp.isActive,
               NSApp.activationPolicy() == .prohibited else { exit(89) }
-        let login = BrowserLogin(provider: provider, current: { true }, open: { _, _ in exit(90) })
+        let login = BrowserLogin(provider: provider, current: { true }, open: { _, _, _ in exit(90) })
         let request = Task {
             try await login.connect(chooseAccount: true) { _, _ in exit(90) }
         }

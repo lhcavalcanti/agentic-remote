@@ -45,15 +45,28 @@ package struct DevicePrompt {
         guard buffer.count + bytes.count <= 16_384 else { throw LoginIssue.prompt }
         buffer.append(bytes)
         let text = String(decoding: buffer, as: UTF8.self)
-        guard let page = text.firstMatch(of: /(?:^|\s)(https:\/\/[^\s]+)\s/),
-              let match = text.firstMatch(of: /\b[Cc]ode[: ]+\s*([A-Z0-9-]+)(?:\s|\.\s)/) else { return nil }
-        let url = String(page.1)
-        let code = String(match.1)
-        guard url == provider.verificationPage.absoluteString ||
-                (provider == .entra && url == "https://www.microsoft.com/devicelogin"),
-              provider.accepts(code: code) else { throw LoginIssue.prompt }
-        delivered = true
-        buffer = Data()
-        return code
+        // A warning on stderr may contain its own URL. Only pair a code with its instruction.
+        let lines = text.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+        for (index, line) in lines.enumerated() {
+            let instruction = String(line) + (index + 1 < lines.count ? "\n" : "")
+            guard let match = instruction.firstMatch(of: /\b[Cc]ode(?: is)?[: ]+\s*([A-Z0-9-]+)(?:\s|\.\s)/),
+                  provider.accepts(code: String(match.1)) else { continue }
+            var context = instruction
+            if !line.contains("://") {
+                if index + 1 < lines.count, lines[index + 1].contains("://") {
+                    context = String(lines[index + 1]) + (index + 2 < lines.count ? "\n" : "")
+                } else if index > 0, lines[index - 1].localizedCaseInsensitiveContains("open") {
+                    context = String(lines[index - 1]) + "\n"
+                }
+            }
+            guard let page = context.firstMatch(of: /(?:^|\s|\()(https:\/\/[^\s]+)\s/) else { continue }
+            let url = page.1.trimmingCharacters(in: CharacterSet(charactersIn: ".,:)"))
+            guard url == provider.verificationPage.absoluteString ||
+                    (provider == .entra && url == "https://www.microsoft.com/devicelogin") else { throw LoginIssue.prompt }
+            delivered = true
+            buffer = Data()
+            return String(match.1)
+        }
+        return nil
     }
 }

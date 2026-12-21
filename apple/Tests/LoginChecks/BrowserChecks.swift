@@ -41,7 +41,18 @@ func browserChecks(_ grant: TunnelGrant) async throws {
             if let value = try prompt.consume(Data([byte])) { received.append(value) }
         }
         precondition(received == [code])
+        let banner = "CLI update: https://example.org/news\n"
+        for instruction in [banner + line, "Open \(page). Enter the code: \(code).\n",
+                            "Open \(page)\nEnter the code \(code) to continue.\n",
+                            "Your one-time code: \(code)\nOpen \(page)\n"] {
+            var parser = DevicePrompt(provider: provider)
+            guard (try? parser.consume(Data(instruction.utf8))) == code else {
+                print("FAIL missed a valid prompt after a banner, punctuation or line break")
+                exit(1)
+            }
+        }
         for invalid in [line.replacingOccurrences(of: page, with: provider == .github ? microsoft : github),
+                        "Help: \(page)\nOpen https://example.org/login and enter the code \(code) to continue.\n",
                         line.replacingOccurrences(of: page, with: page + "?next=other"),
                         line.replacingOccurrences(of: page, with: "https://example.org/\(page)"),
                         line.replacingOccurrences(of: code, with: code + "0123456789012345"),
@@ -52,7 +63,11 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         }
         for app in apps {
             var routes = [(URL, URL)]()
-            let login = BrowserLogin(provider: provider, current: { true }, discover: { catalog }) { page, browser in
+            let login = BrowserLogin(provider: provider, current: { true }, discover: { catalog }) { page, browser, config in
+                guard !config.allowsRunningApplicationSubstitution, !config.promptsUserIfNeeded else {
+                    print("FAIL macOS may substitute a different application for the chosen browser")
+                    exit(1)
+                }
                 routes.append((page, browser))
             }
             var modes = [LoginMode]()
@@ -84,14 +99,14 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         }
     }
     let silent = BrowserLogin(provider: .github, current: { true }, discover: { preconditionFailure("silent picker") },
-                              open: { _, _ in preconditionFailure("silent launch") })
+                              open: { _, _, _ in preconditionFailure("silent launch") })
     _ = try await silent.connect(chooseAccount: false) { mode, show in
         precondition(mode == .cached && show == nil)
         return grant
     }
     var available = catalog
     let direct = BrowserLogin(provider: .entra, current: { true }, discover: { available },
-                              open: { _, _ in preconditionFailure("direct login opened verification") })
+                              open: { _, _, _ in preconditionFailure("direct login opened verification") })
     let standard = Task {
         try await direct.connect(chooseAccount: true) { mode, show in
             precondition(mode == .standard && show == nil && available.standard == safari)
@@ -110,7 +125,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
     var attempts = 0
     var launches = 0
     var oldPrompt: LoginPrompt?
-    let retry = BrowserLogin(provider: .github, current: { current }, discover: { available }) { _, _ in
+    let retry = BrowserLogin(provider: .github, current: { current }, discover: { available }) { _, _, _ in
         launches += 1
         throw LoginIssue.browser
     }
@@ -142,7 +157,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
     precondition(launches == 1 && retry.code == nil)
 
     let stale = BrowserLogin(provider: .github, current: { current }, discover: { catalog },
-                             open: { _, _ in preconditionFailure("stale visit launched") })
+                             open: { _, _, _ in preconditionFailure("stale visit launched") })
     let staleTask = Task {
         try await stale.connect(chooseAccount: true) { _, show in
             current = false
@@ -156,7 +171,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
     catch LoginIssue.cancelled {}
     precondition(stale.code == nil)
     let aborted = BrowserLogin(provider: .github, current: { true }, discover: { catalog },
-                               open: { _, _ in preconditionFailure("unexpected launch") })
+                               open: { _, _, _ in preconditionFailure("unexpected launch") })
     let cancelled = Task {
         try await aborted.connect(chooseAccount: true) { _, _ in preconditionFailure("cancel started a request") }
     }
@@ -166,7 +181,7 @@ func browserChecks(_ grant: TunnelGrant) async throws {
     do { _ = try await cancelled.value; preconditionFailure("accepted cancelled picker") }
     catch is CancellationError {}
     let missing = BrowserLogin(provider: .github, current: { true }, discover: { catalog },
-                               open: { _, _ in preconditionFailure("invalid prompt launched") })
+                               open: { _, _, _ in preconditionFailure("invalid prompt launched") })
     let noPrompt = Task {
         try await missing.connect(chooseAccount: true) { _, _ in grant }
     }

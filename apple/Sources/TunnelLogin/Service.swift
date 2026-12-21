@@ -9,9 +9,11 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
     private let used = Mutex(false)
     private let cancelled = Mutex(false)
     private let child = Mutex<Process?>(nil)
+    private let acknowledgement = DispatchSemaphore(value: 0)
 
     func cancel() {
         cancelled.withLock { $0 = true }
+        acknowledgement.signal()
         child.withLock { if let task = $0, task.isRunning { task.terminate() } }
     }
 
@@ -27,16 +29,15 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
 
     private func present(_ code: String, to receiver: any DevicePromptProtocol) throws {
         guard !cancelled.withLock({ $0 }) else { throw LoginIssue.cancelled }
-        let finished = DispatchSemaphore(value: 0)
         let accepted = Mutex(false)
-        receiver.present(code) { success in
+        receiver.present(code) { [acknowledgement] success in
             accepted.withLock { $0 = success }
-            finished.signal()
+            acknowledgement.signal()
         }
         // Never advance to account and access checks before the app acknowledges the launch.
-        guard finished.wait(timeout: .now() + 15) == .success, accepted.withLock({ $0 }) else {
-            throw LoginIssue.browser
-        }
+        guard acknowledgement.wait(timeout: .now() + 45) == .success else { throw LoginIssue.browser }
+        guard !cancelled.withLock({ $0 }) else { throw LoginIssue.cancelled }
+        guard accepted.withLock({ $0 }) else { throw LoginIssue.browser }
     }
 
     private func run(_ arguments: [String], deadline: TimeInterval, provider: TunnelProvider,
@@ -60,7 +61,13 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
             child.withLock { $0 = nil }
         }
         pipe.fileHandleForWriting.closeFile()
-        let timeout = DispatchWorkItem { if task.isRunning { task.terminate() } }
+        let expired = Mutex(false)
+        let timeout = DispatchWorkItem {
+            if task.isRunning {
+                expired.withLock { $0 = true }
+                task.terminate()
+            }
+        }
         DispatchQueue.global().asyncAfter(deadline: .now() + deadline, execute: timeout)
         defer { timeout.cancel(); pipe.fileHandleForReading.closeFile() }
         var prompt = DevicePrompt(provider: provider)
@@ -74,6 +81,7 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
             }
         }
         task.waitUntilExit()
+        if expired.withLock({ $0 }) { throw LoginIssue.timeout }
         if task.terminationStatus == 0, receiver != nil, !prompt.delivered { throw LoginIssue.prompt }
         return (task.terminationStatus, data)
     }

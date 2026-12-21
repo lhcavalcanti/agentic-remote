@@ -57,14 +57,14 @@ package final class BrowserLogin {
     package private(set) var browser: LoginBrowser?
     private let current: () -> Bool
     private let discover: () -> LoginBrowsers
-    private let open: @MainActor (URL, URL) async throws -> Void
+    private let open: @MainActor (URL, URL, NSWorkspace.OpenConfiguration) async throws -> Void
     private var waiting: CheckedContinuation<LoginChoice, Error>?
     private var attempt: UUID?
 
     package init(provider: TunnelProvider, current: @escaping () -> Bool,
                  discover: @escaping @MainActor () -> LoginBrowsers = { .discover() },
-                 open: @escaping @MainActor (URL, URL) async throws -> Void = { page, app in
-                     _ = try await NSWorkspace.shared.open([page], withApplicationAt: app, configuration: .init())
+                 open: @escaping @MainActor (URL, URL, NSWorkspace.OpenConfiguration) async throws -> Void = { page, app, config in
+                     _ = try await NSWorkspace.shared.open([page], withApplicationAt: app, configuration: config)
                  }) {
         self.provider = provider
         self.current = current
@@ -141,7 +141,10 @@ package final class BrowserLogin {
                             guard self.code == nil, self.provider.accepts(code: code) else { throw LoginIssue.prompt }
                             guard self.browsers().installed.contains(app) else { throw LoginIssue.browser }
                             self.code = code
-                            do { try await self.open(self.provider.verificationPage, app.url) }
+                            let config = NSWorkspace.OpenConfiguration()
+                            config.allowsRunningApplicationSubstitution = false
+                            config.promptsUserIfNeeded = false
+                            do { try await self.open(self.provider.verificationPage, app.url, config) }
                             catch { throw LoginIssue.browser }
                             try self.checkCurrent()
                             guard self.attempt == id else { throw LoginIssue.cancelled }

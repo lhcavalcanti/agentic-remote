@@ -46,8 +46,9 @@ identifiers in the app, helper, build script and peer checks in sync;
 changing them also changes the app's sandbox identity.
 **Connect** first tries the saved CLI sign-in. When signed out, or after
 choosing **Sign In Again** on an access refusal, choose a browser for that
-attempt. Microsoft offers **Use default browser** for standard CLI sign-in
-without a device code. The CLI controls that route. To target a specific
+attempt. If the Mac's default HTTPS handler is a supported browser,
+Microsoft offers **Use default browser** for standard CLI sign-in without
+a device code. The CLI controls that route. To target a specific
 installed browser for GitHub or Microsoft, choose its name and enter the
 one-time code shown in the app on the provider's verification page. Some
 organizations restrict device codes. No browser or provider is substituted

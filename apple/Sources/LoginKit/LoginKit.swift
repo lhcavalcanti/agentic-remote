@@ -18,7 +18,7 @@ package enum LoginIssue: String, LocalizedError {
         case .status: "Microsoft’s CLI didn’t confirm an account for the selected provider."
         case .login: "Sign-in didn’t finish. Check your browser and selected account provider."
         case .browser: "The browser changed or couldn’t open. Choose a browser again."
-        case .prompt: "Dev Tunnels didn’t provide a valid sign-in code. Check the CLI version and try again."
+        case .prompt: "Couldn’t get a valid sign-in code from Dev Tunnels. Check your connection and try again."
         case .deviceLogin: "Code sign-in didn’t finish. Your organization may restrict device codes."
         case .access: "Couldn’t access this private tunnel. Check the URL and that your account has access."
         case .ports: "Couldn’t verify a single matching HTTP port. Check your account and the private tunnel."

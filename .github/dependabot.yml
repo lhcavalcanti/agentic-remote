@@ -32,6 +32,11 @@ updates:
       # 1.97 until a release lints within 1.97's budget (#991).
       - dependency-name: oxlint
         versions: [">=1.98.0"]
+      # Mermaid 13 drops sequence-diagram links in strict mode, math and HTML
+      # labels, and built-in layouts, and the Apple bundle pins 12. Keep 12
+      # until the renderer is migrated (#997).
+      - dependency-name: mermaid
+        versions: [">=13.0.0"]
     groups:
       production-dependencies:
         dependency-type: production

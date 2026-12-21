@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "fb63050742d9015d5ff5f033312445be48cad11a",
+  "built_at_commit": "7657cffe13e61bbd940bb80ebf58ef6d4cecdd9a",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -604338,7 +604338,7 @@
       "source_file": "shell/src-tauri/Cargo.toml",
       "source_location": "L1",
       "type": "package",
-      "version": "3.11.0"
+      "version": "3.11.1"
     },
     {
       "_origin": "ast",

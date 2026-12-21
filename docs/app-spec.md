@@ -2922,6 +2922,8 @@ people sharing a hub share its profile. See
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.
+  While Oracle can't be opened, its button is disabled and, once the hub
+  says why, describes the reason to assistive technology.
 - Above 960 px, v2 MUST keep Sessions on the left and use one resizable
   side panel on the right. It starts open with Oracle first when available;
   Knowledge contains both the tree and reader. Oracle MUST NOT float over

@@ -993,14 +993,16 @@ test.describe('desktop v2 side panel', () => {
       const response = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/manager')
       release()
       await (await response).finished()
-      // Nothing on the phone shows the answer. The desktop panel does: it shows
-      // Knowledge only once the app knows Oracle is unavailable.
+      // The phone bar says why Oracle is off once the app has the hub's answer,
+      // and the phone still has no reader over the composer.
+      await expect(page.getByRole('navigation', { name: 'Phone navigation' })
+        .getByRole('button', { name: 'Oracle, unavailable' })).toHaveAccessibleDescription('Oracle is turned off on this hub.')
+      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
+      await expect(message).toBeFocused()
+      await expect(message).toHaveValue('Still typing')
+      // Back on the desktop the panel shows Knowledge, and typing keeps its place.
       await page.setViewportSize({ width: 1280, height: 800 })
       await expect(page.getByRole('tab', { name: 'Knowledge' })).toHaveAttribute('aria-selected', 'true')
-      await expect(message).toBeFocused()
-      // With the answer in hand, the phone still has no reader over the composer.
-      await page.setViewportSize({ width: 960, height: 700 })
-      await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toHaveCount(0)
       await expect(message).toBeFocused()
       await expect(message).toHaveValue('Still typing')
     } finally { fixture.assertHealthy() }

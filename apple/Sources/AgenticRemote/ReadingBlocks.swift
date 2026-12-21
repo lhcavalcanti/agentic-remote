@@ -232,6 +232,14 @@ struct ReadingDiff: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: CGFloat(min(16, max(2, lines.count))) * (density.size(18) + 4))
             .task(id: text) {
+                let finish = lines.isEmpty ? fragment.map { $0.selection.loadingPatch($0) } : nil
+                defer { finish?() }
+                #if DEBUG
+                if ConnectedSweep.background, fragment?.block.message == "pending-middle", ConnectedSweep.holdPatch {
+                    await ConnectedSweep.waitFor("release delayed patch") { Task.isCancelled || !ConnectedSweep.holdPatch }
+                    guard !Task.isCancelled else { return }
+                }
+                #endif
                 let next = await Self.parse(text)
                 if !Task.isCancelled { lines = next }
             }

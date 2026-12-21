@@ -363,11 +363,21 @@ class Connected(Handler):
                         calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
-                if 23 <= s.step <= 61:
+                if 23 <= s.step <= 71:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
                                   25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
                                       "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
+                    elif s.step >= 70:
+                        update = "+original held" if s.step == 70 else "+different held"
+                        middle = f"```diff\n-common first\n{update}\n```\n\nSame ending."
+                    elif s.step >= 66:
+                        middle = {66: "flowchart LR\nAlpha-->Beta", 67: "graph TD\nGamma-->Delta",
+                                  68: "<html><body>Local preview</body></html>",
+                                  69: "New selectable body."}[s.step]
+                    elif s.step >= 62:
+                        prefix = "Previous prose.\n\n" if s.step == 65 else ""
+                        middle = prefix + f"```diff\n-held {s.step}\n+ready {s.step}\n```\n\nAfter block {s.step}."
                     elif s.step >= 58:
                         if s.step < 60:
                             patch = "-known\n+selected" if s.step == 58 else "-other\n+replaced\n+unexpected"

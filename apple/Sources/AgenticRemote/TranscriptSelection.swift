@@ -281,6 +281,16 @@ final class TranscriptSelection: NSView {
         let key: TranscriptKey
         let offset: Int
     }
+    private struct Span {
+        let first, last: Endpoint
+
+        func blocks(in document: ReadingDocument, message id: String) -> ArraySlice<ReadingDocument.Block>? {
+            let start = first.key.block.message == id ? first.key.block.block : 0
+            let end = last.key.block.message == id ? (last.key.isBody ? last.key.block.block + 1 : 0) : document.blocks.count
+            guard start <= end, end <= document.blocks.count else { return nil }
+            return document.blocks[start..<end]
+        }
+    }
     private struct Slice {
         let text, separator: String
         let patch: [ReadingPatch.Line]?
@@ -385,9 +395,18 @@ final class TranscriptSelection: NSView {
         }
     }
     private var anchor: Endpoint?
-    private var span: (first: Endpoint, last: Endpoint)?
+    private var span: Span?
     private var slices = [TranscriptKey: Slice]()
     private var pendingBodies = [String: Task<Void, Never>]()
+    private var loadingPatches = [UUID: (Transcript.BlockID, TranscriptSource)]()
+
+    // Register the mounted fence, not a selection. Only an explicit gesture
+    // crossing it can claim the code before its lazy line views are ready.
+    func loadingPatch(_ fragment: TranscriptFragment) -> () -> Void {
+        let token = UUID()
+        loadingPatches[token] = (fragment.block, fragment.source)
+        return { [weak self] in self?.loadingPatches.removeValue(forKey: token) }
+    }
     private var session: Session? {
         guard let visit, visit.current, visit.space.detail?.key == visit.owner.key else { return nil }
         return visit.space.detail
@@ -431,17 +450,21 @@ final class TranscriptSelection: NSView {
             guard let self, !Task.isCancelled else { return }
             guard visit.current else { clear(); return }
             pendingBodies.removeValue(forKey: id)
-            includeBody(id, source: source, document: document)
+            includeBody(id, source: source, document: document, represented: [])
             for view in views.allObjects where view.window === window && view.key.block.message == id {
                 restore(view)
             }
         }
     }
 
-    private func includeBody(_ id: String, source: String, document: ReadingDocument) {
-        for block in document.blocks where !block.divider && block.preview == nil {
+    private func includeBody(_ id: String, source: String, document: ReadingDocument,
+                             represented: Set<Transcript.BlockID>) {
+        guard let selected = span?.blocks(in: document, message: id) else { return }
+        for block in selected where !block.divider && block.preview == nil {
+            let blockID = Transcript.BlockID(message: id, block: block.id)
+            guard !represented.contains(blockID) else { continue }
             func record(_ value: AttributedString, path: [Int], separator: String) {
-                let key = TranscriptKey(block: .init(message: id, block: block.id), path: path)
+                let key = TranscriptKey(block: blockID, path: path)
                 let text = String(value.characters)
                 slices[key] = Slice(text: text, separator: separator, patch: nil, source: .message(source, document),
                                     range: NSRange(location: 0, length: text.utf16.count))
@@ -623,7 +646,7 @@ final class TranscriptSelection: NSView {
         if start != finish {
             // Never silently skip a lazy gap (for example Shift-click after a
             // distant scroll). Keep the previous range until the gap is covered.
-            let known = Set(mounted.map(\.key.block)).union(slices.keys.map(\.block))
+            let known = Set(mounted.map(\.key.block)).union(slices.keys.map(\.block)).union(loadingPatches.values.map(\.0))
             guard blocks[start...finish].allSatisfy(known.contains) else { return }
         }
         func includes(_ key: TranscriptKey) -> Bool {
@@ -632,7 +655,7 @@ final class TranscriptSelection: NSView {
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
         export?.cancel()
-        span = (first, last)
+        span = Span(first: first, last: last)
         slices = slices.filter { includes($0.key) }
         for (id, task) in pendingBodies where id == last.key.block.message ||
             !slices.keys.contains(where: { $0.block.message == id && !$0.isBody }) {
@@ -643,17 +666,27 @@ final class TranscriptSelection: NSView {
             if includes(view.key) { select(view, from: first, to: last) }
             else { view.highlight(nil) }
         }
-        // A mounted byline covers a lazy row, not the Markdown still parsing
-        // underneath it. Do not serialize a selection with that body missing.
-        var bodies = Set(slices.keys.filter(\.isBody).map(\.block.message))
-        for (key, slice) in slices where !key.isBody && key.block.message != last.key.block.message {
+        // Later prose can be selectable while a different block in the
+        // same reply is still waiting for its first line.
+        let represented = Set(slices.keys.filter(\.isBody).map(\.block))
+        var captured = Set<String>()
+        for (block, owner) in loadingPatches.values {
+            let id = block.message
+            guard let index = order[block], (start...finish).contains(index), !represented.contains(block),
+                  pendingBodies[id] == nil, case .message(let source, let document?) = owner,
+                  messages.contains(where: { $0.id == id && $0.content == source && $0.appGenerated != true }),
+                  captured.insert(id).inserted else { continue }
+            includeBody(id, source: source, document: document, represented: represented)
+        }
+        for (key, slice) in slices where !key.isBody {
             let id = key.block.message
-            guard pendingBodies[id] == nil, bodies.insert(id).inserted, case .message(let source, let document) = slice.source,
+            guard pendingBodies[id] == nil, !represented.contains(key.block), captured.insert(id).inserted,
+                  case .message(let source, let document) = slice.source,
                   messages.first(where: { $0.id == id })?.role == "assistant",
                   !source.isEmpty, LocalDocument.wholeMessage(source) == nil else { continue }
             if let document {
-                includeBody(id, source: source, document: document)
-            } else { captureBody(id, source: source) }
+                includeBody(id, source: source, document: document, represented: represented)
+            } else if id != last.key.block.message { captureBody(id, source: source) }
         }
     }
 
@@ -694,11 +727,8 @@ final class TranscriptSelection: NSView {
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.
         func covered(_ document: ReadingDocument, id: String) -> Bool {
-            let first = span.first.key, last = span.last.key
-            let start = first.block.message == id ? first.block.block : 0
-            let end = last.block.message == id ? (last.isBody ? last.block.block + 1 : 0) : document.blocks.count
-            guard start <= end, end <= document.blocks.count else { return false }
-            return document.blocks[start..<end].allSatisfy { block in
+            guard let selected = span.blocks(in: document, message: id) else { return false }
+            return selected.allSatisfy { block in
                 block.divider || block.preview != nil || bodyBlocks.contains(.init(message: id, block: block.id))
             }
         }
@@ -776,6 +806,10 @@ final class TranscriptSelection: NSView {
             while !Task.isCancelled {
                 for id in pending {
                     guard let message = snapshot[id], message.role == "assistant" else { return nil }
+                    if LocalDocument.wholeMessage(message.content) != nil {
+                        guard positions[id] == nil else { return nil }
+                        continue
+                    }
                     let document = await parse(message.content)
                     guard covered(document, id: id) else { return nil }
                     var patches = [Int: [Substring]]()

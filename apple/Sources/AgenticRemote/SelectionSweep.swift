@@ -4,6 +4,7 @@ import AgenticKit
 
 extension ConnectedSweep {
     static var holdMiddle = false
+    static var holdPatch = false
     static var heldMiddle: (token: UUID, source: String)?
 
     static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
@@ -137,8 +138,11 @@ extension ConnectedSweep {
         window.setContentSize(.init(width: 1440, height: 3400))
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
-        await waitFor("streaming update") { desk.space.detail?.messages[1].streaming == true }
-        await settle()
+        await waitFor("streaming update and trailing prose") {
+            desk.space.detail?.messages[1].streaming == true && responder.views.allObjects.contains {
+                $0.window === window && $0.key.block == .init(message: "m3", block: 48) && $0.key.isBody
+            }
+        }
         require(copy("refresh") == "ing water and a map.\n\nKeep the", "lost selection on refresh")
         func menu(at point: NSPoint) -> NSMenu? {
             (body.hitTest(body.superview!.convert(point, from: nil)) as? TranscriptTextView)?
@@ -163,13 +167,12 @@ extension ConnectedSweep {
         require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
         func moveToTail(until retired: () -> Bool) async {
             window.setContentSize(.init(width: 1440, height: 450))
-            guard let scroll = WindowProbe.find("chatDocument", in: body)?.enclosingScrollView,
-                  let document = scroll.documentView else { require(false, "no chat viewport"); return }
             await waitFor("compact viewport did not retire the selected rows at the tail") {
-                guard scroll.contentSize.height <= 450 else { return false }
-                let bottom = document.bounds.height - scroll.contentSize.height
+                guard let scroll = WindowProbe.find("chatDocument", in: body)?.enclosingScrollView,
+                      let document = scroll.documentView, scroll.contentSize.height <= 450 else { return false }
+                let bottom = document.isFlipped ? max(0, document.bounds.height - scroll.contentSize.height) : 0
                 if abs(bottom - scroll.documentVisibleRect.minY) < 2 { return retired() }
-                scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, bottom)))
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
                 scroll.reflectScrolledClipView(scroll.contentView)
                 return false
             }
@@ -821,6 +824,75 @@ extension ConnectedSweep {
             await responder.finishCopy()
             require(board.changeCount == revision, "old sibling accepted replacement menu long=\(long)")
         }
+        func checkExcerpt(_ label: String, at point: NSPoint, expected: String?) async {
+            let start = board.changeCount
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                    "missing Copy responder: \(label)")
+            await responder.finishCopy()
+            let keyboard = board.changeCount == start ? nil : board.string(forType: .string)
+            let beforeMenu = board.changeCount
+            choose("Copy", menu(at: point))
+            await responder.finishCopy()
+            let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
+            log("INTERVAL \(label) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            require(keyboard == expected && context == expected, "wrong interval copy: \(label)")
+            if expected == nil { require(board.changeCount == start, "unexpected write: \(label)") }
+        }
+        for step in 62...65 {
+            holdPatch = true
+            await nextSurvey()
+            let after = "After block \(step)."
+            await waitFor("missing prose after held diff") { field(after) != nil }
+            require(field("-held \(step)") == nil, "lines mounted before delayed patch selection")
+            let stamp = lastStamp()
+            guard let byline = responder.views.allObjects.first(where: {
+                $0.window === window && $0.key.block.message == "pending-middle" && $0.key.path == [0, -2]
+            }) else { require(false, "missing held diff byline"); return }
+            let start = step == 65 ? locate("Previous prose.", 3) :
+                step == 64 ? point(byline, x: 0.25, y: 7) : locate("First endpoint.", 6)
+            let end = step == 62 ? locate("Last endpoint.", 4) : locate(after, 5)
+            drag(reverse ? end : start, reverse ? start : end)
+            let prefix = step == 65 ? "vious prose." : step == 64 ? "Copilot SDK\n\(stamp)" : "endpoint.\n\nCopilot SDK\n\(stamp)"
+            let suffix = step == 62 ? "\(after)\n\nYou\n\(stamp)\nLast" : "After"
+            let expected = "\(prefix)\n-held \(step)\n+ready \(step)\n\n\(suffix)"
+            await checkExcerpt("pending \(step)", at: locate(after, 2), expected: expected)
+            holdPatch = false
+            await waitFor("missing released diff") { field("+ready \(step)") != nil }
+            require(field("-held \(step)")?.selectedRange().length == 8 &&
+                    field("+ready \(step)")?.selectedRange().length == 9 &&
+                    field(after)?.selectedRange().length == (step == 62 ? after.utf16.count : 5),
+                    "wrong released highlights: \(step)")
+            await checkExcerpt("mounted \(step)", at: locate(after, 2), expected: expected)
+        }
+        for step in 66...69 {
+            await nextSurvey()
+            if step == 66 {
+                let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+                drag(reverse ? right : left, reverse ? left : right)
+            }
+            if step == 69 {
+                await waitFor("missing replacement prose") { field("New selectable body.") != nil }
+                require(field("New selectable body.")?.selectedRange().length == 0, "preview replacement inherited selection")
+            } else {
+                require(!responder.views.allObjects.contains {
+                    $0.window === window && $0.key.block.message == "pending-middle" && $0.key.isBody
+                }, "whole preview leaked a native text view")
+            }
+            let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nYou\n\(lastStamp())\nLast"
+            await checkExcerpt("whole \(step)", at: locate("First endpoint.", 8), expected: step == 69 ? nil : expected)
+        }
+        holdPatch = true
+        await nextSurvey()
+        await waitFor("missing ending before patch replacement") { field("Same ending.") != nil }
+        let leadingStart = locate("First endpoint.", 6), leadingEnd = locate("Same ending.", 4)
+        drag(reverse ? leadingEnd : leadingStart, reverse ? leadingStart : leadingEnd)
+        require(field("-common first") == nil, "original held lines already mounted")
+        await nextSurvey()
+        holdPatch = false
+        await waitFor("missing replaced leading diff") { field("+different held") != nil }
+        require(field("-common first")?.selectedRange().length == 0 && field("+different held")?.selectedRange().length == 0,
+                "new leading diff adopted the original selection")
+        await checkExcerpt("replaced leading", at: locate("Same ending.", 2), expected: nil)
         await nextSurvey()
         desk.reveal(.session)
         await settle()

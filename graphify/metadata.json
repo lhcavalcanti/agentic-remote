@@ -969,7 +969,7 @@
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
-    "e2e/oracle-dock.pw.ts": "0f3c71891315043e0fb07a4f5f220a2d77a84ca05a059aad81f6a75d972c87d6",
+    "e2e/oracle-dock.pw.ts": "6e54d59eceeef856494afe65fbd234581ef0e7895f37985d3ab012477c585e0b",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -2525,13 +2525,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "6dffcac5256043ba86c635cee42a3d90c19301a7714a4e650c9fc67613a667ba",
+    "GRAPH_REPORT.md": "51f3324640ead9a7fb9ef6bda0cfb767a0312f86c90c57d537d576b8b7e70279",
     "communities.json": "89e73262f7bbf6c862796031184a6595924afc2fd8ea40e7163062316847d059",
-    "graph.html": "4a91a7eaf7b5db0487f6b37ef30abef79797ad495b47bdfab749504c015082b8",
-    "graph.json": "d7303b168ac7d24bdf46d411618a09f62407ac6901e3c1eaa140d73d34f3092e"
+    "graph.html": "9a0326caa723ca5ac5e45bcd9041753706aaecac7e28815090c63716673eab14",
+    "graph.json": "aa1a558dc66da011cbf08b3723d41e07856a563c4669992e33e053044ec80375"
   },
   "schema_version": 1,
-  "source_commit": "bd23c3e211c0138b96932687fa39d3561191bfc7",
-  "source_fingerprint": "bada82ac43494d10ba293cb45b9d30710af8e09b63960dc428ce46009e0e23e4",
+  "source_commit": "679091028b1b7e39162a7bacfa42fa574aa728a4",
+  "source_fingerprint": "c8bce7cb3aee6930f7c416efd643e2507124ec27163c5b6bb1292e9e6dafddf1",
   "working_tree_changes": []
 }

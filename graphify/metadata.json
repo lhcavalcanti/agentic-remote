@@ -1694,7 +1694,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "7eb6747822f00b1dc278c4b4de40ccc28e1c12473e987afeeacac72767d7a7d8",
+    "package.json": "187a2210f1aedb7c005e8a019004fb907a11458cae57bd5aa65853e4e3647840",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1963,7 +1963,7 @@
     "server/remote-node-errors.ts": "81a328c08ddb92285b4276962444db0bcaa30fd1b61992ccc15c14ed35e5ab20",
     "server/remote-voice-client.test.ts": "3ba631b4a0b4f9b4fa113d8b78ca53e12d04efce8a86b8358fc010aeb1af9e05",
     "server/remote-voice-client.ts": "e7c0acc1b4310c3a22a173385eb298c469c36d63e68de9701457645ce4085c36",
-    "server/response-compression.test.ts": "d674c69f574e9eed431d9825862beb87f55e8458ba33f317f8158abe4a53c749",
+    "server/response-compression.test.ts": "e4366cb2c412b5f62a34b86db873c03d4d6a93833b67c40890ba3f727f65fd2b",
     "server/response-compression.ts": "deb78e4776d088d0c09cf02aac794bdc62dc1cbd74aa197184b1e1573e4ba5f6",
     "server/safe-area.test.ts": "528bbfad9c5cf4dca776d0e5e35933790d0a283de02acbc3cb7e88ffcbdf325c",
     "server/schedule-launcher.test.ts": "d12df5697382fff187b8e9680b76c47c04e6903812fbb38e8ca41cbdaaf23195",
@@ -2961,15 +2961,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0020002810efe2fe5ccdb2459f37d286f34abafbe423a7bb70d9aa2722fe87ff",
+    "GRAPH_REPORT.md": "11352d2b8dd4fa96c505aac9d97640dddaee4d212ae585edf88fc04a85c3ec43",
     "communities.json": "4d2ea3493376a1ea0d46034d2f0ec1f7d63062c6f4977caac9fcbf51c4e741b5",
-    "graph.html": "5b8a14eb3d647c8465877492b2cc04e49219f680d3daba671c07c543d34eed72",
-    "graph.json": "5e63faede28023c430cde1ee500f4ac8d380ed5e02c2157b04025cf6ef98905b"
+    "graph.html": "ec4ad67a5f2797460d2841574360f2a1597928ba65dad311a7de9395913cbf1b",
+    "graph.json": "7613db27b47b6026586fc270f55853dec982affbeb42d051d74ad0e7edcf6fae"
   },
   "schema_version": 1,
-  "source_commit": "b26de331215645b1b1b4e53b8a07567ae93b4105",
-  "source_fingerprint": "5934dff2cfdb383616d78d07a7e4008945866780d75733fc0b0d8dc61a4dc9a9",
+  "source_commit": "3240a1452dd9efc5302ab457623081ccd090df66",
+  "source_fingerprint": "01bda6362bf03a00141c96953f842aad2a9d98e2cf1f52b15dbef4c451d610dc",
   "working_tree_changes": [
+    "apple/Sources/AgenticRemote/ConnectedSweep.swift",
+    "apple/Sources/AgenticRemote/Style.swift",
+    "apple/Sources/PhoneUI/Style.swift",
+    "apple/Tests/PhoneChecks/PhoneChecks.swift",
     "package.json",
     "shell/package.json",
     "shell/src-tauri/Cargo.toml",

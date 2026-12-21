@@ -42,6 +42,14 @@ struct Checks {
         try check(link.absoluteString == "https://forge.example/?computer=a%26b&session=x%2By%3Fz", "web link")
         let endpoint = try Origin(CommandLine.arguments[1])
         let mode = CommandLine.arguments[2]
+        if mode.hasPrefix("visit-") {
+            do { try await visitChecks(endpoint, String(mode.dropFirst(6))) }
+            catch {
+                FileHandle.standardError.write(Data("FAIL \(mode): \(error)\n".utf8))
+                exit(1)
+            }
+            return
+        }
         if mode.hasPrefix("knowledge-browser-") {
             try await knowledgeBrowserChecks(endpoint, String(mode.dropFirst("knowledge-browser-".count)))
             return
@@ -96,6 +104,32 @@ struct Checks {
              "profilePolling", "profileAutoOpen", "profileRepeatOpen", "profileReadLater", "profilePanel",
              "profileBlockedLater":
             try await profileSwitches(endpoint, mode)
+        case "pauseSend":
+            let space = Workspace(sample: false)
+            let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+            defer {
+                space.disconnect()
+                try? FileManager.default.removeItem(at: directory)
+            }
+            let archive = DraftArchive(profile: UUID(), origin: endpoint.url, root: directory)
+            space.beginConnection(client: Hub(endpoint), archive: archive)
+            await space.refresh()
+            let target = try space.selection.unwrap()
+            space.edit("Hello", for: target)
+            let send = Task { await space.submit(target) }
+            let (_, started) = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/send-started"))
+            try check((started as? HTTPURLResponse)?.statusCode == 200, "message did not reach the fixture")
+            space.pauseConnection("Network changed")
+            _ = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/release-send"))
+            await send.value
+            space.edit("Edited draft", for: target)
+            try check(space.blocked(target) && space.failure(target) != nil, "the edited draft lost its delivery warning")
+            space.beginConnection(client: Hub(endpoint), archive: archive)
+            await space.refresh()
+            let reopened = try space.selection.unwrap()
+            try check(space.draft(reopened) == "Edited draft" && space.blocked(reopened),
+                      "reconnecting lost the unconfirmed delivery")
+            await space.submit(reopened)
         case "transient", "htmlWrite", "refused", "slowWrite", "createOverlap":
             let space = Workspace()
             await space.connect(endpoint)
@@ -113,12 +147,21 @@ struct Checks {
                 await space.refresh()
                 try check(space.ready && space.draft(target) == "Hello", "did not recover")
             } else if mode == "slowWrite" {
+                let sending = Task { await space.submit(target) }
+                let signals = URLSession(configuration: .ephemeral)
+                defer { signals.invalidateAndCancel() }
+                let (_, started) = try await signals.data(from: endpoint.url.appending(path: "fixture/send-started"))
+                try check((started as? HTTPURLResponse)?.statusCode == 200, "long write did not reach the fixture")
                 let before = space.lastRefresh
                 let polling = Task { await space.poll { true } }
                 defer { polling.cancel() }
-                let sending = Task { await space.submit(target) }
-                try await Task.sleep(for: .seconds(11))
+                let deadline = ContinuousClock.now + .seconds(17)
+                while space.sending(target) && space.lastRefresh == before && .now < deadline {
+                    try await Task.sleep(for: .milliseconds(50))
+                }
                 try check(space.sending(target) && space.lastRefresh != before, "passive refresh stopped during POST")
+                let (_, released) = try await signals.data(from: endpoint.url.appending(path: "fixture/release-send"))
+                try check((released as? HTTPURLResponse)?.statusCode == 200, "could not release the long write")
                 await sending.value
                 try check(!space.blocked(target) && space.draft(target).isEmpty, "long write timed out")
             } else {

@@ -1,7 +1,9 @@
 /* S7: Settings page. */
-:root[data-ui="v2"] .app-shell[data-settings-page] >
-  :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
-  visibility: hidden;
+@media (max-width: 960px) {
+  :root[data-ui="v2"] .app-shell[data-settings-page] >
+    :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
+    visibility: hidden;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -412,6 +414,20 @@
 
   :root[data-ui="v2"] .v2-settings-surface {
     inset-inline-start: var(--v2-rail-width);
+    display: grid;
+    place-items: center;
+    grid-template-rows: minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
+    padding: var(--space-4);
+    background: rgb(0 0 0 / 36%);
+  }
+
+  :root[data-ui="v2"] .v2-settings-page {
+    width: min(100%, 1040px);
+    height: min(100%, 760px);
+    border: 1px solid var(--border-strong);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-popover);
   }
 
   :root[data-ui="v2"] .v2-settings-page .settings-navigation__content {

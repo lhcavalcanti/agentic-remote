@@ -21,7 +21,7 @@ struct DictationBar: View {
                     HStack(spacing: 6) {
                         Text(selectedSpeechName).fontWeight(.medium)
                         if apple {
-                            SettingsChoice(title: "Language", selection: Binding(get: { language }, set: voice.select),
+                            SettingsChoice(title: "Language", selection: Binding(get: { language }, set: { voice.select($0) }),
                                            options: voice.languages, display: name)
                         }
                     }

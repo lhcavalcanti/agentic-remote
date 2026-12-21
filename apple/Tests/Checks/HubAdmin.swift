@@ -1,21 +1,49 @@
 import Foundation
 import AgenticKit
 
+@MainActor private final class RunControlChannel: SignedChannel {
+    let origin: Origin
+    let network = URLSession(configuration: .ephemeral)
+    var stopTimeout: TimeInterval?
+
+    init(_ origin: Origin) { self.origin = origin }
+    func close() { network.invalidateAndCancel() }
+    func perform(_ call: HubCall) async throws -> (Data, HTTPURLResponse) {
+        let url = try call.request.url.unwrap()
+        guard url.host == "127.0.0.1", url.port == origin.url.port else { throw HubError.invalidOrigin }
+        if url.path.hasSuffix("/stop") { stopTimeout = call.request.timeoutInterval }
+        let (data, reply) = try await network.data(for: call.request)
+        return (data, try (reply as? HTTPURLResponse).unwrap())
+    }
+}
+
 @MainActor
 func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
     let space = Workspace(sample: false)
-    await space.connect(endpoint)
+    let channel = mode == "stopTimeout" ? RunControlChannel(endpoint) : nil
+    if let channel {
+        space.beginConnection(client: Hub(signedIn: channel))
+        await space.refresh()
+    } else {
+        await space.connect(endpoint)
+    }
     defer { space.disconnect() }
     let epoch = space.epoch
     let report = try await space.dashboard().unwrap()
     let access = try HubAdminAccess(report, epoch: epoch).unwrap()
     switch mode {
-    case "mute", "unmute", "muteChanged", "sessionChanged", "repaired":
+    case "mute", "unmute", "muteChanged", "sessionChanged", "repaired", "muteOldHub", "muteReplaced":
         let row = try space.data.sessions.first.unwrap()
         let before = try await space.sessionMute(row, epoch: epoch).unwrap()
         try check(before.muted == (mode == "unmute"), "wrong session or computer in mute key")
         let applied = await space.changeSessionMute(before)
         try check(applied == ["mute", "unmute"].contains(mode), "changed stale mute state")
+        if mode == "muteOldHub" || mode == "muteReplaced" {
+            try check(!space.actionUncertain && space.actionError != nil, "missing definite mute refusal")
+            if mode == "muteOldHub" {
+                try check(space.actionError?.contains("Update") == true, "old hub mute did not explain the required update")
+            }
+        }
         if applied {
             let allowed = await space.allowsSessionNotification([row.key], epoch: epoch)
             try check(allowed == before.muted, "local alert ignored hub mute")
@@ -161,7 +189,7 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
             }
             let applied = await space.controlSchedule(item, operation, access: access)
             try check(applied == !["unsafeResume", "pastOnceResume"].contains(mode), "unsafe or failed schedule control")
-        case "runs", "stop", "stopOffline", "abandon", "abandonOffline", "abandonAbsent", "abandonChanged",
+        case "runs", "stop", "stopTimeout", "stopOffline", "abandon", "abandonOffline", "abandonAbsent", "abandonChanged",
              "abandonWrong", "changedRun", "wrongPage", "knownOutcome":
             let page = await space.scheduleHistory(item, offset: 0, access: access)
             if mode == "wrongPage" {
@@ -176,7 +204,10 @@ func hubAdminChecks(_ endpoint: Origin, _ mode: String) async throws {
             } else {
                 let abandon = mode.hasPrefix("abandon") || mode == "knownOutcome"
                 let applied = await space.controlRun(run, abandon ? .abandon : .stop, access: access)
-                try check(applied == ["stop", "abandon", "abandonOffline", "abandonAbsent"].contains(mode),
+                if let channel {
+                    try check((channel.stopTimeout ?? 0) > 15, "Stop timed out before the remote cancellation budget")
+                }
+                try check(applied == ["stop", "stopTimeout", "abandon", "abandonOffline", "abandonAbsent"].contains(mode),
                           "wrong run control result for \(mode)")
                 try check(space.actionUncertain == (mode == "abandonWrong"), "unconfirmed abandonment accepted")
             }

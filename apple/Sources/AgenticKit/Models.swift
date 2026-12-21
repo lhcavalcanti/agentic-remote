@@ -144,6 +144,7 @@ package struct Snapshot: Sendable {
     package var categoryRevision = -1
     package var collapsedShows = "attention-unread"
     package var settings: HubSettings?
+    package internal(set) var settingsTemporarilyUnavailable = false
     package var sessionAlerts: Bool { (settings?.values.notificationScope ?? "all") == "all" }
     package var manualOrder: Bool { (settings?.values.sessionSort ?? "custom") == "custom" }
     var lastOpened: Key?
@@ -164,7 +165,10 @@ package struct Snapshot: Sendable {
         authority.contains(id) && computers.contains { $0.id == id && $0.online }
     }
     package func canReadPassively(_ id: String) -> Bool {
-        guard current(id), let machine = computers.first(where: { $0.id == id }) else { return false }
+        current(id) && supportsPassiveReads(id)
+    }
+    func supportsPassiveReads(_ id: String) -> Bool {
+        guard let machine = computers.first(where: { $0.id == id }) else { return false }
         if machine.isLocal { return true }
         guard let version = machine.version,
               let match = version.wholeMatch(of: /([0-9]+)\.([0-9]+)\.([0-9]+)(?:\+[a-zA-Z0-9.-]+)?/),

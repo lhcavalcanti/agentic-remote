@@ -261,8 +261,9 @@ package final class PhoneModel {
             guard storageError == nil else { throw ProfileError.unavailable }
             space.flushDrafts()
             if space.draftWarning != nil && !confirmed { pendingChange = change; return }
-            if case .forget = change, let tunnel = profiles.active.origin?.tunnel {
-                // Never persist a forgotten address while its pairing can still be reopened.
+            if next.active.id == profiles.active.id, let tunnel = profiles.active.origin?.tunnel,
+               next.active.origin != tunnel.origin {
+                // Delete before saving so an interrupted replacement can't resurrect an old enrollment.
                 try removePairing(profiles.active.id, tunnel.origin.url)
             }
             try next.save(to: store)

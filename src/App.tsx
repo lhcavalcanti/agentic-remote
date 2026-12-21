@@ -10,7 +10,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import ReaderWorkspace, { READER_WIDTH_MIN } from './ReaderWorkspace'
+import ReaderWorkspace, { READER_WIDTH_MIN, SPLIT_MIN } from './ReaderWorkspace'
 import { Composer } from './composer/Composer'
 import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
@@ -70,6 +70,7 @@ import { AppSettingsDialog } from './settings/AppSettingsDialog'
 import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
 import { DesktopRail } from './ui/v2/components/DesktopRail'
+import { DesktopPanel, type PanelTab } from './ui/v2/components/DesktopPanel'
 import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
 import { NotificationPanel } from './notifications/NotificationPanel'
@@ -150,6 +151,7 @@ import {
   MessageSquare,
   Minimize2,
   MonitorCog,
+  PanelRightOpen,
   Pencil,
   Plus,
   Plug,
@@ -1275,6 +1277,7 @@ function writeQueuedEditOwners(storageKey: string, owners: Record<string, string
  */
 const shortcutsStorageKey = 'agentic-remote:shortcuts'
 const oraclePlacementStorageKey = 'agentic-remote:oracle-placement'
+const closedPanelKey = 'agentic-remote:closed-side-panel'
 type OraclePlacement = 'overlay' | 'docked'
 
 function readOraclePlacement(): OraclePlacement {
@@ -4052,7 +4055,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }, [])
   // A notification about Oracle opens the app at its panel.
-  const [oracleOpen, setOracleOpen] = useState(
+  const [overlayOracleOpen, setOverlayOracleOpen] = useState(
     () => new URLSearchParams(window.location.search).get('oracle') === 'open',
   )
   const [oraclePlacement, setOraclePlacement] = useState<OraclePlacement>(
@@ -4072,17 +4075,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     unread: false,
     queued: 0,
   })
-  const phoneOracleOpen = v2Phone && oracleOpen && oracleIndicator.available
+  const phoneOracleOpen = v2Phone && overlayOracleOpen && oracleIndicator.available
   const oracleControlRef = useRef<OracleControl | undefined>(undefined)
-  const toggleOracle = useCallback(() => setOracleOpen((current) => !current), [])
   const changeOraclePlacement = useCallback((next: OraclePlacement) => {
     setOraclePlacement(next)
     writeStored(oraclePlacementStorageKey, next)
-  }, [])
-  useEffect(() => {
-    const measureDesktop = () => setViewportWidth(window.innerWidth)
-    window.addEventListener('resize', measureDesktop)
-    return () => window.removeEventListener('resize', measureDesktop)
   }, [])
   const [backgroundTaskSnapshots, setBackgroundTaskSnapshots] = useState<
     Record<string, BackgroundTaskSnapshot>
@@ -4164,9 +4161,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >()
   // Reading is a workspace mode: it survives a session switch so a document
   // being read full width is not dismissed by moving to another session.
-  const [knowledgeMode, setKnowledgeModeState] = useState<KnowledgePanelMode>(
+  const [readerMode, setKnowledgeModeState] = useState<KnowledgePanelMode>(
     () => readKnowledgeMode(initialLocationSelection.current.file),
   )
+  const [closedPanel, setClosedPanel] = useState<PanelTab | undefined>(() => {
+    if (initialLocationSelection.current.file || overlayOracleOpen) return
+    const stored = readStoredOrder<unknown>(closedPanelKey, undefined)
+    return stored === 'oracle' || stored === 'knowledge' ? stored : undefined
+  })
+  const [oracleHost, setOracleHost] = useState<HTMLDivElement | null>(null)
+  const panelTrigger = useRef<HTMLButtonElement>(null)
+  // An Oracle notification takes precedence over a remembered reader. While
+  // the hub is still loading, don't start a Knowledge restore speculatively.
+  const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
+    ? 'hidden'
+    : v2Desktop && readerMode === 'hidden' && !closedPanel && oracleIndicator.unavailableReason
+      ? 'docked' : readerMode
+  const oracleOpen = v2Desktop
+    ? !closedPanel && knowledgeMode === 'hidden' && oracleIndicator.available
+    : overlayOracleOpen
+  const activeTab = knowledgeMode !== 'hidden' ? 'knowledge' : oracleOpen ? 'oracle' : undefined
+  const panelMode = v2Desktop && oracleOpen ? 'docked' : knowledgeMode
+  useEffect(() => {
+    if (!v2Desktop) return
+    if (closedPanel) writeStored(closedPanelKey, JSON.stringify(closedPanel))
+    else clearStored(closedPanelKey)
+  }, [closedPanel, v2Desktop])
   const knowledgePanelRef = useRef<HTMLElement>(null)
   const knowledgeTriggerRef = useRef<HTMLButtonElement>(null)
   const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
@@ -4594,7 +4614,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
-  const sidebarWidth = savedSidebarWidth ?? sidebarWidthDefault
+  const sidebarLimit = v2Desktop
+    ? Math.min(SIDEBAR_WIDTH_MAX, viewportWidth - railWidth - ORACLE_CONVERSATION_WIDTH_MIN)
+    : SIDEBAR_WIDTH_MAX
+  const sidebarWidth = Math.min(savedSidebarWidth ?? sidebarWidthDefault, sidebarLimit)
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
@@ -4703,6 +4726,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setSettingsOpen(false)
   }
   const navigationWidth = sidebarWidth + railWidth
+  // Read later returns to the list without a selection. In that case keep
+  // Sessions reachable and let the panel use the empty conversation's space.
+  const needsSpace = v2Desktop && panelMode === 'docked' && viewportWidth - navigationWidth < SPLIT_MIN
+  const sessionsCollapsed = needsSpace && Boolean(selectedKey)
+  // Decide both panes in one render. A pre-collapse ResizeObserver
+  // measurement must not briefly remove a focused side-panel divider.
+  const workspaceMode = needsSpace && !sessionsCollapsed ? 'expanded' : panelMode
+  const sidebarResizeLimit = v2Desktop && panelMode === 'docked' && !needsSpace
+    ? Math.min(sidebarLimit, viewportWidth - railWidth - SPLIT_MIN)
+    : sidebarLimit
   const oracleDockReservedLeft =
     navigationWidth + (knowledgeMode === 'docked' ? READER_WIDTH_MIN : 0)
   const oracleDockAvailable =
@@ -4710,7 +4743,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     viewportWidth - oracleDockReservedLeft >=
       ORACLE_PANEL_WIDTH_MIN + ORACLE_CONVERSATION_WIDTH_MIN
   const effectiveOraclePlacement =
-    oraclePlacement === 'docked' && oracleDockAvailable
+    v2Desktop || (oraclePlacement === 'docked' && oracleDockAvailable)
       ? 'docked'
       : 'overlay'
   const previousEffectiveOraclePlacement = useRef(effectiveOraclePlacement)
@@ -4719,6 +4752,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const previousPlacement = previousEffectiveOraclePlacement.current
     previousEffectiveOraclePlacement.current = effectiveOraclePlacement
     if (
+      !uiV2 &&
       previousPlacement === 'docked' &&
       effectiveOraclePlacement === 'overlay' &&
       oraclePlacement === 'docked' &&
@@ -4749,7 +4783,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       responsiveOracleFocusPending.current = false
       setOracleFocusRequest((request) => request + 1)
     }
-  }, [effectiveOraclePlacement, oracleOpen, oraclePlacement, settingsOpen])
+  }, [effectiveOraclePlacement, oracleOpen, oraclePlacement, settingsOpen, uiV2])
   // Where App settings opens: Oracle's model when opened from Oracle's panel.
   const [settingsSection, setSettingsSection] = useState<string>()
   const [statuslineOpen, setStatuslineOpen] = useState(false)
@@ -4927,6 +4961,61 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     subscribeDialogFrames,
     () => innermostDialogFrame() !== undefined,
   )
+  const phoneOracleFocus = useRef(false)
+  const composingField = useRef<EventTarget | null>(null)
+  useLayoutEffect(() => {
+    const measureDesktop = () => {
+      // Replacing an editor or hiding its pane mid-composition cancels the
+      // IME. Let the field finish before measuring the latest window width.
+      if (uiV2 && composingField.current && composingField.current === document.activeElement) return
+      const desktop = window.innerWidth > 960
+      if (uiV2 && desktopLayout !== desktop && !settingsOpen && !modalOpen) {
+        const oracleFocused = oracleControlRef.current?.prepareLayoutChange() === true
+        if (oracleFocused) setClosedPanel(undefined)
+        if (!desktop) {
+          setOverlayOracleOpen(oracleFocused)
+          const origin = document.activeElement
+          // The phone layout drops the divider and the panel's tabs. Their
+          // focus goes to the phone reader for Knowledge, or to the phone
+          // bar's Oracle button.
+          if (origin?.closest('.reader-resizer, #side-panel > .side-panel__header')) {
+            if (knowledgeMode !== 'hidden') knowledgeFocusRequest.current = { opening: true, origin }
+            else phoneOracleFocus.current = true
+          } else if (knowledgeMode !== 'hidden' && origin?.closest('#knowledge-panel .sidebar-knowledge')) {
+            // The file tree goes too. Its reader's Back to files, or Show
+            // files, takes the focus.
+            knowledgeFocusRequest.current = { opening: true, origin }
+          }
+        }
+      }
+      setViewportWidth(window.innerWidth)
+    }
+    const finishComposition = (event: Event) => {
+      if (event.target !== composingField.current) return
+      composingField.current = null
+      measureDesktop()
+    }
+    window.addEventListener('resize', measureDesktop)
+    window.addEventListener('compositionend', finishComposition)
+    window.addEventListener('focusout', finishComposition)
+    return () => {
+      window.removeEventListener('resize', measureDesktop)
+      window.removeEventListener('compositionend', finishComposition)
+      window.removeEventListener('focusout', finishComposition)
+    }
+  }, [desktopLayout, knowledgeMode, modalOpen, settingsOpen, uiV2])
+
+  useLayoutEffect(() => {
+    const toPhoneOracle = phoneOracleFocus.current
+    phoneOracleFocus.current = false
+    if (settingsOpen || modalOpen) return
+    const active = document.activeElement
+    if (sessionsCollapsed && active?.closest('.sidebar__body, .sidebar-resizer')) {
+      sidebarRef.current?.querySelector<HTMLElement>('.v2-rail__primary [aria-label="Sessions"]')?.focus({ preventScroll: true })
+    } else if (v2Phone && toPhoneOracle && active === document.body) {
+      document.querySelector<HTMLElement>('.v2-phone-nav [aria-controls="oracle-panel"]')?.focus({ preventScroll: true })
+    }
+  }, [modalOpen, sessionsCollapsed, settingsOpen, v2Phone])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
     if (!signInExpired) {
@@ -5637,7 +5726,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >(undefined)
 
   function commitSidebarWidth(width: number) {
-    const next = clampSidebarWidth(width)
+    const next = Math.min(clampSidebarWidth(width), sidebarResizeLimit)
     setSidebarWidth(next)
     writeStored(SIDEBAR_WIDTH_KEY, String(next))
   }
@@ -5673,9 +5762,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // Recorded on the gesture as well as in state: a release can arrive
     // before React commits this update, and the release must persist the width
     // the pointer actually ended on.
-    const next = clampSidebarWidth(
+    const next = Math.min(sidebarResizeLimit, clampSidebarWidth(
       gesture.startWidth + (event.clientX - gesture.startX),
-    )
+    ))
     gesture.width = next
     setSidebarWidth(next)
   }
@@ -5929,7 +6018,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setRoots((current) => current.some((entry) => entry.id === root.id)
       ? current : [structuredClone(root), ...current])
   }, [markKnowledgeRootRemoved, setRoots])
-  const sessionKnowledgeRoot = useSessionKnowledgeRoot(selected, knowledgeMode !== 'hidden' || addRootOpen, acceptKnowledgeRoot)
+  // A tab switch hides the reader, not the file selection in flight. Keep
+  // its root binding and generation live until it settles or the owner changes.
+  const knowledgeActive = knowledgeMode !== 'hidden' || (v2Desktop && oracleOpen && knowledgeLoading)
+  const sessionKnowledgeRoot = useSessionKnowledgeRoot(selected, knowledgeActive || addRootOpen, acceptKnowledgeRoot)
   const sessionKnowledgeRootRef = useRef(sessionKnowledgeRoot)
   sessionKnowledgeRootRef.current = sessionKnowledgeRoot
   const locationKnowledgeFile =
@@ -6019,7 +6111,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [addRootOpen, selectedKey, sessionKnowledgeRoot.binding])
 
   useLayoutEffect(() => {
-    if (!selectedKey || !hasSelectedSession || !sessionRootReady || !knowledgeRootsLoaded || knowledgeMode === 'hidden') return
+    if (!selectedKey || !hasSelectedSession || !sessionRootReady || !knowledgeRootsLoaded || !knowledgeActive) return
     const scope = `${selectedKey}:${expectedKnowledgeRootId || ''}:${sessionKnowledgeBasePath}:${sessionRootUnavailable}`
     if (appliedSessionRootScope.current === scope) return
     appliedSessionRootScope.current = scope
@@ -6073,7 +6165,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setKnowledgeFragment(undefined)
     }
   }, [
-    expectedKnowledgeRootId, knowledgeMode, knowledgeRootsLoaded,
+    expectedKnowledgeRootId, knowledgeActive, knowledgeRootsLoaded,
     hasSelectedSession, selectedKey, sessionKnowledgeBasePath,
     sessionRootReady, sessionRootUnavailable,
   ])
@@ -6121,6 +6213,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const eventSocketPatchesRef = useRef<SessionPatchReceiver | undefined>(undefined)
   /** Tells the hub whether Oracle is on screen, so it holds Oracle's pushes. */
   const reportOraclePresenceRef = useRef(() => {})
+  const oracleCovered = v2Desktop && (settingsOpen || modalOpen)
+  const oracleVisible = oracleOpen && !oracleCovered
   reportOraclePresenceRef.current = () => {
     const socket = eventSocketRef.current
     if (socket?.readyState !== 1 || typeof socket.send !== 'function') return
@@ -6128,7 +6222,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
   useEffect(() => {
     const report = () => {
-      const onScreen = oracleOpen && document.visibilityState === 'visible'
+      const onScreen = oracleVisible && document.visibilityState === 'visible'
       const changed = onScreen !== oracleOnScreenRef.current
       oracleOnScreenRef.current = onScreen
       if (changed) reportOraclePresenceRef.current()
@@ -6152,7 +6246,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       document.removeEventListener('visibilitychange', report)
       window.clearInterval(renew)
     }
-  }, [oracleOpen])
+  }, [oracleVisible])
   // The shell has no Web Push, so it raises Oracle's notifications itself,
   // classified exactly as the hub classifies them.
   const oracleShellNotifierRef = useRef<OracleNotifier | undefined>(undefined)
@@ -6312,6 +6406,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // changed it.
   const shortcuts = shortcutDefaults.map((entry) => ({
     ...entry,
+    hidden: v2Desktop && entry.id === 'toggleOracleDock',
     binding: shortcutOverrides[entry.id] || entry.binding,
   }))
 
@@ -6784,9 +6879,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useEffect(() => {
     writeStored(
       'agentic-remote:knowledge-mode',
-      JSON.stringify(knowledgeMode),
+      JSON.stringify(readerMode),
     )
-  }, [knowledgeMode])
+  }, [readerMode])
 
   const showReadLaterList = useCallback(() => {
     stayInSessionListRef.current = true
@@ -6946,6 +7041,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setKnowledgeLoading(false)
         setKnowledgeFile(undefined)
         setKnowledgeFragment(undefined)
+        if (v2Desktop) {
+          setClosedPanel(undefined)
+          setOverlayOracleOpen(false)
+        }
         setKnowledgeModeState(knowledgeOpenModeRef.current)
         if (restoreCurrentSession && binding?.rootId) {
           restoreKnowledgeRef.current(
@@ -6991,7 +7090,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     window.addEventListener('popstate', followHistory)
     return () => window.removeEventListener('popstate', followHistory)
-  }, [rememberOpenedSession, showReadLaterList])
+  }, [rememberOpenedSession, showReadLaterList, v2Desktop])
 
   // Refreshed after every render so the shortcut always sees current state.
   useEffect(() => {
@@ -7027,7 +7126,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // Which shortcut this is, asked of the list the reader can see and
       // change, rather than of keys written into this handler.
       const pressed = shortcuts.find((entry) =>
-        bindingMatches(event, entry.binding),
+        !entry.hidden && bindingMatches(event, entry.binding),
       )
       if (!pressed) {
         return
@@ -7379,12 +7478,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // tested directly.
     // Owner changes were cancelled by the layout effect. Wait for this
     // session's metadata only while open; closing must still reset a restore.
-    if (hasSelectedSession && knowledgeMode !== 'hidden' && !sessionRootReady) return
+    if (hasSelectedSession && knowledgeActive && !sessionRootReady) return
     const position = selectedKey ? resolvedKnowledgePosition : undefined
     const action = knowledgeRestoreAction({
       selectedKey,
 
-      panelOpen: knowledgeMode !== 'hidden',
+      panelOpen: knowledgeActive,
       rootsLoaded: roots.length > 0,
       remembered: position,
       rememberedRootExists: !sessionRootUnavailable && roots.some((root) => root.id === position?.rootId),
@@ -7452,7 +7551,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setKnowledgeLoading(false)
     restoreKnowledgeRef.current(action.position, action.key, sameViewOwner)
   }, [
-    knowledgeMode, hasSelectedSession, selectedKey, roots,
+    knowledgeActive, hasSelectedSession, selectedKey, roots,
     resolvedKnowledgePosition, sessionRootReady, sessionRootUnavailable,
   ])
 
@@ -7510,7 +7609,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       record()
       node.removeEventListener('scroll', record)
     }
-  }, [knowledgeMode, knowledgePanelKey, sidebarOpen, sidebarView])
+  }, [knowledgeMode, knowledgePanelKey, sidebarOpen, sidebarView, v2Desktop])
 
 
   // An older build remembered one position for the whole app. It becomes the
@@ -10644,6 +10743,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [desktopLayout, knowledgeFile, knowledgeMode, oracleIndicator.available, oracleOpen, settingsOpen, shellView, sidebarOpen])
 
   function setKnowledgeMode(mode: KnowledgePanelMode) {
+    if (v2Desktop && mode !== 'hidden') {
+      setClosedPanel(undefined)
+      setOverlayOracleOpen(false)
+    }
     if (knowledgeMode === 'hidden' && mode !== 'hidden') {
       promptForEmptyKnowledgeRoot.current = true
     } else if (mode === 'hidden') {
@@ -10777,6 +10880,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // The side-question dock belongs to the conversation, so it goes before
     // a knowledge panel beside it -- unless the panel is over the
     // conversation or is where the reader is.
+    if (v2Desktop && activeTab && target instanceof Element && target.closest('#side-panel, .reader-resizer')) {
+      hideSidePanel()
+      return true
+    }
     const inKnowledge = target instanceof Element && Boolean(target.closest('.knowledge-panel'))
     if (askingAside && knowledgeMode !== 'expanded' && !inKnowledge) {
       closeSideQuestion()
@@ -10803,6 +10910,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function closeKnowledgePanel() {
+    if (v2Desktop) {
+      hideSidePanel()
+      return
+    }
     const origin = document.activeElement
     const inClosedFiles = !sidebarOpen && sidebarView === 'knowledge' && sidebarRef.current?.contains(origin)
     if (!desktopLayout && (knowledgePanelRef.current?.contains(origin) ||
@@ -10810,6 +10921,47 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       knowledgeFocusRequest.current = { opening: false, origin }
     }
     setKnowledgeMode('hidden')
+  }
+
+  function hideSidePanel(restoreFocus = true) {
+    if (knowledgeLoadingRef.current) {
+      knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
+    }
+    setClosedPanel(activeTab)
+    setKnowledgeMode('hidden')
+    setOverlayOracleOpen(false)
+    if (restoreFocus) requestAnimationFrame(() => panelTrigger.current?.focus({ preventScroll: true }))
+  }
+
+  function selectPanelTab(tab: PanelTab) {
+    setOverlayOracleOpen(false)
+    setClosedPanel(undefined)
+    setKnowledgeMode(tab === 'knowledge' ? knowledgeOpenModeRef.current : 'hidden')
+  }
+
+  function showSidePanel() {
+    selectPanelTab(closedPanel === 'knowledge' || !oracleIndicator.available ? 'knowledge' : 'oracle')
+    requestAnimationFrame(() => {
+      document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
+    })
+  }
+
+  function setOracleOpen(open: boolean) {
+    if (!v2Desktop) setOverlayOracleOpen(open)
+    else if (open) selectPanelTab('oracle')
+    else hideSidePanel()
+  }
+
+  function toggleOracle() {
+    if (v2Desktop && !oracleOpen) setOracleFocusRequest((request) => request + 1)
+    setOracleOpen(!oracleOpen)
+  }
+
+  function showDesktopSessions() {
+    if (sessionsCollapsed) hideSidePanel(false)
+    if (settingsOpen) leaveSettingsForRail('sessions')
+    else requestAnimationFrame(() => sidebarRef.current?.querySelector<HTMLInputElement>('.session-search input')?.focus())
   }
 
   function toggleKnowledgePanel(keyboard = false, trigger?: HTMLElement) {
@@ -10824,6 +10976,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function openSidebar(view: 'sessions' | 'knowledge') {
+    if (v2Desktop && view === 'knowledge') {
+      knowledgeTreeRef.current?.querySelector<HTMLElement>('button:not(:disabled)')?.focus()
+      return
+    }
     setSidebarView(view)
     setSidebarOpen(true)
   }
@@ -14594,7 +14750,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       hasBlockingUi ||
       // The bar is asking aside; recalling a message would write into the
       // session draft it is keeping out of sight.
-      askingAside ||
+      askingAside || dictationHere ||
       isEditableTarget(event.target) ||
       sortableDragActiveRef.current
     ) {
@@ -14604,7 +14760,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
       )
     ) {
       return
@@ -15272,7 +15428,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       requestSettingsSessionsFocus('.session-search input')
     } else if (destination === 'knowledge') {
       if (knowledgeMode === 'hidden') setKnowledgeMode(knowledgeOpenModeRef.current)
-      requestSettingsExitFocus('#knowledge-panel [aria-label="New knowledge root"]')
+      requestSettingsExitFocus('#tab-knowledge')
     } else {
       setOracleFocusRequest((request) => request + 1)
       setOracleOpen(true)
@@ -15676,71 +15832,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     </strong>
   )
 
-  return (
-    <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
-    <div
-      className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
-        keyboardOpen ? 'app-shell--keyboard-open' : ''
-      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
-        viewportFillsScreen ? 'app-shell--fills-screen' : ''
-      } ${
-        signInExpired ? 'app-shell--signed-out' : ''
-      } ${
-        oracleOpen &&
-        oracleIndicator.available &&
-        effectiveOraclePlacement === 'docked'
-          ? 'app-shell--oracle-docked'
-          : ''
-      }`}
-      data-accent-theme={accentTheme}
-      data-appearance={appearance}
-      data-ui={uiV2 ? 'v2' : undefined}
-      data-settings-page={uiV2 && settingsOpen ? '' : undefined}
-      data-sidebar-view={sidebarView}
-      onKeyDown={appKeyDown}
-      onTouchCancel={() => {
-        sidebarGestureRef.current = undefined
-      }}
-      onTouchEnd={sidebarTouchEnd}
-      onTouchStart={sidebarTouchStart}
-      style={
-        {
-          // Closed installed layouts use CSS geometry, not reported pixels.
-          ...(viewportFillsWindow
-            ? {}
-            : {
-                '--visual-viewport-height': `${viewportHeight}px`,
-                '--visual-viewport-top': `${viewportOffsetTop}px`,
-              }),
-          '--sidebar-width': `${sidebarWidth}px`,
-          ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
-          '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
-        } as CSSProperties
-      }
-    >
-      <div
-        aria-label="Resize sidebar"
-        aria-orientation="vertical"
-        aria-valuemax={SIDEBAR_WIDTH_MAX}
-        aria-valuemin={SIDEBAR_WIDTH_MIN}
-        aria-valuenow={sidebarWidth}
-        className="sidebar-resizer"
-        data-resizing={resizingSidebar ? 'true' : 'false'}
-        onDoubleClick={resetSidebarWidth}
-        onKeyDown={sidebarResizeKeyDown}
-        onLostPointerCapture={sidebarResizeEnd}
-        onPointerDown={sidebarResizeStart}
-        onPointerMove={sidebarResizeMove}
-        onPointerUp={sidebarResizeEnd}
-        role="separator"
-        tabIndex={0}
-      />
-      <aside
-        className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
-        id={v2Phone ? phoneSessionsId : undefined}
-        inert={phoneOracleOpen || (v2Phone && !sidebarOpen)}
-        ref={sidebarRef}
-      >
+  const sessionNavigation = (
+    <>
         {v2Desktop ? (
           <DesktopRail
             brandIcon={brandIcon}
@@ -15754,8 +15847,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onOpen={(id) => { setSettingsOpen(false); openShellFeature(id) }}
             onOracle={() => settingsOpen ? leaveSettingsForRail('oracle') : toggleOracle()}
             onRecentlyClosed={() => { setSettingsOpen(false); openRecentlyClosed() }}
-            onSessions={() => settingsOpen ? leaveSettingsForRail('sessions')
-              : sidebarRef.current?.querySelector<HTMLInputElement>('.session-search input')?.focus()}
+            onSessions={showDesktopSessions}
             onSettings={openShellSettings}
           />
         ) : desktopRail && desktopLayout ? shellNavigation : null}
@@ -15811,7 +15903,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
         </div>
 
-        <div className="sidebar__body">
+        <div className="sidebar__body" inert={v2Desktop && settingsOpen}>
             <DndContext
               collisionDetection={sessionListCollisions}
               onDragCancel={() => {
@@ -15882,11 +15974,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               />
             </DndContext>
         </div>
-        {knowledgeMode !== 'hidden' ? (
+    </>
+  )
+  const knowledgeTree = knowledgeMode !== 'hidden' ? (
           <div className="sidebar-knowledge">
           <div className="sidebar-knowledge__heading">
             <BookOpen aria-hidden="true" size={14} />
-            <strong>Knowledge</strong>
+            <strong>{v2Desktop ? 'Files' : 'Knowledge'}</strong>
             <span>Read-only</span>
             <button
               aria-label="Add a Knowledge folder"
@@ -16088,7 +16182,79 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             )}
           </nav>
           </div>
-        ) : null}
+  ) : null
+
+  return (
+    <SettingsPageNavigationContext.Provider value={uiV2 && settingsOpen}>
+    <div
+      className={`app-shell ${v2Desktop || (desktopRail && !v2Phone) ? 'app-shell--rail' : ''} ${
+        keyboardOpen ? 'app-shell--keyboard-open' : ''
+      } ${viewportFillsWindow ? 'app-shell--fills-window' : ''} ${
+        viewportFillsScreen ? 'app-shell--fills-screen' : ''
+      } ${
+        signInExpired ? 'app-shell--signed-out' : ''
+      } ${
+        !v2Desktop &&
+        oracleOpen &&
+        oracleIndicator.available &&
+        effectiveOraclePlacement === 'docked'
+          ? 'app-shell--oracle-docked'
+          : ''
+      }`}
+      data-accent-theme={accentTheme}
+      data-appearance={appearance}
+      data-ui={uiV2 ? 'v2' : undefined}
+      data-settings-page={uiV2 && settingsOpen ? '' : undefined}
+      data-sidebar-view={sidebarView}
+      data-sessions-collapsed={sessionsCollapsed || undefined}
+      onCompositionStartCapture={(event) => { composingField.current = event.target }}
+      onKeyDown={appKeyDown}
+      onTouchCancel={() => {
+        sidebarGestureRef.current = undefined
+      }}
+      onTouchEnd={sidebarTouchEnd}
+      onTouchStart={sidebarTouchStart}
+      style={
+        {
+          // Closed installed layouts use CSS geometry, not reported pixels.
+          ...(viewportFillsWindow
+            ? {}
+            : {
+                '--visual-viewport-height': `${viewportHeight}px`,
+                '--visual-viewport-top': `${viewportOffsetTop}px`,
+              }),
+          '--sidebar-width': `${sidebarWidth}px`,
+          ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
+          '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
+        } as CSSProperties
+      }
+    >
+      <div
+        aria-label="Resize sidebar"
+        aria-orientation="vertical"
+        aria-valuemax={sidebarResizeLimit}
+        aria-valuemin={SIDEBAR_WIDTH_MIN}
+        aria-valuenow={sidebarWidth}
+        className="sidebar-resizer"
+        inert={v2Desktop && settingsOpen}
+        data-resizing={resizingSidebar ? 'true' : 'false'}
+        onDoubleClick={resetSidebarWidth}
+        onKeyDown={sidebarResizeKeyDown}
+        onLostPointerCapture={sidebarResizeEnd}
+        onPointerDown={sidebarResizeStart}
+        onPointerMove={sidebarResizeMove}
+        onPointerUp={sidebarResizeEnd}
+        role="separator"
+        tabIndex={0}
+      />
+      <aside
+        className={`sidebar ${sidebarOpen ? 'sidebar--open' : ''}`}
+        id={v2Phone ? phoneSessionsId : undefined}
+        inert={phoneOracleOpen || (v2Phone && !sidebarOpen)}
+        ref={sidebarRef}
+      >
+        {sessionNavigation}
+        {!v2Desktop && knowledgeTree}
         {knowledgeMode !== 'hidden' ? (
           <button
             className="mobile-knowledge-entry"
@@ -16185,8 +16351,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         />
       ) : null}
 
-      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen)} mode={knowledgeMode}>
-      <main className="conversation" hidden={knowledgeMode === 'expanded'}>
+      <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)}
+        mode={workspaceMode} sidePanel={v2Desktop}>
+      <main className="conversation" hidden={workspaceMode === 'expanded'}>
         <header className="conversation-header">
           <button
             aria-label="Open sessions"
@@ -16264,7 +16431,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               </span>
             ) : null}
           </div>
-          <button
+          {v2Desktop ? !activeTab && (
+            <button aria-label="Show side panel" aria-controls="side-panel" className="icon-button knowledge-toggle"
+              onClick={showSidePanel} ref={panelTrigger} title="Show side panel" type="button">
+              <PanelRightOpen aria-hidden="true" size={18} />
+            </button>
+          ) : <button
             aria-label="Session knowledge"
             aria-pressed={knowledgeMode !== 'hidden'}
             className={`icon-button knowledge-toggle ${
@@ -16281,7 +16453,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           >
             <BookOpen size={18} />
             <span className="header-action-label">Knowledge</span>
-          </button>
+          </button>}
           {selected && selectedSupportsSideQuestions ? (
             <button
               aria-label="Ask a side question"
@@ -16718,7 +16890,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <ChevronDown size={18} />
             </button>
           ) : null}
-          {v2Phone ? null : <OracleButton
+          {uiV2 ? null : <OracleButton
             floating
             indicator={oracleIndicator}
             onToggle={toggleOracle}
@@ -16906,6 +17078,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ) : null}
       </main>
 
+      <DesktopPanel
+        enabled={v2Desktop}
+        active={activeTab}
+        oracleAvailable={oracleIndicator.available}
+        oracleHost={setOracleHost}
+        expanded={knowledgeMode === 'expanded'}
+        onSelect={selectPanelTab}
+        onHide={() => hideSidePanel()}
+        onExpand={() => toggleKnowledgeExpanded()}
+      >
       <aside
         aria-label="Session knowledge"
         className="knowledge-panel"
@@ -16915,7 +17097,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ref={knowledgePanelRef}
         tabIndex={-1}
       >
-        <header className="knowledge-panel__header">
+        {v2Desktop ? knowledgeTree : <header className="knowledge-panel__header">
           <BookOpen aria-hidden="true" size={16} />
           <div className="knowledge-panel__title">
             <strong>Knowledge</strong>
@@ -16982,7 +17164,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           >
             <X size={16} />
           </button>
-        </header>
+        </header>}
         {error && !signInExpired ? (
           <div className="error-banner knowledge-panel__error">
             <span>{error}</span>
@@ -17037,7 +17219,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 onShowFiles={() => openSidebar('knowledge')}
                 onClose={closeKnowledgePanel}
                 oracle={
-                  <OracleButton
+                  !v2Desktop && <OracleButton
                     className="knowledge-reader__oracle"
                     compact
                     indicator={oracleIndicator}
@@ -17065,6 +17247,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </div>
         </div>
       </aside>
+      </DesktopPanel>
       </ReaderWorkspace>
 
       {rootPicker ? (
@@ -17482,7 +17665,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={oracleOpen}
         focusRequest={oracleFocusRequest}
         onRequestSessionFocus={v2Phone ? restoreSessionFocusFromOracle : focusActiveSessionComposer}
-        onPlacementChange={changeOraclePlacement}
+        panelHost={v2Desktop ? oracleHost : undefined}
+        covered={oracleCovered}
+        onPlacementChange={v2Desktop ? undefined : changeOraclePlacement}
         placement={effectiveOraclePlacement}
         placementShortcutLabel={shortcutKeys('toggleOracleDock')}
         preferredPlacement={oraclePlacement}

@@ -3,6 +3,8 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
+import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import { retainedDeleteQuerySchema } from './session-service.js'
 import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -157,14 +159,6 @@ const sendMessageSchema = z.object({
 
 const permissionReplySchema = z.object({
   optionId: z.string().trim().min(1).max(500),
-})
-
-const updateQueuedPromptSchema = z.object({
-  // The same shape a message has to take. Without it a whitespace-only edit
-  // became a generic server error, and an edit could hold more than any
-  // message was ever allowed to.
-  content: z.string().max(200_000)
-    .refine((content) => content.trim().length > 0, 'Message cannot be blank'),
 })
 
 const discardQueuedDispatchSchema = z.object({
@@ -1278,6 +1272,20 @@ export async function registerHubRoutes(
     },
   )
 
+  app.post<{ Params: SessionParams & { promptId: string } }>(
+    '/api/computers/:computerId/sessions/:sessionId/queue/:promptId/dispatch/confirmed',
+    { bodyLimit: CONFIRMED_QUEUE_BODY_LIMIT },
+    async (request) => {
+      const input = dispatchConfirmedQueuedPromptSchema.parse(request.body)
+      return manager.dispatchConfirmedQueuedPrompt(
+        pairedComputer(request),
+        request.params.sessionId,
+        request.params.promptId,
+        input,
+      )
+    },
+  )
+
   app.patch<{ Params: SessionParams & { promptId: string } }>(
     '/api/computers/:computerId/sessions/:sessionId/queue/:promptId',
     async (request) => {
@@ -1489,12 +1497,13 @@ export async function registerHubRoutes(
       `/api/computers/:computerId/sessions/:sessionId${retainedOnly ? '/closed' : ''}`,
       async (request, reply) => {
         const { computerId, sessionId } = request.params
+        const closedAt = retainedOnly ? retainedDeleteQuerySchema.parse(request.query).closedAt : undefined
         const deleteCurrent = async () => {
           pairedComputer(request)
           if (sessionKnowledgeLifecycle) {
-            await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId, retainedOnly)
-          } else if (retainedOnly) {
-            await manager.deleteRetainedSession(computerId, sessionId)
+            await sessionKnowledgeLifecycle.deleteSession(computerId, sessionId, closedAt)
+          } else if (closedAt !== undefined) {
+            await manager.deleteRetainedSession(computerId, sessionId, closedAt)
           } else {
             await manager.deleteSession(computerId, sessionId)
           }

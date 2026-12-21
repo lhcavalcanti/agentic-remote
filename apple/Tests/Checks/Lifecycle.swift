@@ -3,17 +3,88 @@ import Foundation
 
 @MainActor
 func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
+    if mode == "lateOpen" || mode == "pollOpen" {
+        let space = Workspace(sample: false)
+        space.inspector = .none
+        defer { space.disconnect() }
+        await space.connect(endpoint)
+        let original = try space.selection.unwrap()
+        let second = Key(computer: "forge", session: "s-2")
+        let opening = Task { await space.open(second) }
+        for _ in 0..<100 where space.selection?.key != second { try await Task.sleep(for: .milliseconds(5)) }
+        try check(space.selection?.key == second && space.detail == nil, "explicit read did not suspend")
+        if mode == "lateOpen" { space.select(try original.key.unwrap()) }
+        else { await space.refresh(automatic: true) }
+        await opening.value
+        if mode == "lateOpen" {
+            try check(space.selection == original && space.actionError == nil, "late open changed the selection")
+        } else {
+            try check(space.detail?.messages.last?.content == "newest" && space.actionError == nil,
+                      "superseded open replaced the accepted transcript")
+        }
+        return
+    }
+    if mode == "explicitOpen" || mode == "oldNodeRead" {
+        let hub = Hub(endpoint)
+        defer { hub.close() }
+        _ = try await hub.snapshot()
+        let key = Key(computer: "forge", session: "s-1")
+        if mode == "oldNodeRead" {
+            do {
+                _ = try await hub.detail(key)
+                throw Failure(description: "an older node was read from desktop")
+            } catch HubError.passiveUnavailable {}
+        } else {
+            try check(try await hub.detail(key, opening: true).key == key, "explicit open failed")
+        }
+        return
+    }
     let space = Workspace(sample: false)
     space.inspector = .none
     await space.connect(endpoint)
     defer { space.disconnect() }
     let owner = try space.selection.unwrap()
     let row = try space.detail.unwrap()
+    if mode.hasPrefix("early") {
+        space.edit("Keep me", for: owner)
+        let operation: SessionAction = mode == "earlyRecover" ? .recover : .clear(confirmed: true)
+        let write = Task { await space.execute(operation, in: owner, expecting: row) }
+        let (_, started) = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/started"))
+        try check((started as? HTTPURLResponse)?.statusCode == 200, "replacement did not reach owner")
+        await space.refresh()
+        _ = try await URLSession.shared.data(from: endpoint.url.appending(path: "fixture/release"))
+        let result = await write.value
+        if mode == "earlyConflict" {
+            try check(result == nil && space.actionUncertain && space.draft(owner) == "Keep me",
+                      "unrelated listing claimed this replacement")
+        } else {
+            let next = try space.selection.unwrap()
+            try check(result != nil && !space.actionUncertain && next.key?.session == "new" &&
+                      space.draft(next) == "Keep me" && space.draft(owner).isEmpty,
+                      "a valid polled replacement was treated as uncertain")
+        }
+        return
+    }
     if mode.hasPrefix("history") {
-        let entry = try await space.previous(closed: mode == "historyClosed").first.unwrap()
+        let entry = try await space.previous(closed: mode != "history").first.unwrap()
         try check(!(await space.deletePrevious(entry, confirmed: false)), "deleted without confirmation")
-        let deleted = await space.deletePrevious(entry, confirmed: true)
-        try check(deleted == (mode != "historyChanged") && space.selection == owner, "history target drift")
+        if mode == "historyArchived" || mode == "historyInterrupted" {
+            try check(!space.canDeletePrevious(entry), "non-closed history offered a guarded delete")
+        }
+        var refreshed: [PreviousSession]?
+        let deleted = await space.deletePrevious(entry, confirmed: true) { refreshed = $0 }
+        try check(deleted == (mode == "history" || mode == "historyClosed") && space.selection == owner,
+                  "history target drift")
+        if mode == "historyReopened" {
+            try check(!space.actionUncertain && space.actionError != nil, "definite delete refusal became uncertain")
+            try check(refreshed?.isEmpty == true && space.actionError?.contains("Nothing was deleted") == true,
+                      "reopened session remained in history without a clear refusal")
+        } else if mode == "historyLegacy" || mode == "historyOldOwner" {
+            try check(!space.actionUncertain && space.actionError?.contains("Update") == true,
+                      "unavailable retained delete did not explain the required update")
+        } else if mode == "historyUncertain" {
+            try check(space.actionUncertain && refreshed == nil, "ignored explicit uncertainty on delete")
+        }
         return
     }
     let choice = RuntimeChoice(model: "model", reasoningEffort: "high", mode: "autopilot")
@@ -56,6 +127,12 @@ func lifecycleChecks(_ endpoint: Origin, _ mode: String) async throws {
     }
     let result = await space.execute(operation, in: owner, expecting: row)
     switch mode {
+    case "dispatchOldOwner":
+        try check(result == nil && !space.actionUncertain && space.actionError?.contains("Update") == true,
+                  "the old owner was reported as an edited prompt")
+    case "dispatchChanged", "dispatchLegacy":
+        try check(result == nil && !space.actionUncertain && space.actionError != nil &&
+                  space.detail?.queuedPrompts == row.queuedPrompts, "changed queue was dispatched or retried")
     case "legacyPairing":
         try check(result == nil && !space.actionUncertain && space.actionError?.contains("Update") == true &&
                   space.draft(owner) == "keep", "legacy hub accepted an unbound clear")

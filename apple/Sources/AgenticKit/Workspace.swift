@@ -98,6 +98,11 @@ package final class Workspace {
     }
 
     func resetReading() {
+        selectionVisit = UUID()
+        resetReadingIntent()
+    }
+
+    private func resetReadingIntent() {
         if readingVisit != nil { readingVisit = UUID() }
         explicitlyOpened = nil
         pendingOpen = false
@@ -110,7 +115,8 @@ package final class Workspace {
     package func setProfileVisible(_ visible: Bool) {
         readingVisit = visible ? UUID() : nil
         guard !visible else { return }
-        resetReading()
+        // Parking revokes read intent, not the selected session's resources or send handoff.
+        resetReadingIntent()
         readerVisible = false
         oracleVisible = false
         chatCovered = true
@@ -536,6 +542,15 @@ package final class Workspace {
 
     // Preserve the snapshot and unsent work for copying, but revoke every request.
     package func pauseConnection(_ reason: String, challenge: Bool = true) {
+        // Closing the transport can race a POST. The pending flag disappears when
+        // its task unwinds, but the warning must survive edits and reconnection.
+        if hub?.policy == .desktop, !pending.isEmpty {
+            for target in pending {
+                uncertain.insert(target)
+                failures[target] = HubError.uncertain.localizedDescription
+            }
+            changedDraft(immediate: true)
+        }
         pausedDesktopAddress = hub?.policy == .desktop && !signedIn && !tunnelConnected ? address : nil
         if let profile = connectionProfile, let address = pausedDesktopAddress, let selection, let key = selection.key {
             resumeFocus = (profile, address, key, selection.generation)
@@ -631,7 +646,9 @@ package final class Workspace {
                 }
                 self.error = error.localizedDescription
                 if (error as? HubError) == .changed {
-                    discardSideThreads()
+                    // A mismatched roster cannot identify which pairing changed.
+                    // Stop outstanding reads; reconcile drafts on the next coherent snapshot.
+                    pauseSideQuestions()
                     selection = nil
                     data = Snapshot()
                     clearDetail()
@@ -678,11 +695,10 @@ package final class Workspace {
     }
 
     private func clearDetail() {
-        selectionVisit = UUID()
+        resetReading()
         endHandoff()
         if voice?.target.key != nil { voice?.leave() }
         reading = UUID()
-        resetReading()
         detail = nil
         detailError = nil
         knowledge = nil
@@ -790,7 +806,7 @@ package final class Workspace {
         #endif
     }
 
-    private func applyWindow(_ next: Session, tail: Bool) -> Bool {
+    func applyWindow(_ next: Session, tail: Bool) -> Bool {
         if let current = detail, let start = current.messagesStart, let nextStart = next.messagesStart,
            start >= 0, start < nextStart, nextStart - start < current.messages.count,
            current.messages[nextStart - start].id == next.messages.first?.id {
@@ -914,11 +930,13 @@ package final class Workspace {
         }
     }
 
-    func readResource<Value: Sendable>(_ owner: Target, operation: (Hub) async throws -> Value) async -> Value? {
+    func readResource<Value: Sendable>(_ owner: Target?, operation: (Hub) async throws -> Value) async -> Value? {
         guard let hub, ready, selection == owner, !Task.isCancelled else { return nil }
+        let start = epoch, visit = selectionVisit
         do {
             let value = try await operation(hub)
-            guard self.hub === hub, selection == owner, ready, !Task.isCancelled else { return nil }
+            guard self.hub === hub, epoch == start, selectionVisit == visit, selection == owner,
+                  ready, !Task.isCancelled else { return nil }
             return value
         } catch {
             if self.hub === hub, !reportAccess(error), !Task.isCancelled {
@@ -1079,7 +1097,9 @@ package final class Workspace {
         changedDraft(immediate: text.isEmpty)
     }
     package func hasDraft(_ key: Key) -> Bool {
-        drafts.contains { $0.key.key == key && $0.key.generation == data.generation(key.computer) && !$0.value.isEmpty }
+        let target = Target(epoch: epoch, key: key, generation: data.generation(key.computer))
+        let side = sideThreads[target]
+        return drafts[target]?.isEmpty == false || side?.draft.isEmpty == false || side?.pending == true
     }
     package func sending(_ target: Target) -> Bool { pending.contains(target) }
     package func failure(_ target: Target) -> String? { failures[target] }
@@ -1191,10 +1211,10 @@ package final class Workspace {
             return "This provider can’t target a specific turn."
         }
         guard data.computers.first(where: { $0.id == detail.computerId })?.supportsSteerRoute == true else {
-            return "Update the hub to steer a specific turn, or use Queue."
+            return "This hub doesn’t support targeted steering. Use Queue instead."
         }
         guard let steeringTurnId, Hub.validID(steeringTurnId) else {
-            return "This computer hasn’t confirmed a turn to steer. Refresh or use Queue."
+            return "This Copilot SDK can’t target a specific turn. Use Queue instead."
         }
         return nil
     }
@@ -1254,9 +1274,8 @@ package final class Workspace {
             detail.flatMap(data.capability)?.supportsLaunchIdentity == true
         deliveries[target] = phone || identifiedQueue ? delivery : nil
         pending.insert(target)
-        defer { pending.remove(target) }
         changedDraft(immediate: true)
-        guard draftWarning == nil else { return }
+        guard draftWarning == nil else { pending.remove(target); return }
         do {
             if let key = target.key {
                 let token = reading
@@ -1273,6 +1292,7 @@ package final class Workspace {
                 }
             }
             else { try await hub.ask(text, delegate: delegate, files: oracleFiles) }
+            pending.remove(target)
             guard self.hub === hub, target.epoch == epoch else { return }
             if target == oracleTarget { oracleFiles = [] }
             if draft(target) == text { drafts[target] = nil }
@@ -1280,13 +1300,16 @@ package final class Workspace {
             changedDraft(immediate: true)
             await refresh()
         } catch {
-            guard self.hub === hub, !reportAccess(error), target.epoch == epoch else { return }
+            guard self.hub === hub, !reportAccess(error), target.epoch == epoch else {
+                pending.remove(target)
+                return
+            }
             if target == selection, visit == selectionVisit { endHandoff() }
             failures[target] = error.localizedDescription
             if expectedForegroundTurnId != nil {
                 switch error as? HubError {
                 case .response(409): failures[target] = "The selected turn is no longer available. Review your draft before sending."
-                case .response(404), .response(405): failures[target] = "Update the hub and this computer to steer, or use Queue."
+                case .response(404), .response(405): failures[target] = "Targeted steering is unavailable. Use Queue instead."
                 default: break
                 }
             }

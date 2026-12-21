@@ -45,6 +45,7 @@ import type {
   ChatMessage,
   AgentMode,
   ConfigureRuntimeInput,
+  DispatchConfirmedQueuedPromptInput,
   PendingPermission,
   PendingUserInput,
   ProviderRuntimeOptions,
@@ -83,6 +84,7 @@ import {
   QueuedDelivery,
   QueuedSubmissionDeferredError,
   QueuedDispatches,
+  type QueuedDispatchTarget,
   terminalRefused,
 } from './queued-dispatch.js'
 import { queuedSdkPrompt } from './queued-sdk-prompt.js'
@@ -8256,9 +8258,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
   }
 
-  async deleteRetainedSession(sessionId: string): Promise<boolean> {
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<boolean> {
     return this.serializeLifecycle(sessionId, async () => {
-      if (!this.store.isClosed(sessionId)) return this.store.wasSessionRemoved(sessionId)
+      const currentClosure = this.store.inspect(sessionId, (session) => session.closedAt)
+      if (!currentClosure || currentClosure !== closedAt) return this.store.wasSessionRemoved(sessionId)
       await this.deleteSerialized(sessionId)
       return true
     })
@@ -12519,10 +12522,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  async dispatchQueuedPrompt(
+  dispatchQueuedPrompt(
     sessionId: string,
     promptId: string,
     content: string,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { promptId, content })
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.dispatchQueuedPromptTarget(sessionId, { ...input, promptId })
+  }
+
+  private async dispatchQueuedPromptTarget(
+    sessionId: string,
+    target: QueuedDispatchTarget,
   ): Promise<QueuedPromptDispatchResult> {
     if (this.admissions.launchBlocked(sessionId)) throw queueConflict('The launch is stopping; no queued work can dispatch.')
     if (this.stopped || this.deletingSessions.has(sessionId)) {
@@ -12538,6 +12556,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
+    // A refused confirmation must not start a new automatic drain.
+    let resumeQueue = target.expectedContent === undefined
     try {
       return await this.serializeQueue(sessionId, async () => {
         const stored = await this.store.readAfterWrites(sessionId)
@@ -12562,7 +12582,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         let commandRefusal: unknown
         const result = await this.queuedDispatches.run(
           sessionId,
-          { promptId, content },
+          target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
             return this.validateQueuedContent(queuedContent, command)
@@ -12595,6 +12615,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
+        resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
           throw commandRefusal
         }
@@ -12612,8 +12633,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           !this.store.recoverySeed(sessionId)) {
         if (this.store.backend(sessionId) === 'terminal' ||
             this.externalSessionIds.has(sessionId)) {
-          this.wakeTerminalQueue(sessionId)
-        } else {
+          if (resumeQueue || this.terminalDrainRequested.has(sessionId)) this.wakeTerminalQueue(sessionId)
+        } else if (resumeQueue || this.sdkDrainRequested.has(sessionId)) {
           this.wakeSdkQueue(sessionId)
         }
       }

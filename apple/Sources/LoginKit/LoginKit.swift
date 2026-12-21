@@ -3,7 +3,9 @@ import Foundation
 import Security
 
 package enum LoginIssue: String, LocalizedError {
-    case service, invalidCLI, execution, timeout, status, login, ports, grant, cancelled
+    case service, invalidCLI, execution, timeout, signedOut, status, login, access, ports, grant, cancelled, connection
+
+    package var offersAccountRetry: Bool { self == .access || self == .status || self == .login }
 
     package var errorDescription: String? {
         switch self {
@@ -11,12 +13,51 @@ package enum LoginIssue: String, LocalizedError {
         case .invalidCLI: "Install Microsoft’s signed Dev Tunnels CLI from Homebrew, then reopen the app."
         case .execution: "macOS couldn’t start Microsoft’s Dev Tunnels CLI."
         case .timeout: "Sign-in timed out. Try again when ready."
-        case .status: "Microsoft’s CLI didn’t confirm an active account."
+        case .signedOut: "Sign in to Microsoft’s Dev Tunnels CLI."
+        case .status: "Microsoft’s CLI didn’t confirm an account for the selected provider."
         case .login: "Sign-in didn’t finish. Check your browser and selected account provider."
+        case .access: "Couldn’t access this private tunnel. Check the URL and that your account has access."
         case .ports: "Couldn’t verify a single matching HTTP port. Check your account and the private tunnel."
         case .grant: "Microsoft didn’t grant access to this tunnel. Check that you’re using the owner account."
         case .cancelled: "Sign-in cancelled."
+        case .connection: "Sign-in failed. Verify the account and hub URL."
         }
+    }
+}
+
+package enum TunnelLoginFlow {
+    @MainActor package static func connect(chooseAccount: Bool,
+                                           request: @MainActor (_ interactive: Bool) async throws -> TunnelGrant) async throws -> TunnelGrant {
+        try Task.checkCancellation()
+        // Each signed XPC request is single-use. Only an explicitly signed-out CLI
+        // may advance from the cached attempt to browser login without another click.
+        if !chooseAccount {
+            do { return try await request(false) }
+            catch LoginIssue.signedOut { try Task.checkCancellation() }
+        }
+        return try await request(true)
+    }
+
+    package static func authorize(_ tunnel: DevTunnel, provider: TunnelProvider, interactive: Bool,
+                                  run: ([String], TimeInterval) throws -> (Int32, Data)) throws -> Data {
+        if interactive {
+            let (login, _) = try run(["user", "login", "--use-browser-auth",
+                                      provider == .github ? "--github" : "--entra"], 150)
+            guard login == 0 else { throw LoginIssue.login }
+        }
+        let (exitCode, data) = try run(["user", "show", "--json"], 12)
+        guard let active = try TunnelProvider.read(data) else {
+            throw interactive ? LoginIssue.status : LoginIssue.signedOut
+        }
+        guard exitCode == 0, active == provider else { throw LoginIssue.status }
+        let (showCode, summary) = try run(["show", tunnel.qualifiedID, "--json"], 12)
+        guard showCode == 0 else { throw LoginIssue.access }
+        try PortCheck.verify(summary, tunnel: tunnel)
+        let (status, current) = try run(["user", "show", "--json"], 12)
+        guard status == 0, try TunnelProvider.read(current) == provider else { throw LoginIssue.status }
+        let (code, output) = try run(["token", tunnel.qualifiedID, "--scopes", "connect", "--json"], 12)
+        guard code == 0 else { throw LoginIssue.access }
+        return try PortCheck.connectGrant(output)
     }
 }
 

@@ -4,6 +4,9 @@ import Observation
 @MainActor @Observable
 package final class KnowledgeBrowser {
     package private(set) var scope: ReadingScope?
+    package private(set) var catalog: KnowledgeCatalogKey?
+    package private(set) var roots = [KnowledgeRoot]()
+    package private(set) var loadingRoots = false
     package private(set) var file: Preview?
     package private(set) var edition = UUID()
     package private(set) var navigation = UUID()
@@ -109,9 +112,9 @@ package final class KnowledgeBrowser {
     private func save() {
         pendingSave?.cancel()
         pendingSave = nil
-        guard let context, let key = session.selected, scope != nil else { return }
+        guard let record = context?.session ?? catalog?.bookmark, let key = session.selected, scope != nil else { return }
         session.positions[key] = snapshot
-        bookmarks.save(session, key: context.session, defaults: defaults)
+        bookmarks.save(session, key: record, defaults: defaults)
     }
 
     private func clearScope() {
@@ -139,6 +142,9 @@ package final class KnowledgeBrowser {
     package func reset() {
         clearScope()
         context = nil
+        catalog = nil
+        roots = []
+        loadingRoots = false
         session = .init()
         space = nil
         defaults = nil
@@ -159,6 +165,19 @@ package final class KnowledgeBrowser {
                           preferWorkspace: Bool = false) async {
         guard !Task.isCancelled else { return }
         let defaults = space.isSample ? nil : defaults
+        if let key = KnowledgeCatalogKey(space, profile: profile) {
+            guard visible else { reset(); return }
+            if catalog != key || self.space !== space || self.defaults !== defaults {
+                reset()
+                catalog = key
+                self.space = space
+                self.defaults = defaults
+                self.visible = true
+                session = bookmarks.load(key.bookmark, defaults: defaults) ?? .init()
+            }
+            if scope == nil { await refreshRoots(in: key) }
+            return
+        }
         let next = KnowledgeContext(space, profile: profile)
         if self.space === space, context?.profile == profile, let scope, !(preferWorkspace && scope.knowledge && next != nil),
            !scope.current(space), scope.canDisplay(space) {
@@ -210,6 +229,36 @@ package final class KnowledgeBrowser {
         await choose(knowledge: !preferWorkspace)
     }
 
+    package func refreshRoots(in key: KnowledgeCatalogKey) async {
+        guard let space, catalog == key, key == KnowledgeCatalogKey(space, profile: key.profile),
+              !Task.isCancelled else { return }
+        clearScope()
+        roots = []
+        loadingRoots = true
+        let current = episode
+        let result = await space.standaloneRoots(key)
+        guard current == episode else { return }
+        loadingRoots = false
+        guard !Task.isCancelled, key == KnowledgeCatalogKey(space, profile: key.profile) else { return }
+        guard let result else { issue = "Couldn’t load saved Knowledge roots."; return }
+        roots = result
+        guard let root = result.first(where: { key.position($0) == session.selected }) ?? result.first else {
+            issue = "No saved roots are available. Check your computers or add a root from a session."
+            return
+        }
+        await choose(root, in: key)
+    }
+
+    package func choose(_ root: KnowledgeRoot, in key: KnowledgeCatalogKey) async {
+        guard let space, catalog == key, key == KnowledgeCatalogKey(space, profile: key.profile),
+              roots.contains(root), root.current(in: space.data), !Task.isCancelled else { return }
+        clearScope()
+        rootName = root.name
+        rootPath = root.path
+        computerName = root.computerName
+        await restore(ReadingScope(root, catalog: key, browser: self), key: key.position(root))
+    }
+
     package func choose(knowledge: Bool) async {
         guard let space, let context, let row = space.detail,
               context == KnowledgeContext(space, profile: context.profile) else { return }
@@ -231,8 +280,12 @@ package final class KnowledgeBrowser {
             if space.knowledge?.rootId != nil { issue = "Saved root unavailable. Check its computer or choose another folder." }
             return
         }
-        self.scope = scope
         session.binding = context.binding
+        await restore(scope, key: key)
+    }
+
+    private func restore(_ scope: ReadingScope, key: String) async {
+        self.scope = scope
         session.selected = key
         position = session.positions[key] ?? .init()
         let note = position.place
@@ -303,7 +356,7 @@ package final class KnowledgeBrowser {
     }
 
     package func toggle(_ path: String) async {
-        guard ReadingLink.valid(path) else { return }
+        guard let space, scope?.current(space) == true, ReadingLink.valid(path) else { return }
         clearSearch()
         if expanded.contains(path) {
             position.expanded = expanded.filter { $0 != path && !$0.hasPrefix(path + "/") }
@@ -316,6 +369,7 @@ package final class KnowledgeBrowser {
     }
 
     package func collapse() {
+        guard let space, scope?.current(space) == true else { return }
         clearSearch()
         position.expanded.removeAll()
         position.place.folder = "."
@@ -324,7 +378,7 @@ package final class KnowledgeBrowser {
     }
 
     package func showFolder(_ path: String) async {
-        guard path == "." || ReadingLink.valid(path) else { return }
+        guard let space, scope?.current(space) == true, path == "." || ReadingLink.valid(path) else { return }
         cancelDocument()
         clearSearch()
         file = nil
@@ -346,6 +400,7 @@ package final class KnowledgeBrowser {
 
     /// Reserve the read before revealing a hidden panel, so restoration cannot replace a click.
     package func select(_ item: Directory.Item) {
+        guard let space, scope?.current(space) == true else { return }
         openingSelection = !visible
         if position.place.path == item.path, item.line == nil {
             clearSearch()

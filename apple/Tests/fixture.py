@@ -9,7 +9,7 @@ import time
 import uuid
 from urllib.parse import urlparse, parse_qs
 
-machine = dict(id="forge", name="Forge", isLocal=False, online=True,
+machine = dict(id="forge", name="Forge", isLocal=False, online=True, version="1.15.1",
                lifecycleGeneration="gen-1", providers=[dict(id="copilot", available=True, supportsLaunchIdentity=True)])
 session = dict(id="s-1", title="Index the trails", cwd="/workspace", provider="copilot",
                executionMode="sdk", computerId="forge", computerName="Forge",
@@ -50,6 +50,11 @@ class Handler(BaseHTTPRequestHandler):
         self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "credentials")
 
     def do_GET(self):
+        if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/send-started":
+            return self.reply({}, 200 if self.server.posted.wait(5) else 408)
+        if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/release-send":
+            self.server.polled.set()
+            return self.reply({})
         self.common()
         url = urlparse(self.path)
         path = url.path
@@ -70,6 +75,8 @@ class Handler(BaseHTTPRequestHandler):
                     dict(id="copilot", available=True, supportsSideQuestions=True)])]))
             return self.reply(dict(computers=[machine]))
         if path == "/api/sessions":
+            if mode == "slowWrite" and self.server.posted.is_set() and not self.server.polled.is_set():
+                time.sleep(1.25)  # Simulate a delayed roster response while the send is outstanding.
             rows = [session, dict(session, id="s-2", title="Other", status="running")]
             if mode == "archiveLegacyTmux":
                 rows[0] = dict(session, executionMode="tmux", status="running")
@@ -221,10 +228,15 @@ class Handler(BaseHTTPRequestHandler):
                 self.check(body == dict(content="Hello", enqueue=True), "unsupported delivery identity or unsafe fallback")
                 return self.reply(dict(session=session), 202)
             self.check(body == dict(content="Hello", enqueue=False), "unsafe message")
+            if self.server.mode == "pauseSend":
+                self.server.posted.set()
+                self.server.polled.wait(5)
             if self.server.mode in ("uncertain", "workspaceError", "htmlWrite", "profileWarning", "archiveUncertain", "archiveErased"):
                 return self.reply({}, 502, html=self.server.mode == "htmlWrite")
             if self.server.mode == "slowWrite":
-                time.sleep(13)
+                self.server.posted.set()
+                time.sleep(13)  # Keep the write outstanding beyond the ordinary 12-second request timeout.
+                self.check(self.server.polled.wait(6), "send released before the passive refresh completed")
             if self.server.mode == "refused":
                 return self.reply(dict(error="Pairing changed", uncertainDelivery=False), 409)
             if self.server.mode in ("slowSend", "profileBusy"):
@@ -265,6 +277,7 @@ cases.update(normal=3, uncertain=1, slowSend=1, workspaceError=1, htmlWrite=1, r
              slowWrite=1, createOverlap=1, profileSwitch=0, profileBusy=1, profileSlow=0, profileWarning=1,
              privateLAN=0, profileReading=0, profileReopen=3, profilePolling=1, profileAutoOpen=3, profileRepeatOpen=2,
              profileReadLater=1, profilePanel=1, profileBlockedLater=1)
+cases.update(pauseSend=1)
 if __name__ == "__main__":
     for case in sys.argv[2:] or cases:
         run(case, cases[case])

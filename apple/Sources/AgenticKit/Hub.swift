@@ -151,16 +151,17 @@ package final class Hub {
     func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
                                              generation: String? = nil, method: String? = nil,
                                              contentType: String = "application/json",
-                                             speechPin: SpeechModelPin? = nil) async throws -> Value {
+                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false) async throws -> Value {
         try await exchange(path, body: body, generation: generation, method: method,
-                           contentType: contentType, speechPin: speechPin, phoneAction: false)
+                           contentType: contentType, speechPin: speechPin, phoneAction: false, conflictIsRefusal: conflictIsRefusal)
     }
 
     // Only the typed message, launch and ordinary question methods below can opt into phone writes.
     private func exchange<Value: Decodable & Sendable>(_ path: String, body: Data?,
                                                        generation: String? = nil, method: String? = nil,
                                                        contentType: String = "application/json",
-                                                       speechPin: SpeechModelPin? = nil, phoneAction: Bool) async throws -> Value {
+                                                       speechPin: SpeechModelPin? = nil, phoneAction: Bool,
+                                                       conflictIsRefusal: Bool = false) async throws -> Value {
         guard !closed, !Task.isCancelled, let url = URL(string: address.absoluteString + "/api/" + path)
         else { throw HubError.stale }
         guard origin?.browserOnly != true || authenticatedTunnel else { throw HubError.unsupportedTunnel }
@@ -186,9 +187,10 @@ package final class Hub {
         let deleteUpload = method == "DELETE" && path.hasPrefix("manager/files/") && Value.self == NoContent.self
         let delivery = write && !preference && !deleteUpload
         if write {
-            // Remote startup and delivery can each consume a 90-second readiness budget.
-            let manualRun = path.hasPrefix("schedules/") && path.hasSuffix("/run") && method == "POST"
-            request.timeoutInterval = preference && !manualRun ? 12 : 240
+            // Both starting and stopping a run wait for the remote owner.
+            let ownerControl = method == "POST" && path.hasPrefix("schedules/") &&
+                (path.hasSuffix("/run") || (path.hasPrefix("schedules/runs/") && path.hasSuffix("/stop")))
+            request.timeoutInterval = preference && !ownerControl ? 12 : 240
             request.httpMethod = method ?? "POST"
             request.httpBody = body
             if body != nil { request.setValue(contentType, forHTTPHeaderField: "Content-Type") }
@@ -212,10 +214,17 @@ package final class Hub {
             }
             guard (200...299).contains(http.statusCode) else {
                 if delivery {
-                    let explicit = (try? JSONDecoder().decode(Refusal.self, from: bytes))?.uncertainDelivery
+                    let refusal = try? JSONDecoder().decode(Refusal.self, from: bytes)
+                    let explicit = refusal?.uncertainDelivery
                     let refused = [400, 404, 405, 410, 413, 415, 422, 429].contains(http.statusCode) ||
-                        (http.statusCode == 409 && path.contains("/queue/") && path.hasSuffix("/dispatch"))
+                        (http.statusCode == 409 && conflictIsRefusal)
                     guard explicit == false || (explicit == nil && refused) else { throw HubError.uncertain }
+                    // Current hubs translate an older node's missing guarded route to 409.
+                    if conflictIsRefusal && ([404, 405].contains(http.statusCode) ||
+                        (http.statusCode == 409 && (refusal?.error?.hasPrefix("Update the owning runtime") == true ||
+                                                    refusal?.error?.hasPrefix("This computer must be updated") == true))) {
+                        throw HubError.guardedActionUnavailable
+                    }
                 }
                 throw HubError.response(http.statusCode)
             }
@@ -229,6 +238,7 @@ package final class Hub {
             return value
         } catch let error as HubError {
             if error.endsConnection { close(); throw error }
+            if error == .guardedActionUnavailable { throw error }
             if case .response = error { throw error }
             if delivery { throw HubError.uncertain }
             throw error
@@ -288,7 +298,7 @@ package final class Hub {
             }
             var next = Snapshot(computers: computers, sessions: list.sessions.filter { $0.isOpen != false }, authority: authority)
             if catalog {
-                next.settings = try await settings()
+                (next.settings, next.settingsTemporarilyUnavailable) = try await readSettings()
                 let groups = try await categories()
                 next.categories = groups.categories
                 next.categoryRevision = groups.revision
@@ -297,6 +307,7 @@ package final class Hub {
                 catalogDate = .now
             } else {
                 next.settings = verified.settings
+                next.settingsTemporarilyUnavailable = verified.settingsTemporarilyUnavailable
                 next.categories = verified.categories
                 next.categoryRevision = verified.categoryRevision
                 next.collapsedShows = verified.collapsedShows
@@ -334,25 +345,30 @@ package final class Hub {
         let session: Session
         let receipt: Receipt?
     }
-    package func detail(_ key: Key, tail: Bool = false) async throws -> Session {
-        // Earlier nodes ignore passive=1 and can resume the session on a GET.
-        if policy != .desktop {
-            guard fresh, verified.canReadPassively(key.computer) else { throw HubError.passiveUnavailable }
+    package func detail(_ key: Key, tail: Bool = false, opening: Bool = false) async throws -> Session {
+        // Desktop can show cached sessions, but old nodes ignore passive=1 and resume providers.
+        guard fresh, verified.supportsPassiveReads(key.computer), policy == .desktop || verified.current(key.computer)
+        else { throw HubError.passiveUnavailable }
+        if opening && policy == .desktop && !tail {
+            guard let generation = verified.generation(key.computer), Self.validID(generation), generation != "pending"
+            else { throw HubError.changed }
+            return try await readDetail(key, window: 500, opening: generation)
         }
-        let response: Envelope = try await request(route(key) + "?passive=1&window=\(tail ? 32 : 500)")
-        guard response.session.key == key else { throw HubError.changed }
-        return response.session
+        return try await readDetail(key, window: tail ? 32 : 500)
     }
 
-    // The hub acknowledges notifications after a read finishes. Never attach
-    // that side effect to the slow transcript fetch that precedes display.
     func acknowledgeNotifications(_ target: Target) async throws {
-        guard policy == .desktop else { throw HubError.readOnly }
-        guard let key = target.key, let generation = target.generation, generation != "pending",
-              Self.validID(generation), generation.utf8.count <= 200, verified.generation(key.computer) == generation
-        else { throw HubError.changed }
-        let response: Envelope = try await request(route(key) + "?passive=1&window=1&opened=1", generation: generation)
+        guard policy == .desktop, fresh, let key = target.key, let generation = target.generation,
+              Self.validID(generation), generation != "pending", verified.generation(key.computer) == generation,
+              verified.supportsPassiveReads(key.computer) else { throw HubError.changed }
+        _ = try await readDetail(key, window: 1, opening: generation)
+    }
+
+    private func readDetail(_ key: Key, window: Int, opening generation: String? = nil) async throws -> Session {
+        let mark = generation == nil ? "" : "&opened=1"
+        let response: Envelope = try await request(route(key) + "?passive=1&window=\(window)" + mark, generation: generation)
         guard response.session.key == key else { throw HubError.changed }
+        return response.session
     }
 
     package func knowledge(_ key: Key) async throws -> Knowledge {

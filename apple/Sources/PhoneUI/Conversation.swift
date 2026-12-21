@@ -6,6 +6,7 @@ struct Conversation: View {
     let target: Target
     let dock: PhoneDock
     @PhoneState private var files = false
+    @PhoneState private var rejectedReply: (prompt: Prompt, issue: String)?
     @Environment(\.dynamicTypeSize) private var type
     @Theme private var theme
 
@@ -47,11 +48,15 @@ struct Conversation: View {
                         if let session = space.detail, session.key == key {
                             if (session.messagesStart ?? 0) > 0 {
                                 Button {
+                                    rejectedReply = nil
                                     Task { await space.earlier(target) }
                                 } label: { ActionLabel(title: "Load earlier messages", symbol: "arrow.up") }
                                 .disabled(space.acting || !space.ready)
                             }
-                            if let issue = space.actionError { Notice(text: issue) }
+                            let replyIssue = rejectedReply.flatMap {
+                                $0.prompt == session.phoneQuestion && $0.issue == space.actionError ? $0.issue : nil
+                            }
+                            if let issue = space.actionError, replyIssue == nil { Notice(text: issue) }
                             if session.messages.isEmpty {
                                 VStack(alignment: .leading, spacing: 10) {
                                     Image(systemName: "text.bubble").font(.title).foregroundStyle(theme.accent)
@@ -90,8 +95,9 @@ struct Conversation: View {
                                 }.modifier(Panel())
                             }
                             if let question = session.phoneQuestion {
-                                PhoneQuestion(space: space, target: target, prompt: question)
-                                    .id(question)
+                                PhoneQuestion(space: space, target: target, prompt: question, issue: replyIssue) { issue in
+                                    rejectedReply = (question, issue)
+                                }.id(question)
                             } else if session.needsYou {
                                 VStack(alignment: .leading, spacing: 8) {
                                     Label("Needs you", systemImage: "exclamationmark.circle").foregroundStyle(theme.amber)

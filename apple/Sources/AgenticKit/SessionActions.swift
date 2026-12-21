@@ -169,8 +169,8 @@ extension Hub {
             guard confirmed, controls.canClear else { throw HubError.changed }
             suffix = "/clear"
         case .deletePermanently(let confirmed):
-            guard confirmed else { throw HubError.invalidInput }
-            try await deletePermanently(row.key, generation: generation)
+            guard confirmed, !row.retained else { throw HubError.invalidInput }
+            try await deletePermanently(row.key, generation: generation, retainedOnly: false)
             return ("", row.key)
         case .moveToTmux:
             guard controls.canMoveToTmux else { throw HubError.changed }
@@ -195,11 +195,12 @@ extension Hub {
             return ("", nil)
         case .edit(let id, _), .remove(let id), .dispatch(let id, _):
             guard Self.validID(id), controls.canEditQueue, let items = row.queuedPrompts,
-                  items.filter({ $0.id == id }).count == 1, items.first(where: { $0.id == id })?.folderTrustRequestId == nil
+                  items.filter({ $0.id == id }).count == 1, let original = items.first(where: { $0.id == id }),
+                  original.folderTrustRequestId == nil
             else { throw HubError.changed }
             if case .dispatch(_, let text) = action {
                 guard controls.canDispatch, Self.validProviderInput(text) else { throw HubError.invalidInput }
-                try await dispatch(route, id: id, content: text, key: row.key, generation: generation)
+                try await dispatch(route, original: original, content: text, key: row.key, generation: generation)
                 return ("", nil)
             }
             suffix = "/queue/" + Origin.encode(id)
@@ -216,13 +217,22 @@ extension Hub {
             method = "PUT"
             body = try encoder.encode(["order": ids])
         }
+        let before = verified
         let result: Envelope = try await request(route + suffix, body: body, generation: generation, method: method)
         if action.replacesOrRemoves {
             let next = result.session
             guard next.computerId == row.computerId, next.id != row.id, Self.validID(next.id),
-                  next.provider == row.provider, next.isOpen != false, verified.session(next.key) == nil,
+                  next.provider == row.provider, next.isOpen != false, before.session(next.key) == nil,
+                  verified.generation(row.computerId) == generation,
                   next.replacedSessionIds == nil || next.replacedSessionIds?.last == row.id
             else { throw HubError.uncertain }
+            // Refresh can publish the replacement before its write response arrives.
+            if let listed = verified.session(next.key) {
+                guard verified.current(row.computerId), verified.session(row.key) == nil,
+                      listed.provider == next.provider, listed.launchId == next.launchId,
+                      listed.replacedSessionIds?.last == row.id,
+                      listed.replacedSessionIds == next.replacedSessionIds else { throw HubError.uncertain }
+            }
             return ("", next.key)
         }
         if case .fork = action {

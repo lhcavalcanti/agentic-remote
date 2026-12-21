@@ -2390,6 +2390,36 @@ describe('ManagerAssistant', () => {
     })
     const rowWith = (scope: HTMLElement, label: string) => within(scope).getByText(label).closest('li')!
 
+    it.each(['reorder', 'remove', 'move focus'] as const)('restores Details only to its original message after a portal change: %s', async (change) => {
+      let control: OracleControl | undefined
+      const update = sessionUpdate('update')
+      const followUp = taskFollowUp('follow-up')
+      const view = setup({ ...empty, messages: [update, followUp] }, {
+        onControl: (value) => { control = value },
+      }, true)
+      const original = await openPanel()
+      const other = screen.getByRole('button', { name: 'Expose control' })
+      fireEvent.click(other)
+      within(rowWith(original, 'Task follow-up')).getByRole('button', { name: 'Details' }).focus()
+      expect(control?.prepareLayoutChange()).toBe(true)
+      view.rerender(<Harness {...view.props} panelHost={null} />)
+      view.emit({ type: 'manager.reset', snapshot: {
+        ...empty, messages: change === 'remove' ? [update] : [followUp, update],
+      } })
+      if (change === 'move focus') other.focus()
+      const host = view.container.appendChild(document.createElement('div'))
+      view.rerender(<Harness {...view.props} panelHost={host} />)
+      if (change === 'reorder') {
+        expect(within(rowWith(host, 'Task follow-up')).getByRole('button', { name: 'Details' })).toHaveFocus()
+      } else if (change === 'move focus') {
+        expect(other).toHaveFocus()
+      } else {
+        expect(host.contains(document.activeElement)).toBe(false)
+      }
+      expect(within(host).queryByRole('button', { name: 'Details', expanded: true })).not.toBeInTheDocument()
+      expect(view.onOpenSession).not.toHaveBeenCalled()
+    })
+
     it('shows them as thin rows, not as messages from you', async () => {
       const { onOpenSession } = setup({
         ...empty,

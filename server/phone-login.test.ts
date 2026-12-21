@@ -71,6 +71,30 @@ async function fixture() {
 }
 
 describe('paired phone login', () => {
+  async function abandonStarts(count: number) {
+    for (let index = 0; index < count; index += 1) {
+      const state = randomBytes(32).toString('base64url')
+      expect((await server.inject({ url: `/api/phone-login/start?state=${state}` })).statusCode).toBe(302)
+    }
+  }
+
+  it('admits the paired phone after abandoned starts reached capacity', async () => {
+    const f = await fixture()
+    await abandonStarts(32)
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    expect(f.issue).not.toHaveBeenCalled()
+    expect((await f.approve(approval)).statusCode).toBe(303)
+    expect(f.issue).toHaveBeenCalledOnce()
+  })
+
+  it('keeps a device-confirmed approval while abandoned starts rotate', async () => {
+    const f = await fixture()
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    await abandonStarts(40)
+    expect((await f.approve(approval)).statusCode).toBe(303)
+    expect(f.issue).toHaveBeenCalledOnce()
+  })
+
   it('does not issue on GET, consumes approval once and returns only a device-bound encrypted result', async () => {
     const f = await fixture()
     const nonce = await f.challenge()

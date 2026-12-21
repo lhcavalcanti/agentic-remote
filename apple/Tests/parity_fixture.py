@@ -23,9 +23,11 @@ offers["replaced"] = offers["permit"]
 offers["terminalPlan"] = dict(pendingUserInput=dict(offers["plan"]["pendingUserInput"],
     planApproval=dict(offers["plan"]["pendingUserInput"]["planApproval"], backend="terminal")))
 offers["feedback"] = offers["plan"]
+offers["pagedAnswer"] = offers["multi"]
 recovery = dict(recoveryDiscard=1, recoveryInFlight=0, recoveryChangedAttempt=0, recoveryMissingAttempt=0,
                 recoveryInvalidAck=1, recoveryRestore=1, recoveryReplace=1, recoveryCommand=1,
                 recoveryMissingToken=0, recoveryNewFailure=0, recoveryLegacyOwner=0, recoveryUnconfirmed=1,
+                recoveryStaleToken=1, recoveryStaleDispatch=1, recoveryAmbiguousConflict=1,
                 recoveryBusy=1, recoveryLocalCommand=0, legacyPairing=0)
 attempt = "723c2b1a-8604-4cce-9e12-cbd3f5d102ee"
 
@@ -35,7 +37,8 @@ def recovery_row(server):
     row = dict(session, provider="claude" if mode == "recoveryRestore" else "copilot",
                executionMode="tmux" if mode == "recoveryReplace" else "sdk", isOpen=True)
     if server.writes: return row
-    if mode in ("recoveryDiscard", "recoveryInFlight", "recoveryChangedAttempt", "recoveryMissingAttempt", "recoveryInvalidAck"):
+    if mode in ("recoveryDiscard", "recoveryInFlight", "recoveryChangedAttempt", "recoveryMissingAttempt",
+                "recoveryInvalidAck", "recoveryStaleDispatch"):
         claim = dict(state="dispatching" if mode == "recoveryInFlight" else "uncertain", promptId="b",
                      content="Edited text", attemptId=attempt, startedAt=session["updatedAt"])
         if mode == "recoveryMissingAttempt": del claim["attemptId"]
@@ -137,6 +140,11 @@ class Parity(Handler):
                 provider = dict(id="claude" if s.mode == "sideClaude" else "copilot", available=True, terminalBacked=True)
                 if s.mode != "sideUnsupported":
                     provider["supportsSideQuestions"] = not (s.mode == "sideRevoked" and s.snapshots > 1)
+                if s.mode == "sideClose":
+                    provider["supportsRecoverableClose"] = True
+                if s.mode == "sideRosterRace":
+                    other = dict(machine, id="second", lifecycleGeneration="old" if s.snapshots == 1 else "new")
+                    return self.reply(dict(computers=[dict(machine, providers=[provider]), other]))
                 return self.reply(dict(computers=[dict(machine, providers=[provider],
                     online=not (s.mode == "sideOffline" and s.snapshots == 2),
                     lifecycleGeneration="gen-2" if s.mode == "sideRepaired" and s.snapshots > 1 else "gen-1")]))
@@ -274,9 +282,13 @@ class Parity(Handler):
                 return self.reply(dict(path="~", directories=[dict(name="src", path="/src")]))
             if self.path == "/api/closed-sessions":
                 return self.reply(dict(sessions=[dict(session, id="prev", isOpen=False)]))
+        if s.mode == "pagedAnswer" and self.path.startswith(base + "/s-1/messages?"):
+            return self.reply(dict(messages=[dict(message, id="prior")], messagesStart=0, messagesTotal=2))
         if self.path.startswith(base + "/s-1?") and s.mode in offers:
             self.check("passive=1" in self.path, "active read")
             s.details += 1
+            if s.mode == "pagedAnswer":
+                return self.reply(dict(session=answer_window(bool(s.writes))))
             offer = offers[s.mode]
             if s.mode == "replaced" and s.details > 1:
                 offer = dict(pendingPermission=dict(offer["pendingPermission"], requestId="another"))
@@ -302,6 +314,9 @@ class Parity(Handler):
                 first = dict(session, status="running")
             if s.mode == "attention": first = dict(session, status="waiting")
             rows = [first, dict(session, id="s-2", title="Second")]
+            if s.mode == "sideRosterRace":
+                return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "second"],
+                                       pairingGenerations={"forge": "gen-1", "second": "old" if s.snapshots <= 2 else "new"}))
             if s.mode in side and s.snapshots > 1:
                 if s.mode == "sideComputerGone":
                     return self.reply(dict(sessions=[], pairingGenerations={}, answeredComputerIds=[]))
@@ -352,9 +367,11 @@ class Parity(Handler):
         s.writes.append((self.command, self.path, body))
         if s.mode in recovery:
             self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1", "unbound recovery")
-            if s.mode in ("recoveryDiscard", "recoveryInvalidAck"):
+            if s.mode in ("recoveryDiscard", "recoveryInvalidAck", "recoveryStaleDispatch"):
                 self.check(self.command == "DELETE" and self.path == base + "/s-1/queue/b" and
                            body == dict(acknowledgesDispatch=attempt), "wrong dispatch or missing attempt guard")
+                if s.mode == "recoveryStaleDispatch":
+                    return self.reply(dict(error="That dispatch no longer owns this queue item."), 409)
                 return self.reply(dict(session=recovery_row(s), prompt=queue[0 if s.mode == "recoveryInvalidAck" else 1]))
             expected = dict(acknowledgesFailure="resend:decision-1", enqueue=s.mode == "recoveryBusy")
             if s.mode == "recoveryCommand": expected["command"] = "/help"
@@ -364,7 +381,11 @@ class Parity(Handler):
             self.check(self.command == "POST" and self.path == base + "/s-1/" + suffix and body == expected,
                        "misdirected recovery or wrong failure token")
             if s.mode == "recoveryUnconfirmed": return self.reply({}, 502)
+            if s.mode == "recoveryStaleToken": return self.reply(dict(error="That recovery decision has already been used."), 409)
+            if s.mode == "recoveryAmbiguousConflict": return self.reply(dict(uncertainDelivery=True), 409)
             return self.reply(dict(session=recovery_row(s)), 202)
+        if s.mode == "sideClose" and self.path == base + "/s-1/close":
+            return self.reply(dict(session=dict(s.first, isOpen=False)))
         if s.mode in side or s.mode in ("ask", "followup"):
             self.check(self.command == "POST" and self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
                        "missing paired POST")
@@ -529,6 +550,7 @@ class Parity(Handler):
             expected = {
                 "permit": {"optionId":"once"},
                 "multi": dict(answer="A, B", wasFreeform=False, answers=["A","B"]),
+                "pagedAnswer": dict(answer="A, B", wasFreeform=False, answers=["A","B"]),
                 "form": dict(answer="", wasFreeform=False, values={"limit":4,"local":False}),
                 "plan": dict(answer="", wasFreeform=False, action="accept", planAction="interactive"),
                 "feedback": dict(answer="", wasFreeform=False, action="decline"),
@@ -536,6 +558,7 @@ class Parity(Handler):
             route = "permissions" if s.mode == "permit" else "user-input"
             self.check(self.command == "POST" and self.path == base + "/s-1/" + route + "/r-1" and
                        body == expected.get(s.mode), "incorrect decision")
+            if s.mode == "pagedAnswer": return self.reply(dict(session=answer_window(True)))
             return self.reply(dict(session=session))
         if self.command == "PUT" and self.path == "/api/session-order/forge/s-1":
             if s.mode == "refusal" or (s.mode == "autoReadFailure" and len(s.writes) == 3):
@@ -561,7 +584,13 @@ class Parity(Handler):
     do_PUT = do_POST = do_PATCH = do_DELETE = change
 
 
-cases = {"unread": 3, "refusal": 1, "visibility": 3, "idle": 0}
+def answer_window(answered):
+    items = [message, dict(message, id="reply")] if answered else [message]
+    return dict(session, messagesStart=1, messagesTotal=1 + len(items), messages=items,
+                **({} if answered else offers["pagedAnswer"]))
+
+
+cases = {"unread": 3, "refusal": 1, "visibility": 3, "idle": 0, "pagedAnswer": 1}
 cases.update(recovery)
 cases.update(permit=1, multi=1, form=1, plan=1, terminal=0, stale=0, replaced=0)
 cases.update({key: 1 for key in actions})
@@ -574,6 +603,7 @@ cases.update(organize=2,hubActions=1,settingsConflict=1,creationDraft=1,creation
 cases.update(attention=0,unavailable=0,cachedOpen=2,terminalPlan=0,feedback=1)
 cases.update(categories=3,followup=1,search=0,binary=0,attach=1,attachStale=0,attachBlocked=0)
 side = dict(sideClaude=0, sideUnsupported=0, sideOwners=3, sideContext=8, sideOffline=1, sideBusy=1,
+            sideClose=0, sideRosterRace=0,
             sideRetry=2, sideRevoked=0, sideRepaired=0, sideRemoved=0, sideComputerGone=0, sideReplaced=0, sideClearPending=2)
 cases.update(side)
 reading = dict(otherDevice=3,watchedTurn=3,backgroundTurn=2,autoReadFailure=3,coveredTurn=3,profileUnread=2)

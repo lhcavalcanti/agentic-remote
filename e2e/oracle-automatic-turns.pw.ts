@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { ManagerMessage, ManagerSnapshot } from '../shared/manager'
 import { formatProactivePrompt } from '../shared/manager-automatic'
-import { FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, setupWorkspaceFixture } from './workspace-fixtures'
 
 const event = (seed: string, kind: 'failed' | 'blocked' | 'finished') => ({
   id: seed.repeat(64),
@@ -74,6 +74,33 @@ function automaticTurns(): ManagerSnapshot {
   ]
   return { available: true, status: 'idle', messages, queued: 0, managedSessions: [] }
 }
+
+test('keeps focus on the same Oracle Details button across phone and desktop', async ({ page, baseURL }) => {
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  await page.setViewportSize({ width: 390, height: 844 })
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!, state, knowledgeMode: 'hidden', manager: automaticTurns(),
+  })
+  try {
+    await page.goto(fixture.url)
+    await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Oracle', exact: true }).click()
+    const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+    const row = transcript.getByRole('listitem').filter({ hasText: 'Stabilise the merge gate' })
+    const details = row.getByRole('button', { name: 'Details' })
+    await expect(transcript.getByRole('button', { name: 'Details' })).toHaveCount(5)
+    await details.focus()
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      await expect(page.getByRole(width > 960 ? 'tabpanel' : 'dialog', { name: 'Oracle', exact: true })).toBeVisible()
+      await expect(details).toBeFocused()
+      await expect(transcript.getByRole('button', { name: 'Details', expanded: true })).toHaveCount(0)
+    }
+    await page.keyboard.press('Enter')
+    await expect(row.getByText(/^Re-run the flaky gate/)).toBeVisible()
+    expect(fixture.requests.filter(({ method, path }) => method !== 'GET' && path.startsWith('/api/manager/'))).toEqual([])
+  } finally { fixture.assertHealthy() }
+})
 
 for (const viewport of [
   { name: 'on a phone', width: 390, height: 844 },

@@ -188,6 +188,59 @@ afterEach(async () => {
 })
 
 describe('provider queued delivery', () => {
+  it.each(['copilot', 'claude'] as const)(
+    'requires an exact confirmation of the persisted %s row before sending the rewrite',
+    async (provider) => {
+      const fixture = provider === 'copilot' ? await copilotFixture() : await claudeFixture()
+      const { directory, service, store } = fixture
+      const content = '  exact rewritten prompt\n'
+      const expectedContent = '  original middle\n'
+      await store.update('session', (session) => {
+        session.queuedPrompts![1].content = expectedContent
+      })
+      const statePath = path.join(directory, 'state.json')
+      const before = await readFile(statePath, 'utf8')
+      const submitted = () => 'promptCalls' in fixture
+        ? fixture.promptCalls().map(([input]) => input.prompt)
+        : fixture.sdk.send.mock.calls.map(([input]) => input.prompt)
+
+      await expect(async () => service.dispatchConfirmedQueuedPrompt('session', 'middle', {
+        expectedContent: 'original middle', content,
+      })).rejects.toMatchObject({ statusCode: 409 })
+      await store.readAfterWrites('session')
+      expect(await readFile(statePath, 'utf8')).toBe(before)
+      expect(submitted()).toEqual([])
+
+      await expect(service.dispatchConfirmedQueuedPrompt('session', 'middle', { expectedContent, content }))
+        .resolves.toMatchObject({ outcome: 'sent', promptId: 'middle' })
+      expect(submitted()).toEqual([content])
+      expect(store.get('session')?.queuedPrompts).toEqual([originalQueue[0], originalQueue[2]])
+    },
+  )
+
+  it('refuses confirmed delivery when an edit wins the persisted claim after preflight', async () => {
+    const { directory, service, sdk, store } = await copilotFixture()
+    const statePath = path.join(directory, 'state.json')
+    const update = store.update.bind(store)
+    let updatedState: string | undefined
+    // Let a competing persisted mutation land just before the actual claim.
+    vi.spyOn(store, 'update').mockImplementationOnce(async (id, claim) => {
+      await update(id, (session) => {
+        session.queuedPrompts![1].content = 'newer edit'
+      })
+      updatedState = await readFile(statePath, 'utf8')
+      return update(id, claim)
+    })
+
+    await expect(async () => service.dispatchConfirmedQueuedPrompt('session', 'middle', {
+      expectedContent: 'original middle', content: 'must not send',
+    })).rejects.toMatchObject({ statusCode: 409 })
+    await store.readAfterWrites('session')
+    expect(store.get('session')?.queuedPrompts?.[1].content).toBe('newer edit')
+    expect(await readFile(statePath, 'utf8')).toBe(updatedState)
+    expect(sdk.send).not.toHaveBeenCalled()
+  })
+
   it.each(['sent', 'uncertain', 'refused'] as const)(
     'reconciles a matching durable queue error when Send now is %s',
     async (outcome) => {

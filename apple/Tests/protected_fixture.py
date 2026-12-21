@@ -2,8 +2,8 @@
 from http.server import ThreadingHTTPServer
 from fixture import Handler, base, machine, session
 from events_fixture import Events
-import json
 import sys
+import json
 import subprocess
 import threading
 import time
@@ -43,11 +43,9 @@ class Protected(Handler):
             self.common()
             self.server.acknowledgments += 1
             self.check(self.path.startswith(base + "/s-2?") and "passive=1" in self.path, "wrong acknowledgment")
-            # Simulate a replacement between display and acknowledgment. A missing
-            # generation would let the server default to the new pairing.
-            if self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1":
-                return self.reply(dict(error="Pairing changed"), 409)
-            self.check(False, "signed acknowledgment targeted the new pairing")
+            self.check(self.headers.get("X-Agentic-Remote-Pairing-Generation") == "gen-1",
+                       "signed acknowledgment omitted the displayed pairing")
+            return self.reply(dict(error="Pairing changed"), 409)
         if self.path == "/api/computers":
             if self.server.mode == "profiles":
                 self.common()
@@ -75,12 +73,11 @@ class Protected(Handler):
         super().do_GET()
 
     def do_PUT(self):
-        if self.server.mode == "repairedOpen" and self.path == "/api/last-opened-session":
-            self.common()
-            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-            self.check(body == dict(computerId="forge", sessionId="s-2"), "wrong last-opened session")
-            return self.reply(dict(lastOpened=body))
-        super().do_PUT()
+        self.common()
+        self.check(self.server.mode == "repairedOpen" and self.path == "/api/last-opened-session", "unexpected PUT")
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.check(body == dict(computerId="forge", sessionId="s-2"), "wrong last-opened session")
+        return self.reply(dict(lastOpened=body))
 
     def do_POST(self):
         if self.path == "/fixture-login":
@@ -101,7 +98,8 @@ def run(mode, expected_writes, direct=None):
     with ThreadingHTTPServer(("127.0.0.1", 0), Protected) as server:
         server.origin = f"http://127.0.0.1:{server.server_port}"
         server.mode, server.errors, server.writes = mode, [], []
-        server.calls = server.snapshots = server.logins = server.acknowledgments = 0
+        server.calls = server.snapshots = server.logins = 0
+        server.acknowledgments = 0
         args = [sys.argv[1], server.origin, mode]
         if direct:
             server.release = direct.release
@@ -115,7 +113,7 @@ def run(mode, expected_writes, direct=None):
         if direct and server.snapshots != 3:
             server.errors.append(("expected initial, single poll and visible refresh", server.snapshots))
         if mode == "repairedOpen" and server.acknowledgments != 1:
-            server.errors.append("missing or repeated signed acknowledgement")
+            server.errors.append("missing or repeated signed acknowledgment")
         if mode in ("wrongRole", "cancel") and server.calls:
             server.errors.append("API before sign-in")
         if result.returncode or server.errors or len(server.writes) != expected_writes or server.logins != expected_logins:

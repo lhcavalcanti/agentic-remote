@@ -283,6 +283,11 @@ export interface DispatchQueuedPromptInput {
   content: string
 }
 
+export interface DispatchConfirmedQueuedPromptInput extends DispatchQueuedPromptInput {
+  /** Exact text of the selected queue row, before editing. */
+  expectedContent: string
+}
+
 export interface QueuedPromptDispatchResult {
   promptId: string
   attemptId?: string

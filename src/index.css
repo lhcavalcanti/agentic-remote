@@ -2928,7 +2928,9 @@ button {
   font-size: 12px;
 }
 
-.workspace--docked .header-action-label {
+/* UI v2 docks its side panel by default, so only the conversation's width
+   (the container query below) decides whether its actions drop their labels. */
+:root:not([data-ui="v2"]) .workspace--docked .header-action-label {
   display: none;
 }
 

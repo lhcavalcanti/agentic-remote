@@ -88,6 +88,8 @@ struct MainWindow: View {
     }
 
     private struct ReaderKey: Equatable {
+        let profile: UUID
+        let catalog: KnowledgeCatalogKey?
         let target: Target?
         let root: ReadingScope?
         let workspace: ReadingScope?
@@ -98,7 +100,9 @@ struct MainWindow: View {
 
     private var readerKey: ReaderKey {
         let target = space.selection
-        return ReaderKey(target: target, root: target.flatMap { ReadingScope(space, $0, knowledge: true) },
+        let profile = desk.profile.id
+        return ReaderKey(profile: profile, catalog: KnowledgeCatalogKey(space, profile: profile),
+                         target: target, root: target.flatMap { ReadingScope(space, $0, knowledge: true) },
                          workspace: target.flatMap { ReadingScope(space, $0, knowledge: false) },
                          shown: desk.knowledgeShown, binding: space.knowledge?.revision, bindingFailed: space.knowledgeError != nil)
     }
@@ -108,6 +112,7 @@ struct MainWindow: View {
         let space = desk.space
         let ticket = desk.session.ticket
         let profile = desk.profile
+        let reader = readerKey
         let base = layout.geometry(size.width)
         let panes = layout.geometry(size.width, sidebar: railChange == 0 ? nil : base.sidebar + railChange,
                                     reader: readerChange == 0 ? nil : base.reader - readerChange)
@@ -257,13 +262,17 @@ struct MainWindow: View {
             guard !Task.isCancelled, ticket == desk.session.ticket else { return }
             await space.showPanel(scope)
         }
-        .task(id: readerKey) {
-            guard !Task.isCancelled, ticket == desk.session.ticket else { return }
-            if desk.library.scope?.owner != space.selection && space.detail == nil { desk.library.reset() }
-            guard space.ready || desk.library.scope?.canDisplay(space) == true,
-                  !desk.knowledgeShown || space.isSample || space.knowledge != nil || space.knowledgeError != nil else { return }
-            await desk.library.activate(space: space, profile: profile.id, defaults: space.isSample ? nil : desk.layoutDefaults,
-                                        visible: desk.knowledgeShown)
+        .task(id: reader) {
+            guard !Task.isCancelled, ticket == desk.session.ticket, readerKey == reader else { return }
+            if reader.target == nil {
+                guard reader.catalog != nil, reader.shown else { desk.library.reset(); return }
+            } else {
+                if desk.library.scope?.owner.target != reader.target && space.detail == nil { desk.library.reset() }
+                guard space.ready || desk.library.scope?.canDisplay(space) == true,
+                      !reader.shown || space.isSample || space.knowledge != nil || space.knowledgeError != nil else { return }
+            }
+            await desk.library.activate(space: space, profile: reader.profile, defaults: space.isSample ? nil : desk.layoutDefaults,
+                                        visible: reader.shown)
         }
         .task(id: space.eventsLive ? nil : space.activityTarget(oracle: false)) {
             if !space.eventsLive { await space.followActivity(space.activityTarget(oracle: false)) }

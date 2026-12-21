@@ -1,17 +1,46 @@
 """Drive the phone client against synthetic data on loopback only."""
 from http.server import ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
+import base64
 import subprocess
 import json
 import uuid
 import sys
 import threading
+import time
 
 from fixture import Handler, machine, session, message, base
 
 actions = {"interactive", "uncertain", "deniedSend", "expiredSend", "expiredCreate",
            "question", "changed", "permission", "plan", "mcp", "queued",
            "terminal", "terminalRetry", "legacy", "becameBusy", "waitingRace", "archiveKeep", "archiveClear"}
+
+reader_scenarios = ("workspaceRefresh", "workspaceMarkdownImages", "knowledgeMarkdownImages", "workspaceRecovery",
+                    "knowledgeRecovery", "knowledgeRemote", "workspaceDamagedPDF")
+workspace = base + "/s-1/workspace"
+knowledge = "/api/knowledge/roots/notes"
+png = ("iVBORw0KGgoAAAANSUhEUgAAADAAAAAgCAIAAADbtmxLAAAAPklEQVR4nO3OMQ0AIAwAsAnCD2Y4ufCE"
+       "t7lgS2hSAY2xZytRPhASEhKqHggJCb0OrXtaERISEqomJCT0XSgBgvVeeU2veS0AAAAASUVORK5CYII=")
+
+
+def damaged_pdf():
+    # The second page has no drawable area. Exercise the real Core Graphics renderer.
+    objects = [
+        "<< /Type /Catalog /Pages 2 0 R >>",
+        "<< /Type /Pages /Count 2 /Kids [3 0 R 4 0 R] /Resources << >> >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 100 50] /Contents [] >>",
+        "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 0 0] /Contents [] >>",
+    ]
+    data = "%PDF-1.4\n"
+    offsets = []
+    for index, obj in enumerate(objects, 1):
+        offsets.append(len(data))
+        data += f"{index} 0 obj\n{obj}\nendobj\n"
+    xref = len(data)
+    data += "xref\n0 5\n0000000000 65535 f \n"
+    data += "".join(f"{offset:010} 00000 n \n" for offset in offsets)
+    data += f"trailer\n<< /Size 5 /Root 1 0 R >>\nstartxref\n{xref}\n%%EOF\n"
+    return base64.b64encode(data.encode("ascii")).decode("ascii")
 
 
 class PhoneHandler(Handler):
@@ -65,8 +94,11 @@ class PhoneHandler(Handler):
         if url.path == "/api/computers" and mode not in ("401", "403", "307", "html"):
             self.common()
             self.server.snapshots += 1
-            if mode == "networkRecovery" and self.server.snapshots == 1:
+            if (mode, self.server.snapshots) in (("networkRecovery", 1), ("workspaceRecovery", 2), ("knowledgeRecovery", 4)):
                 return self.reply({}, 503)
+            if mode == "knowledgeRemote":
+                return self.reply(dict(computers=[machine, dict(machine, id="atlas", name="Atlas",
+                                                                lifecycleGeneration=f"atlas-{self.server.snapshots}")]))
             if mode == "expired" and self.server.snapshots == 2:
                 return self.reply({}, 401)
             version = {"old": "1.15.0", "missing": None, "local": None,
@@ -78,12 +110,41 @@ class PhoneHandler(Handler):
             self.common()
             return self.reply(dict(sessions=[dict(session, id="new", replacedSessionIds=["s-1"])],
                                    answeredComputerIds=["forge"], pairingGenerations={"forge": "gen-1"}))
+        if url.path == "/api/sessions" and mode == "knowledgeRemote":
+            self.common()
+            return self.reply(dict(sessions=[session], answeredComputerIds=["forge", "atlas"],
+                                   pairingGenerations={"forge": "gen-1", "atlas": f"atlas-{self.server.snapshots}"}))
+        if mode == "workspaceRecovery" and self.server.snapshots == 3 and url.path == base + "/s-1":
+            self.common()
+            self.check(parse_qs(url.query).get("passive") == ["1"], "active read")
+            return self.reply({}, 503)
+        if mode == "workspaceRecovery" and self.server.snapshots >= 5 and url.path in ("/api/sessions", base + "/s-1"):
+            self.common()
+            moved = dict(session, cwd="/moved")
+            if url.path == "/api/sessions":
+                return self.reply(dict(sessions=[moved], answeredComputerIds=["forge"], pairingGenerations={"forge": "gen-1"}))
+            self.check(parse_qs(url.query).get("passive") == ["1"], "active read")
+            return self.reply(dict(session=dict(moved, messages=[message])))
         if url.path.endswith("/s-1/knowledge-root"):
             self.common()
+            if mode == "knowledgeRecovery" and self.server.snapshots == 2:
+                return self.reply({}, 503)
             root = dict(id="notes", name="Field notes", path="/notes", computerId="forge",
                         computerName="Forge", lifecycleGeneration="gen-1")
+            if mode == "knowledgeRemote":
+                root.update(computerId="atlas", computerName="Atlas", lifecycleGeneration=f"atlas-{self.server.snapshots}")
+            revision = 2
+            if mode == "knowledgeRecovery" and self.server.snapshots >= 5:
+                # The roster recovers before the new binding. Don't reopen the path under the old one.
+                time.sleep(0.35)
+                revision = 3
             return self.reply(dict(binding=dict(computerId="forge", sessionId="s-1", available=True,
-                                               rootId="notes", root=root, rootPath="trips", revision=2)))
+                                               rootId="notes", root=root, rootPath="trips", revision=revision)))
+        if mode in reader_scenarios:
+            owner = knowledge if mode.startswith("knowledge") else workspace
+            listing = knowledge + "/entries" if owner == knowledge else workspace
+            if url.path in (listing, owner + "/file"):
+                return self.read_preview(url, listing, knowledge=owner == knowledge)
         if url.path.startswith("/api/knowledge/roots/notes/"):
             self.common()
             query = parse_qs(url.query)
@@ -94,6 +155,54 @@ class PhoneHandler(Handler):
             if url.path.endswith("/file") and query.get("path") == ["route.md"]:
                 return self.reply(dict(item, content="# North loop"))
         super().do_GET()
+
+    def read_preview(self, url, listing, *, knowledge):
+        self.common()
+        query = parse_qs(url.query)
+        path = query.get("path", [""])[0]
+        self.check(query == (dict(path=[path], basePath=["trips"]) if knowledge else dict(path=[path])),
+                   "incorrect reader scope: " + self.path)
+        if self.server.mode == "workspaceDamagedPDF":
+            item = dict(name="map.pdf", path="map.pdf", kind="pdf")
+            if url.path == listing and path == ".":
+                return self.reply(dict(path=".", entries=[item]))
+            if url.path != listing and path == item["path"]:
+                self.server.preview_reads.append((url.path, path))
+                return self.reply(dict(item, base64=damaged_pdf()))
+        elif self.server.mode == "workspaceRefresh":
+            item = dict(name="refresh.md", path="refresh.md", kind="markdown")
+            if url.path == listing and path == ".":
+                return self.reply(dict(path=".", entries=[item]))
+            if url.path != listing and path == item["path"]:
+                self.server.preview_reads.append((url.path, path))
+                read = len(self.server.preview_reads)
+                if read == 2:
+                    return self.reply(dict(error="Synthetic preview refresh failure"), 503)
+                return self.reply(dict(item, content="# Initial preview" if read == 1 else "# Refreshed preview"))
+        else:
+            folder = dict(name="guides", path="guides", kind="directory")
+            item = dict(name="route.md", path="guides/route.md", kind="markdown")
+            if url.path == listing and path == ".":
+                return self.reply(dict(path=".", entries=[folder]))
+            if url.path == listing and path == folder["path"]:
+                return self.reply(dict(path=path, parent=".", entries=[item]))
+            if url.path != listing:
+                self.server.preview_reads.append((url.path, path))
+                if path == item["path"]:
+                    if self.server.mode in ("workspaceRecovery", "knowledgeRecovery", "knowledgeRemote"):
+                        return self.reply(dict(item, content="# Hike plan" if self.server.snapshots == 1 else "# Reopened plan"))
+                    return self.reply(dict(item, content=f"""# Scoped pictures
+
+![External]({self.server.origin}/must-not-load.png)
+![Root-relative](/must-not-load.png)
+![Escaping](../../must-not-load.png)
+![Hidden](../.private/must-not-load.png)
+![Ridge map](../media/ridge.png)
+"""))
+                if path == "media/ridge.png":
+                    return self.reply(dict(name="ridge.png", path=path, kind="image", base64=png))
+        self.check(False, "unexpected scoped read: " + self.path)
+        return self.reply({}, 404)
 
     def refuse(self):
         self.server.errors.append("write: " + self.command + " " + self.path)
@@ -140,7 +249,7 @@ def check(binary, mode):
     with ThreadingHTTPServer(("127.0.0.1", 0), PhoneHandler) as server:
         server.mode = mode
         server.origin = "http://127.0.0.1:" + str(server.server_port)
-        server.errors, server.reads, server.writes = [], [], []
+        server.errors, server.reads, server.writes, server.preview_reads = [], [], [], []
         server.snapshots = 0
         thread = threading.Thread(target=server.serve_forever, args=(0.02,), daemon=True)
         thread.start()
@@ -151,6 +260,18 @@ def check(binary, mode):
             thread.join()
         assert not server.errors, server.errors
         result.check_returncode()
+        if mode == "workspaceRefresh":
+            assert server.preview_reads == [(workspace + "/file", "refresh.md")] * 3, server.preview_reads
+        elif mode == "workspaceDamagedPDF":
+            assert server.preview_reads == [(workspace + "/file", "map.pdf")], server.preview_reads
+        elif mode in ("workspaceRecovery", "knowledgeRecovery", "knowledgeRemote"):
+            owner = knowledge if mode.startswith("knowledge") else workspace
+            count = 1 if mode == "knowledgeRemote" else 2
+            assert server.preview_reads == [(owner + "/file", "guides/route.md")] * count, server.preview_reads
+        elif mode in ("workspaceMarkdownImages", "knowledgeMarkdownImages"):
+            owner = knowledge if mode == "knowledgeMarkdownImages" else workspace
+            assert set(server.preview_reads) == {(owner + "/file", "guides/route.md"),
+                                                 (owner + "/file", "media/ridge.png")}, server.preview_reads
         details = [path for path in server.reads if "/sessions/" in path]
         if mode in ("cached", "old", "missing", "offline", "prerelease"):
             assert not details, details
@@ -169,8 +290,23 @@ def check(binary, mode):
         print("PASS", mode, len(expected), "synthetic writes")
 
 
+def main(args):
+    scenarios = ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
+                 "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
+                 "networkRecovery", *sorted(actions), *reader_scenarios)
+    if not args or set(args[1:]) - set(scenarios):
+        raise SystemExit("usage: phone_fixture.py PHONE_CHECKS [SCENARIO ...]\n" + " ".join(scenarios))
+    binary, *selected = args
+    failed = []
+    for scenario in selected or scenarios:
+        try:
+            check(binary, scenario)
+        except (AssertionError, subprocess.SubprocessError) as error:
+            print(f"FAIL {scenario}: {error}", file=sys.stderr, flush=True)
+            failed.append(scenario)
+    if failed:
+        raise SystemExit("Failed phone scenarios: " + ", ".join(failed))
+
+
 if __name__ == "__main__":
-    for scenario in ("success", "local", "newer", "cached", "old", "missing", "offline", "prerelease",
-                     "mismatch", "replaced", "replacement", "401", "403", "307", "html", "reader", "expired",
-                     "networkRecovery", *sorted(actions)):
-        check(sys.argv[1], scenario)
+    main(sys.argv[1:])

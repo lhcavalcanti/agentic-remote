@@ -8,6 +8,7 @@ struct HubAdminConfirmation: Identifiable {
     let button: String
     var destructive = false
     var requiresHub = true
+    var folderTarget: Target?
     let perform: @MainActor () async -> Void
 }
 
@@ -136,6 +137,13 @@ struct HubAdminSections: View {
                 }
             }
         }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+            guard ConnectedSweep.background, event.object as? String == "newSchedule",
+                  let machine = machines.first else { return }
+            editor = Editor(form: HubScheduleForm(machine), item: nil)
+        }
+        #endif
     }
 
     private var hosts: some View {

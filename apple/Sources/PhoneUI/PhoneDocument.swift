@@ -5,6 +5,7 @@ struct PhoneDocument: View {
     let source: String
     var path: String?
     var streaming = false
+    var loadPicture: (@MainActor (ReadingDocument.Picture) async -> CGImage?)?
     var follow: ((ReadingLink) -> Void)?
     var position: (([ReadingDocument.Heading]) -> Void)?
     @PhoneState private var rendered: (source: String, document: ReadingDocument)?
@@ -38,6 +39,11 @@ struct PhoneDocument: View {
                         .padding(.leading, CGFloat(min(max(block.depth - 1, 0), 5)) * 12 + (block.quote ? 14 : 0))
                         .overlay(alignment: .leading) {
                             if block.quote { Capsule().fill(theme.accent).frame(width: 3) }
+                        }
+                    }
+                    if document.mode == .document, !block.pictures.isEmpty, let loadPicture {
+                        ForEach(block.pictures.indices, id: \.self) { index in
+                            MarkdownPicture(picture: block.pictures[index], load: loadPicture)
                         }
                     }
                 }
@@ -95,6 +101,32 @@ struct PhoneDocument: View {
         let source: String
         let streaming: Bool
         let path: String?
+    }
+}
+
+private struct MarkdownPicture: View {
+    let picture: ReadingDocument.Picture
+    let load: @MainActor (ReadingDocument.Picture) async -> CGImage?
+    @PhoneState private var image: CGImage?
+    @PhoneState private var failed = false
+
+    var body: some View {
+        Group {
+            if let image {
+                Image(image, scale: 1, label: Text(verbatim: picture.label.isEmpty ? picture.path : picture.label))
+                    .resizable().scaledToFit()
+                    .frame(maxWidth: CGFloat(image.width), maxHeight: 440, alignment: .leading)
+            } else if failed {
+                Label("Image unavailable", systemImage: "photo").font(.caption).foregroundStyle(.secondary)
+            } else { ProgressView().controlSize(.small) }
+        }
+        .task {
+            guard image == nil, !failed, !Task.isCancelled else { return }
+            let thumbnail = await load(picture)
+            guard !Task.isCancelled else { return }
+            image = thumbnail
+            failed = thumbnail == nil
+        }
     }
 }
 

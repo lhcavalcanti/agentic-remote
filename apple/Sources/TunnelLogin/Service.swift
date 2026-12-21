@@ -25,7 +25,7 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
         return url
     }
 
-    private func run(_ arguments: [String], deadline: TimeInterval = 12) throws -> (Int32, Data) {
+    private func run(_ arguments: [String], deadline: TimeInterval) throws -> (Int32, Data) {
         let task = Process()
         task.executableURL = try cli()
         task.arguments = arguments
@@ -73,21 +73,9 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
         do {
             guard let tunnel = try Origin(origin).tunnel, let account = TunnelProvider(rawValue: provider)
             else { throw LoginIssue.service }
-            let (exitCode, data) = try run(["user", "show", "--json"])
-            if exitCode != 0 || (try? TunnelProvider.read(data)) != account {
-                guard interactive else { throw LoginIssue.status }
-                let (login, _) = try run(["user", "login", "--use-browser-auth",
-                                         account == .github ? "--github" : "--entra"], deadline: 150)
-                guard login == 0 else { throw LoginIssue.login }
-            }
-            let (showCode, summary) = try run(["show", tunnel.qualifiedID, "--json"])
-            guard showCode == 0 else { throw LoginIssue.ports }
-            try PortCheck.verify(summary, tunnel: tunnel)
-            let (status, current) = try run(["user", "show", "--json"])
-            guard status == 0, try TunnelProvider.read(current) == account else { throw LoginIssue.status }
-            let (code, output) = try run(["token", tunnel.qualifiedID, "--scopes", "connect", "--json"])
-            guard code == 0, !cancelled.withLock({ $0 }) else { throw LoginIssue.grant }
-            reply("ok", try PortCheck.connectGrant(output))
+            let grant = try TunnelLoginFlow.authorize(tunnel, provider: account, interactive: interactive, run: run)
+            guard !cancelled.withLock({ $0 }) else { throw LoginIssue.cancelled }
+            reply("ok", grant)
         } catch let issue as LoginIssue { reply(issue.rawValue, nil) }
         catch { reply(LoginIssue.execution.rawValue, nil) }
     }

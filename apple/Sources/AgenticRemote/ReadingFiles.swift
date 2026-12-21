@@ -4,7 +4,9 @@ import SwiftUI
 struct ReadingFiles: View {
     let library: KnowledgeBrowser
     let space: Workspace
-    let target: Target
+    let target: Target?
+    let catalog: KnowledgeCatalogKey?
+    let scope: ReadingScope?
     let onOpen: () -> Void
     @Environment(\.v2Scheme) private var scheme
     @LocalState private var editing = false
@@ -13,10 +15,14 @@ struct ReadingFiles: View {
     @LocalState private var text = ""
     @FocusState private var focusSearch: Bool
     private var p: Palette { Palette(scheme) }
-    private var linked: Bool { library.scope?.knowledge == true }
+    private var linked: Bool { scope?.knowledge == true }
+    private var current: Bool {
+        library.scope == scope && space.selection == target && library.catalog == catalog
+    }
+    private var online: Bool { current && scope?.current(space) == true }
     private var path: String { "\(library.computerName) · \(library.rootPath)" }
     private var canEdit: Bool {
-        !space.isSample && space.selection == target && space.ready && space.knowledge?.revision != nil
+        target != nil && !space.isSample && current && space.ready && space.knowledge?.revision != nil
     }
 
     var body: some View {
@@ -30,20 +36,26 @@ struct ReadingFiles: View {
                         .padding(.horizontal, 5).padding(.vertical, 2)
                         .overlay(RoundedRectangle(cornerRadius: 4).stroke(p.line))
                         .foregroundStyle(p.muted).fixedSize()
-                    if !space.isSample {
+                    if let catalog {
+                        tool("Refresh saved roots", "arrow.clockwise") { refresh(catalog) }
+                            .disabled(library.loadingRoots)
+                    } else if !space.isSample {
                         tool("Choose a Knowledge root", "plus") { editing = true }.disabled(!canEdit)
                     }
                 }
-                if space.selection == target, !library.rootName.isEmpty {
+                if current, !library.rootName.isEmpty {
                     selector(compact)
-                        .disabled(space.knowledge == nil)
-                    if let scope = library.scope, scope.canDisplay(space), scope.owner == target {
+                        .disabled(catalog == nil && space.knowledge == nil)
+                    if let scope, scope.canDisplay(space), scope.owner.target == target {
                         let online = scope.current(space)
                         if online { toolbar }
                         else { Text("Offline · cached folder").font(.caption).foregroundStyle(p.amber) }
+                        if let issue = library.issue, online && library.file == nil {
+                            Text(verbatim: issue).lineLimit(2).font(.caption).foregroundStyle(p.amber)
+                        }
                         if searching && online { results }
                         else {
-                            KnowledgeBrowserTree(library: library, scope: scope, onOpen: open)
+                            KnowledgeBrowserTree(library: library, space: space, scope: scope, onOpen: open)
                                 .id(scope)
                                 .disabled(!online)
                         }
@@ -57,6 +69,15 @@ struct ReadingFiles: View {
                                     .disabled(!canEdit)
                             }
                         }.font(.callout).frame(maxWidth: .infinity)
+                    }
+                } else if let catalog {
+                    if let issue = library.issue {
+                        ScrollView {
+                            Text(verbatim: issue).font(.callout).foregroundStyle(p.muted)
+                            Button("Retry saved roots") { refresh(catalog) }
+                        }
+                    } else {
+                        ProgressView("Loading saved roots…").controlSize(.small)
                     }
                 } else if let error = space.knowledgeError ?? space.detailError {
                     ScrollView {
@@ -72,9 +93,11 @@ struct ReadingFiles: View {
             .foregroundStyle(p.text)
         }
         .background(p.rail)
-        .sheet(isPresented: $editing) { KnowledgeRootEditor(space: space, target: target) }
+        .sheet(isPresented: $editing) {
+            if let target { KnowledgeRootEditor(space: space, target: target) }
+        }
         .onChange(of: target) { editing = false }
-        .onChange(of: library.scope) { closeSearch() }
+        .onChange(of: scope) { choosing = false; closeSearch() }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Knowledge files")
     }
@@ -99,34 +122,53 @@ struct ReadingFiles: View {
         .accessibilityValue("\(library.rootName), \(path)")
         .popover(isPresented: $choosing) {
             VStack(alignment: .leading, spacing: 12) {
-                if let binding = space.knowledge, let root = binding.root {
-                    location(root.name, root.computerName, binding.knowledgeBasePath ?? root.path, knowledge: true)
-                }
-                if !space.isSample {
-                    Divider()
-                    Button("Choose a session root…") { choosing = false; editing = true }.disabled(!canEdit)
+                if let catalog {
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 12) {
+                            ForEach(library.roots) { root in
+                                location(root.name, root.computerName, root.path, selected: scope?.catalogRootID == root.id) {
+                                    await library.choose(root, in: catalog)
+                                }
+                            }
+                        }
+                    }.frame(maxHeight: 300)
+                } else if let target {
+                    if let binding = space.knowledge, let root = binding.root {
+                        location(root.name, root.computerName, binding.knowledgeBasePath ?? root.path, selected: linked) {
+                            await library.choose(knowledge: true)
+                        }.disabled(ReadingScope(space, target, knowledge: true) == nil)
+                    }
+                    if !space.isSample {
+                        Divider()
+                        Button("Choose a session root…") { choosing = false; editing = true }.disabled(!canEdit)
+                    }
                 }
             }.frame(width: 290).padding(14)
         }
-        if linked && !compact {
+        if linked && target != nil && !compact {
             Label("Saved for this session", systemImage: "link")
                 .font(.caption).foregroundStyle(p.muted).padding(.leading, 4)
         }
     }
 
-    private func location(_ title: String, _ machine: String, _ folder: String, knowledge: Bool) -> some View {
+    private func location(_ title: String, _ machine: String, _ folder: String, selected: Bool,
+                          choose: @escaping @MainActor () async -> Void) -> some View {
         Button {
             choosing = false
-            Task { if space.selection == target { await library.choose(knowledge: knowledge) } }
+            Task { if current { await choose() } }
         } label: {
             HStack {
-                Image(systemName: library.scope?.knowledge == knowledge ? "checkmark.circle.fill" : "folder")
+                Image(systemName: selected ? "checkmark.circle.fill" : "folder")
                 VStack(alignment: .leading) {
                     Text(verbatim: "\(title) · \(machine)").font(.headline).lineLimit(2)
                     Text(verbatim: folder).font(.callout).foregroundStyle(.secondary).lineLimit(3)
                 }.frame(maxWidth: .infinity, alignment: .leading)
             }.contentShape(Rectangle())
-        }.buttonStyle(.plain).help(folder).disabled(ReadingScope(space, target, knowledge: knowledge) == nil)
+        }.buttonStyle(.plain).help(folder)
+    }
+
+    private func refresh(_ key: KnowledgeCatalogKey) {
+        Task { if current { await library.refreshRoots(in: key) } }
     }
 
     @ViewBuilder private var toolbar: some View {
@@ -136,6 +178,7 @@ struct ReadingFiles: View {
                     .textFieldStyle(.roundedBorder).focused($focusSearch)
                     .onSubmit { search() }
                     .onChange(of: text) {
+                        guard online else { return }
                         library.clearSearch()
                         if linked { search() }
                     }
@@ -161,9 +204,9 @@ struct ReadingFiles: View {
                 }
                 tool("Refresh current folder", "arrow.clockwise") {
                     let folder = library.folder
-                    Task { await library.refreshFolder(folder) }
+                    Task { if online { await library.refreshFolder(folder) } }
                 }
-                tool("Collapse all folders", "chevron.up.chevron.down") { library.collapse() }
+                tool("Collapse all folders", "chevron.up.chevron.down") { if online { library.collapse() } }
                     .disabled(library.expanded.isEmpty)
             }
         }.frame(minHeight: 22)
@@ -204,22 +247,23 @@ struct ReadingFiles: View {
 
     private func search() {
         let term = text
-        Task { if searching && text == term { await library.search(term) } }
+        Task { if online && searching && text == term { await library.search(term) } }
     }
 
     private func closeSearch() {
         searching = false
         text = ""
-        library.clearSearch()
+        if current { library.clearSearch() }
     }
 
     private func show(_ path: String) {
+        guard online else { return }
         closeSearch()
-        Task { await library.showFolder(path) }
+        Task { if online { await library.showFolder(path) } }
     }
 
     private func open(_ item: Directory.Item) {
-        guard library.scope?.owner == target, library.scope?.current(space) == true else { return }
+        guard online else { return }
         closeSearch()
         library.select(item)
         onOpen()

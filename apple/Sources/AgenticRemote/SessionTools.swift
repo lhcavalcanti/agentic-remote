@@ -164,7 +164,7 @@ struct SessionTools: View {
                    role: .destructive) { present(.clear) }.disabled(!controls.canClear)
             if capability?.supportsRecoverableClose == true {
                 Button("Close session…", role: .destructive) { present(.close) }.disabled(space.hasDraft(row.key))
-            } else {
+            } else if !row.retained {
                 Button("Delete permanently…", role: .destructive) { present(.delete) }.disabled(space.hasDraft(row.key))
             }
            }.buttonStyle(V2ButtonStyle(.quiet)).frame(maxWidth: .infinity, alignment: .leading).padding(8)
@@ -451,7 +451,7 @@ struct PreviousSessionList: View {
                             }
                         }
                     }.buttonStyle(V2ButtonStyle(.secondary)).disabled(unavailable)
-                    if row.retained {
+                    if row.closedAt?.isEmpty == false {
                         Button("Delete permanently…", role: .destructive) { deletion = entry }
                             .buttonStyle(V2ButtonStyle(.quiet)).disabled(!space.canDeletePrevious(entry))
                     }
@@ -481,8 +481,12 @@ struct PreviousSessionList: View {
         } ?? "", presented: Binding(get: { deletion != nil }, set: { if !$0 { deletion = nil } }),
                    action: "Delete permanently", destructive: true) {
             guard let entry = deletion else { return }
+            let tab = history
             Task {
-                if await space.deletePrevious(entry, confirmed: true) { rows.removeAll { $0.id == entry.id } }
+                let deleted = await space.deletePrevious(entry, confirmed: true) { refreshed in
+                    if epoch == space.epoch && history == tab { rows = refreshed }
+                }
+                if deleted && epoch == space.epoch && history == tab { rows.removeAll { $0.id == entry.id } }
             }
         }
     }

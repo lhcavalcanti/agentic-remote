@@ -58,6 +58,11 @@ enum SettingPage: String, CaseIterable, Identifiable {
 
 enum SettingAnchor: Hashable { case top, health, privacy, voice, webSpeech, audio, shortcuts, webAppearance, previews, devices }
 
+private struct SettingsComputer: Identifiable {
+    let id: Target
+    let machine: Computer
+}
+
 struct Preferences: View {
     let desk: Desk
     @Environment(\.v2Scheme) private var scheme
@@ -72,17 +77,57 @@ struct Preferences: View {
     @FocusState private var searchFocus: Bool
     private var p: Palette { Palette(scheme) }
     private var space: Workspace { desk.space }
-    private var connected: Bool {
-        space.ready && space.address != nil && !space.isSample && desk.web == nil && !desk.guided && desk.offers.isEmpty
+    private struct HubOwner: Hashable {
+        let profile, epoch: UUID
+        let address: URL
+        let computer, generation: String?
     }
+    private struct EditorCatalog {
+        let owner: HubOwner
+        let settingsProfile: String?
+        let settings: HubSettings?
+        let computers: [Computer]
+        let choices: [SettingsComputer]
+    }
+    @LocalState private var lastCatalog: EditorCatalog?
+
+    // A mixed roster clears the workspace's authority. Keep only the mounted
+    // editors' display inputs until this connection gets a coherent roster.
+    private var missingRoster: Bool { !space.ready && space.data.computers.isEmpty }
+    private var hubOwner: HubOwner? {
+        guard let address = space.address, address == desk.profile.address, space.lastRefresh != nil,
+              !space.isSample, desk.web == nil, !desk.guided, desk.offers.isEmpty else { return nil }
+        if missingRoster {
+            guard let owner = lastCatalog?.owner, owner.profile == desk.profile.id,
+                  owner.epoch == space.epoch, owner.address == address else { return nil }
+            return owner
+        }
+        let local = space.data.computers.first(where: \.isLocal)
+        return HubOwner(profile: desk.profile.id, epoch: space.epoch, address: address,
+                        computer: local?.id, generation: local?.lifecycleGeneration)
+    }
+    private var editorCatalog: EditorCatalog? {
+        guard let owner = hubOwner else { return nil }
+        if missingRoster { return lastCatalog }
+        let choices = space.choices.compactMap { machine in
+            space.launchTarget(machine).map { SettingsComputer(id: $0, machine: machine) }
+        }
+        // A settings-only 503 leaves the roster live. Retain display values, not
+        // computer targets. A missing profile isn't evidence of a replacement.
+        let previous = lastCatalog?.owner == owner ? lastCatalog : nil
+        let settings = space.data.settings ?? (space.data.settingsTemporarilyUnavailable ? previous?.settings : nil)
+        return EditorCatalog(owner: owner, settingsProfile: settings?.profileId ?? previous?.settingsProfile,
+                             settings: settings, computers: space.data.computers, choices: choices)
+    }
+    private var hasHub: Bool { hubOwner != nil }
     private var scheduler: Bool {
-        connected && space.data.settings?.values.previewFeatures?["schedulerView"] == true &&
-            presentation.schedulerSupported != false
+        let settings = missingRoster ? lastCatalog?.settings : space.data.settings
+        return hasHub && settings?.values.previewFeatures?["schedulerView"] == true && presentation.schedulerSupported != false
     }
     private var search: String { query.trimmingCharacters(in: .whitespacesAndNewlines) }
     private func matches(_ page: SettingPage) -> [String] {
-        var labels = page.fields(connected: connected).flatMap(\.1)
-        if connected, [.folders, .machines, .skills].contains(page) {
+        var labels = page.fields(connected: hasHub).flatMap(\.1)
+        if hasHub, [.folders, .machines, .skills].contains(page) {
             labels += space.data.computers.filter { page != .skills || $0.options.contains("copilot") }.map(\.name)
         }
         if page.rawValue.localizedCaseInsensitiveContains(search) { return labels }
@@ -90,24 +135,24 @@ struct Preferences: View {
     }
     private var pages: [SettingPage] {
         SettingPage.allCases.filter {
-            (connected || !$0.hubOnly) && ($0 != .schedules || scheduler) && (search.isEmpty || !matches($0).isEmpty)
+            (hasHub || !$0.hubOnly) && ($0 != .schedules || scheduler) && (search.isEmpty || !matches($0).isEmpty)
         }
     }
     private func searchAnchor(_ page: SettingPage) -> SettingAnchor {
         guard !search.isEmpty, !page.rawValue.localizedCaseInsensitiveContains(search) else { return .top }
-        return page.fields(connected: connected).first { group in
+        return page.fields(connected: hasHub).first { group in
             group.1.contains { $0.localizedCaseInsensitiveContains(search) }
         }?.0 ?? .top
     }
     private func choose(_ page: SettingPage, at destination: SettingAnchor? = nil) {
-        guard !page.hubOnly || connected else { return }
+        guard !page.hubOnly || hasHub else { return }
         let target = destination ?? searchAnchor(page)
         if page == .schedules && !scheduler { choose(.appearance, at: .previews); return }
         if dirty && page != selected {
             presentation.pending = HubAdminConfirmation(title: "Discard unsaved changes?",
                 message: "Changes on \(selected.rawValue) haven’t been saved. Leave this page and open \(page.rawValue)?",
                 button: "Discard changes", destructive: true, requiresHub: false) {
-                    guard !page.hubOnly || connected else { return }
+                    guard !page.hubOnly || hasHub else { return }
                     show(page, at: target)
                 }
         } else { show(page, at: target) }
@@ -136,13 +181,13 @@ struct Preferences: View {
         case "Privacy & security": choose(.app, at: .privacy)
         case "Sessions & models": choose(.models, at: .top)
         case "Voice & shortcuts", "Voice", "Speech to text": choose(.models, at: .voice)
-        case "Web Push devices": choose(.alerts, at: connected ? .devices : .top)
+        case "Web Push devices": choose(.alerts, at: hasHub ? .devices : .top)
         case "Keyboard shortcuts": choose(.appearance, at: .shortcuts)
-        case "Schedules", "Scheduler": choose(connected ? .schedules : .app, at: .top)
-        case "Preview features": choose(.appearance, at: connected ? .previews : .top)
+        case "Schedules", "Scheduler": choose(hasHub ? .schedules : .app, at: .top)
+        case "Preview features": choose(.appearance, at: hasHub ? .previews : .top)
         default:
             guard let page = SettingPage(rawValue: name) else { return }
-            choose(page.hubOnly && !connected ? .app : page, at: .top)
+            choose(page.hubOnly && !hasHub ? .app : page, at: .top)
         }
     }
     private func close() {
@@ -192,7 +237,7 @@ struct Preferences: View {
                             heading(compact)
                             if let error = desk.session.storageError { FluidNotice(text: error).padding(.horizontal, 20) }
                             detail
-                        }.environment(\.settingsPageVisible, !concealed)
+                        }.environment(\.settingsPageVisible, !concealed && space.ready)
                             .opacity(concealed ? 0 : 1).disabled(concealed)
                             .accessibilityHidden(concealed).allowsHitTesting(!concealed)
                     }
@@ -212,7 +257,7 @@ struct Preferences: View {
             }
             .overlay {
                 if let change = presentation.pending {
-                    SettingsConfirmation(change: change, space: space).id(change.id)
+                    SettingsConfirmation(change: change, space: space).id(change.id).sampleFrame("settingsConfirmation")
                 }
             }
         }
@@ -223,7 +268,7 @@ struct Preferences: View {
         .onPreferenceChange(SettingsEdits.self) { [dirty = $dirty] in dirty.wrappedValue = $0 }
         .onAppear {
             if desk.settingsRoute != nil { route() }
-            else if !mounted { show(connected ? .models : .app) }
+            else if !mounted { show(hasHub && space.ready ? .models : .app) }
             mounted = true
         }
         .onChange(of: desk.settingsRoute) { route() }
@@ -232,18 +277,31 @@ struct Preferences: View {
             presentation.schedulerSupported = nil
             show(.app)
         }
+        .onChange(of: space.lastRefresh, initial: true) {
+            let catalog = editorCatalog
+            if let target = presentation.pending?.folderTarget,
+               catalog?.settingsProfile != lastCatalog?.settingsProfile ||
+               catalog?.choices.contains(where: { $0.id == target }) != true {
+                presentation.reset()
+            }
+            lastCatalog = catalog
+        }
         .onChange(of: space.data.settings?.revision) {
+            lastCatalog = editorCatalog
             if presentation.pending?.requiresHub == true { presentation.reset() }
         }
         .onChange(of: scheduler) {
-            if connected && !scheduler && selected == .schedules && !dirty { show(.appearance, at: .previews) }
+            if hasHub && !scheduler && selected == .schedules && !dirty { show(.appearance, at: .previews) }
         }
-        .onChange(of: connected) {
-            if !connected {
-                presentation.reset()
-                presentation.schedulerSupported = nil
-                if selected.hubOnly { show(.app) }
-            }
+        .onChange(of: hubOwner) { previous, _ in
+            lastCatalog = editorCatalog
+            guard previous != nil else { return }
+            presentation.schedulerSupported = nil
+            if selected.hubOnly { show(.app) }
+            else { presentation.reset() }
+        }
+        .onChange(of: space.ready) {
+            if !space.ready && presentation.pending?.requiresHub != false { presentation.reset() }
         }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
@@ -266,7 +324,7 @@ struct Preferences: View {
                 if pages.isEmpty { Text("Try another category or field label.").foregroundStyle(p.muted) }
                 ForEach(pages) { page in
                     Button { choose(page) } label: {
-                        V2Card(title: page.rawValue, badge: connected ? page.scope : "This Mac") {
+                        V2Card(title: page.rawValue, badge: hasHub ? page.scope : "This Mac") {
                             Text(verbatim: matches(page).joined(separator: " · "))
                                 .font(.callout).foregroundStyle(p.muted)
                         }.contentShape(Rectangle())
@@ -311,7 +369,7 @@ struct Preferences: View {
                                     .frame(width: 22).foregroundStyle(active ? p.text : p.strongText)
                                 VStack(alignment: .leading, spacing: 3) {
                                     Text(page.rawValue).font(.system(size: 13, weight: .semibold))
-                                    Text(connected ? page.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
+                                    Text(hasHub ? page.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
                                 }
                                 Spacer(minLength: 0)
                                 if browsing { Image(systemName: "chevron.right").foregroundStyle(p.muted) }
@@ -328,9 +386,9 @@ struct Preferences: View {
                 }
             }
             HStack(spacing: 7) {
-                Circle().fill(connected ? p.green : p.muted).frame(width: 7, height: 7)
+                Circle().fill(hasHub && space.ready ? p.green : p.muted).frame(width: 7, height: 7)
                 Text(verbatim: desk.profile.name).fontWeight(.medium).lineLimit(1)
-                Text(connected ? "Connected" : "Local").foregroundStyle(p.muted)
+                Text(hasHub ? (space.ready ? "Connected" : "Offline") : "Local").foregroundStyle(p.muted)
             }.font(.callout).padding(.horizontal, 6)
         }.padding(.horizontal, 12).padding(.vertical, 18)
     }
@@ -346,7 +404,7 @@ struct Preferences: View {
                 if !compact { Text("Settings  /  \(selected.rawValue)").font(.caption).foregroundStyle(p.muted) }
                 Text(selected.rawValue).font(.system(size: compact ? 18 : 21, weight: .semibold))
                     .lineLimit(1).minimumScaleFactor(0.85)
-                Text(connected ? selected.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
+                Text(hasHub ? selected.scope : "This Mac").font(.caption).foregroundStyle(p.muted)
             }
             Spacer()
             Button("Close settings", systemImage: "xmark", action: close)
@@ -368,7 +426,7 @@ struct Preferences: View {
                         VStack(alignment: .leading, spacing: 10) {
                             Color.clear.frame(height: 0).id(SettingAnchor.top)
                             if selected != .models { localCards.disabled(desk.session.storageError != nil) }
-                            if connected { HubPreferences(desk: desk, page: selected, anchor: anchor).id(space.epoch) }
+                            hubPreferences
                             if selected == .models { localCards }
                         }
                         .padding(.horizontal, 20).padding(.bottom, 20)
@@ -385,11 +443,23 @@ struct Preferences: View {
         }
     }
 
+    @ViewBuilder private var hubPreferences: some View {
+        if let catalog = editorCatalog {
+            let defaults = selected == .models || selected == .folders
+            if !space.ready {
+                FluidNotice(text: "Hub unavailable. Shared settings are read-only until the connection recovers.")
+            } else if defaults && space.data.settings == nil && catalog.settings != nil {
+                FluidNotice(text: "Shared settings are temporarily unavailable. Your edits are read-only until settings refresh.")
+            }
+            HubPreferences(desk: desk, page: selected, anchor: anchor,
+                           settings: defaults || missingRoster ? catalog.settings : space.data.settings,
+                           computers: catalog.computers, choices: catalog.choices).id(catalog.settingsProfile).id(catalog.owner)
+        }
+    }
+
     @ViewBuilder private var appDetails: some View {
         VStack(alignment: .leading, spacing: 10) {
-            if connected {
-                HubPreferences(desk: desk, page: .app, anchor: anchor).id(space.epoch)
-            }
+            hubPreferences
             V2Card(title: "About this app", badge: "This Mac") {
                 HStack {
                     BrandTile(size: 32)
@@ -399,7 +469,7 @@ struct Preferences: View {
                         Text(verbatim: version).foregroundStyle(p.muted)
                     }
                 }
-                if !connected { Text("Connect to a native hub to see its health and host history.").foregroundStyle(p.muted) }
+                if !hasHub { Text("Connect to a native hub to see its health and host history.").foregroundStyle(p.muted) }
             }
         }.id(SettingAnchor.health)
         localCards
@@ -493,6 +563,9 @@ private struct HubPreferences: View {
     let desk: Desk
     let page: SettingPage
     let anchor: SettingAnchor
+    let settings: HubSettings?
+    let computers: [Computer]
+    let choices: [SettingsComputer]
     @Environment(SettingsPresentation.self) private var presentation
     @LocalState private var savedRevision: Int?
     @Environment(\.v2Scheme) private var scheme
@@ -511,23 +584,27 @@ private struct HubPreferences: View {
             if let savedRevision, savedRevision == space.data.settings?.revision {
                 Label("Saved to hub", systemImage: "checkmark.circle").foregroundStyle(p.green)
             }
-            if let settings = space.data.settings {
+            if let settings {
                 switch page {
                 case .appearance:
                     preference(.appearance, settings, epoch, explanation: "Shared by web clients. This Mac uses the appearance selected above.")
                         .id(SettingAnchor.webAppearance)
                 case .models:
                     preference(.sessionSort, settings, epoch, explanation: "Apply this order to the session list across the hub.")
-                    NewSessionDefaults(space: space, settings: settings, confirm: confirm)
+                        .disabled(space.data.settings == nil)
+                    NewSessionDefaults(space: space, settings: settings, choices: choices, confirm: confirm)
+                        .disabled(space.data.settings == nil)
                 case .folders:
                     V2Card(title: "Starting folders", badge: "Synced") {
                         Text("Choose the initial path for new sessions on each computer. Existing sessions keep their working folders.")
                             .foregroundStyle(p.muted)
-                        ForEach(space.choices) { machine in
-                            FolderDefault(computer: machine, settings: settings, epoch: epoch, confirm: confirm)
-                                .id(space.launchTarget(machine))
+                        // A listing timeout removes launch authority, not the pairing that owns an edit.
+                        ForEach(computers) { machine in
+                            let available = space.launchTarget(machine) != nil && !machine.options.isEmpty
+                            FolderDefault(computer: machine, available: available, settings: settings, epoch: epoch, confirm: confirm)
+                                .id(machine.lifecycleGeneration).disabled(!available)
                         }
-                    }
+                    }.disabled(space.data.settings == nil)
                 case .oracle:
                     preference(.oracleResponseStyle, settings, epoch, explanation: "How Oracle responds across this hub.")
                 case .alerts:
@@ -568,26 +645,32 @@ private struct HubPreferences: View {
             case .appearance:
                 V2Card(title: "Preview features", badge: "Synced") {
                     SettingsDisclosure(title: "Optional panels", reveal: anchor == .previews) {
-                        HubReportSettings(space: space, page: page)
+                        HubReportSettings(space: space, page: page, revision: settings?.revision)
                     }
                 }.id(SettingAnchor.previews)
             case .app, .alerts, .schedules:
-                HubReportSettings(space: space, page: page).id(SettingAnchor.devices)
+                HubReportSettings(space: space, page: page, revision: settings?.revision).id(SettingAnchor.devices)
             case .folders: EmptyView()
             }
         }.disabled(space.busy || !space.ready || space.actionUncertain)
     }
 
     private func confirm(_ value: SharedConfirmation) {
+        var folderTarget: Target?
+        if case .folder(let machine, _) = value.edit {
+            guard let target = space.launchTarget(machine) else { return }
+            folderTarget = target
+        }
         presentation.pending = HubAdminConfirmation(title: "Update shared defaults?",
-            message: value.title, button: "Apply to hub") {
+            message: value.title, button: "Apply to hub", folderTarget: folderTarget) {
                 await apply(value.edit, settings: value.base, epoch: value.epoch)
             }
     }
 
     private func apply(_ edit: SharedEdit, settings: HubSettings, epoch: UUID) async {
         guard space.epoch == epoch, space.ready, !space.busy, !space.actionUncertain,
-              settings.revision == space.data.settings?.revision else { return }
+              settings.profileId == space.data.settings?.profileId, settings.revision == space.data.settings?.revision else { return }
+        if case .folder(let machine, _) = edit, space.launchTarget(machine) == nil { return }
         savedRevision = nil
         if await space.changeSetting(edit, base: settings, epoch: epoch), epoch == space.epoch {
             savedRevision = space.data.settings?.revision
@@ -625,25 +708,38 @@ private struct HubPreferences: View {
 
 private struct FolderDefault: View {
     let computer: Computer
+    let available: Bool
     let settings: HubSettings
     let epoch: UUID
     let confirm: (SharedConfirmation) -> Void
     @LocalState private var edit: String?
     @LocalState private var original: HubSettings?
     private var saved: String { settings.values.newSessionFolders?[computer.id] ?? "" }
+    #if DEBUG
+    @Environment(\.isEnabled) private var enabled
+    #endif
+    private func review(_ path: String) {
+        guard available else { return }
+        confirm(SharedConfirmation(title: "Start new sessions in \(path) on \(computer.name) across this hub?",
+            edit: .folder(computer, path), base: original ?? settings, epoch: epoch))
+    }
     var body: some View {
+        if available || edit != nil { fields }
+    }
+    private var fields: some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(verbatim: computer.name).fontWeight(.medium)
+            if !available {
+                Text("Waiting for this computer. Your edit is read-only.").font(.caption)
+            }
             HStack {
                 TextField("Path on \(computer.name)", text: Binding(get: { edit ?? saved }, set: {
                     if original == nil { original = settings }
                     edit = $0
                 }))
                 let path = (edit ?? saved).trimmingCharacters(in: .whitespacesAndNewlines)
-                Button("Save…") {
-                    confirm(SharedConfirmation(title: "Start new sessions in \(path) on \(computer.name) across this hub?",
-                        edit: .folder(computer, path), base: original ?? settings, epoch: epoch))
-                }.disabled(path == saved || path.isEmpty || original?.revision != settings.revision)
+                Button("Save…") { review(path) }
+                    .disabled(path == saved || path.isEmpty || original?.revision != settings.revision)
             }
             if let original, original.revision != settings.revision, edit != saved {
                 Text("Hub settings changed. Review the current folder before saving.").font(.caption)
@@ -652,12 +748,28 @@ private struct FolderDefault: View {
         }.onChange(of: saved) {
             if edit?.trimmingCharacters(in: .whitespacesAndNewlines) == saved { edit = nil; original = nil }
         }.preference(key: SettingsEdits.self, value: edit != nil && edit != saved)
+        #if DEBUG
+        .background {
+            if ConnectedSweep.background {
+                WindowProbe(key: "folder.\(computer.id).\(edit == nil ? "saved" : enabled ? "edited" : "disabled")")
+                    .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                        if event.object as? String == "reviewFolder.\(computer.id)", let edit, enabled {
+                            review(edit)
+                        }
+                        guard event.object as? String == "editFolder" else { return }
+                        original = settings
+                        edit = "/field-notes/unsaved"
+                    }
+            }
+        }
+        #endif
     }
 }
 
 private struct NewSessionDefaults: View {
     let space: Workspace
     let settings: HubSettings
+    let choices: [SettingsComputer]
     let confirm: (SharedConfirmation) -> Void
     @Environment(\.settingsPageVisible) private var visible
 
@@ -670,24 +782,23 @@ private struct NewSessionDefaults: View {
 
     var body: some View {
         let available = ["copilot", "claude"].compactMap { provider -> Catalog? in
-            guard let computer = space.choices.first(where: { $0.options.contains(provider) }),
-                  let target = space.launchTarget(computer) else { return nil }
-            return Catalog(provider: provider, target: target)
+            guard let choice = choices.first(where: { $0.machine.options.contains(provider) }) else { return nil }
+            return Catalog(provider: provider, target: choice.id)
         }
         V2Card(title: "New sessions", badge: "Synced") {
             Text("These defaults apply to new sessions. Current sessions don’t change.").foregroundStyle(.secondary)
             if available.isEmpty { Text("No responding provider.").foregroundStyle(.secondary) }
             ForEach(available, id: \.self) { catalog in
-                if let machine = space.choices.first(where: { space.launchTarget($0) == catalog.target }) {
+                if let machine = choices.first(where: { $0.id == catalog.target })?.machine {
                     Divider()
                     RuntimeDefaults(space: space, machine: machine, provider: catalog.provider, settings: settings,
                                     initialModels: models[catalog], confirm: confirm)
                 }
             }
         }.disabled(loading)
-            .task(id: visible ? available : []) {
+            .task(id: visible && space.data.settings != nil ? available : []) {
                 // Workspace serializes actions. Read the two catalogs in sequence, only on this page.
-                guard visible, !available.isEmpty else { return }
+                guard visible, space.data.settings != nil, !available.isEmpty else { return }
                 loading = true
                 defer { loading = false }
                 for catalog in available where models[catalog] == nil {

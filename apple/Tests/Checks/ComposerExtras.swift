@@ -96,6 +96,7 @@ private func picture(_ type: UTType, width: Int = 2, height: Int = 3, frames: In
 
 @MainActor func composerExtrasChecks(_ endpoint: Origin, _ mode: String) async throws {
     if mode == "images" { try await imageChecks(); return }
+    if mode == "statusline-settings" { try await statuslineSettingsChecks(endpoint); return }
     let hub = Hub(endpoint)
     let space = Workspace(sample: false)
     space.beginConnection(client: hub)
@@ -150,4 +151,23 @@ private func picture(_ type: UTType, width: Int = 2, height: Int = 3, frames: In
     }
     try check(space.draft(owner) == "parked draft" && !space.busy && space.actionError == nil,
               "Passive search changed the draft or action state")
+}
+
+@MainActor private func statuslineSettingsChecks(_ endpoint: Origin) async throws {
+    let space = Workspace(sample: false)
+    space.inspector = []
+    await space.connect(endpoint)
+    defer { space.disconnect() }
+    try check(space.ready && space.data.settings?.values.statusline == ["enabled": true, "computer": false, "sessionId": true],
+              "Fixture must start with an enabled, customized statusline")
+    guard let key = HubSetting(rawValue: "statusline") else {
+        throw Failure(description: "Native shared settings cannot toggle the statusline")
+    }
+    for (argument, enabled) in [("off", false), ("on", true)] {
+        let settings = try space.data.settings.unwrap()
+        try check(await space.changeSetting(.value(key, argument), base: settings, epoch: space.epoch),
+                  "Statusline \(argument) was not saved")
+        try check(space.data.settings?.values.statusline == ["enabled": enabled, "computer": false, "sessionId": true],
+                  "Statusline \(argument) ignored the toggle or reset existing items")
+    }
 }

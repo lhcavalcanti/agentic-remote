@@ -1,14 +1,37 @@
 import SwiftUI
 import AgenticKit
 
+struct OracleQueueDraft: Equatable {
+    let revision = UUID()
+    let owner: Target
+    let id: String
+    let text: String
+
+    static func submitted(_ operation: OracleAction, in edits: [String: Self]) -> Self? {
+        switch operation {
+        case .edit(let item, let text):
+            guard let draft = edits[item.id], draft.text == text else { return nil }
+            return draft
+        case .remove(let item): return edits[item.id]
+        case .confirm, .backend: return nil
+        }
+    }
+
+    func clear(from edits: inout [String: Self], owner: Target) {
+        guard self.owner == owner, edits[id] == self else { return }
+        edits[id] = nil
+    }
+}
+
 struct OracleControls: View {
     let space: Workspace
     @Environment(\.dismiss) private var dismiss
-    @LocalState private var edits = [String: String]()
+    @LocalState private var edits = [String: OracleQueueDraft]()
     @LocalState private var confirmation: Message?
 
     var body: some View {
         let items = space.oracle?.messages ?? []
+        let owner = space.oracleTarget
         VStack {
             HStack {
                 Text("Oracle · Hub-wide").font(.title2.bold())
@@ -39,11 +62,12 @@ struct OracleControls: View {
                     if queued.isEmpty { Text("No queued messages.") }
                     ForEach(queued) { item in
                         VStack(alignment: .leading) {
-                            TextField("Queued message", text: Binding(get: { edits[item.id] ?? item.content },
-                                                                     set: { edits[item.id] = $0 }), axis: .vertical).lineLimit(2...6)
+                            TextField("Queued message", text: Binding(get: { edits[item.id]?.text ?? item.content }, set: {
+                                edits[item.id] = OracleQueueDraft(owner: owner, id: item.id, text: $0)
+                            }), axis: .vertical).lineLimit(2...6)
                             HStack {
-                                Button("Update") { if let text = edits[item.id] { run(.edit(item, text)) } }
-                                    .disabled(edits[item.id]?.isEmpty != false)
+                                Button("Update") { if let draft = edits[item.id] { run(.edit(item, draft.text)) } }
+                                    .disabled(edits[item.id]?.text.isEmpty != false)
                                 Button("Remove", role: .destructive) { run(.remove(item)) }
                             }
                         }
@@ -71,8 +95,10 @@ struct OracleControls: View {
     }
     private func run(_ operation: OracleAction) {
         let owner = space.oracleTarget
+        let draft = OracleQueueDraft.submitted(operation, in: edits)
         Task {
-            if owner == space.oracleTarget, await space.manageOracle(operation) { edits = [:] }
+            guard owner == space.oracleTarget, await space.manageOracle(operation) else { return }
+            draft?.clear(from: &edits, owner: space.oracleTarget)
         }
     }
 }

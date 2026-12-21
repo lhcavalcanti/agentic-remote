@@ -32,7 +32,7 @@ struct PhoneComposer: View {
     var body: some View {
         let voice = space.voice?.target == target ? space.voice : nil
         let draft = Binding(get: { [space, target] in voice?.displayText ?? space.draft(target) }, set: { [space, target] text in
-            guard voice == nil && space.voice?.target != target else { return }
+            guard voice == nil && space.voice?.target != target && !space.blocked(target) else { return }
             space.edit(text, for: target)
         })
         VStack(alignment: .leading, spacing: 6) {
@@ -70,11 +70,12 @@ struct PhoneComposer: View {
                 }
                 HStack(alignment: .bottom, spacing: 5) {
                     let placeholder = type.isAccessibilitySize ? (oracle ? "Ask" : "Draft") : (oracle ? "Ask Oracle" : "Message this session")
-                    let disabled = voice != nil || space.sending(target) || space.archiveLocked || space.blocked(target)
+                    let disabled = voice != nil || space.sending(target) || space.archiveLocked
+                    let blocked = space.blocked(target)
                     let lines = type.isAccessibilitySize ? 2 : 5
                     Group {
                         #if os(iOS)
-                        DraftEditor(input: input, text: draft, enabled: !disabled,
+                        DraftEditor(input: input, text: draft, editable: !disabled && !blocked, selectable: !disabled,
                                     color: voice == nil ? theme.ink : theme.accent, lines: lines)
                             .overlay(alignment: .leading) {
                                 if draft.wrappedValue.isEmpty {
@@ -85,6 +86,7 @@ struct PhoneComposer: View {
                         #else
                         TextField(placeholder, text: draft, selection: $selection, axis: .vertical)
                             .lineLimit(1...lines).font(.body).textFieldStyle(.plain).focused($editing)
+                            .disabled(blocked)
                         #endif
                     }
                     .padding(.leading, 10).padding(.vertical, 10).frame(minHeight: 44)
@@ -204,7 +206,8 @@ struct PhoneComposer: View {
 private struct DraftEditor: UIViewRepresentable {
     let input: ComposerInput
     @Binding var text: String
-    let enabled: Bool
+    let editable: Bool
+    let selectable: Bool
     let color: Color
     let lines: Int
 
@@ -223,10 +226,10 @@ private struct DraftEditor: UIViewRepresentable {
 
     func updateUIView(_ view: UITextView, context: Context) {
         input.binding = $text
-        if view.isEditable != enabled {
-            view.isEditable = enabled
-            view.isSelectable = enabled
-            if enabled { view.accessibilityTraits.remove(.notEnabled) }
+        if view.isEditable != editable || view.isSelectable != selectable {
+            view.isEditable = editable
+            view.isSelectable = selectable
+            if selectable { view.accessibilityTraits.remove(.notEnabled) }
             else { view.accessibilityTraits.insert(.notEnabled) }
         }
         let ink = UIColor(color)
@@ -253,6 +256,8 @@ struct PhoneQuestion: View {
     let space: Workspace
     let target: Target
     let prompt: Prompt
+    let issue: String?
+    let rejected: (String) -> Void
     @PhoneState private var selected = [String]()
     @PhoneState private var text = ""
     @Theme private var theme
@@ -287,10 +292,15 @@ struct PhoneQuestion: View {
                     .padding(12).background(theme.page, in: RoundedRectangle(cornerRadius: 10))
                     .onChange(of: text) { if !text.isEmpty { selected = [] } }.disabled(space.acting)
             }
+            if let issue { Notice(text: issue) }
             Button {
-                guard valid else { return }
                 let decision = answer
-                Task { _ = await space.respond(decision, to: prompt, in: target) }
+                Task {
+                    guard valid else { return }
+                    if !(await space.respond(decision, to: prompt, in: target)), let issue = space.actionError {
+                        rejected(issue)
+                    }
+                }
             } label: {
                 ActionLabel(title: "Send answer", symbol: "paperplane", primary: true)
             }.disabled(!valid).opacity(valid ? 1 : 0.5)

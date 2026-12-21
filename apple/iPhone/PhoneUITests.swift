@@ -1,4 +1,8 @@
 import XCTest
+#if targetEnvironment(simulator)
+import Network
+import os
+#endif
 
 @MainActor
 final class PhoneUITests: XCTestCase {
@@ -457,6 +461,141 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Compare the two trail routes."].waitForExistence(timeout: 5))
         capture(app, "Thread")
     }
+
+    #if targetEnvironment(simulator)
+    private func conversation(question: Bool = false, alerts: Bool = false, large: Bool = false) throws -> XCUIApplication {
+        continueAfterFailure = false
+        let parameters = NWParameters.tcp
+        parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
+        let listener = try NWListener(using: parameters)
+        let ready = expectation(description: "Synthetic loopback hub")
+        let newRequest = OSAllocatedUnfairLock(initialState: false)
+        listener.stateUpdateHandler = { if case .ready = $0 { ready.fulfill() } }
+        listener.newConnectionHandler = { connection in
+            connection.start(queue: .global())
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { data, _, _, _ in
+                let request = String(decoding: data ?? Data(), as: UTF8.self).split(whereSeparator: \.isWhitespace)
+                guard let path = request.dropFirst().first?.split(separator: "?").first else {
+                    connection.cancel()
+                    return
+                }
+                let row = #""cwd":"/workspace","computerId":"forge","computerName":"Forge","provider":"copilot","executionMode":"sdk","updatedAt":"2026-12-17T18:31:00Z""#
+                let state = question ? #""status":"waiting","messagesStart":1,"pendingUserInput":{"requestId":"q","question":"Which route?","choices":["North","South"]}"# : #""status":"idle""#
+                let session = #""id":"one","title":"Trail notes",\#(row),\#(state)"#
+                var status = 200
+                let body: String
+                switch path {
+                case "/api/computers":
+                    body = #"{"supportsPairedSessionWrites":true,"computers":[{"id":"forge","name":"Forge","isLocal":false,"online":true,"version":"1.15.1","lifecycleGeneration":"g","providers":[{"id":"copilot","available":true}]}]}"#
+                case "/api/sessions":
+                    let extra = newRequest.withLock({ $0 }) ? #",{"id":"two","title":"Map review",\#(row),"status":"waiting","messages":[]}"# : ""
+                    body = #"{"sessions":[{\#(session),"messages":[]}\#(extra)],"answeredComputerIds":["forge"],"pairingGenerations":{"forge":"g"}}"#
+                case "/api/session-order": body = #"{"sessionOrder":{"revision":1,"order":{}}}"#
+                case "/api/computers/forge/sessions/one":
+                    let history = question ? (0..<20).map {
+                        #"{"id":"\#($0)","role":"assistant","content":"Trail \#($0)","createdAt":"2026-12-17T18:31:00Z"}"#
+                    }.joined(separator: ",") : ""
+                    body = #"{"session":{\#(session),"messages":[\#(history)]}}"#
+                case "/api/computers/forge/sessions/one/messages":
+                    status = request.first == "POST" ? 502 : 503
+                    body = "{}"
+                case "/api/computers/forge/sessions/one/user-input/q": status = 422; body = "{}"
+                default: status = 404; body = "{}"
+                }
+                let response = "HTTP/1.1 \(status) Fixture\r\nContent-Type: application/json\r\nContent-Length: \(body.utf8.count)\r\nConnection: close\r\n\r\n\(body)"
+                connection.send(content: Data(response.utf8), completion: .contentProcessed { _ in connection.cancel() })
+            }
+        }
+        listener.start(queue: .global())
+        addTeardownBlock { listener.cancel() }
+        wait(for: [ready], timeout: 5)
+        let app = XCUIApplication()
+        app.launchEnvironment["AGENTIC_FIXTURE_PORT"] = String(try XCTUnwrap(listener.port).rawValue)
+        if large { app.launchArguments += ["-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"] }
+        app.launch()
+        let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Trail notes'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 8))
+        if alerts {
+            app.buttons["Settings"].tap()
+            let toggle = app.switches["Show new requests in the app"].firstMatch
+            for _ in 0..<8 where !toggle.isHittable { app.swipeUp() }
+            XCTAssertTrue(toggle.isHittable)
+            toggle.tap()
+            app.buttons["Sessions"].tap()
+        }
+        row.tap()
+        XCTAssertTrue(app.textViews["session-composer"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["New requests in Sessions"].exists)
+        if !question { newRequest.withLock { $0 = true } }
+        return app
+    }
+
+    func testUnconfirmedDraftAllowsCopyButNotEditing() throws {
+        let app = try conversation()
+        app.buttons["Summarize this project"].tap()
+        app.buttons["Send"].tap()
+        XCTAssertTrue(app.buttons["Resolve delivery…"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Send"].isEnabled)
+        XCTAssertFalse(app.buttons["Dictate into draft"].exists)
+        let draft = app.descendants(matching: .any)["session-composer"].firstMatch
+        XCTAssertTrue(draft.isHittable)
+        draft.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.5)).doubleTap()
+        let menu = app.descendants(matching: .any)
+        XCTAssertTrue(menu["Copy"].firstMatch.waitForExistence(timeout: 4))
+        XCTAssertFalse(menu["Cut"].firstMatch.exists || menu["Paste"].firstMatch.exists)
+        XCTAssertFalse(app.keyboards.firstMatch.exists)
+        capture(app, "Unconfirmed draft selection")
+        app.staticTexts["Your draft is ready to review."].tap()
+        app.buttons["Resolve delivery…"].tap()
+        app.buttons["Not received · Keep draft"].tap()
+        XCTAssertEqual(app.textViews["session-composer"].value as? String, "Summarize this project")
+        XCTAssertTrue(app.buttons["Send"].isEnabled && app.buttons["Dictate into draft"].exists)
+    }
+
+    func testRejectedAnswerStaysBesideSend() throws {
+        let app = try conversation(question: true)
+        app.buttons["North"].tap()
+        let send = app.buttons["Send answer"]
+        send.tap()
+        let problem = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'HTTP 422'")).firstMatch
+        XCTAssertTrue(problem.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(send.isEnabled && send.isHittable)
+        XCTAssertLessThan(abs(problem.frame.midY - send.frame.midY), 100)
+        capture(app, "Rejected reply")
+
+        let earlier = app.buttons["Load earlier messages"]
+        for _ in 0..<6 where !earlier.isHittable { app.scrollViews.firstMatch.swipeDown() }
+        earlier.tap()
+        let historyIssue = app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'HTTP 503'")).firstMatch
+        XCTAssertTrue(historyIssue.wait(for: \.isHittable, toEqual: true, timeout: 5))
+        XCTAssertTrue(earlier.isHittable)
+    }
+
+    func testRequestBannerRespectsDisabledAlerts() throws {
+        let app = try conversation()
+        app.scrollViews.firstMatch.swipeDown()
+        let badge = app.buttons.matching(NSPredicate(format: "label == 'Sessions' AND value == '1 need you'")).firstMatch
+        XCTAssertTrue(badge.waitForExistence(timeout: 18))
+        XCTAssertFalse(app.buttons["New requests in Sessions"].exists)
+    }
+
+    func testRequestBannerInConversation() throws { try checkRequestBanner(large: false) }
+    func testRequestBannerInAccessibleConversation() throws { try checkRequestBanner(large: true) }
+
+    private func checkRequestBanner(large: Bool) throws {
+        let app = try conversation(alerts: true, large: large)
+        let banner = app.buttons["New requests in Sessions"]
+        app.scrollViews.firstMatch.swipeDown()
+        XCTAssertTrue(banner.wait(for: \.isHittable, toEqual: true, timeout: 18))
+        XCTAssertTrue(app.buttons["Dismiss"].isHittable)
+        XCTAssertTrue(app.textViews["session-composer"].isHittable)
+        capture(app, "New request in conversation")
+        banner.tap()
+        XCTAssertTrue(app.textViews["session-composer"].waitForNonExistence(timeout: 5))
+        XCTAssertFalse(banner.exists)
+        XCTAssertEqual(app.buttons["Needs you"].value as? String, "1")
+    }
+    #endif
 
     func testChatTableWraps() throws { try checkTable(inKnowledge: false) }
     func testKnowledgeTableWraps() throws { try checkTable(inKnowledge: true) }

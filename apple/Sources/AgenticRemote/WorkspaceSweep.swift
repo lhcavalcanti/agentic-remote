@@ -1,6 +1,7 @@
 #if DEBUG
 import AgenticKit
 import AppKit
+import SwiftUI
 
 extension ConnectedSweep {
     static func workspace(_ desk: Desk, window: NSWindow, target: Target) async {
@@ -161,6 +162,7 @@ extension ConnectedSweep {
             await settle()
             require(desk.knowledgeShown && space.draft(space.oracleTarget) == recovered &&
                     space.draft(target) == draft, "inspector lost tab or draft")
+            await draftRetention(desk, window: window)
             checkIsolation("finish")
             log(failed ? "FAIL workspace" : "PASS inactive panels and side questions")
             return
@@ -250,6 +252,169 @@ extension ConnectedSweep {
             await waitFor("Run command bypassed inline Ask") { window.attachedSheet == nil && has("askInline") }
         } else { require(false, "command text field not focused") }
         log(failed ? "FAIL workspace" : "PASS docked tabs and inline side questions")
+    }
+
+    struct ScheduleDraftProbe: View {
+        @Binding var form: HubScheduleForm
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            WindowProbe(key: form.name != "Trail report" ? "newSchedule" :
+                            enabled ? "scheduleDraft" : "disabledScheduleDraft")
+                .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+                    if event.object as? String == "editSchedule" { form.name = "Trail report" }
+                }
+        }
+    }
+
+    private static func draftRetention(_ desk: Desk, window: NSWindow) async {
+        checkIsolation("draft retention")
+        let space = desk.space
+        let owner = space.oracleTarget
+        guard var item = space.oracle?.messages.first(where: { $0.role == "user" }) else {
+            require(false, "missing synthetic Oracle message"); return
+        }
+        item.state = "queued"
+        let first = OracleQueueDraft(owner: owner, id: item.id, text: "First edit")
+        let other = OracleQueueDraft(owner: owner, id: "other", text: "Other edit")
+        let both = [item.id: first, other.id: other]
+        for action in [OracleAction.edit(item, first.text), .remove(item)] {
+            var edits = both
+            let submitted = OracleQueueDraft.submitted(action, in: edits)
+            submitted?.clear(from: &edits, owner: Workspace(sample: false).oracleTarget)
+            require(edits == both, "Oracle completion crossed owners")
+            for text in ["Still typing", first.text] {
+                let newer = OracleQueueDraft(owner: owner, id: item.id, text: text)
+                edits[item.id] = newer
+                submitted?.clear(from: &edits, owner: owner)
+                require(edits == [item.id: newer, other.id: other], "Oracle completion erased a newer edit")
+            }
+            edits = both
+            submitted?.clear(from: &edits, owner: owner)
+            require(edits == [other.id: other], "Oracle completion did not clear exactly one edit")
+        }
+        require(OracleQueueDraft.submitted(.edit(item, "Older edit"), in: both) == nil &&
+                OracleQueueDraft.submitted(.backend("sdk"), in: both) == nil &&
+                OracleQueueDraft.submitted(.confirm(item, false), in: both) == nil,
+                "unrelated Oracle action targeted a queue draft")
+
+        func probe(_ key: String) -> NSView? { WindowProbe.find(key, in: window.contentView) }
+        guard let endpoint, let origin = URL(string: endpoint), origin == space.address else {
+            require(false, "missing settings fixture"); return
+        }
+        let signals = URLSession(configuration: .ephemeral)
+        defer { signals.invalidateAndCancel() }
+        func refresh(_ phase: String) async {
+            do {
+                let (_, response) = try await signals.data(from: origin.appending(path: "fixture/settings/\(phase)"))
+                guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                    require(false, "settings fixture refused \(phase)"); return
+                }
+            } catch {
+                require(false, "settings fixture failed at \(phase): \(error.localizedDescription)"); return
+            }
+            await space.refresh()
+            if phase == "folders" || phase == "folders503" { await space.refresh(automatic: true) }
+            await settle()
+            if phase.hasSuffix("503") {
+                require(space.ready && space.data.settings == nil && space.data.current("forge") && space.data.current("atlas"),
+                        "settings failure was not isolated from the roster")
+            }
+        }
+        desk.openPreferences("Scheduler")
+        await waitFor("schedule list not loaded") { probe("settingsHealth") != nil && !space.busy }
+        await switchTo("newSchedule")
+        await switchTo("editSchedule")
+        guard let editor = probe("scheduleDraft") else { require(false, "no edited schedule"); return }
+        await refresh("offline")
+        require(!space.ready && probe("disabledScheduleDraft") === editor, "offline schedule lost or enabled")
+        await refresh("online")
+        require(space.ready && probe("scheduleDraft") === editor, "schedule draft lost on recovery")
+        await refresh("schedule503")
+        require(probe("disabledScheduleDraft") === editor, "settings 503 discarded or enabled the schedule draft")
+        await refresh("schedule404")
+        require(probe("disabledScheduleDraft") === editor, "missing settings were treated as a replacement profile")
+        await refresh("scheduleRestored")
+        require(probe("scheduleDraft") === editor, "settings recovery replaced the schedule draft")
+        await refresh("mixed")
+        require(!space.ready && space.selection == nil && space.data.computers.isEmpty && space.choices.isEmpty,
+                "mixed roster exposed an actionable computer")
+        require(probe("disabledScheduleDraft") === editor, "mixed roster discarded or enabled the schedule draft")
+        await refresh("recovered")
+        require(space.ready && probe("scheduleDraft") === editor, "mixed roster recovery replaced the schedule draft")
+        await switchTo("Close")
+        require(desk.showSettings, "unsaved schedule closed without confirmation")
+        if desk.scheme == .light {
+            desk.closeSettings()
+            await settle()
+            desk.openPreferences("Folders")
+            await waitFor("missing folder settings") { probe("folder.atlas.saved") != nil }
+            await switchTo("editFolder")
+            guard let local = probe("folder.forge.edited"), let remote = probe("folder.atlas.edited") else {
+                require(false, "missing folder edits"); return
+            }
+            await refresh("folders503")
+            require(probe("folder.forge.disabled") === local && probe("folder.atlas.disabled") === remote,
+                    "settings 503 discarded or enabled folder edits")
+            await refresh("foldersRestored")
+            require(probe("folder.forge.edited") === local && probe("folder.atlas.edited") === remote,
+                    "settings recovery replaced folder edits")
+            await refresh("partial")
+            for _ in 0..<2 {
+                await space.refresh(automatic: true)
+                await settle()
+                require(space.ready && space.data.current("forge") && !space.data.current("atlas") &&
+                        space.data.generation("atlas") == "gen-2" && space.choices.map(\.id) == ["forge"] &&
+                        space.data.computers.first(where: { $0.id == "atlas" }).flatMap(space.launchTarget) == nil,
+                        "partial roster granted launch authority")
+                require(probe("folder.forge.edited") === local && probe("folder.atlas.disabled") === remote,
+                        "partial roster lost the paired draft or disabled the healthy computer")
+            }
+            await refresh("answered")
+            require(probe("folder.atlas.edited") === remote, "same pairing did not resume its folder edit")
+            await switchTo("editFolder")
+            await switchTo("reviewFolder.atlas")
+            require(probe("settingsConfirmation") != nil, "missing folder confirmation")
+            await refresh("partialReview")
+            require(probe("settingsConfirmation") == nil, "pending confirmation outlived the answering computer")
+            require(probe("folder.forge.edited") === local && probe("folder.atlas.disabled") === remote,
+                    "drafts unavailable after invalidating the confirmation")
+            await refresh("answeredAgain")
+            require(probe("folder.atlas.edited") === remote && probe("settingsConfirmation") == nil,
+                    "recovery lost the draft or revived the confirmation")
+            await refresh("folders")
+            require(!space.ready && probe("folder.forge.disabled") === local && probe("folder.atlas.disabled") === remote,
+                    "mixed roster discarded folder edits")
+            await refresh("repaired")
+            require(space.ready && probe("folder.forge.edited") === local && probe("folder.atlas.saved") != nil &&
+                    probe("folder.atlas.edited") == nil, "re-pair did not retire exactly the replaced folder edit")
+            await refresh("repaired503")
+            require(probe("folder.forge.disabled") === local, "second settings failure lost the local edit")
+            await refresh("newProfile")
+            require(space.ready && probe("folder.forge.saved") != nil && probe("folder.forge.edited") == nil,
+                    "a replacement settings profile inherited the original edit")
+            await switchTo("editFolder")
+            await refresh("partialMatched")
+            await refresh("afterMatch")
+            require(probe("folder.atlas.saved") != nil && probe("folder.atlas.edited") == nil,
+                    "a draft already saved elsewhere resurfaced after the computer answered")
+            await switchTo("editFolder")
+            require(probe("folder.forge.edited") != nil, "no edit before disconnect")
+            await refresh("removed")
+            require(space.ready && probe("folder.forge.edited") != nil && probe("folder.atlas.edited") == nil &&
+                    probe("folder.atlas.disabled") == nil && probe("folder.atlas.saved") == nil,
+                    "removed computer kept its folder editor")
+            await refresh("returned")
+            require(probe("folder.atlas.saved") != nil && probe("folder.atlas.edited") == nil,
+                    "removed computer's edit resurfaced")
+        }
+        space.pauseConnection("Synthetic endpoint retired")
+        await settle()
+        require(space.oracleTarget == owner && space.address == nil && probe("scheduleDraft") == nil &&
+                probe("disabledScheduleDraft") == nil && probe("folder.forge.edited") == nil &&
+                probe("folder.forge.disabled") == nil && probe("folder.atlas.edited") == nil &&
+                probe("folder.atlas.saved") == nil, "retired endpoint retained hub editors")
+        if !failed { log("PASS hub and Oracle draft retention") }
     }
 
     private static func floatingSettings(_ desk: Desk, window: NSWindow, target: Target) async {

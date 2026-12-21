@@ -323,6 +323,21 @@ class Connected(Handler):
                     turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
                 if s.step >= 7:
                     turns[1]["content"] = turns[1]["content"].replace("water", "juice")
+                if 9 <= s.step <= 15:
+                    output = "Route inspected\n" + "".join(f"note {i}\n" for i in range(64))
+                    if s.step in (11, 14, 15):
+                        output = output.replace("Route inspected", "Inspection withdrawn")
+                    article = "Start here.\n\n" + ("Discard this paragraph.\n\n" if s.step == 9 else "")
+                    article += "Successor must stay unselected.\n\n```diff\n" + "".join(f"+mile {i}\n" for i in range(64)) + "```"
+                    call = dict(message, id="tool:survey", role="activity", activityKind="tool",
+                                activityStatus="completed", content="Read · Survey", activityResult=output)
+                    calls = [call]
+                    if s.step >= 12:
+                        calls = [dict(message, id="tool:inspection", role="activity", activityKind="skill",
+                                      content="Skill · Survey"), dict(call, activityGroupId="tool:inspection",
+                                      id="tool:replacement" if s.step == 15 else call["id"])]
+                    turns = [turns[0], dict(turns[1], content=article), *calls,
+                             dict(turns[-1], content="End of survey.\n\n" + "Field note.\n\n" * 30)]
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
                                                     messagesStart=offset, messagesTotal=offset + len(turns))))

@@ -72,6 +72,13 @@ struct MessageText: View {
 // The system disclosure adds its own row insets and sibling spacing. In the
 // transcript the label owns the hit area and only the outer stack separates runs.
 private struct ActivityDisclosure: DisclosureGroupStyle {
+    static func binding(_ expanded: Binding<Bool>, fragment: TranscriptFragment?, group: Bool) -> Binding<Bool> {
+        Binding(get: { expanded.wrappedValue }, set: { value in
+            if !value, let fragment { fragment.selection.collapse(fragment, group: group) }
+            expanded.wrappedValue = value
+        })
+    }
+
     func makeBody(configuration: Configuration) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Button { configuration.isExpanded.toggle() } label: {
@@ -104,9 +111,10 @@ struct ActivityFold: View {
 
     var body: some View {
         let p = Palette(scheme)
+        let disclosure = ActivityDisclosure.binding($expanded, fragment: fragment, group: true)
         VStack(alignment: .leading, spacing: 0) {
             if let parent = row.parent { ActivityRow(message: parent, space: space, owner: owner) }
-            DisclosureGroup(isExpanded: $expanded) {
+            DisclosureGroup(isExpanded: disclosure) {
                 ForEach(row.calls.enumerated(), id: \.element.id) { index, call in
                     ActivityRow(message: call, space: space, owner: owner)
                         .transformEnvironment(\.transcriptFragment) { $0?.call = index + 2 }
@@ -119,7 +127,7 @@ struct ActivityFold: View {
                         let color = row.failed > 0 ? p.danger : p.strongText
                         if let fragment {
                             TranscriptText(fragment: fragment.nested(1), text: AttributedString(row.summary), size: density.size(12.5),
-                                           color: color, height: density.size(16), lines: 1, tap: { expanded.toggle() })
+                                           color: color, height: density.size(16), lines: 1, tap: { disclosure.wrappedValue.toggle() })
                                 .help(row.summary)
                         } else {
                             Text(verbatim: row.summary).lineLimit(1).truncationMode(row.failed > 0 ? .middle : .tail)
@@ -134,7 +142,7 @@ struct ActivityFold: View {
                         if let fragment {
                             TranscriptText(fragment: fragment.nested(1), text: AttributedString(running.content),
                                            size: density.size(11), path: [1], separator: "\n", color: p.strongText,
-                                           height: density.size(14), lines: 1, tap: { expanded.toggle() })
+                                           height: density.size(14), lines: 1, tap: { disclosure.wrappedValue.toggle() })
                         } else {
                             Text(verbatim: running.content).font(.caption).foregroundStyle(p.strongText).lineLimit(1)
                         }
@@ -175,7 +183,8 @@ struct ActivityRow: View {
 
     var body: some View {
         let p = Palette(scheme)
-        DisclosureGroup(isExpanded: $expanded) {
+        let disclosure = ActivityDisclosure.binding($expanded, fragment: fragment, group: false)
+        DisclosureGroup(isExpanded: disclosure) {
             VStack(alignment: .leading, spacing: 8) {
                 if let text = message.activityResult, result?.result == nil {
                     ReadingCode(text: text, language: "Result", part: 1)
@@ -199,8 +208,8 @@ struct ActivityRow: View {
                 Image(systemName: message.role == "notice" ? "info.circle" : "terminal")
                     .accessibilityHidden(true)
                 if let fragment {
-                    TranscriptText(fragment: fragment, text: AttributedString(message.content), size: density.size(12.5),
-                                   color: p.strongText, height: density.size(16), lines: 2, tap: { expanded.toggle() })
+                    TranscriptText(fragment: fragment.forActivity(message), text: AttributedString(message.content), size: density.size(12.5),
+                                   color: p.strongText, height: density.size(16), lines: 2, tap: { disclosure.wrappedValue.toggle() })
                         .help(message.content)
                 } else {
                     Text(verbatim: message.content).lineLimit(2).help(message.content)
@@ -222,6 +231,7 @@ struct ActivityRow: View {
             #endif
         }.font(.system(size: density.size(12.5))).foregroundStyle(p.strongText)
             .disclosureGroupStyle(ActivityDisclosure())
+            .environment(\.transcriptFragment, fragment?.forActivity(message))
             .padding(.horizontal, 6)
     }
 

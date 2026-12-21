@@ -339,6 +339,123 @@ extension ConnectedSweep {
             view.mouseUp(with: event(.leftMouseUp, past))
             require(copy("held drag").contains("Check the Cedar Loop"), "held drag missed original prompt")
         } else { require(false, "missing autoscroll start") }
+        func nextSurvey() async {
+            _ = await desk.space.history(closed: true)
+            await desk.space.refresh(automatic: true)
+            await settle()
+        }
+        func field(_ prefix: String) -> TranscriptTextView? {
+            responder.views.allObjects.first { $0.window === window && $0.string.hasPrefix(prefix) }
+        }
+        func showSurvey() async {
+            window.setContentSize(.init(width: 1440, height: 2900))
+            await waitFor("survey not rendered") { field("Start here.") != nil }
+            await settle()
+        }
+        func hideSurvey() async {
+            window.setContentSize(.init(width: 1440, height: 450))
+            guard let scroll = WindowProbe.find("chatDocument", in: body)?.enclosingScrollView,
+                  let document = scroll.documentView else { require(false, "no survey viewport"); return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await waitFor("survey tool still mounted") { field("Read · Survey") == nil && field("Route inspected") == nil }
+        }
+        func holdInside(_ prefix: String, expected: String) async {
+            guard let source = field("Start here."), let nested = field(prefix)?.enclosingScrollView,
+                  let outer = source.enclosingScrollView, outer !== nested else {
+                require(false, "missing nested scroll for \(prefix)")
+                return
+            }
+            let from = locate("Start here.", 3)
+            let edge = nested.convert(nested.bounds, to: nil)
+            let to = NSPoint(x: edge.minX + 170, y: edge.minY + 3)
+            let initial = outer.documentVisibleRect.minY
+            source.mouseDown(with: event(.leftMouseDown, from))
+            source.mouseDragged(with: event(.leftMouseDragged, to))
+            await waitFor("nested selection did not advance in \(prefix)") {
+                nested.documentVisibleRect.minY >= 165
+            }
+            source.mouseUp(with: event(.leftMouseUp, to))
+            let text = copy("nested \(prefix)")
+            log("NESTED \(prefix) moved=\(nested.documentVisibleRect.minY) outer=\(outer.documentVisibleRect.minY - initial)")
+            require(nested.documentVisibleRect.minY > 90 && text.contains(expected) && !text.contains("End of survey.") &&
+                    abs(outer.documentVisibleRect.minY - initial) < 2, "drag from prose did not scroll into \(prefix)")
+            await waitFor("nested viewport did not reset") {
+                if nested.documentVisibleRect.minY == 0 { return true }
+                nested.contentView.scroll(to: .zero)
+                nested.reflectScrolledClipView(nested.contentView)
+                return false
+            }
+        }
+        func noCopy(_ reason: String) async {
+            let initial = board.changeCount
+            responder.copy(nil)
+            await settle(120)
+            log("STALE \(reason) delta=\(board.changeCount - initial)")
+            require(board.changeCount == initial, reason)
+        }
+        await nextSurvey()
+        await showSurvey()
+        await holdInside("+mile 0", expected: "+mile 18")
+        drag(locate("Discard this", 0), locate("Discard this", 12))
+        require(copy("discard") == "Discard this", "missing paragraph before removal")
+        await nextSurvey()
+        await waitFor("paragraph not removed") { field("Discard this") == nil && field("Successor") != nil }
+        require(field("Successor")?.selectedRange().length == 0, "successor inherited the deleted selection")
+        await noCopy("deleted paragraph copied its successor")
+        func expandSurvey() async {
+            if field("Read · Survey") == nil {
+                drag(locate("Read 1 file", 3))
+                await settle()
+            }
+            if field("Route inspected") == nil && field("Inspection withdrawn") == nil {
+                drag(locate("Read · Survey", 2))
+                await settle()
+            }
+        }
+        func selectOutput() {
+            drag(locate("Route inspected", 0), locate("Route inspected", 15))
+            require(copy("result") == "Route inspected", "tool output selection missing")
+        }
+        await expandSurvey()
+        await holdInside("Route inspected", expected: "note 18")
+        selectOutput()
+        drag(locate("Read · Survey", 2))
+        await waitFor("tool did not collapse") { field("Route inspected") == nil }
+        await noCopy("collapsed tool output still selected")
+        await expandSurvey()
+        selectOutput()
+        await hideSurvey()
+        require(copy("offscreen result") == "Route inspected", "scrolling alone lost a tool selection")
+        await nextSurvey()
+        require(desk.space.detail?.messages.first { $0.id == "tool:survey" }?.activityResult?.hasPrefix("Inspection withdrawn") == true,
+                "result unchanged")
+        await noCopy("stale offscreen result copied")
+        await nextSurvey()
+        await showSurvey()
+        await expandSurvey()
+        selectOutput()
+        drag(locate("Read 1 file", 2))
+        await waitFor("group did not collapse") { field("Read · Survey") == nil }
+        await noCopy("collapsed group still selected")
+        await expandSurvey()
+        selectOutput()
+        await hideSurvey()
+        await nextSurvey()
+        require(copy("offscreen grouped result") == "Route inspected", "stable grouped result lost on refresh")
+        await nextSurvey()
+        require(desk.space.detail?.messages.first { $0.id == "tool:survey" }?.activityResult?.hasPrefix("Inspection withdrawn") == true,
+                "grouped result unchanged")
+        await noCopy("stale grouped result copied")
+        await showSurvey()
+        await expandSurvey()
+        drag(locate("Inspection withdrawn", 0), locate("Inspection withdrawn", 10))
+        require(copy("revised result") == "Inspection", "updated tool result not selectable")
+        await hideSurvey()
+        await nextSurvey()
+        require(desk.space.detail?.messages.contains { $0.id == "tool:replacement" } == true, "nested call was not replaced")
+        await noCopy("replaced tool call kept old selection")
+        await nextSurvey()
         desk.reveal(.session)
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")

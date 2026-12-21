@@ -7,11 +7,38 @@ struct TranscriptFragment {
     let block: Transcript.BlockID
     let source: String?
     var call = 0
+    var activity: TranscriptActivity?
 
     func nested(_ index: Int) -> Self {
         var result = self
         result.call = index
         return result
+    }
+
+    func forActivity(_ message: Message) -> Self {
+        var result = self
+        result.activity = TranscriptActivity(message)
+        return result
+    }
+}
+
+// A folded row's ID and call index describe position, not the call whose
+// text the user saw. Keep that identity even after the view is recycled.
+struct TranscriptActivity: Equatable {
+    let id: String
+    let role: String
+    let kind: String?
+    let group: String?
+    let label: String
+    let result: String?
+
+    init(_ message: Message) {
+        id = message.id
+        role = message.role
+        kind = message.activityKind
+        group = message.activityGroupId
+        label = message.content
+        result = message.activityResult
     }
 }
 
@@ -191,6 +218,14 @@ final class TranscriptSelection: NSView {
         let patch: [ReadingPatch.Line]?
         let source: String?
         let range: NSRange
+        let activity: TranscriptActivity?
+
+        @MainActor func stillSelected(in view: TranscriptTextView) -> Bool {
+            if let activity { return activity == view.activity }
+            guard source != view.source else { return true }
+            guard let selected = Range(range, in: view.string) else { return false }
+            return view.string[selected].utf8.elementsEqual(text.utf8)
+        }
     }
 
     // Record exactly the rendered ranges we serialize. A whole line between
@@ -256,6 +291,15 @@ final class TranscriptSelection: NSView {
         for view in views.allObjects { view.highlight(nil) }
     }
 
+    func collapse(_ fragment: TranscriptFragment, group: Bool) {
+        let hidesSelection = slices.keys.contains { key in
+            guard key.block == fragment.block, let call = key.path.first else { return false }
+            if group { return call >= 2 }
+            return call == fragment.call && key.path.dropFirst().first != 0
+        }
+        if hidesSelection { clear() }
+    }
+
     func restore(_ view: TranscriptTextView) {
         if selectedAll {
             view.highlight(NSRange(location: 0, length: view.visibleLength))
@@ -263,6 +307,12 @@ final class TranscriptSelection: NSView {
         }
         guard let span, slices[view.key] != nil || (view.patch != nil &&
             !before(view.key, span.first.key) && !before(span.last.key, view.key)) else {
+            view.highlight(nil)
+            return
+        }
+        // A paragraph can disappear while keeping the same positional key.
+        // Do not let its successor overwrite the old text before validation.
+        if let old = slices[view.key], !old.stillSelected(in: view) {
             view.highlight(nil)
             return
         }
@@ -278,7 +328,7 @@ final class TranscriptSelection: NSView {
         view.highlight(range)
         let part = (view.string as NSString).substring(with: range)
         slices[key] = Slice(text: part, separator: view.separator, patch: view.patch,
-                            source: view.source, range: range)
+                            source: view.source, range: range, activity: view.activity)
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
@@ -326,42 +376,49 @@ final class TranscriptSelection: NSView {
 
     // The originating text view can be recycled while the mouse is still
     // down. Track the viewport chain on the persistent transcript responder.
-    func track(_ event: NSEvent, in scroll: NSScrollView?) {
+    func track(_ event: NSEvent, in origin: NSScrollView?) {
         drag(event)
         stopScrolling()
-        guard let scroll = scroll ?? viewport else { return }
-        let chain = Array(sequence(first: scroll) { $0.superview?.enclosingScrollView })
-        viewport = chain.last
+        if var origin {
+            while let parent = origin.superview?.enclosingScrollView { origin = parent }
+            viewport = origin
+        }
+        guard let outer = viewport else { return }
         let point = event.locationInWindow
-        guard !scroll.bounds.contains(scroll.convert(point, from: nil)) else { return }
-        if let outer = chain.last { draggingUp = point.y > outer.convert(outer.bounds, to: nil).maxY }
+        let inside = outer.bounds.contains(outer.convert(point, from: nil))
+        // The mouse events keep going to the original text view, even when
+        // the pointer crosses into a diff or a scrollable result.
+        let nested = inside ? views.allObjects.lazy.compactMap { view -> NSScrollView? in
+            guard view.window === outer.window, let scroll = view.enclosingScrollView, scroll !== outer,
+                  scroll.isDescendant(of: outer), scroll.bounds.contains(scroll.convert(point, from: nil)) else { return nil }
+            return scroll
+        }.first : nil
+        guard !inside || nested != nil else { return }
+        draggingUp = point.y > outer.convert(outer.bounds, to: nil).maxY
+        let scroll = nested ?? outer
         scrolling = Task { [weak self] in
             defer { if !Task.isCancelled { self?.draggingUp = false } }
             while !Task.isCancelled {
                 do { try await Task.sleep(for: .milliseconds(35)) } catch { return }
                 guard let self, let window, window.firstResponder === self, session != nil else { return }
-                guard chain.contains(where: { view in
-                    guard view.window === window else { return false }
-                    let clip = view.contentView
-                    let p = clip.convert(point, from: nil)
-                    var next = clip.bounds
-                    func step(_ coordinate: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
-                        max(-32, min(32, coordinate - min(end, max(start, coordinate))))
-                    }
-                    next.origin.x += step(p.x, next.minX, next.maxX)
-                    next.origin.y += step(p.y, next.minY, next.maxY)
-                    let destination = clip.constrainBoundsRect(next).origin
-                    guard destination != clip.bounds.origin else { return false }
-                    if view === chain.last {
-                        // The lazy stack's scroll position owns its offset through
-                        // reflow; a clip-only scroll is undone as rows mount.
-                        position?.wrappedValue.scrollTo(y: destination.y)
-                    } else {
-                        clip.scroll(to: destination)
-                        view.reflectScrolledClipView(clip)
-                    }
-                    return true
-                }) else { return }
+                guard scroll.window === window else { return }
+                let clip = scroll.contentView
+                let p = clip.convert(point, from: nil)
+                var next = clip.bounds
+                func step(_ coordinate: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+                    let edge = scroll === outer ? 0 : min(16, (end - start) / 4)
+                    return max(-32, min(32, coordinate - min(end - edge, max(start + edge, coordinate))))
+                }
+                next.origin.x += step(p.x, next.minX, next.maxX)
+                next.origin.y += step(p.y, next.minY, next.maxY)
+                let destination = clip.constrainBoundsRect(next).origin
+                guard destination != clip.bounds.origin else { return }
+                if scroll === outer {
+                    position?.wrappedValue.scrollTo(y: destination.y)
+                } else {
+                    clip.scroll(to: destination)
+                    scroll.reflectScrolledClipView(clip)
+                }
                 drag(event)
             }
         }
@@ -402,7 +459,7 @@ final class TranscriptSelection: NSView {
     func copyExcerpt(parse: @escaping @MainActor (String) async -> ReadingDocument) {
         guard let session else { return }
         guard !slices.isEmpty, slices.keys.allSatisfy({ messageIndex($0) != nil }) else { return }
-        let selectedIDs = Set(slices.keys.map(\.block.message))
+        let selectedIDs = Set(slices.keys.map(\.block.message)).union(slices.values.compactMap { $0.activity?.id })
         func selectedMessages(_ session: Session) -> [String: Message] {
             var result = [String: Message]()
             for message in session.messages where selectedIDs.contains(message.id) { result[message.id] = message }
@@ -410,6 +467,9 @@ final class TranscriptSelection: NSView {
         }
         let live = selectedMessages(session)
         guard live.count == selectedIDs.count else { return }
+        for slice in slices.values {
+            if let activity = slice.activity, live[activity.id].map(TranscriptActivity.init) != activity { return }
+        }
         var changed = Set<String>()
         var excerpts = [Excerpt]()
         var positions = [String: [Int]]()
@@ -473,6 +533,9 @@ final class TranscriptSelection: NSView {
                 guard let current = self?.session else { return nil }
                 let latest = selectedMessages(current)
                 guard latest.count == selectedIDs.count else { return nil }
+                for id in selectedIDs where snapshot[id]?.role == "activity" || snapshot[id]?.role == "notice" {
+                    guard latest[id].map(TranscriptActivity.init) == snapshot[id].map(TranscriptActivity.init) else { return nil }
+                }
                 pending = selectedIDs.filter { id in
                     latest[id]?.role != snapshot[id]?.role || latest[id]?.content != snapshot[id]?.content ||
                         latest[id]?.activityResult != snapshot[id]?.activityResult
@@ -573,6 +636,7 @@ final class TranscriptTextView: NSTextView {
     weak var selection: TranscriptSelection?
     var key = TranscriptKey(block: .init(message: "", block: 0), path: [])
     var source: String?
+    var activity: TranscriptActivity?
     var patch: [ReadingPatch.Line]?
     var separator = "\n"
     var tap: (() -> Void)?

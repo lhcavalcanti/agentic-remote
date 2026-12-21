@@ -321,6 +321,8 @@ test.describe('desktop v2 side panel', () => {
       await reference.click()
       await expect(reference).toHaveAttribute('aria-expanded', 'true')
       await expect(page.getByRole('treeitem', { name: /reading-patterns\.md/ })).toBeVisible()
+      // Refresh waits while a file is being read, so it shows the read was abandoned.
+      await expect(page.getByRole('button', { name: 'Refresh current folder' })).toBeEnabled()
       release()
       await (await response).finished()
       await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
@@ -532,7 +534,7 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
-  test('leaves focus on a link the reader moves to while a linked section draws', async ({ page, baseURL }) => {
+  test('keeps a link the reader moves to focused and in view while a linked section draws', async ({ page, baseURL }) => {
     const fixture = await launch(page, baseURL!)
     const reader = page.locator('#knowledge-panel')
     const title = reader.locator('.workspace-preview__header strong').first()
@@ -551,8 +553,10 @@ test.describe('desktop v2 side panel', () => {
           held = true
           await gate
         }
+        // The link lies far below the section's heading.
         await route.fulfill(serve(checklistPath, fixtureKnowledgeFiles[checklistPath].content!
-          .replace('## Recovery', `${'Rehearse each step before sharing it.\n\n'.repeat(40)}## Recovery`)))
+          .replace('## Recovery', `${'Rehearse each step before sharing it.\n\n'.repeat(40)}## Recovery`)
+          .replace('Return to the', `${'Keep each step where the next reader finds it.\n\n'.repeat(40)}Return to the`)))
       })
       await page.getByRole('tab', { name: 'Knowledge' }).click()
       await expect(title).toHaveText('agent-workspace.md')
@@ -575,8 +579,13 @@ test.describe('desktop v2 side panel', () => {
       })
       release()
       await expect(title).toHaveText('release-checklist.md')
-      await expect(reader.getByRole('heading', { name: 'Recovery' })).toBeInViewport()
-      await expect(reader.getByRole('link', { name: 'workspace field guide' })).toBeFocused()
+      const link = reader.getByRole('link', { name: 'workspace field guide' })
+      await expect(link).toBeFocused()
+      // Past the frame after the drawn document, where the section would be shown.
+      await expect(reader.getByRole('button', { name: 'Document outline' })).toBeEnabled()
+      await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
+      await expect(link).toBeFocused()
+      await expect(link).toBeInViewport()
     } finally {
       release()
       fixture.assertHealthy()
@@ -1113,6 +1122,54 @@ test.describe('desktop v2 side panel', () => {
       await expect(page.getByRole('button', { name: 'Back to files', exact: true })).toBeFocused()
     } finally { fixture.assertHealthy() }
   })
+
+  for (const pressed of ['while Oracle loads', 'after Oracle failed to load'] as const) {
+    test(`opens Oracle once a retry loads it when Show side panel is pressed ${pressed}`, async ({ page, baseURL }) => {
+      await page.setViewportSize({ width: 1280, height: 800 })
+      const fixture = await launch(page, baseURL!)
+      try {
+        await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+        await page.getByRole('button', { name: 'Hide side panel' }).click()
+        const show = page.getByRole('button', { name: 'Show side panel' })
+        await expect(show).toBeVisible()
+        let release!: () => void
+        const answered = new Promise<void>((done) => { release = done })
+        let recovered = false
+        // The hub answers, but with an error: unlike a gateway's 503, the app
+        // takes this as a failed load rather than a hub that is restarting.
+        await page.route((url) => url.pathname === '/api/manager', async (route) => {
+          if (recovered) return route.fallback()
+          await answered
+          await route.fulfill({ status: 500, json: {
+            statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+          } })
+        })
+        const failed = page.waitForResponse((res) => new URL(res.url()).pathname === '/api/manager')
+        await page.reload()
+        if (pressed === 'while Oracle loads') await show.click()
+        release()
+        expect((await failed).status()).toBe(500)
+        if (pressed !== 'while Oracle loads') {
+          // The phone bar says why Oracle can't be opened once the app has the failure.
+          await page.setViewportSize({ width: 960, height: 700 })
+          await expect(page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: 'Oracle, unavailable' })).toHaveAccessibleDescription(/^Oracle could not be reached/)
+          await page.setViewportSize({ width: 1280, height: 800 })
+          await show.click()
+        }
+        // Knowledge stands in while Oracle can't be reached, without becoming the chosen tab.
+        const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+        await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+        await expect(knowledge).toBeFocused()
+        recovered = true
+        await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+        const oracle = page.getByRole('tab', { name: 'Oracle' })
+        await expect(oracle).toHaveAttribute('aria-selected', 'true')
+        await expect(oracle).toBeFocused()
+        await expect(page.getByRole('tabpanel', { name: 'Knowledge' })).toBeHidden()
+      } finally { fixture.assertHealthy() }
+    })
+  }
 
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })

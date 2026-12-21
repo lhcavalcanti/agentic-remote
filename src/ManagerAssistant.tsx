@@ -660,6 +660,8 @@ export interface OracleIndicator {
   available: boolean
   /** Why Oracle cannot take a message; unset while it is still loading. */
   unavailableReason?: string
+  /** The hub answered that Oracle is unavailable, as opposed to a failed load that a retry may fix. */
+  confirmedUnavailable?: boolean
   status: ManagerStatus
   unread: boolean
   queued: number
@@ -1227,6 +1229,7 @@ export function ManagerAssistant({
     : snapshot
       ? snapshot.unavailableReason || 'Oracle is not available on this hub.'
       : loadError
+  const confirmedUnavailable = !available && Boolean(snapshot)
   useEffect(() => {
     indicatorRef.current({
       available,
@@ -1234,8 +1237,9 @@ export function ManagerAssistant({
       unread,
       queued: queuedCount,
       ...(unavailableReason ? { unavailableReason } : {}),
+      ...(confirmedUnavailable ? { confirmedUnavailable } : {}),
     })
-  }, [available, status, unread, queuedCount, unavailableReason])
+  }, [available, status, unread, queuedCount, unavailableReason, confirmedUnavailable])
 
   // Any change to the conversation, including a queued message starting or
   // Thinking appearing, keeps a reader who is following at its end.

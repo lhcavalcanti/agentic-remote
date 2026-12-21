@@ -101,6 +101,7 @@ import type {
   ChangeEvent,
   ClipboardEvent as ReactClipboardEvent,
   DragEvent as ReactDragEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   KeyboardEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -3140,9 +3141,9 @@ function KnowledgeReader({
   // Opening a file or a section is a navigation. The top is there at once. A
   // section waits for the drawn Preview, through a switch to Source and back,
   // so one further down is never reported missing. A reader who scrolls the
-  // Preview before then keeps their place. A hidden reader has nothing to
-  // scroll, so its navigation waits to be shown. The section's heading takes
-  // focus only if focus is still where the link left it.
+  // Preview, or moves focus into it, before then keeps their place. A hidden
+  // reader has nothing to scroll, so its navigation waits to be shown. The
+  // section's heading takes focus only if focus is still where the link left it.
   const navigation = useRef<{ handled: boolean; fragment?: string }>({ handled: true })
   // Taken before the browser handles more input, so a reader's first scroll counts.
   useLayoutEffect(() => {
@@ -3152,6 +3153,8 @@ function KnowledgeReader({
     const pending = navigation.current
     if (pending.handled || mode === 'hidden' || (pending.fragment !== undefined && !previewReady)) return undefined
     const frame = requestAnimationFrame(() => {
+      // The reader may have taken their place since this was scheduled.
+      if (pending.handled) return
       pending.handled = true
       const content = contentRef.current
       if (pending.fragment !== undefined) {
@@ -3175,6 +3178,13 @@ function KnowledgeReader({
     if (documentReady || !isReaderScroll(event)) return
     navigation.current.handled = true
     // Nor is a remembered offset restored over the reader's own.
+    contentScrollTop.current = 0
+  }
+  // Moving focus into the new document, as to one of its links, takes the
+  // reader's place there too, where it stays in view.
+  const keepFocusedPlace = (event: ReactFocusEvent<HTMLDivElement>) => {
+    if (navigation.current.handled || event.target === event.currentTarget) return
+    navigation.current.handled = true
     contentScrollTop.current = 0
   }
 
@@ -3283,6 +3293,7 @@ function KnowledgeReader({
         onClick={(event) =>
           followMarkdownLink(event, file.path, onOpenFile, setLinkError, showSection)
         }
+        onFocus={keepFocusedPlace}
         onKeyDown={keepReaderPlace}
         onPointerDown={keepReaderPlace}
         onScroll={(event) => {
@@ -4204,8 +4215,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   })
   const [oracleHost, setOracleHost] = useState<HTMLDivElement | null>(null)
   const panelTrigger = useRef<HTMLButtonElement>(null)
-  // Show side panel was pressed, and its selected tab takes the focus once shown.
-  const panelTabFocusRequest = useRef(false)
+  // Show side panel was pressed, and its selected tab takes the focus once
+  // shown. While Knowledge stands in for an Oracle still loading, this holds
+  // Knowledge's focused tab, which hands the focus to Oracle's when it opens.
+  const panelTabFocusRequest = useRef<boolean | HTMLElement>(false)
   // Show side panel was pressed while Oracle's availability was still loading.
   const showPending = useRef(false)
   // An Oracle notification takes precedence over a remembered reader. While
@@ -11022,24 +11035,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function showSidePanel() {
     // Until the hub says Oracle is unavailable, Oracle's tab is the one to
-    // reopen: the panel opens on it as soon as it loads.
-    const knowledge = closedPanel === 'knowledge' || Boolean(oracleIndicator.unavailableReason)
+    // reopen: the panel opens on it as soon as it loads. A load that failed
+    // is not that answer, so Knowledge only stands in until a retry succeeds.
+    const knowledge = closedPanel === 'knowledge' || Boolean(oracleIndicator.confirmedUnavailable)
     showPending.current = !knowledge && !oracleIndicator.available
     selectPanelTab(knowledge ? 'knowledge' : 'oracle')
     panelTabFocusRequest.current = true
   }
-  // If Oracle turns out unavailable, Knowledge becomes the chosen tab, so it
-  // stays open across the phone breakpoint like any tab the user picked.
+  // If the hub says Oracle is unavailable, Knowledge becomes the chosen tab,
+  // so it stays open across the phone breakpoint like any tab the user picked.
   const selectPanelTabRef = useRef(selectPanelTab)
   selectPanelTabRef.current = selectPanelTab
   useLayoutEffect(() => {
     if (!showPending.current) return
     if (oracleIndicator.available) showPending.current = false
-    else if (oracleIndicator.unavailableReason) {
+    else if (oracleIndicator.confirmedUnavailable) {
       showPending.current = false
       selectPanelTabRef.current('knowledge')
     }
-  }, [oracleIndicator.available, oracleIndicator.unavailableReason])
+  }, [oracleIndicator.available, oracleIndicator.confirmedUnavailable])
   useLayoutEffect(() => {
     // Show side panel asked for the desktop panel, not for the phone's reader.
     if (v2Desktop) return
@@ -11047,10 +11061,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     panelTabFocusRequest.current = false
   }, [v2Desktop])
   useLayoutEffect(() => {
-    if (!activeTab || !panelTabFocusRequest.current) return
+    const request = panelTabFocusRequest.current
+    if (!activeTab || !request) return
     panelTabFocusRequest.current = false
-    if (document.activeElement !== document.body) return
-    document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
+    const active = document.activeElement
+    if (active !== document.body && active !== request) return
+    const tab = document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')
+    tab?.focus({ preventScroll: true })
+    if (showPending.current && tab) panelTabFocusRequest.current = tab
   }, [activeTab])
 
   function setOracleOpen(open: boolean) {

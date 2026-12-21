@@ -2936,6 +2936,9 @@ people sharing a hub share its profile. See
   NOT cover the chat's scrollbar or a panel control. Reserve 360 px for
   chat, collapsing Sessions to its rail first. If both surfaces cannot fit,
   show one with a way back. Hiding and reopening restores the selected tab.
+  Reopened while Oracle loads, the panel opens on Oracle once it does;
+  Knowledge stands in while Oracle can't be reached, and becomes the
+  selected tab only when the hub answers that Oracle is unavailable.
   Arrow keys, Home and End switch tabs without moving focus into a composer.
   Only a visible Oracle tab counts as open for voice and notifications.
 - Resizing MUST preserve the active Oracle editor's draft, selection and
@@ -2954,10 +2957,12 @@ people sharing a hub share its profile. See
   without changing focus. Closing the panel, changing session or root, or
   navigating elsewhere in Knowledge, including expanding another branch,
   collapsing the current one or collapsing all folders, MUST invalidate that
-  pending read, without discarding folder listings or retries already on
-  their way. A section link that finishes loading while Knowledge is
-  hidden scrolls to its heading once Knowledge shows. The heading takes focus
-  only if focus has not moved elsewhere since the link was followed.
+  pending read. Expanding or collapsing branches drops only the file being
+  read: folder listings and retries already on their way still arrive. A
+  section link that finishes loading while Knowledge is hidden scrolls to its
+  heading once Knowledge shows. The heading takes focus only if focus has not
+  moved elsewhere since the link was followed, and a reader who moves focus
+  into the new document before then keeps their place there.
 - In the v2 transcript, agent replies and activity rows use the available
   width inside the conversation gutters. User prompts stay right-aligned
   with inline sender and time. Sent uploads show as chips that copy the full

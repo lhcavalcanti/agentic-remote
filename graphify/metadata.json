@@ -1329,7 +1329,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "62979945b217ad496fb5a5cf4f70a2304b47c6a9b6a39281c433a055e7897b1a",
+    "docs/phone-login.md": "73d2737014d73a4ab993fef6564b9344da9bf32776d12385bf6ef19d86d354af",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -1922,8 +1922,8 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "b06410241c93333db70f66e738f75cca0ad898f2883819202a12a36f1ea94d49",
-    "server/phone-login-issuer.ts": "683c8e8513c552380fc5e3929f6ab095fd61afb3a81928827061a0aca0e514ff",
+    "server/phone-login-issuer.test.ts": "a52e718ebefdbaabdb8f8f9a96cbcc71ea79604e266dad0f7cab4814038dd136",
+    "server/phone-login-issuer.ts": "54e25b6cc50c56e46adc8525bd8f857242dced933a4a047a20ebc9fc00241dea",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
     "server/phone-login.test.ts": "daa1801b2f7e38a8edc278998a8a2d05af7eb2263492c586aad1523218d7d691",
     "server/phone-login.ts": "901fccf3b9a3b069f656eb614e51d10b4941069e93c93b330e45ffb55028cf3f",
@@ -2961,18 +2961,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1e93592ffd68a48f5368de76fe70391a84f67d0676cdf702219c8f9c180e1b90",
+    "GRAPH_REPORT.md": "e70dbe0bc3b70ce83e90d6338c28075b2ebe4b85eb7e5ef217d57f2ddeaec29b",
     "communities.json": "4d2ea3493376a1ea0d46034d2f0ec1f7d63062c6f4977caac9fcbf51c4e741b5",
-    "graph.html": "b796844469cdfb39e68bffa2baf254e1818c6dfc70e3e73d7ef5bb9c805adf8c",
-    "graph.json": "1f1d627925029b7ce39a33f90bfd24b69d6462a8a60068b7cae9e6c5e9b3edca"
+    "graph.html": "72c6fc14483b7f4e75d00151aab58b23a2814e0dfa36d865145a9c7838199594",
+    "graph.json": "b16864cab3aec1be5fa5281313d004de957992e098fabdd71c379d43bf7345fd"
   },
   "schema_version": 1,
-  "source_commit": "013e5a7711e1590e71bbaf24a887e769e701704c",
-  "source_fingerprint": "634308a4efbadc214b959d86067bdd35e09410aeb3764002d7c7d884817f3c85",
+  "source_commit": "51a441862483187805401fbb4453f47cbf83cd6e",
+  "source_fingerprint": "d7ad2f6dc7c99d298e68b1b688db0409d614b5a29c0897eed626430455dd4a1e",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "docs/phone-login.md",
+    "server/phone-login-issuer.test.ts",
+    "server/phone-login-issuer.ts"
   ]
 }

@@ -39,7 +39,11 @@ changes its ID or origin will need a new configuration and pairing.
   when stdout is empty, so a doctor failure alone does not rule out those builds.
   Require exactly one HTTP,
   HTTPS or auto port matching `PORT`, and empty or deny-only tunnel **and**
-  port ACLs. Never enable anonymous access. Configure the exact HTTPS origin
+  port ACLs. Metadata accepts both `"accessControl": []` (Linux CLI
+  1.0.2214) and `"accessControl": {"entries":[]}`, applying the same deny-only
+  validation to both. Independent tunnel and port `access list` checks still
+  require valid `accessControlEntries`. No new keys or sign-in changes are
+  needed for this format difference. Never enable anonymous access. Configure the exact HTTPS origin
   in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` for
   the tunnel's default rewritten Host. Keep any other required origins.
   Neither header authorizes a grant.

@@ -534,6 +534,14 @@ extension ConnectedSweep {
         require(field("Middle reply.") == nil, "Markdown was not held")
         drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
         let beforeInterrupt = board.changeCount
+        require(field("First endpoint.")?.selectedRange().length == 9, "missing selection before covering chat")
+        responder.copy(nil)
+        desk.space.chatCovered = true
+        await settle()
+        desk.space.chatCovered = false
+        require(board.changeCount == beforeInterrupt && field("First endpoint.")?.selectedRange().length == 0,
+                "covered pending reply left a stale selection")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
         responder.copy(nil)
         drag(locate("First endpoint.", 0), locate("First endpoint.", 5))
         await settle()

@@ -402,7 +402,8 @@ final class TranscriptSelection: NSView {
         guard let visit else { return }
         pendingBodies[id] = Task { [weak self] in
             let document = await ReadingDocument.parse(source, mode: .conversation)
-            guard let self, !Task.isCancelled, visit.current else { return }
+            guard let self, !Task.isCancelled else { return }
+            guard visit.current else { clear(); return }
             pendingBodies.removeValue(forKey: id)
             includeBody(id, source: source, document: document)
             for view in views.allObjects where view.window === window && view.key.block.message == id {

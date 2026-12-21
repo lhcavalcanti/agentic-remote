@@ -362,11 +362,18 @@ class Connected(Handler):
                         calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
-                if 23 <= s.step <= 57:
+                if 23 <= s.step <= 61:
                     if s.step <= 25:
                         middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
                                   25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
                                       "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
+                    elif s.step >= 58:
+                        if s.step < 60:
+                            patch = "-known\n+selected" if s.step == 58 else "-other\n+replaced\n+unexpected"
+                        else:
+                            patch = "\n".join("+changed 66" if s.step == 61 and n == 66 else f"+selected {n}"
+                                              for n in range(90))
+                        middle = f"```diff\n{patch}\n```"
                     elif s.step >= 48:
                         gap = "```html\n<p>Preview only</p>\n```" if 52 <= s.step < 56 else "---"
                         if s.step % 2:

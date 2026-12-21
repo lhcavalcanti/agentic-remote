@@ -307,15 +307,41 @@ final class TranscriptSelection: NSView {
             return value[selected].utf8.elementsEqual(text.utf8)
         }
 
-        func ownsPatch(_ lines: [ReadingPatch.Line], at index: Int, in document: ReadingDocument?) -> Bool {
+        @MainActor func ownsPatch(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) -> Bool {
+            guard let lines = view.patch else { return false }
+            if case .activity(let old) = source, case .activity(let current) = view.source {
+                return patch != nil && old == current
+            }
+            guard case .message(let old, _) = source, case .message(let current, let document) = view.source else { return false }
+            if patch != nil, old == current { return true }
+            let key = view.key, index = key.block.block
             guard let document, document.blocks.indices.contains(index), source.retains(index, in: document) else { return false }
             let block = document.blocks[index]
             guard block.language != nil, block.preview == nil else { return false }
             let code = String(block.text.characters)
             // The line parser is asynchronous too. A new document can still
             // be displaying rows from the previous version of the fence.
-            return matches(code) && code.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
-                .elementsEqual(lines) { $0.utf8.elementsEqual($1.text.utf8) }
+            guard code.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                .elementsEqual(lines, by: { $0.utf8.elementsEqual($1.text.utf8) }) else { return false }
+            guard let patch else { return matches(code) }
+
+            // Every selected line borrows this patch's unmounted rows at copy
+            // time. Check the entire selected interval before adopting a revision.
+            let start = key.samePatch(as: first.key) ? first.key.path.last : nil
+            let end = key.samePatch(as: last.key) ? last.key.path.last : nil
+            let lower = start ?? 0, upper = end ?? (patch.count - 1)
+            guard lower <= upper, patch.indices.contains(upper), lines.indices.contains(upper) else { return false }
+            for row in lower...upper {
+                let before = patch[row].text, after = lines[row].text
+                if before.utf8.elementsEqual(after.utf8) { continue }
+                let from = row == start ? first.offset : 0
+                let to = row == end ? last.offset : before.utf16.count
+                guard from <= to, to <= before.utf16.count, to <= after.utf16.count else { return false }
+                let range = NSRange(location: from, length: to - from)
+                guard let a = Range(range, in: before), let b = Range(range, in: after),
+                      before[a].utf8.elementsEqual(after[b].utf8) else { return false }
+            }
+            return true
         }
     }
 
@@ -440,7 +466,15 @@ final class TranscriptSelection: NSView {
         }
         guard let span else { view.highlight(nil); return }
         let key = view.key
-        if let old = slices[key] {
+        if view.patch != nil {
+            guard !before(key, span.first.key), !before(span.last.key, key),
+                  let owner = slices[key] ?? slices[key.patchParent] ?? slices.first(where: {
+                      $0.value.patch != nil && key.samePatch(as: $0.key)
+                  })?.value, owner.ownsPatch(view, from: span.first, to: span.last) else {
+                view.highlight(nil)
+                return
+            }
+        } else if let old = slices[key] {
             guard old.stillSelected(in: view) else { view.highlight(nil); return }
             // Keep the selected byline's source even when the original reply
             // had no native body text to carry its revision.
@@ -448,45 +482,21 @@ final class TranscriptSelection: NSView {
                 view.highlight(old.range)
                 return
             }
-        } else if view.patch == nil || before(key, span.first.key) || before(span.last.key, key) || !ownsPatch(view) {
+        } else {
             view.highlight(nil)
             return
         }
         select(view, from: span.first, to: span.last)
     }
 
-    // A lazy line can inherit selection only from its whole fence or another
-    // selected line of that patch. A byline or adjacent paragraph cannot own it.
-    private func ownsPatch(_ view: TranscriptTextView) -> Bool {
-        let key = view.key
-        if case .message = view.source, slices[key.patchParent] != nil { return true }
-        return slices.contains { other, slice in
-            guard slice.patch != nil, key.samePatch(as: other) else { return false }
-            switch (slice.source, view.source) {
-            case let (.activity(a), .activity(b)): return a == b
-            case (.message, .message): return true
-            default: return false
-            }
-        }
-    }
-
     private func select(_ view: TranscriptTextView, from first: Endpoint, to last: Endpoint) {
         guard !view.source.excluded else { view.highlight(nil); return }
         let key = view.key
-        if let lines = view.patch, case .message(_, let document) = view.source {
+        if view.patch != nil, case .message = view.source {
             // A replacement may mount before the original body has even
             // supplied a slice. Its position alone cannot grant selection.
             guard pendingBodies[key.block.message] == nil else { view.highlight(nil); return }
-            let parent = key.patchParent
-            if let saved = slices[parent] {
-                // Keep the original whole block for copy-time validation until
-                // the mounted patch proves it still contains the selection.
-                guard saved.ownsPatch(lines, at: key.block.block, in: document) else {
-                    view.highlight(nil)
-                    return
-                }
-                slices.removeValue(forKey: parent)
-            }
+            slices.removeValue(forKey: key.patchParent)
         }
         let length = view.visibleLength
         let lower = key == first.key ? min(length, first.offset) : 0
@@ -624,9 +634,6 @@ final class TranscriptSelection: NSView {
         export?.cancel()
         span = (first, last)
         slices = slices.filter { includes($0.key) }
-        // A line endpoint supersedes the whole fence, which sorts before
-        // every line, including the ones the gesture just excluded.
-        if endpoint.patch != nil { slices.removeValue(forKey: end.key.patchParent) }
         for (id, task) in pendingBodies where id == last.key.block.message ||
             !slices.keys.contains(where: { $0.block.message == id && !$0.isBody }) {
             task.cancel()
@@ -814,6 +821,15 @@ final class TranscriptSelection: NSView {
             TranscriptClipboard.copy(text)
         }
     }
+
+    #if DEBUG
+    func finishCopy() async {
+        while let task = export {
+            await task.value
+            if export == task { return }
+        }
+    }
+    #endif
 
     func contextMenu(for id: String) -> NSMenu? {
         guard let session, let visit else { return nil }

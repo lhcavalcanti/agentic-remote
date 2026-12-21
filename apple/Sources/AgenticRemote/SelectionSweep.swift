@@ -4,7 +4,7 @@ import AgenticKit
 
 extension ConnectedSweep {
     static var holdMiddle = false
-    static var heldMiddleSource: String?
+    static var heldMiddle: (token: UUID, source: String)?
 
     static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
         checkIsolation("selection")
@@ -79,7 +79,9 @@ extension ConnectedSweep {
         for index in 0..<3 {
             if index > 0 {
                 desk.reveal(.session)
-                await waitFor("return to draft") { (window.firstResponder as? NSTextView)?.string == "Draft stays here." }
+                await waitFor("return to draft") {
+                    ResizeSweep.focus == .session && (window.firstResponder as? NSTextView)?.string == "Draft stays here."
+                }
             }
             drag(a, b)
             await settle()
@@ -379,25 +381,30 @@ extension ConnectedSweep {
             }
             // The tall and short replies deliberately reuse their endpoints and
             // ID. Wait for this parser and this byline, not the previous layout.
-            var staleBody = false
+            var waiting = "parser"
             await waitFor("delayed reply did not reach its placeholder") {
-                guard heldMiddleSource == source, responder.messages.first(where: { $0.id == "pending-middle" })?.content == source else {
+                waiting = "parser and responder source"
+                guard heldMiddle?.source == source, responder.messages.first(where: { $0.id == "pending-middle" })?.content == source else {
                     return false
                 }
                 body.layoutSubtreeIfNeeded()
                 let rows = responder.views.allObjects.filter { $0.window === window && $0.key.block.message == "pending-middle" }
-                if rows.contains(where: { $0.key.isBody }) { staleBody = true; return false }
+                waiting = "previous body retirement"
+                if rows.contains(where: { $0.key.isBody }) { return false }
+                waiting = "current byline"
                 guard rows.contains(where: { row in
                     if case .message(let text, nil) = row.source { return text == source && !row.visibleRect.isEmpty }
                     return false
                 }) else { return false }
                 for (text, offset) in [("First endpoint.", 6), ("Last endpoint.", 4)] {
+                    waiting = text
                     guard let view = field(text), !view.visibleRect.isEmpty,
                           body.hitTest(body.superview!.convert(locate(text, offset), from: nil)) === view else { return false }
                 }
+                waiting = "ready"
                 return true
             }
-            log("READY \(source.prefix(18).debugDescription) retiredPreviousBody=\(staleBody)")
+            log("PLACEHOLDER \(source.prefix(18).debugDescription) \(waiting)")
         }
         func showSurvey() async {
             window.setContentSize(.init(width: 1440, height: 2900))
@@ -439,7 +446,7 @@ extension ConnectedSweep {
         func noCopy(_ reason: String) async {
             let initial = board.changeCount
             responder.copy(nil)
-            await settle(120)
+            await responder.finishCopy()
             log("STALE \(reason) delta=\(board.changeCount - initial)")
             require(board.changeCount == initial, reason)
         }
@@ -753,7 +760,7 @@ extension ConnectedSweep {
                 let before = board.changeCount
                 if copied {
                     responder.copy(nil)
-                    await settle(150)
+                    await responder.finishCopy()
                     require(board.changeCount == before, "copied partial range while replacement was parsing")
                 }
                 holdMiddle = false
@@ -761,14 +768,15 @@ extension ConnectedSweep {
                 await settle(100)
                 require(field("-unselected old")?.selectedRange().length == 0 &&
                         field("+unselected new")?.selectedRange().length == 0, "unowned patch inherited highlight")
+                require(board.changeCount == before, "passive refresh changed the pasteboard")
                 let mounted = board.changeCount
                 require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
                         "missing Copy responder on passive mount")
-                await settle(150)
+                await responder.finishCopy()
                 let keyboard = board.changeCount - mounted
                 let beforeMenu = board.changeCount
                 choose("Copy", menu(at: locate("First endpoint.", 8)))
-                await settle(150)
+                await responder.finishCopy()
                 log("PASSIVE mixed=\(mixed) copied=\(copied) reverse=\(reverse) keyboard=\(keyboard) menu=\(board.changeCount - beforeMenu)")
                 require(board.changeCount == mounted, "passive mount copied a new patch or partial excerpt")
                 drag(locate("+unselected new", 1), locate("+unselected new", 11))
@@ -786,8 +794,29 @@ extension ConnectedSweep {
         await noCopy("inline replacement copied incomplete range")
         let beforeInlineMenu = board.changeCount
         choose("Copy", menu(at: locate("Still selected.", 8)))
-        await settle(150)
+        await responder.finishCopy()
         require(board.changeCount == beforeInlineMenu, "context copied incomplete inline range")
+        for long in [false, true] {
+            await nextSurvey()
+            await waitFor("original selected patch missing") { field(long ? "+selected 0" : "-known") != nil }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            drag(reverse ? right : left, reverse ? left : right)
+            require(copy("mounted original").contains(long ? "+selected 66" : "-known\n+selected"), "original patch missing")
+            await nextSurvey()
+            await waitFor("passive patch did not refresh") {
+                long ? field("+selected 0")?.patch?.contains(where: { $0.text == "+changed 66" }) == true : field("+unexpected") != nil
+            }
+            if long {
+                require(field("+changed 66") == nil, "changed lazy line unexpectedly mounted")
+            } else {
+                require(field("+unexpected")?.selectedRange().length == 0, "old sibling selected a new patch")
+            }
+            await noCopy("old sibling accepted replacement long=\(long)")
+            let revision = board.changeCount
+            choose("Copy", menu(at: locate("First endpoint.", 8)))
+            await responder.finishCopy()
+            require(board.changeCount == revision, "old sibling accepted replacement menu long=\(long)")
+        }
         await nextSurvey()
         desk.reveal(.session)
         await settle()

@@ -1171,6 +1171,40 @@ test.describe('desktop v2 side panel', () => {
     })
   }
 
+  test('keeps a file opened while Knowledge stands in for Oracle once a retry loads Oracle', async ({ page, baseURL }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    const fixture = await launch(page, baseURL!)
+    try {
+      await expect(page.getByRole('tab', { name: 'Oracle' })).toHaveAttribute('aria-selected', 'true')
+      await page.getByRole('button', { name: 'Hide side panel' }).click()
+      const show = page.getByRole('button', { name: 'Show side panel' })
+      await expect(show).toBeVisible()
+      let recovered = false
+      await page.route((url) => url.pathname === '/api/manager', (route) => recovered
+        ? route.fallback()
+        : route.fulfill({ status: 500, json: {
+          statusCode: 500, error: 'Internal Server Error', message: 'Oracle snapshot failed',
+        } }))
+      await page.reload()
+      await show.click()
+      const knowledge = page.getByRole('tab', { name: 'Knowledge' })
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      const title = page.locator('#knowledge-panel .workspace-preview__header strong').first()
+      await expect(title).toHaveText('agent-workspace.md')
+      await page.getByRole('treeitem', { name: /release-checklist\.md/ }).click()
+      await expect(title).toHaveText('release-checklist.md')
+      recovered = true
+      await page.evaluate(() => window.dispatchEvent(new Event('agentic-remote:authoritative-refresh')))
+      // Oracle's tab is back, but the file the user opened stays in front.
+      const oracle = page.getByRole('tab', { name: 'Oracle' })
+      await expect(oracle).toBeVisible()
+      await expect(oracle).toHaveAttribute('aria-selected', 'false')
+      await expect(knowledge).toHaveAttribute('aria-selected', 'true')
+      await expect(title).toHaveText('release-checklist.md')
+      await expect(title).toBeVisible()
+    } finally { fixture.assertHealthy() }
+  })
+
   test('drops a pending Show side panel once the window narrows to the phone layout', async ({ page, baseURL }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     const fixture = await launch(page, baseURL!)

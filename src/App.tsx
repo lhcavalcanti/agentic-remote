@@ -11046,6 +11046,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // so it stays open across the phone breakpoint like any tab the user picked.
   const selectPanelTabRef = useRef(selectPanelTab)
   selectPanelTabRef.current = selectPanelTab
+  // So does opening a file in Knowledge while it stands in for Oracle, so
+  // Oracle loading later leaves that file in front.
+  function keepStandInKnowledge() {
+    if (!v2Desktop || readerMode !== 'hidden' || knowledgeMode === 'hidden') return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+    setKnowledgeMode(knowledgeMode)
+  }
   useLayoutEffect(() => {
     if (!showPending.current) return
     if (oracleIndicator.available) showPending.current = false
@@ -11577,6 +11585,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (!fromRestore) {
       cancelKnowledgeRestore()
+      keepStandInKnowledge()
     }
     // A restore reads under the generation it started with, so its own steps
     // never invalidate it; anything user-driven starts a new one.

@@ -752,6 +752,9 @@ package final class Workspace {
     private func recordReading(_ target: Target, opening: Bool) async {
         guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready,
               opening || (!acting && !recordingRead) else { return }
+        func current() -> Bool {
+            self.hub === hub && visit == readingVisit && selection == target && stillPresent(target)
+        }
         // A pending automatic clear already owns the unread PUT, not a later explicit open.
         let clear = !clearingUnread && data.unread.contains(key.orderID)
         guard opening || clear else { return }
@@ -770,19 +773,18 @@ package final class Workspace {
         readUntil = opening && readerVisible && !chatCovered && !clearingUnread ? .now + .seconds(15) : nil
         do {
             if clear {
-                let order = try await hub.changeOrder(key, field: "unread", value: false)
-                guard self.hub === hub, visit == readingVisit, selection == target else { return }
+                let order = try await hub.changeOrder(key, field: "unread", value: false, canDispatch: current)
+                guard current() else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
-            if opening { try await hub.recordOpen(key) }
+            if opening { try await hub.recordOpen(key, canDispatch: current) }
         } catch {
             guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
             else { Logger().notice("The hub did not acknowledge an automatic read.") }
         }
-        guard opening, hub.policy == .desktop, self.hub === hub, visit == readingVisit,
-              selection == target, stillPresent(target), detail?.key == key else { return }
-        do { try await hub.acknowledgeNotifications(target) }
+        guard opening, hub.policy == .desktop, current(), detail?.key == key else { return }
+        do { try await hub.acknowledgeNotifications(target, canDispatch: current) }
         catch {
             guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"

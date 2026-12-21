@@ -17,6 +17,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var rosterAttempts = 0
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
         var accessLists = 0, tunnelLists = 0
+        var holdRead = false
+        var held: (@Sendable () -> Void)?
+        var effects = [String]()
     }
     static let run = Mutex(Run())
     override class func canInit(with request: URLRequest) -> Bool { true }
@@ -39,7 +42,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         let scenario = Self.run.withLock { $0.scenario }
         let auth = request.value(forHTTPHeaderField: "Authorization")
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
-        func reply(_ json: String, _ status: Int = 200, _ headers: [String: String] = [:]) {
+        @Sendable func reply(_ json: String, _ status: Int = 200, _ headers: [String: String] = [:]) {
             let response = HTTPURLResponse(url: url, statusCode: status, httpVersion: nil,
                 headerFields: headers.merging(["Content-Type": "application/json"]) { current, _ in current })!
             client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
@@ -74,6 +77,32 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
             } else {
                 precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
+                if scenario.hasPrefix("read-") {
+                    let receipt = url.query?.contains("opened=1") == true
+                    let position = request.httpMethod == "PUT" && url.path == "/api/last-opened-session"
+                    let detail = url.path == "/api/computers/forge/sessions/one"
+                    if request.httpMethod == "PUT" || receipt {
+                        Self.run.withLock { $0.effects.append(receipt ? "opened" : position ? "position" : "clear") }
+                    }
+                    if scenario == "read-clear" && url.path == "/api/session-order" {
+                        return reply(#"{"sessionOrder":{"revision":1,"order":{},"unread":["forge:one"]}}"#)
+                    }
+                    if url.path == "/api/session-order/forge/one" {
+                        return reply(#"{"sessionOrder":{"revision":2,"order":{},"unread":[]}}"#)
+                    }
+                    if position || detail {
+                        let json = position ? #"{"lastOpened":{"computerId":"forge","sessionId":"one"}}"# :
+                            #"{"session":{"id":"one","title":"North loop","cwd":"/fixture","provider":"copilot","computerId":"forge","computerName":"Forge","status":"idle","updatedAt":"2026-12-17T18:31:00Z","messages":[]}}"#
+                        let hold = Self.run.withLock { run in
+                            guard run.holdRead, (scenario == "read-opened") == position else { return false }
+                            run.holdRead = false
+                            run.held = { reply(json) }
+                            return true
+                        }
+                        if hold { return }
+                        return reply(json)
+                    }
+                }
                 if request.httpMethod == "POST" || url.query?.contains("opened=1") == true {
                     Self.run.withLock { $0.writes += 1 }
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
@@ -154,6 +183,17 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             precondition(fields["client_id"] == "public" && fields["client_secret"] == nil && fields["resource"] == hubURL)
             if fields["grant_type"] == "refresh_token" {
                 Self.run.withLock { $0.refreshes += 1 }
+                if scenario.hasPrefix("read-") {
+                    if fields["refresh_token"] == "renew+1" {
+                        // Force the next API call to wait for renewal at dispatch.
+                        return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":10,"refresh_token":"renew2"}"#)
+                    }
+                    precondition(fields["refresh_token"] == "renew2")
+                    Self.run.withLock { run in
+                        run.held = { reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#) }
+                    }
+                    return
+                }
                 if scenario == "restore-events" {
                     precondition(fields["refresh_token"] == "renew2")
                     return reply(#"{"access_token":"oauth:restored","token_type":"Bearer","expires_in":900}"#)
@@ -203,6 +243,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     try await scopedResourceChecks(origin)
     try await interruptionChecks(origin)
     try await notificationCheck(origin)
+    try await retiredReadChecks(origin)
     try await eventUpgradeChecks(origin)
     try await connectTimeoutChecks(origin)
     for scenario in ["foreign", "path", "mismatch", "resource", "issuer", "endpoint", "unconfigured",
@@ -366,6 +407,62 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         exit(1)
     }
     print("PASS notification read receipt was not replayed after 401")
+}
+
+@MainActor private func retiredReadChecks(_ origin: Origin) async throws {
+    func heldResponse() async throws -> @Sendable () -> Void {
+        for _ in 0..<300 {
+            if let release = AccessFixture.run.withLock({ run in
+                defer { run.held = nil }
+                return run.held
+            }) { return release }
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        throw URLError(.timedOut)
+    }
+    var failures = [String]()
+    for scenario in ["read-clear", "read-position", "read-opened"] {
+        AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+        let mac = ProfileSession(defaults: nil, transport: AccessFixture.self)
+        mac.managedBrowser = approve
+        let space = mac.space
+        space.inspector = .none
+        var profile = mac.active
+        profile.origin = origin
+        try mac.apply(.save(profile, connect: true), from: mac.ticket)
+        for _ in 0..<300 where !space.ready || space.refreshing { try await Task.sleep(for: .milliseconds(10)) }
+        guard let target = space.selection, let key = target.key else { throw HubError.stale }
+        space.readerVisible = true
+        AccessFixture.run.withLock { $0.holdRead = true }
+        let opening = Task { await space.open(key) }
+        let releaseRead = try await heldResponse()
+        try await space.observeEvents { request in
+            if request.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:first" {
+                throw EventUpgradeError.unauthorized
+            }
+        }
+        releaseRead()
+        let releaseRenewal = try await heldResponse()
+        precondition(space.recordingRead)
+        try mac.apply(.pick(mac.items[1].id), from: mac.ticket)
+        let before = space.lastRefresh
+        let passive = Task { await space.refresh(automatic: true) }
+        if scenario != "read-position" { try mac.apply(.pick(profile.id), from: mac.ticket) }
+        releaseRenewal()
+        await opening.value
+        await passive.value
+        let expected = scenario == "read-opened" ? ["position"] : []
+        let effects = AccessFixture.run.withLock { $0.effects }
+        if effects != expected || !space.ready || space.lastRefresh == before ||
+            space.selection != target || space.actionError != nil {
+            failures.append("\(scenario): \(effects), expected \(expected)")
+        }
+        AccessFixture.run.withLock { precondition($0.refreshes == 2 && $0.grants == 1) }
+        if mac.active.id != profile.id { try mac.apply(.pick(profile.id), from: mac.ticket) }
+        try mac.apply(.disconnect, from: mac.ticket)
+    }
+    guard failures.isEmpty else { print("FAIL retired read dispatch: \(failures)"); exit(1) }
+    print("PASS parked read effects suppressed after Access renewal without cancelling passive refresh")
 }
 
 @MainActor private func scopedResourceChecks(_ origin: Origin) async throws {

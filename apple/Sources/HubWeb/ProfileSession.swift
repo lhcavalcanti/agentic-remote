@@ -162,7 +162,12 @@ package final class ProfileSession {
                 space.disconnect()
             } else {
                 space.setProfileVisible(false)
-                web?.suspendMedia()
+                if let web, web.isLogin {
+                    web.close()
+                    current.web = nil
+                } else {
+                    web?.suspendMedia()
+                }
                 parked[active.id] = current
             }
             current = parked.removeValue(forKey: next.active.id) ?? ProfileRuntime(sample: false)

@@ -184,6 +184,11 @@ class Connected(Handler):
         s.reads.add(path)
         if path == "/api/events":
             return self.reply({}, 404)
+        if s.workspace and path == "/fixture/knowledge/wait":
+            return self.reply({}, 200 if s.opening.wait(5) else 408)
+        if s.workspace and path == "/fixture/knowledge/release":
+            s.release_file.set()
+            return self.reply({})
         if s.workspace and path.startswith("/fixture/settings/"):
             self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "fixture credentials")
             s.settings_phases.append(path.removeprefix("/fixture/settings/"))
@@ -355,6 +360,10 @@ class Connected(Handler):
             return self.reply(dict(path=folder, entries=[dict(name=Path(n).name, path=n, kind=k) for n, k in entries]))
         if path == "/api/knowledge/roots/notes/file":
             name = parse_qs(url.query)["path"][0]
+            if s.workspace and name == "handbook/routes.md" and not s.opening.is_set():
+                s.opening.set()
+                self.check(s.release_file.wait(8), "Knowledge request not released")
+                return self.reply(dict(name="routes.md", path=name, kind="markdown", content="Obsolete preview"))
             if s.tables:
                 return self.reply(dict(name=Path(name).name, path=name, kind="markdown",
                     content=stage_table if s.stage else "## Field guide\n\n" + uneven_table("Section") +
@@ -406,6 +415,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.navigation = appearance.startswith("navigation-")
         s.round_trip = appearance == "navigation-light"
         s.away = threading.Event()
+        s.opening, s.release_file = threading.Event(), threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
         s.pointer, s.task_reads = appearance == "pointer", None
         s.stage = appearance.startswith("stage-")

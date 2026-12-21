@@ -18,9 +18,17 @@ class Browser(Handler):
     saved = dict(root, id="saved", name="canonical", path="/library/canonical")
 
     def do_GET(self):
-        self.common()
         s = self.server
         url = urlparse(self.path)
+        if s.mode.startswith("park") and url.path.startswith("/fixture/"):
+            if url.path == "/fixture/waiting":
+                return self.reply({}, 200 if s.waiting.wait(5) else 408)
+            if url.path == "/fixture/replace":
+                s.replaced = True
+            elif url.path == "/fixture/release":
+                s.release.set()
+            return self.reply({})
+        self.common()
         args = parse_qs(url.query)
         if s.mode == "no-sessions":
             if url.path == "/api/sessions":
@@ -36,6 +44,13 @@ class Browser(Handler):
             self.check(False, "Catalog browser requested a session resource after deselection")
             return self.reply({}, 404)
         generation = "gen-2" if s.mode in ("pairing", "catalog") and s.snapshots > 1 else "gen-1"
+        if s.mode == "parkPairing" and s.replaced:
+            generation = "gen-2"
+            if url.path == "/api/computers":
+                return self.reply(dict(computers=[dict(machine, lifecycleGeneration=generation)]))
+            if url.path == "/api/sessions":
+                return self.reply(dict(sessions=[session], answeredComputerIds=["forge"],
+                                       pairingGenerations={"forge": generation}))
         if s.mode in ("pairing", "catalog") and url.path == "/api/computers":
             s.snapshots += 1
             return self.reply(dict(computers=[dict(machine, lifecycleGeneration=f"gen-{s.snapshots}")]))
@@ -89,13 +104,20 @@ class Browser(Handler):
         if url.path.startswith("/api/knowledge/roots/r/") or "/workspace" in url.path:
             path = args["path"][0]
             workspace = "/workspace" in url.path
-            if s.mode == "no-sessions" or s.catalog:
+            if s.mode in ("no-sessions", "parkCatalog") or s.catalog:
                 self.check(args == {"path": [path]}, "Standalone Knowledge was scoped to a session folder")
             elif not workspace:
                 # The delayed file request belongs to revision 1 even if it arrives after /computers.
                 expected = "other" if s.mode == "binding" and s.snapshots > 1 and path != "slow.md" else "docs"
                 self.check(args.get("basePath") == [expected], "nested scope missing or stale")
             if url.path.endswith("/file"):
+                if path == "slow.md" and s.mode.startswith("park"):
+                    if not s.waiting.is_set():
+                        s.waiting.set()
+                        self.check(s.release.wait(8), "file not released")
+                        return self.reply(dict(entry(path), content="obsolete response"))
+                    self.check(not s.replaced, "pending file requested on replacement pairing")
+                    return self.reply(dict(entry(path), content="fresh requested file"))
                 if path == "slow.md":
                     time.sleep(.25)
                 if path == "missing.md":
@@ -166,12 +188,13 @@ class Browser(Handler):
 
 for mode in sys.argv[2:] or ["invalid", "aliases", "root", "click", "tree", "restore", "reopen", "race", "replacement", "pairing",
                              "binding", "unavailable", "search", "legacy", "offline", "partial", "localAnchor", "no-sessions",
-                             "catalog"]:
+                             "catalog", "parkOpen", "parkPairing", "parkCatalog"]:
     with ThreadingHTTPServer(("127.0.0.1", 0), Browser) as s:
         s.origin = f"http://127.0.0.1:{s.server_port}"
         s.mode, s.errors, s.writes, s.snapshots = mode, [], [], 0
         s.folders, s.files = [], []
         s.catalog = False
+        s.waiting, s.release, s.replaced = threading.Event(), threading.Event(), False
         threading.Thread(target=s.serve_forever, args=(.02,), daemon=True).start()
         try:
             result = subprocess.run([sys.argv[1], s.origin, "knowledge-browser-" + mode], timeout=20)

@@ -26,6 +26,12 @@ class Protected(Handler):
         self.server.calls += 1
 
     def do_GET(self):
+        if self.server.mode == "parkLogin":
+            if self.path == "/wait-login":
+                return self.reply({}, 200 if self.server.signing_in.wait(5) else 408)
+            if self.path == "/release-login":
+                self.server.resume_login.set()
+                return self.reply({})
         if self.path == "/favicon.ico":
             return self.reply({}, 404)
         if self.path == "/health":
@@ -35,6 +41,9 @@ class Protected(Handler):
                                  '<button>Continue fixture</button></form><script>window.fetch=()=>null</script>')
             if self.server.mode == "wrongRole":
                 return self.reply({"ok": True, "role": "node"})
+            if self.server.mode == "parkLogin":
+                self.server.signing_in.set()
+                self.check(self.server.resume_login.wait(5), "login response was not released")
             return self.reply({"ok": True, "role": "hub"})
         if self.server.mode == "resourceDenied" and self.path == base + "/s-1/workspace/file?path=outside.md":
             self.common()
@@ -100,6 +109,7 @@ def run(mode, expected_writes, direct=None):
         server.mode, server.errors, server.writes = mode, [], []
         server.calls = server.snapshots = server.logins = 0
         server.acknowledgments = 0
+        server.signing_in, server.resume_login = threading.Event(), threading.Event()
         args = [sys.argv[1], server.origin, mode]
         if direct:
             server.release = direct.release
@@ -109,19 +119,20 @@ def run(mode, expected_writes, direct=None):
             result = subprocess.run(args, timeout=35)
         finally:
             server.shutdown()
-        expected_logins = 2 if mode == "success" else 1
+        expected_logins = 2 if mode in ("success", "parkLogin", "parkVerified") else 1
         if direct and server.snapshots != 3:
             server.errors.append(("expected initial, single poll and visible refresh", server.snapshots))
         if mode == "repairedOpen" and server.acknowledgments != 1:
             server.errors.append("missing or repeated signed acknowledgment")
-        if mode in ("wrongRole", "cancel") and server.calls:
+        if mode in ("wrongRole", "cancel", "parkLogin", "parkVerified") and server.calls:
             server.errors.append("API before sign-in")
         if result.returncode or server.errors or len(server.writes) != expected_writes or server.logins != expected_logins:
             raise RuntimeError((mode, result.returncode, server.errors, server.calls, server.logins, server.writes))
         print(f"PASS signed native {mode} ({expected_writes} hub POST)", flush=True)
 
 
-for case in sys.argv[2:] or ("cancel", "wrongRole", "success", "stale", "profiles", "repairedOpen", "navigate", "expire", "redirect", "deadline",
+for case in sys.argv[2:] or ("cancel", "parkLogin", "parkVerified", "wrongRole", "success", "stale", "profiles",
+                            "repairedOpen", "navigate", "expire", "redirect", "deadline",
                             "forbidden", "resourceDenied", "expiredHTML", "badShape", "html502", "uncertain", "postRedirect"):
     if case == "profiles":
         with ThreadingHTTPServer(("127.0.0.1", 0), Events) as direct:

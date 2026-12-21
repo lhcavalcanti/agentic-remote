@@ -37,17 +37,20 @@ extension Hub {
         }
     }
 
-    func recordOpen(_ key: Key) async throws {
+    func recordOpen(_ key: Key, canDispatch: () -> Bool) async throws {
         guard verified.session(key) != nil else { throw HubError.stale }
-        let reply: Opened = try await request("last-opened-session", body: JSONEncoder().encode(Reference(key)), method: "PUT")
+        let reply: Opened = try await request("last-opened-session", body: JSONEncoder().encode(Reference(key)),
+                                              method: "PUT", canDispatch: canDispatch)
         guard reply.lastOpened?.key == key else { throw HubError.uncertain }
     }
 
-    func changeOrder(_ key: Key?, field: String, value: Bool) async throws -> SessionOrder {
+    func changeOrder(_ key: Key?, field: String, value: Bool,
+                     canDispatch: () -> Bool = { true }) async throws -> SessionOrder {
         guard fresh else { throw HubError.stale }
         if let key, verified.session(key) == nil { throw HubError.stale }
         let suffix = key.map { "/\(Origin.encode($0.computer))/\(Origin.encode($0.session))" } ?? ""
-        let reply: Order = try await request("session-order" + suffix, body: JSONEncoder().encode([field: value]), method: "PUT")
+        let reply: Order = try await request("session-order" + suffix, body: JSONEncoder().encode([field: value]),
+                                             method: "PUT", canDispatch: canDispatch)
         let order = reply.sessionOrder
         let saved: Bool
         switch (field, key) {

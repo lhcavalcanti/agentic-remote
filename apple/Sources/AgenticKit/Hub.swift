@@ -151,7 +151,7 @@ package final class Hub {
     private struct Refusal: Decodable { let uncertainDelivery: Bool?; let error: String? }
     struct NoContent: Decodable {}
 
-    private func perform(_ call: HubCall) async throws -> (Data, HTTPURLResponse) {
+    private func perform(_ call: HubCall, canDispatch: () -> Bool) async throws -> (Data, HTTPURLResponse) {
         switch connection {
         case .direct(let network):
             var request = call.request
@@ -162,7 +162,8 @@ package final class Hub {
             try grant?.authorize(&request)
             try await access?.authorize(&request)
             func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
-                guard !closed, !Task.isCancelled else { throw HubError.stale }
+                // Renewal can outlive the visit that authorized a read receipt.
+                guard !closed, !Task.isCancelled, canDispatch() else { throw HubError.stale }
                 let (data, response) = try await network.data(for: request)
                 guard let http = response as? HTTPURLResponse, http.url == request.url else { throw HubError.malformed }
                 return (data, http)
@@ -190,6 +191,7 @@ package final class Hub {
             }
             return try await send(request)
         case .signed(let channel):
+            guard canDispatch() else { throw HubError.stale }
             return try await channel.perform(call)
         }
     }
@@ -197,9 +199,11 @@ package final class Hub {
     func request<Value: Decodable & Sendable>(_ path: String, body: Data? = nil,
                                              generation: String? = nil, method: String? = nil,
                                              contentType: String = "application/json",
-                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false) async throws -> Value {
+                                             speechPin: SpeechModelPin? = nil, conflictIsRefusal: Bool = false,
+                                             canDispatch: () -> Bool = { true }) async throws -> Value {
         try await exchange(path, body: body, generation: generation, method: method,
-                           contentType: contentType, speechPin: speechPin, phoneAction: false, conflictIsRefusal: conflictIsRefusal)
+                           contentType: contentType, speechPin: speechPin, phoneAction: false,
+                           conflictIsRefusal: conflictIsRefusal, canDispatch: canDispatch)
     }
 
     // Only the typed message, launch and ordinary question methods below can opt into phone writes.
@@ -207,7 +211,8 @@ package final class Hub {
                                                        generation: String? = nil, method: String? = nil,
                                                        contentType: String = "application/json",
                                                        speechPin: SpeechModelPin? = nil, phoneAction: Bool,
-                                                       conflictIsRefusal: Bool = false) async throws -> Value {
+                                                       conflictIsRefusal: Bool = false,
+                                                       canDispatch: () -> Bool = { true }) async throws -> Value {
         guard !closed, !Task.isCancelled, let url = URL(string: address.absoluteString + "/api/" + path)
         else { throw HubError.stale }
         guard origin?.browserOnly != true || authenticatedTunnel else { throw HubError.unsupportedTunnel }
@@ -243,7 +248,7 @@ package final class Hub {
         }
         do {
             let call = HubCall(request, preview: Value.self == Preview.self)
-            let (bytes, http) = try await perform(call)
+            let (bytes, http) = try await perform(call, canDispatch: canDispatch)
             guard !closed, !Task.isCancelled else { throw HubError.stale }
             guard http.url == url else { throw HubError.malformed }
             // A confined file read can be refused by the owning computer, not the login gateway.
@@ -403,16 +408,18 @@ package final class Hub {
         return try await readDetail(key, window: tail ? 32 : 500)
     }
 
-    func acknowledgeNotifications(_ target: Target) async throws {
+    func acknowledgeNotifications(_ target: Target, canDispatch: () -> Bool) async throws {
         guard policy == .desktop, fresh, let key = target.key, let generation = target.generation,
               Self.validID(generation), generation != "pending", verified.generation(key.computer) == generation,
               verified.supportsPassiveReads(key.computer) else { throw HubError.changed }
-        _ = try await readDetail(key, window: 1, opening: generation)
+        _ = try await readDetail(key, window: 1, opening: generation, canDispatch: canDispatch)
     }
 
-    private func readDetail(_ key: Key, window: Int, opening generation: String? = nil) async throws -> Session {
+    private func readDetail(_ key: Key, window: Int, opening generation: String? = nil,
+                            canDispatch: () -> Bool = { true }) async throws -> Session {
         let mark = generation == nil ? "" : "&opened=1"
-        let response: Envelope = try await request(route(key) + "?passive=1&window=\(window)" + mark, generation: generation)
+        let response: Envelope = try await request(route(key) + "?passive=1&window=\(window)" + mark,
+                                                   generation: generation, canDispatch: canDispatch)
         guard response.session.key == key else { throw HubError.changed }
         return response.session
     }

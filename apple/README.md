@@ -109,7 +109,8 @@ through **Option-Command-9** in saved profile order. Connect each profile once.
 Switching changes the view, not the connection: connected profiles keep
 refreshing, with separate selections, drafts and side questions. Background
 refreshes don't mark sessions read. Switching stops dictation and playback
-and cancels an unfinished external browser sign-in. Choose **Connect**
+and cancels unfinished sign-ins, including private WebKit login pages.
+Established native and Hub Web sessions stay connected. Choose **Connect**
 again to start a new sign-in attempt.
 Disconnect, remove or change the hub or sign-in method to end that profile's
 connection. A switch never signs in or reconnects a profile. Sign-ins stay

@@ -26,6 +26,33 @@ extension WebChecks {
         }
         // Only the local fixture owns this form. No real gateway is driven by the test.
         _ = try await page.view.evaluateJavaScript("document.querySelector('form').requestSubmit()")
+        if mode == "parkLogin" || mode == "parkVerified" {
+            let signals = URLSession(configuration: .ephemeral)
+            defer { signals.invalidateAndCancel() }
+            func signal(_ path: String) async throws {
+                let (_, response) = try await signals.data(from: origin.url.appending(path: path))
+                precondition((response as? HTTPURLResponse)?.statusCode == 200)
+            }
+            if mode == "parkLogin" { try await signal("wait-login") }
+            else { try await wait { page.canContinue } }
+            try model.apply(.pick(model.items[1].id), from: ticket)
+            precondition(model.web == nil && model.space.address == nil)
+            try model.apply(.pick(profile.id), from: model.ticket)
+            if mode == "parkLogin" { try await signal("release-login") }
+            guard model.web == nil, page.view.isHidden, page.view.navigationDelegate == nil, !page.canContinue else {
+                print("FAIL unfinished WebKit sign-in survived a profile round trip")
+                exit(1)
+            }
+            do {
+                try model.finishSignIn(page, from: model.ticket)
+                preconditionFailure("accepted a retired private page with a fresh ticket")
+            } catch ProfileError.stale {}
+            try model.apply(.connect, from: model.ticket)
+            try await wait { model.web?.view.title == "Fixture gate" }
+            precondition(model.web !== page && !space.ready)
+            try model.apply(.disconnect, from: model.ticket) { _ in true }
+            return
+        }
         if mode == "wrongRole" {
             try await wait { page.error != nil }
             precondition(!page.canContinue && space.address == nil)

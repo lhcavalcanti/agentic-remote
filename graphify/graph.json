@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "8556a6a0655a3b1b29130a946a1335d47b406c03",
+  "built_at_commit": "7cff5cd554244cc1b8b7687213c4cc5968ccf048",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -91478,7 +91478,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L850",
+      "source_location": "L854",
       "target": "apple_sources_agentickit_origin_origin",
       "weight": 1.0
     },
@@ -91490,7 +91490,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L264",
+      "source_location": "L266",
       "target": "apple_sources_agentickit_readingdocument_readingdocument_parse",
       "weight": 1.0
     },
@@ -91562,7 +91562,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L555",
+      "source_location": "L556",
       "target": "apple_sources_agenticremote_connectedsweep_connectedsweep_switchto",
       "weight": 1.0
     },
@@ -91574,7 +91574,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L90",
+      "source_location": "L93",
       "target": "apple_sources_agenticremote_connectedsweep_connectedsweep_visit",
       "weight": 1.0
     },
@@ -91634,7 +91634,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L86",
+      "source_location": "L87",
       "target": "apple_sources_agenticremote_transcriptselection_transcriptselection_drag",
       "weight": 1.0
     },
@@ -91646,7 +91646,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L131",
+      "source_location": "L134",
       "target": "apple_sources_agenticremote_transcriptselection_transcripttextview_menu",
       "weight": 1.0
     },
@@ -91658,7 +91658,7 @@
       "relation": "calls",
       "source": "apple_sources_agenticremote_selectionsweep_connectedsweep_selection",
       "source_file": "apple/Sources/AgenticRemote/SelectionSweep.swift",
-      "source_location": "L832",
+      "source_location": "L836",
       "target": "apple_sources_agenticremote_workspacenavigation_desk_chooseprofile",
       "weight": 1.0
     },
@@ -131818,7 +131818,7 @@
       "relation": "calls",
       "source": "apple_tests_connected_fixture_connected_do_get",
       "source_file": "apple/Tests/connected_fixture.py",
-      "source_location": "L400",
+      "source_location": "L401",
       "target": "apple_tests_connected_fixture_activity_messages",
       "weight": 1.0
     },
@@ -131842,7 +131842,7 @@
       "relation": "calls",
       "source": "apple_tests_connected_fixture_connected_do_get",
       "source_file": "apple/Tests/connected_fixture.py",
-      "source_location": "L424",
+      "source_location": "L425",
       "target": "apple_tests_connected_fixture_uneven_table",
       "weight": 1.0
     },
@@ -569346,13 +569346,13 @@
           {
             "callee": "selectAll",
             "lang": "swift",
-            "line": "L103",
+            "line": "L106",
             "receiver_type": "NSResponder"
           },
           {
             "callee": "tryToPerform",
             "lang": "swift",
-            "line": "L720",
+            "line": "L724",
             "receiver_type": "NSWindow"
           }
         ]

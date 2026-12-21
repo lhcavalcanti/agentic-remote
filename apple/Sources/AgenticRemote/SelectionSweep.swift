@@ -80,11 +80,14 @@ extension ConnectedSweep {
             if index > 0 {
                 desk.reveal(.session)
                 await waitFor("return to draft") {
-                    ResizeSweep.focus == .session && (window.firstResponder as? NSTextView)?.string == "Draft stays here."
+                    desk.focus == nil && ResizeSweep.focus == .session &&
+                        (window.firstResponder as? NSTextView)?.string == "Draft stays here."
                 }
             }
-            drag(a, b)
+            drag(locate("Bring", 2), locate("trail check", 19))
+            require(window.firstResponder === responder, "drag did not acquire the transcript responder")
             await settle()
+            require(desk.focus == nil && ResizeSweep.focus == .transcript, "transcript focus did not settle after drag")
             require(copy("blocks") == excerpt, "cross-block copy differs from web v2")
         }
         await visit(window, "blocks", 1440, 960)
@@ -102,7 +105,7 @@ extension ConnectedSweep {
         board.clearContents()
         require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
         require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
-        await settle()
+        await responder.finishCopy()
         let selected = board.string(forType: .string) ?? ""
         require(selected.contains("Check the Cedar Loop") && selected.contains("Watch for ice.") &&
                 !selected.contains("Draft stays here."), "Select All not scoped to loaded turns")
@@ -131,7 +134,7 @@ extension ConnectedSweep {
         choose("Copy", menu(at: NSPoint(x: trailing.x - 1, y: trailing.y)))
         require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "trailing half of glyph lost excerpt")
         drag(locate("Bring", 2), locate("Keep the", 8))
-        window.setContentSize(.init(width: 1440, height: 2100))
+        window.setContentSize(.init(width: 1440, height: 3400))
         _ = await desk.space.history(closed: true)
         await desk.space.refresh(automatic: true)
         await waitFor("streaming update") { desk.space.detail?.messages[1].streaming == true }
@@ -156,16 +159,16 @@ extension ConnectedSweep {
         require(board.string(forType: .string) == desk.space.detail?.messages[1].content, "Markdown source changed")
         require(linkMenu?.item(withTitle: "Copy conversation") == nil, "offered complete copy with missing history")
         choose("Copy loaded messages", linkMenu)
-        await settle()
+        await responder.finishCopy()
         require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
-        func moveToTail() async {
+        func moveToTail(until retired: () -> Bool) async {
             window.setContentSize(.init(width: 1440, height: 450))
             guard let scroll = WindowProbe.find("chatDocument", in: body)?.enclosingScrollView,
                   let document = scroll.documentView else { require(false, "no chat viewport"); return }
-            await waitFor("compact viewport did not reach the tail") {
+            await waitFor("compact viewport did not retire the selected rows at the tail") {
                 guard scroll.contentSize.height <= 450 else { return false }
                 let bottom = document.bounds.height - scroll.contentSize.height
-                if abs(bottom - scroll.documentVisibleRect.minY) < 2 { return true }
+                if abs(bottom - scroll.documentVisibleRect.minY) < 2 { return retired() }
                 scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, bottom)))
                 scroll.reflectScrolledClipView(scroll.contentView)
                 return false
@@ -176,10 +179,9 @@ extension ConnectedSweep {
                 $0.window === window && $0.key.block.message == "m1" && $0.selectedRange().length > 0
             }.map(\.key))
             require(!selected.isEmpty, "missing selected views before retirement")
-            await moveToTail()
             // The same prose index exists in both replies. Check the selected
             // native fields by message and path, including any remounted views.
-            await waitFor("selection did not leave the lazy stack") {
+            await moveToTail {
                 !responder.views.allObjects.contains { $0.window === window && selected.contains($0.key) }
             }
             log("RETIRE \(selected.count) selected fields, \(responder.views.allObjects.count { $0.window === window && selected.contains($0.key) }) still attached")
@@ -192,10 +194,10 @@ extension ConnectedSweep {
                 "selection was mounted during sibling rewrite")
         board.clearContents()
         responder.copy(nil)
-        await settle()
+        await responder.finishCopy()
         require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "lost unchanged offscreen excerpt")
         func showReplies() async {
-            window.setContentSize(.init(width: 1440, height: 2500))
+            window.setContentSize(.init(width: 1440, height: 3400))
             await waitFor("replies did not remount") {
                 responder.views.allObjects.contains { $0.window === window && $0.string.hasPrefix("-river old") }
             }
@@ -215,7 +217,7 @@ extension ConnectedSweep {
         require(desk.space.detail?.messages[1].content.contains("+lower line") == true, "diff did not grow")
         board.clearContents()
         responder.copy(nil)
-        await settle()
+        await responder.finishCopy()
         let offscreen = board.string(forType: .string)
         require(offscreen == "river old bank\n crossing open\n+river",
                 "diff selection must include growing interior lines but stop at the partial endpoint")
@@ -244,7 +246,7 @@ extension ConnectedSweep {
                 "former diff tail still mounted")
         board.clearContents()
         responder.copy(nil)
-        await settle()
+        await responder.finishCopy()
         let extended = board.string(forType: .string) ?? ""
         let expectedLines = (0..<92).map { "+bridge \($0)" }
         let copiedLines = extended.components(separatedBy: "\n").filter { $0.hasPrefix("+bridge ") }
@@ -285,7 +287,7 @@ extension ConnectedSweep {
         }
         let beforeRemoval = board.changeCount
         responder.copy(nil)
-        await settle()
+        await responder.finishCopy()
         require(board.changeCount == beforeRemoval, "copied a paragraph deleted during reparse")
         drag(locate("Bring", 2), locate("Keep the", 8))
         choose("Load earlier messages", linkMenu)
@@ -347,7 +349,7 @@ extension ConnectedSweep {
         window.setContentSize(.init(width: 1440, height: 450))
         await settle()
         choose("Copy conversation", prompt)
-        await settle()
+        await responder.finishCopy()
         let whole = board.string(forType: .string) ?? ""
         require(whole.contains(earlier) && whole.components(separatedBy: "Check the Cedar Loop").count == 2 &&
                 whole.hasSuffix("Watch for ice.") && whole.contains("Read · Route notes") &&
@@ -412,8 +414,7 @@ extension ConnectedSweep {
             await settle()
         }
         func hideSurvey() async {
-            await moveToTail()
-            await waitFor("survey tool still mounted") { field("Read · Survey") == nil && field("Route inspected") == nil }
+            await moveToTail { field("Read · Survey") == nil && field("Route inspected") == nil }
         }
         func holdInside(_ prefix: String, expected: String, fromInside: Bool = false) async {
             let startText = fromInside ? prefix : "Start here."
@@ -664,11 +665,11 @@ extension ConnectedSweep {
                     "wrong narrowed highlight: \(label) \(target.selectedRange())")
             board.clearContents()
             require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true, "narrowed copy responder")
-            await settle(150)
+            await responder.finishCopy()
             let keyboard = board.string(forType: .string)
             board.clearContents()
             choose("Copy", menu(at: locate(reverse ? "Last endpoint." : "First endpoint.", reverse ? 2 : 8)))
-            await settle(150)
+            await responder.finishCopy()
             let context = board.string(forType: .string)
             log("NARROW \(label) reverse=\(reverse) range=\(target.selectedRange()) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
             require(keyboard == expected && context == expected, "wrong narrowed copy: \(label)")
@@ -698,7 +699,7 @@ extension ConnectedSweep {
             let priorCopy = delayed && label != "Before copy" && !label.hasPrefix("Fresh")
             if priorCopy {
                 responder.copy(nil)
-                await waitFor("delayed diff snapshot not selected") { board.string(forType: .string)?.contains("+original") == true }
+                await responder.finishCopy()
                 require(board.string(forType: .string)?.contains("\(label)\n-same first line\n+original") == true,
                         "missing original diff before refresh")
             }
@@ -706,8 +707,11 @@ extension ConnectedSweep {
             await nextSurvey()
             if delayed { require(field("-same first line") == nil, "diff mounted before refresh") }
             holdMiddle = false
-            await waitFor("refreshed diff not mounted") { field("-same first line") != nil }
-            await settle()
+            let lastLine = label.lowercased().hasSuffix("append") ? "+extension" :
+                label.lowercased().hasSuffix("restyle") ? "+original" : "+replacement"
+            await waitFor("refreshed diff not mounted") {
+                field("-same first line")?.visibleRect.isEmpty == false && field(lastLine)?.visibleRect.isEmpty == false
+            }
             if !priorCopy { require(board.changeCount == initial, "gesture wrote to pasteboard before Copy: \(label)") }
             if dragging != nil || !delayed || label == "Fresh shift" {
                 await shortenDiff(label, dragging: dragging)
@@ -719,11 +723,11 @@ extension ConnectedSweep {
             let revision = board.changeCount
             require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
                     "refreshed diff lost the Copy responder")
-            await settle(150)
+            await responder.finishCopy()
             let keyboard = board.changeCount == revision ? nil : board.string(forType: .string)
             let beforeMenu = board.changeCount
             choose("Copy", menu(at: locate("First endpoint.", 8)))
-            await settle(150)
+            await responder.finishCopy()
             let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
             log("TRANSFER \(label) reverse=\(reverse) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
             if label == "Replace" || label == "Before copy" {

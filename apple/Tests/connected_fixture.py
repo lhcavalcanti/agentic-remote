@@ -316,7 +316,8 @@ class Connected(Handler):
                     if s.step >= 3:
                         patch += "".join(f"+bridge {i}\n" for i in range(28 if s.step == 3 else 92))
                     turns[1]["content"] += "\n\n```diff\n" + patch + "```"
-                    turns[-1]["content"] += "\n\nField update." * 24
+                    # Leave more than the lazy stack's prefetch margin below the selected reply.
+                    turns[-1]["content"] += "\n\nField update." * 48
                 if 1 <= s.step <= 7:
                     turns[1]["content"] += "\n\nNew streamed detail."
                     turns[1]["streaming"] = True

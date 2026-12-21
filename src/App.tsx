@@ -11081,7 +11081,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       focusWasInKnowledge.current = inKnowledge(event.target)
     }
     const leave = (event: PointerEvent) => {
-      if (!inKnowledge(event.target)) focusWasInKnowledge.current = false
+      const target = event.target
+      if (inKnowledge(target) ||
+        (target instanceof Node && document.getElementById('tab-knowledge')?.contains(target))) return
+      focusWasInKnowledge.current = false
+      // Nor does a stand-in's saved hand-off to Oracle's tab outlast it.
+      if (panelTabFocusRequest.current instanceof HTMLElement) panelTabFocusRequest.current = false
     }
     document.addEventListener('focusin', track)
     document.addEventListener('pointerdown', leave, true)

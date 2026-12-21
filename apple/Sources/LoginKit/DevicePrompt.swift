@@ -52,7 +52,9 @@ package struct DevicePrompt {
             guard let match = instruction.firstMatch(of: /\b[Cc]ode(?: is)?[: ]+\s*([A-Z0-9-]+)(?:\s|\.\s)/),
                   provider.accepts(code: String(match.1)) else { continue }
             if line.contains("://") {
-                guard hasVerificationPage(in: instruction) else { continue }
+                // Wait only while the URL itself is split across pipe reads.
+                guard instruction.contains(/:\/\/[^\s]*\s/) else { continue }
+                guard hasVerificationPage(in: instruction) else { throw LoginIssue.prompt }
             } else {
                 // Either adjacent line may be a warning. The second half can arrive in a later read.
                 let previous = index > 0 ? String(lines[index - 1]) + "\n" : ""

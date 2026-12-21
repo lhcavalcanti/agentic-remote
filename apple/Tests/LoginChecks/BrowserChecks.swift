@@ -53,6 +53,10 @@ func browserChecks(_ grant: TunnelGrant) async throws {
         }
         let verified = try split.consume(Data("Open \(page)\n".utf8))
         precondition(partial == nil && verified == code)
+        var partialURL = DevicePrompt(provider: provider)
+        let pending = try partialURL.consume(Data("Enter code \(code) at \(page.dropLast())".utf8))
+        let complete = try partialURL.consume(Data("\(page.suffix(1))\n".utf8))
+        precondition(pending == nil && complete == code)
         for instruction in [banner + line, "Open \(page). Enter the code: \(code).\n",
                             "Open \(page)\nEnter the code \(code) to continue.\n",
                             "Open \(page)\nEnter the code: \(code)\n" + banner,
@@ -66,11 +70,18 @@ func browserChecks(_ grant: TunnelGrant) async throws {
             }
         }
         for invalid in [line.replacingOccurrences(of: page, with: provider == .github ? microsoft : github),
-                        codeFirst + "Open https://example.org/login\n",
                         "Open https://example.org/login and enter the code \(code) to continue.\nOpen \(page)\n",
                         "Help: \(page)\nOpen https://example.org/login and enter the code \(code) to continue.\n",
                         line.replacingOccurrences(of: page, with: page + "?next=other"),
-                        line.replacingOccurrences(of: page, with: "https://example.org/\(page)"),
+                        line.replacingOccurrences(of: page, with: "https://example.org/\(page)")] {
+            var wrong = DevicePrompt(provider: provider)
+            do {
+                _ = try wrong.consume(Data(invalid.utf8))
+                print("FAIL complete unsupported verification destination did not fail immediately")
+                exit(1)
+            } catch LoginIssue.prompt {}
+        }
+        for invalid in [codeFirst + "Open https://example.org/login\n",
                         line.replacingOccurrences(of: code, with: code + "0123456789012345"),
                         line.replacingOccurrences(of: code, with: "invalid.private.value")] {
             var wrong = DevicePrompt(provider: provider)

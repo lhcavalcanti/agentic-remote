@@ -72,7 +72,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             } else {
                 precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
                 if scenario == "firewall" { return reply("Unavailable", 403, ["Content-Type": "text/html"]) }
-                if scenario == "separate" && url.path == "/api/manager" {
+                if (scenario == "separate" && url.path == "/api/manager") ||
+                    (scenario == "separate-list" && url.path == "/api/sessions") {
                     return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
                 }
                 if request.httpMethod != "GET" || url.query?.contains("opened=1") == true {
@@ -163,6 +164,9 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             precondition(fields["client_id"] == "public" && fields["client_secret"] == nil && fields["resource"] == hubURL)
             if fields["grant_type"] == "refresh_token" {
                 Self.run.withLock { $0.refreshes += 1 }
+                if scenario == "separate" || scenario == "separate-list" {
+                    return reply(#"{"access_token":"oauth:next","token_type":"Bearer","expires_in":900}"#)
+                }
                 if scenario == "revoked" { return reply(#"{"error":"invalid_grant"}"#, 400) }
                 if scenario == "background-revocation" {
                     Thread.sleep(forTimeInterval: 0.2)
@@ -341,8 +345,17 @@ import SwiftUI
     let savedProfile = seeded.profiles.active
     AccessFixture.run.withLock { $0.scenario = "separate" }
     seeded.space.inspector = .oracle
-    await seeded.space.refresh()
-    if !seeded.space.ready || vault.records.isEmpty { issues.append("route-specific Bearer denial revoked Sessions") }
+    for _ in 0..<3 { await seeded.space.refresh(automatic: true) }
+    if !seeded.space.ready || seeded.space.oracleError == nil || vault.records.isEmpty {
+        issues.append("route-specific Bearer denial revoked Sessions")
+    }
+    AccessFixture.run.withLock { $0.scenario = "separate-list" }
+    await seeded.space.refresh(automatic: true)
+    if seeded.space.ready || vault.records.isEmpty { issues.append("denied session list allowed access or erased login") }
+    AccessFixture.run.withLock { $0.scenario = "" }
+    await seeded.space.refresh(automatic: true)
+    let rotations = AccessFixture.run.withLock { $0.refreshes }
+    if rotations != 0 || !seeded.space.ready { issues.append("separate route caused \(rotations) unnecessary rotations or stopped polling") }
     seeded.disconnect()
     _ = await login()
     let firewall = launch()

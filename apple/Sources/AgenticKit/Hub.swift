@@ -200,11 +200,17 @@ package final class Hub {
                     lease?.revoke()
                     throw HubError.managedRefused
                 }
-                // An explicit session open acknowledges notifications even on a passive GET.
-                guard let url = request.url, let parts = URLComponents(url: url, resolvingAgainstBaseURL: false),
-                      parts.queryItems?.contains(where: { $0.name == "opened" }) != true else { return result }
                 let rejected = request.value(forHTTPHeaderField: "Authorization")
-                try await access.authorize(&request, replacing: rejected)
+                if roster {
+                    try await access.authorize(&request, replacing: rejected)
+                } else {
+                    // A list poll may have skipped computers. Only that roster can
+                    // confirm the rejection; other GETs can acknowledge notifications.
+                    guard request.url?.absoluteString == address.absoluteString + "/api/sessions" else { return result }
+                    _ = try await computers()
+                    try await access.authorize(&request)
+                    guard request.value(forHTTPHeaderField: "Authorization") != rejected else { throw HubError.response(401) }
+                }
             } else {
                 return result
             }
@@ -282,7 +288,7 @@ package final class Hub {
                 if !write, lease?.verified == true, denied {
                     // Refusal on a separately protected route says nothing about
                     // the roster. Never return the denied data or repeat an action.
-                    if path != "computers" && path != "sessions" {
+                    if path != "computers" && (path != "sessions" || access != nil) {
                         throw HubError.response(http.statusCode)
                     }
                     if http.statusCode == 403 { throw HubError.offline }

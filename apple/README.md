@@ -77,8 +77,8 @@ If a new sign-in cannot be saved securely, the app shows a warning and
 retries storage. A verified replacement takes over only when it atomically
 replaces the prior device record. A session-only login without a refresh
 token does not delete an eligible renewable login. The previous login can
-be recovered only for the same profile,
-origin and method. For Managed OAuth the issuer must still match. A new
+be recovered only for the same profile, origin and method. For Managed
+OAuth the issuer must still match. A new
 public client ID identifies a registration, not a person: the app renews
 only the previously saved client and its own refresh token. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
@@ -88,13 +88,19 @@ existing secure slot. A private, nonsecret per-profile index records
 disconnects before cleanup. The older app's preference must still name
 that same slot; it can veto recovery but cannot authorize it by itself.
 
-If you go back to an older build, it cannot read a migrated credential.
-Expect to connect explicitly. Disconnecting or replacing the login there
-prevents the newer build from silently reopening the pre-rollback account.
-If the versions disagree, including a new login after a previous disconnect,
-verify the account and choose **Connect** again. An earlier experimental
-index without an ownership marker also requires a fresh Connect. Opening an
-older build without touching a profile does not by itself invalidate it.
+**Before downgrading to a build that keeps sign-in only in memory, choose
+Disconnect in this build.** An in-memory-only build cannot record a logout
+or account switch for the newer app. Otherwise, upgrading again can reopen
+the previously saved account.
+
+Older builds that support saved sign-ins cannot read a migrated credential.
+Disconnecting or replacing the saved login there prevents this build from
+silently reopening the old account. If the records disagree, including a
+new login after a previous disconnect, verify the account and choose
+**Connect** again. An experimental index without an ownership marker also
+requires a fresh Connect. If a migrated record stays unreadable after
+unlocking the device, choose **Disconnect**, then **Connect**.
+
 A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.

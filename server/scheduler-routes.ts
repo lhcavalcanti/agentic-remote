@@ -95,6 +95,12 @@ export async function registerSchedulerRoutes(
     const run = await scheduler.runNow(scheduleIdParamsSchema.parse(request.params).id)
     return reply.code(202).send({ run })
   })
+  // A distinct route keeps a client requiring revision-checked admission off legacy /run.
+  app.post('/api/schedules/:id/confirmed/run', async (request, reply) => {
+    const { revision } = scheduleRevisionSchema.parse(request.body)
+    const run = await scheduler.runNow(scheduleIdParamsSchema.parse(request.params).id, revision)
+    return reply.code(202).send({ run })
+  })
   app.get('/api/schedules/:id/runs', async (request, reply) => {
     reply.header('cache-control', 'no-store')
     return scheduler.store.listRuns(scheduleRunListSchema.parse(request.query), scheduleIdParamsSchema.parse(request.params).id)

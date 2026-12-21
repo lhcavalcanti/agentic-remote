@@ -38,6 +38,7 @@ import {
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
 import { SessionStore } from './session-store.js'
+import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
@@ -8788,6 +8789,36 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  describe('guarded steering', () => {
+    it('refuses explicit Steer without handing a new message to the unguarded SDK', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'steer-sdk-test-'))
+      directories.push(directory)
+      vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ROOTS', directory)
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined, async () => [],
+      )
+      await service.start()
+      const { id } = await service.createSession(directory, false)
+      const first = await service.sendMessage(id, 'Start')
+      try {
+        expect(first.foregroundTurnActive).toBe(true)
+        const expectedForegroundTurnId = first.messages.at(-1)!.id
+        await expect(service.steerMessage(id, { content: 'Guide', expectedForegroundTurnId })).rejects.toMatchObject({
+          statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('Nothing was sent.'),
+        })
+        expect(client.session.sentPrompts).toEqual(['Start'])
+        expect(service.getSession(id)?.foregroundTurnId).toBeUndefined()
+        expect(service.getSession(id)?.messages.some((row) => row.content === 'Guide')).toBe(false)
+        expect(service.getSession(id)?.queuedPrompts ?? []).toEqual([])
+      } finally {
+        client.session.resolveSessionIdle()
+        await service.stop()
+      }
+    })
+  })
+
   it('steers an active SDK turn with an immediate follow-up prompt', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -8934,8 +8965,8 @@ describe('AgentService deletion', () => {
           (message) => message.id === secondAssistant,
         ),
       ).toMatchObject({ streaming: false })
+      expect(service.store.get(created.id)?.status).toBe('idle')
     })
-    expect(service.store.get(created.id)?.status).toBe('idle')
     // Nothing is watching once the turn has ended, so the session is not left
     // holding a tracker -- and through it an SDK session -- for good.
     expect(service['sdkFollowUpTrackers'].has(created.id)).toBe(false)
@@ -16558,6 +16589,65 @@ describe('AgentService recoverable close', () => {
 
     await expect(service.deleteExpiredClosedSession(created.id, Date.now() + 1_000)).resolves.toBe(false)
     expect(store.get(created.id)).toMatchObject({ isOpen: true })
+  })
+
+  it('refuses a retained delete confirmed before the session reopened and closed again', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-reclosed-'))
+    let now = Date.now()
+    const store = new SessionStore(path.join(directory, 'state'), () => now)
+    const { service, client } = await closableService({ directory, store })
+    const { id } = await service.createSession(tmpdir(), false)
+    const first = await service.closeSession(id)
+    await service.activateSession(id)
+    now += 1_000
+    await store.addMessage(id, { id: 'later', role: 'user', content: 'Keep this new work', createdAt: new Date(now).toISOString() })
+    const second = await service.closeSession(id)
+    expect(second.closedAt).not.toBe(first.closedAt)
+
+    await expect(deleteRetainedSession(service, id, first.closedAt!)).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: false,
+    })
+    expect(store.get(id)).toMatchObject({ closedAt: second.closedAt, messages: [expect.objectContaining({ id: 'later' })] })
+    expect(client.deletedSessionIds).toEqual([])
+    await deleteRetainedSession(service, id, second.closedAt!)
+    expect(client.deletedSessionIds).toEqual([id])
+  })
+
+  it('refuses permanent deletion behind a reopen in the owner lifecycle queue', async () => {
+    const { service, store, client } = await closableService()
+    const { id } = await service.createSession(tmpdir(), false)
+    const closed = await service.closeSession(id)
+
+    const reopening = service.activateSession(id)
+    await expect(deleteRetainedSession(service, id, closed.closedAt!)).rejects.toMatchObject({ statusCode: 409 })
+    await reopening
+
+    expect(store.get(id)).toMatchObject({ isOpen: true })
+    expect(client.deletedSessionIds).toEqual([])
+  })
+
+  it('acknowledges a retained delete retry from its durable retirement record without deleting twice', async () => {
+    const { directory, service, client } = await closableService()
+    const { id } = await service.createSession(tmpdir(), false)
+    const closed = await service.closeSession(id)
+    await deleteRetainedSession(service, id, closed.closedAt!)
+    expect(client.deletedSessionIds).toEqual([id])
+    await service.stop()
+
+    const restarted = await closableService({ directory })
+    await expect(deleteRetainedSession(restarted.service, id, closed.closedAt!)).resolves.toBeUndefined()
+    expect(restarted.client.deletedSessionIds).toEqual([])
+  })
+
+  it('does not acknowledge deletion of an identity whose replacement still owns its metadata', async () => {
+    const { service, store, client } = await closableService()
+    const current = await service.createSession(tmpdir(), false)
+    const previousId = randomUUID()
+    const replacement = await store.create({ ...current, id: randomUUID(), replacedSessionIds: [previousId] })
+
+    await expect(deleteRetainedSession(service, previousId, current.updatedAt)).rejects.toMatchObject({ statusCode: 409 })
+    expect(store.get(replacement.id)?.replacedSessionIds).toEqual([previousId])
+    expect(client.deletedSessionIds).toEqual([])
   })
 
   it('still deletes a session permanently, closed or not', async () => {

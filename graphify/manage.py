@@ -20,7 +20,7 @@ import venv
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUTS = ("graph.json", "graph.html", "GRAPH_REPORT.md", "communities.json")
 # The viewer draws every node up to this many; past it, only communities.
-VIZ_NODE_LIMIT = 15_000
+VIZ_NODE_LIMIT = 20_000
 GENERATOR_INPUTS = (
     "manage.py", "scope.json", "requirements.in", "requirements.lock",
     "vendor/vis-network.min.js",

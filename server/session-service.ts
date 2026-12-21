@@ -1,3 +1,4 @@
+import { z } from 'zod'
 import type { DirectoryScope } from './directory-browser.js'
 import type {
   ActivityDetail,
@@ -8,6 +9,7 @@ import type {
   BackgroundTaskSnapshot,
   DirectoryListing,
   ConfigureRuntimeInput,
+  DispatchConfirmedQueuedPromptInput,
   ProviderRuntimeOptions,
   RuntimeOptions,
   RuntimeReasoningEffort,
@@ -25,6 +27,7 @@ import type {
   SessionSkillsSnapshot,
   SessionMcpServersSnapshot,
   SlashCommand,
+  SteerMessageInput,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -32,6 +35,30 @@ import type { SessionReadOptions, TranscriptPage, TranscriptPageQuery } from '..
 import type { StartupPhases } from './startup-phases.js'
 import type { LaunchReconciliation, TerminationAcknowledgement } from '../shared/launch-identity.js'
 import type { SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
+
+export const retainedDeleteQuerySchema = z.object({ closedAt: z.iso.datetime({ offset: true }) })
+
+export async function deleteRetainedSession(service: SessionService, sessionId: string, closedAt: string): Promise<void> {
+  if (!await service.deleteRetainedSession?.(sessionId, closedAt)) {
+    throw Object.assign(new Error('This session is no longer closed as confirmed. Reload and retry. Nothing was deleted.'), {
+      statusCode: 409, uncertainDelivery: false,
+    })
+  }
+}
+
+export function dispatchConfirmedQueuedPromptOnOwner(
+  service: SessionService,
+  sessionId: string,
+  promptId: string,
+  input: DispatchConfirmedQueuedPromptInput,
+): Promise<QueuedPromptDispatchResult> {
+  const provider = service.getSession(sessionId)?.provider || 'copilot'
+  if (!service.dispatchConfirmedQueuedPrompt || !service.providers().some((capability) =>
+    capability.id === provider && capability.supportsQueuedPromptDispatch === true)) {
+    throw Object.assign(new Error('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.'), { statusCode: 409 })
+  }
+  return service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
+}
 
 export interface SessionService {
   providers(): AgentProviderCapability[]
@@ -109,6 +136,12 @@ export interface SessionService {
     promptId: string,
     content: string,
   ): Promise<QueuedPromptDispatchResult>
+  dispatchConfirmedQueuedPrompt?(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult>
+  steerMessage?(sessionId: string, input: SteerMessageInput): Promise<SessionDetail>
   sendMessage(
     sessionId: string,
     content: string,
@@ -153,6 +186,8 @@ export interface SessionService {
     taskId: string,
   ): Promise<BackgroundTaskSnapshot>
   deleteSession(sessionId: string): Promise<void>
+  /** Deletes only a still-closed session, or acknowledges its durable removal on retry. */
+  deleteRetainedSession?(sessionId: string, closedAt: string): Promise<boolean>
   /** Stops a session but keeps it, with its provider data, to reopen. */
   closeSession?(sessionId: string): Promise<SessionDetail>
   /** Deletes a session still closed at or before `closedBefore`; false when it is not. */

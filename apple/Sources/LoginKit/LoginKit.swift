@@ -1,0 +1,145 @@
+import AgenticKit
+import Foundation
+import Security
+
+package enum LoginIssue: String, LocalizedError {
+    case service, invalidCLI, execution, timeout, signedOut, status, login, access, ports, grant, cancelled, connection
+
+    package var offersAccountRetry: Bool { self == .access || self == .status || self == .login }
+
+    package var errorDescription: String? {
+        switch self {
+        case .service: "The signed login component is unavailable. Open the installed app again."
+        case .invalidCLI: "Install Microsoft’s signed Dev Tunnels CLI from Homebrew, then reopen the app."
+        case .execution: "macOS couldn’t start Microsoft’s Dev Tunnels CLI."
+        case .timeout: "Sign-in timed out. Try again when ready."
+        case .signedOut: "Sign in to Microsoft’s Dev Tunnels CLI."
+        case .status: "Microsoft’s CLI didn’t confirm an account for the selected provider."
+        case .login: "Sign-in didn’t finish. Check your browser and selected account provider."
+        case .access: "Couldn’t access this private tunnel. Check the URL and that your account has access."
+        case .ports: "Couldn’t verify a single matching HTTP port. Check your account and the private tunnel."
+        case .grant: "Microsoft didn’t grant access to this tunnel. Check that you’re using the owner account."
+        case .cancelled: "Sign-in cancelled."
+        case .connection: "Sign-in failed. Verify the account and hub URL."
+        }
+    }
+}
+
+package enum TunnelLoginFlow {
+    @MainActor package static func connect(chooseAccount: Bool,
+                                           request: @MainActor (_ interactive: Bool) async throws -> TunnelGrant) async throws -> TunnelGrant {
+        try Task.checkCancellation()
+        // Each signed XPC request is single-use. Only an explicitly signed-out CLI
+        // may advance from the cached attempt to browser login without another click.
+        if !chooseAccount {
+            do { return try await request(false) }
+            catch LoginIssue.signedOut { try Task.checkCancellation() }
+        }
+        return try await request(true)
+    }
+
+    package static func authorize(_ tunnel: DevTunnel, provider: TunnelProvider, interactive: Bool,
+                                  run: ([String], TimeInterval) throws -> (Int32, Data)) throws -> Data {
+        if interactive {
+            let (login, _) = try run(["user", "login", "--use-browser-auth",
+                                      provider == .github ? "--github" : "--entra"], 150)
+            guard login == 0 else { throw LoginIssue.login }
+        }
+        let (exitCode, data) = try run(["user", "show", "--json"], 12)
+        guard let active = try TunnelProvider.read(data) else {
+            throw interactive ? LoginIssue.status : LoginIssue.signedOut
+        }
+        guard exitCode == 0, active == provider else { throw LoginIssue.status }
+        let (showCode, summary) = try run(["show", tunnel.qualifiedID, "--json"], 12)
+        guard showCode == 0 else { throw LoginIssue.access }
+        try PortCheck.verify(summary, tunnel: tunnel)
+        let (status, current) = try run(["user", "show", "--json"], 12)
+        guard status == 0, try TunnelProvider.read(current) == provider else { throw LoginIssue.status }
+        let (code, output) = try run(["token", tunnel.qualifiedID, "--scopes", "connect", "--json"], 12)
+        guard code == 0 else { throw LoginIssue.access }
+        return try PortCheck.connectGrant(output)
+    }
+}
+
+extension TunnelProvider {
+    package static func read(_ data: Data) throws -> TunnelProvider? {
+        struct Account: Decodable { let status: String; let provider: String? }
+        guard let account = try? JSONDecoder().decode(Account.self, from: data) else { throw LoginIssue.status }
+        switch account.status.lowercased() {
+        case "not logged in", "login expired", "expired": return nil
+        case "logged in":
+            switch account.provider?.lowercased() {
+            case "github": return .github
+            case "aad", "entra", "microsoft", "microsoft entra id", "azure active directory": return .entra
+            default: throw LoginIssue.status
+            }
+        default: throw LoginIssue.status
+        }
+    }
+}
+
+package enum PortCheck {
+    private struct Port: Decodable {
+        let portNumber: UInt16
+        let `protocol`: String
+        let tunnelId, clusterId: String?
+    }
+    private struct Details: Decodable {
+        struct Tunnel: Decodable { let tunnelId: String; let ports: [Port] }
+        let tunnel: Tunnel
+    }
+    package static func verify(_ data: Data, tunnel: DevTunnel) throws {
+        guard let details = try? JSONDecoder().decode(Details.self, from: data),
+              details.tunnel.tunnelId == tunnel.qualifiedID else { throw LoginIssue.ports }
+        try validate(details.tunnel.ports, tunnel: tunnel)
+    }
+
+    package static func connectGrant(_ data: Data) throws -> Data {
+        struct Result: Decodable { let token: String; let scope: String?; let scopes: [String]? }
+        guard let value = try? JSONDecoder().decode(Result.self, from: data),
+              value.scope == nil || value.scope == "connect",
+              value.scopes == nil || value.scopes == ["connect"],
+              TunnelGrant.accepts(value.token) else { throw LoginIssue.grant }
+        return Data(value.token.utf8)
+    }
+
+    private static func validate(_ ports: [Port], tunnel: DevTunnel) throws {
+        let parts = tunnel.qualifiedID.split(separator: ".")
+        guard ports.count == 1, let only = ports.first, only.portNumber == tunnel.port,
+              ["http", "https", "auto"].contains(only.protocol.lowercased()),
+              only.tunnelId.map({ $0 == parts[0] || $0 == tunnel.qualifiedID }) ?? true,
+              only.clusterId.map({ $0 == parts[1] }) ?? true else { throw LoginIssue.ports }
+    }
+}
+
+@objc(AgenticTunnelLogin)
+package protocol TunnelLoginProtocol {
+    func authorize(_ origin: String, provider: String, interactive: Bool,
+                   reply: @escaping @Sendable (String, Data?) -> Void)
+}
+
+package enum Signature {
+    package static func validate(_ url: URL, rule: String) throws -> [String: Any] {
+        var code: SecStaticCode?
+        var requirement: SecRequirement?
+        var info: CFDictionary?
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate | kSecCSCheckAllArchitectures)
+        guard SecStaticCodeCreateWithPath(url as CFURL, [], &code) == errSecSuccess, let code,
+              SecRequirementCreateWithString(rule as CFString, [], &requirement) == errSecSuccess, let requirement,
+              SecStaticCodeCheckValidity(code, flags, requirement) == errSecSuccess,
+              SecCodeCopySigningInformation(code, [], &info) == errSecSuccess,
+              let values = info as? [String: Any] else { throw LoginIssue.service }
+        return values
+    }
+
+    package static func peer(_ url: URL, identifier: String) throws -> String {
+        let allowed = ["local.lcavalcanti.agentic-remote.mac", "local.lcavalcanti.agentic-remote.preview5"]
+        guard allowed.contains(where: { identifier == $0 || identifier == $0 + ".TunnelLogin" }) else {
+            throw LoginIssue.service
+        }
+        let rule = "identifier \"\(identifier)\""
+        let info = try validate(url, rule: rule)
+        guard let digest = info[kSecCodeInfoUnique as String] as? Data, !digest.isEmpty else { throw LoginIssue.service }
+        return rule + " and cdhash H\"" + digest.map { String(format: "%02x", $0) }.joined() + "\""
+    }
+}

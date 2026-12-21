@@ -59,6 +59,17 @@ afterEach(async () => {
 })
 
 describe('canonical API origin enforcement', () => {
+  it('keeps phone login off by default and behind the same origin policy', async () => {
+    const url = '/api/phone-login/start'
+    for (const headers of untrusted) {
+      expect((await runtime.app.inject({ url, headers })).statusCode).toBe(403)
+    }
+    const result = await runtime.app.inject({ url, headers: trusted })
+    expect(result.statusCode).toBe(404)
+    expect(result.body).toContain('not enabled')
+    expect(result.headers['cache-control']).toContain('no-store')
+    expect(result.headers.location).toBeUndefined()
+  })
   it('identifies a hub-generated read failure without changing the response body', async () => {
     vi.spyOn(runtime.manager!, 'listSessionsWithAuthority').mockRejectedValue(
       Object.assign(new Error('The paired computer is unavailable.'), { statusCode: 503 }),

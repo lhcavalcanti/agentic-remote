@@ -40,6 +40,7 @@ class FakeManager extends EventEmitter<{ event: [HubEvent] }> {
   ]
   sessions = [session('hub', 'one'), session('hub', 'two'), session('worker', 'one')]
   history: ManagedSession[] = []
+  removedSessions = new Set<string>()
   answeredComputerIds = ['hub', 'worker', 'library']
   historyAuthoritative: boolean | undefined
   registrations = new Map(this.computers.map((computer) => [computer.id, Symbol()]))
@@ -92,13 +93,27 @@ class FakeManager extends EventEmitter<{ event: [HubEvent] }> {
     _root: string,
     requestedPath = '.',
   ) => ({ path: requestedPath, entries: [] }))
+  retainForDeletion(computerId: string, sessionId: string) {
+    const active = this.sessions.find((entry) => entry.computerId === computerId && entry.id === sessionId)!
+    this.sessions = this.sessions.filter((entry) => entry !== active)
+    this.history.push({ ...active, isOpen: false, closedAt: active.updatedAt })
+  }
+
   deleteSession = vi.fn(async (computerId: string, sessionId: string) => {
     if (![...this.sessions, ...this.history].some((entry) => entry.computerId === computerId && entry.id === sessionId)) {
       throw Object.assign(new Error('Session not found'), { statusCode: 404 })
     }
+    this.removedSessions.add(JSON.stringify([computerId, sessionId]))
     this.sessions = this.sessions.filter((entry) => entry.computerId !== computerId || entry.id !== sessionId)
     this.history = this.history.filter((entry) => entry.computerId !== computerId || entry.id !== sessionId)
     this.emit('event', { type: 'session.removed', computerId, sessionId })
+  })
+  deleteRetainedSession = vi.fn(async (computerId: string, sessionId: string, closedAt: string) => {
+    if (this.removedSessions.has(JSON.stringify([computerId, sessionId]))) return
+    if (!this.history.some((entry) => entry.computerId === computerId && entry.id === sessionId && entry.closedAt === closedAt)) {
+      throw Object.assign(new Error('The session is not retained as closed.'), { statusCode: 409 })
+    }
+    await this.deleteSession(computerId, sessionId)
   })
   removeComputer = vi.fn(async (computerId: string) => {
     this.registrations.delete(computerId)
@@ -352,6 +367,8 @@ function holdWrite() {
 }
 
 beforeEach(() => {
+  vi.stubEnv('AGENTIC_REMOTE_FEATURE_SCHEDULER', 'off')
+  vi.stubEnv('AGENTIC_REMOTE_FEATURE_NOTIFICATION_CENTER', 'off')
   vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', 'https://hub.example.test')
   vi.stubEnv('AGENTIC_REMOTE_TRANSCRIPTION_COMPUTER', '')
   vi.mocked(writeFile).mockReset().mockImplementation(disk.writeFile)
@@ -1535,17 +1552,22 @@ describe('session Knowledge routes', () => {
     expect(knowledge.getRoot(root.id)).toEqual(root)
   })
 
-  it.each([false, true])('finishes failed delete cleanup idempotently (restart before retry: %s)', async (restart) => {
+  it.each([
+    [false, false], [false, true], [true, false], [true, true],
+  ])('retries Knowledge cleanup after owner deletion (retained: %s, restart: %s)', async (retained, restart) => {
     let context = await fixture()
     const { manager, directory, root } = context
     await context.put(root.id)
+    if (retained) manager.retainForDeletion('hub', 'one')
+    const closedAt = encodeURIComponent(session('hub', 'one').updatedAt)
+    const url = `/api/computers/hub/sessions/one${retained ? `/closed?closedAt=${closedAt}` : ''}`
     vi.mocked(rename).mockRejectedValueOnce(new Error('metadata rename refused'))
     const failed = await context.app.inject({
-      method: 'DELETE', url: '/api/computers/hub/sessions/one', headers: trusted,
+      method: 'DELETE', url, headers: trusted,
     })
     expect(failed.statusCode).toBe(503)
     expect(manager.deleteSession).toHaveBeenCalledOnce()
-    expect(manager.sessions.some((session) => session.computerId === 'hub' && session.id === 'one')).toBe(false)
+    expect(manager.history.some((session) => session.computerId === 'hub' && session.id === 'one')).toBe(false)
     expect(context.store.get('hub', 'one').rootId).toBe(root.id)
     if (restart) {
       await context.app.close()
@@ -1554,11 +1576,9 @@ describe('session Knowledge routes', () => {
       expect(context.store.get('hub', 'one').rootId).toBe(root.id)
     }
     const retried = await context.app.inject({
-      method: 'DELETE', url: '/api/computers/hub/sessions/one', headers: trusted,
+      method: 'DELETE', url, headers: trusted,
     })
     expect(retried.statusCode).toBe(204)
-    // The fake provider throws not-found if called again. Confirmed passive
-    // absence, rather than swallowing that exception, finishes the cleanup.
     expect(manager.deleteSession).toHaveBeenCalledOnce()
     expect(context.store.get('hub', 'one').revision).toBe(0)
     const reloaded = new SessionKnowledgeStore(directory, context.knowledge)
@@ -1566,7 +1586,18 @@ describe('session Knowledge routes', () => {
     expect(reloaded.get('hub', 'one').revision).toBe(0)
   })
 
-  it.each([false, true])('does not infer delete completion from partial authority (active: %s)', async (active) => {
+  it('does not remove an active session or its binding after the owner refuses', async () => {
+    const { app, manager, put, root, store } = await fixture()
+    await put(root.id)
+    const response = await app.inject({
+      method: 'DELETE', url: `/api/computers/hub/sessions/one/closed?closedAt=${encodeURIComponent(session('hub', 'one').updatedAt)}`, headers: trusted,
+    })
+    expect(response.statusCode).toBe(409)
+    expect(manager.sessions).toContainEqual(expect.objectContaining({ id: 'one', computerId: 'hub' }))
+    expect(store.get('hub', 'one').rootId).toBe(root.id)
+  })
+
+  it.each([false, true])('does not infer legacy delete completion from partial authority (active: %s)', async (active) => {
     const { app, manager, put, root, store } = await fixture()
     await put(root.id)
     manager.sessions = []

@@ -58,6 +58,58 @@ it('forks on the paired node and rejects a child with a different parent', async
   }
 })
 
+it('refuses retained deletion on a legacy node without changing ordinary DELETE', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  const node = client('http://127.0.0.1:4317')
+  try {
+    await expect(node.deleteRetainedSession('retained session', '2026-12-20T08:00:00.000Z')).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('Nothing was deleted.'),
+    })
+
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:4317/node-api/sessions/retained%20session/closed?closedAt=2026-12-20T08%3A00%3A00.000Z',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+    fetch.mockResolvedValueOnce(Response.json({ ok: true }))
+    await node.deleteSession('open session')
+    expect(fetch).toHaveBeenLastCalledWith(
+      'http://127.0.0.1:4317/node-api/sessions/open%20session',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
+  } finally {
+    node.stop()
+  }
+})
+
+it('allows revision-guarded retained deletion through a stopping launch fence', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({ ok: true }))
+  const node = new RemoteNodeClient({
+    id: 'paired-node', name: 'Synthetic paired node', baseUrl: 'http://127.0.0.1:4317', token: 'fixture-node-token',
+  }, undefined, undefined, new Set(['retained']))
+  try {
+    await expect(node.deleteRetainedSession('retained', '2026-12-20T08:00:00.000Z')).resolves.toBeUndefined()
+    expect(fetch).toHaveBeenCalledOnce()
+  } finally {
+    node.stop()
+  }
+})
+
+it('does not fall back to legacy queued dispatch when the node lacks the confirmation route', async () => {
+  const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
+  const node = client('http://127.0.0.1:4317')
+  const input = { expectedContent: '  original row\n', content: '  edited text\n' }
+  try {
+    await expect(async () => node.dispatchConfirmedQueuedPrompt('session', 'queued/id', input))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(fetch).toHaveBeenCalledExactlyOnceWith(
+      'http://127.0.0.1:4317/node-api/sessions/session/queue/queued%2Fid/dispatch/confirmed',
+      expect.objectContaining({ method: 'POST', body: JSON.stringify(input) }),
+    )
+  } finally {
+    node.stop()
+  }
+})
+
 it.each(['succeeds', 'fails'] as const)('holds one-shot alerts until a proven socket’s metadata read %s', async (outcome) => {
   const url = await listen((_request, response) => response.writeHead(500).end())
   const sockets = new WebSocketServer({ server: servers.at(-1)! })

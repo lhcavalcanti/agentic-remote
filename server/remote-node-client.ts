@@ -22,6 +22,8 @@ import type {
   BackgroundTask,
   BackgroundTaskSnapshot,
   DirectoryListing,
+  DispatchConfirmedQueuedPromptInput,
+  DispatchQueuedPromptInput,
   ExecuteCommandInput,
   NodeInfo,
   PermissionReplyInput,
@@ -32,6 +34,7 @@ import type {
   RuntimeOptions,
   SessionRecoveryReason,
   SendMessageInput,
+  SteerMessageInput,
   ServerEvent,
   SessionDetail,
   SessionFileUpload,
@@ -744,15 +747,32 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
-  async dispatchQueuedPrompt(
+  dispatchQueuedPrompt(
     sessionId: string,
     promptId: string,
     content: string,
   ): Promise<QueuedPromptDispatchResult> {
+    return this.requestQueuedDispatch(sessionId, promptId, 'dispatch', { content })
+  }
+
+  dispatchConfirmedQueuedPrompt(
+    sessionId: string,
+    promptId: string,
+    input: DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
+    return this.requestQueuedDispatch(sessionId, promptId, 'dispatch/confirmed', input)
+  }
+
+  private async requestQueuedDispatch(
+    sessionId: string,
+    promptId: string,
+    route: 'dispatch' | 'dispatch/confirmed',
+    input: DispatchQueuedPromptInput | DispatchConfirmedQueuedPromptInput,
+  ): Promise<QueuedPromptDispatchResult> {
     try {
       const result = await this.request<QueuedPromptDispatchResult>(
-        `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(promptId)}/dispatch`,
-        { method: 'POST', body: JSON.stringify({ content }) },
+        `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(promptId)}/${route}`,
+        { method: 'POST', body: JSON.stringify(input) },
         30_000,
       )
       if (
@@ -768,6 +788,10 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     } catch (error) {
       if (error instanceof RemoteNodeRequestError &&
         (this.verificationRefusals.has(error) || DEFINITE_DISPATCH_REFUSALS.has(error.statusCode))) {
+        if (route === 'dispatch/confirmed' && !this.verificationRefusals.has(error) &&
+          (error.statusCode === 404 || error.statusCode === 405)) {
+          throw new RemoteNodeRequestError('Update the owning runtime to dispatch confirmed queued edits. Nothing was sent.', 409)
+        }
         throw error
       }
       return {
@@ -863,6 +887,22 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       },
       TERMINAL_REQUEST_TIMEOUT_MS,
     )
+    return response.session
+  }
+
+  async steerMessage(
+    sessionId: string,
+    input: SteerMessageInput,
+    assertActive?: () => void,
+  ): Promise<SessionDetail> {
+    const response = await this.request<{ session: SessionDetail }>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/steer`,
+      { method: 'POST', body: JSON.stringify(input) },
+      undefined, true, assertActive,
+    )
+    if (response?.session?.id !== sessionId) {
+      throw new RemoteNodeRequestError('The owning computer did not confirm steering.', 502, undefined, true)
+    }
     return response.session
   }
 
@@ -1053,6 +1093,20 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       `/node-api/sessions/${encodeURIComponent(sessionId)}`,
       { method: 'DELETE' },
     )
+  }
+
+  async deleteRetainedSession(sessionId: string, closedAt: string): Promise<void> {
+    try {
+      // Never send the old unguarded DELETE to a node during a rolling upgrade.
+      await this.request(`/node-api/sessions/${encodeURIComponent(sessionId)}/closed?closedAt=${encodeURIComponent(closedAt)}`, {
+        method: 'DELETE',
+      })
+    } catch (error) {
+      if (error instanceof RemoteNodeRequestError && error.statusCode === 404) {
+        throw new RemoteNodeRequestError('This computer must be updated before deleting a retained session. Nothing was deleted.', 409)
+      }
+      throw error
+    }
   }
 
   async closeSession(sessionId: string): Promise<SessionDetail> {
@@ -1287,11 +1341,12 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (this.stopped || (checkIdentity && !this.identityVerified)) {
       throw this.verificationRefusal(new Error('The saved binding is not verified'))
     }
-    const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path)
+    const session = /^\/node-api\/sessions\/([^/]+)(?:\/(.*))?$/.exec(path.split('?', 1)[0])
     if (session && init.method && init.method !== 'GET' && this.stoppingLaunches.has(decodeURIComponent(session[1]))) {
       // Stop intent remains authoritative even if the request/response was lost.
       // Only reads, metadata-only rename, and further teardown may cross it.
-      const teardown = ['cancel', 'cancel-with-ack', 'close'].includes(session[2] || '')
+      const teardown = ['cancel', 'cancel-with-ack', 'close'].includes(session[2] || '') ||
+        (session[2] === 'closed' && init.method === 'DELETE')
       const metadataOrDelete = !session[2] && ['PATCH', 'DELETE'].includes(init.method)
       if (!teardown && !metadataOrDelete) {
         throw new RemoteNodeRequestError('The launch is stopping; no work may dispatch until cancellation is resolved.', 409, undefined, false)

@@ -30,6 +30,44 @@ describe('hub routes', () => {
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
   })
 
+  it('refuses stale session mutations before they can reach the replacement pairing', async () => {
+    const mutate = vi.fn(async () => ({ id: 'session-1', computerId: 'computer-1' }))
+    const app = Fastify()
+    await registerHubRoutes(app, {
+      listComputers: () => [{ id: 'computer-1', lifecycleGeneration: 'replacement' }],
+      captureComputerRegistration: () => () => true,
+      clearConversation: mutate, deleteSession: mutate, replyPermission: mutate,
+      replyUserInput: mutate, removeQueuedPrompt: mutate, dispatchQueuedPrompt: mutate,
+      on: () => undefined, off: () => undefined,
+    } as unknown as ComputerManager, {} as KnowledgeStore)
+    const path = '/api/computers/computer-1/sessions/session-1'
+    const headers = { host: 'localhost', 'x-agentic-remote-pairing-generation': 'original' }
+    try {
+      for (const [method, suffix, payload] of [
+        ['POST', '/clear', {}],
+        ['DELETE', '', undefined],
+        ['POST', '/permissions/request', { optionId: 'once' }],
+        ['POST', '/user-input/request', { answer: 'yes' }],
+        ['DELETE', '/queue/item', { acknowledgesDispatch: 'aaaabbbb-cccc-4ddd-8eee-ffffffffffff' }],
+        ['POST', '/queue/item/dispatch', { content: 'reviewed' }],
+      ] as const) {
+        const response = await app.inject({ method, url: path + suffix, headers, payload })
+        expect(response.statusCode, `${method} ${suffix}`).toBe(409)
+      }
+      expect(mutate).not.toHaveBeenCalled()
+      const accepted = await app.inject({
+        method: 'POST', url: path + '/permissions/request', payload: { optionId: 'once' },
+        headers: { ...headers, 'x-agentic-remote-pairing-generation': 'replacement' },
+      })
+      expect(accepted.statusCode).toBe(200)
+      expect(mutate).toHaveBeenCalledOnce()
+      const catalog = await app.inject({ url: '/api/computers', headers })
+      expect(catalog.json().supportsPairedSessionWrites).toBe(true)
+    } finally {
+      await app.close()
+    }
+  })
+
   it('uses the passive session reader when requested', async () => {
     const getSession = vi.fn(async () => ({ id: 'session-1', messages: [] }))
     const readSession = vi.fn(async () => ({ id: 'session-1', messages: [] }))

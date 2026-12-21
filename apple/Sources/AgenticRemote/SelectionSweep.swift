@@ -483,6 +483,8 @@ extension ConnectedSweep {
         choose("Copy", menu(at: locate("Visible question.", 4)))
         require(board.string(forType: .string) == surrounding && !surrounding.contains("Recovery instruction."),
                 "recovery prompt included in contextual copy")
+        drag(locate("Recovery instruction.", 3), locate("Visible answer.", 5))
+        await noCopy("recovery drag extended a previous selection")
         drag(locate("Visible answer.", 8), locate("Shared trail. Different", 6))
         require(copy("before shared removal") == "answer.\n\nShared trail.\n\nShared", "unexpected shared prefix selection")
         await nextSurvey()
@@ -515,11 +517,33 @@ extension ConnectedSweep {
         await nextSurvey()
         require(desk.space.detail?.messages.contains { $0.id == "tool:third" } == true, "group did not grow")
         await noCopy("stale group summary copied")
+        await switchTo("selectionFind:Read")
+        await waitFor("filtered group missing") { field("Read 2 files") != nil }
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
+        require(copy("filtered group") == "Read 2 file", "Find rejected displayed group")
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 4))
+        await nextSurvey()
+        await waitFor("visible group did not grow") { field("Read 3 files") != nil }
+        require(copy("live group") == "Read" && field("Read 3 files")?.selectedRange().length == 4,
+                "unchanged visible group excerpt lost on append")
+        await switchTo("selectionFind:")
         holdMiddle = true
         window.setContentSize(.init(width: 1440, height: 1150))
         await nextSurvey()
         await waitFor("missing endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
         require(field("Middle reply.") == nil, "Markdown was not held")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
+        var interrupted = false
+        responder.copyExcerpt { text in
+            drag(locate("First endpoint.", 0), locate("First endpoint.", 5))
+            let document = await ReadingDocument.parse(text, mode: .conversation)
+            interrupted = true
+            return document
+        }
+        let beforeInterrupt = board.changeCount
+        await waitFor("pending copy did not enter parser") { interrupted }
+        require(board.changeCount == beforeInterrupt && copy("changed range") == "First",
+                "delayed copy superseded a new selection")
         drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
         board.clearContents()
         responder.copy(nil)
@@ -533,6 +557,25 @@ extension ConnectedSweep {
         let afterParse = copy("after parse")
         require(afterParse.contains("Middle reply.\n\nSecond block.") && field("Middle reply.")?.selectedRange().length == 13 &&
                 field("Second block.")?.selectedRange().length == 13, "delayed Markdown skipped inside selection")
+        for tall in [false, true] {
+            holdMiddle = true
+            await nextSurvey()
+            drag(locate("Last endpoint.", 4), locate("First endpoint.", 6))
+            board.clearContents()
+            responder.copy(nil)
+            holdMiddle = false
+            await waitFor("delayed selection never copied") { board.string(forType: .string) != nil }
+            await settle()
+            let pasted = board.string(forType: .string) ?? ""
+            require(pasted.hasPrefix("endpoint.") && pasted.hasSuffix("Last"), "no copy after delayed \(tall ? "tall reply" : "divider")")
+            if tall {
+                let expected = (0..<100).map { "Waypoint \($0)." }.joined(separator: "\n\n")
+                require(pasted.contains("Survey\n" + expected + "\nPath\tMiles\nElm\t5\n-old\n+new"),
+                        "delayed reply missing lazy blocks or table/diff")
+                require(field("Waypoint 45.") == nil, "copy forced middle of lazy reply to mount")
+                require(copy("tall remount") == pasted, "mounting delayed diff duplicated its text")
+            }
+        }
         await nextSurvey()
         desk.reveal(.session)
         await settle()

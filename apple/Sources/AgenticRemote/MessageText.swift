@@ -247,9 +247,9 @@ struct ActivityRow: View {
     }
 
     private func loadDetails(_ space: Workspace, _ owner: Target) {
-        Task {
+        Task { [fragment] in
             guard let detail = await space.activity(owner, id: message.id) else { return }
-            if detail.result != nil, message.activityResult != nil, let fragment {
+            if detail.result != nil, let fragment {
                 fragment.selection.collapse(fragment, group: false)
             }
             result = detail

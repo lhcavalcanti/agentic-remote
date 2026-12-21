@@ -351,18 +351,23 @@ class Connected(Handler):
                              dict(turns[0], id="brief", content="Recovery instruction.", appGenerated=True),
                              dict(turns[1], content="Visible answer.\n\n" + prefix +
                                   "Shared trail. Different destination.\n\nShared final paragraph.")]
-                if s.step in (19, 20, 21):
+                if s.step in (19, 20, 21, 22):
                     call = dict(turns[2], id="tool:preview", content="Read · Preview", activityResult="Result preview.")
                     calls = [call]
                     if s.step >= 20:
                         calls.append(dict(call, id="tool:second"))
-                    if s.step == 21:
-                        calls.append(dict(call, id="tool:third"))
+                    if s.step >= 21:
+                        calls.append(dict(call, id="tool:third", content="Run · Verify"))
+                    if s.step == 22:
+                        calls.append(dict(call, id="tool:fourth"))
                     turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
                              dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
-                if s.step == 22:
+                if s.step in (23, 24, 25):
+                    middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
+                              25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
+                                  "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
                     turns = [dict(turns[0], content="First endpoint."),
-                             dict(turns[1], id="pending-middle", content="**Middle** reply.\n\nSecond block."),
+                             dict(turns[1], id="pending-middle", content=middle),
                              dict(turns[0], id="last-endpoint", content="Last endpoint.")]
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,

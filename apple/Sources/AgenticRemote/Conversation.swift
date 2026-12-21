@@ -79,6 +79,14 @@ struct Conversation: View {
             if let owner = space.selection { ReviewCard(space: space, target: owner, card: card) }
         }
         .sheet(item: $recovery) { QueueRecoverySheet(space: space, review: $0) }
+        #if DEBUG
+        .onReceive(NotificationCenter.default.publisher(for: ConnectedSweep.route)) { event in
+            if ConnectedSweep.background, let command = event.object as? String, command.hasPrefix("selectionFind:") {
+                query = String(command.dropFirst("selectionFind:".count))
+                finding = !query.isEmpty
+            }
+        }
+        #endif
     }
 
     private func recoveryNotice(_ text: String, _ session: Session) -> some View {
@@ -118,9 +126,7 @@ struct Conversation: View {
             if sentOnly, let owner = space.selection {
                 SentHistoryView(space: space, owner: owner, detail: detail, query: query, read: space.sentPage).id(query)
             } else {
-                let messages = query.isEmpty ? detail.messages : detail.messages.filter {
-                    $0.content.localizedCaseInsensitiveContains(query)
-                }
+                let messages = Transcript.matching(detail.messages, query: query)
                 if messages.isEmpty {
                     ScrollView {
                         VStack(spacing: 8) {
@@ -135,7 +141,7 @@ struct Conversation: View {
                 } else {
                     Transcript(messages: messages, name: detail.engine, older: finding ? 0 : detail.messagesStart ?? 0,
                                space: space, target: space.selection, localSend: localSend, focus: focus,
-                               visit: TranscriptClipboard.Visit(desk))
+                               visit: TranscriptClipboard.Visit(desk), query: query)
                 }
             }
         } else if space.detailError == nil {
@@ -185,6 +191,7 @@ struct Transcript: View {
     var localSend: UUID?
     var focus: FocusState<Focus?>.Binding?
     var visit: TranscriptClipboard.Visit?
+    var query = ""
     @LocalState private var follow = true
     @LocalState private var revealedConfirmation: String?
     @LocalState private var position = ScrollPosition(idType: Item.ID.self)
@@ -192,6 +199,10 @@ struct Transcript: View {
     @LocalState private var documents = [String: (source: String, role: String, document: ReadingDocument)]()
     @Environment(\.v2Scheme) private var scheme
     @Environment(\.v2Density) private var density
+
+    static func matching(_ messages: [Message], query: String) -> [Message] {
+        query.isEmpty ? messages : messages.filter { $0.content.localizedCaseInsensitiveContains(query) }
+    }
 
     // A single reply can be many screens tall. Give its parsed blocks their own
     // scroll targets in the same lazy stack as the messages, not a nested scroller.
@@ -279,7 +290,7 @@ struct Transcript: View {
         }
         .background {
             if !oracle, let visit, let focus {
-                TranscriptResponder(selection: selection, visit: visit, messages: messages,
+                TranscriptResponder(selection: selection, visit: visit, messages: messages, query: query,
                                     blocks: rows.compactMap { item in
                                         if item.row.message?.appGenerated == true { return nil }
                                         // The first block also owns the selectable byline.

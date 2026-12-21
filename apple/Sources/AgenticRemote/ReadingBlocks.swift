@@ -115,9 +115,7 @@ struct ReadingBlocks: View {
         } else if !block.table.isEmpty {
             TranscriptTable(block: block, size: size, article: article)
         } else {
-            let afterHeading = block.id > 0 && document.blocks[block.id - 1].heading != nil
-            let list = block.depth > 0 && block.id > 0 && document.blocks[block.id - 1].depth > 0
-            TranscriptInline(text: block.text, size: size, separator: list || afterHeading ? "\n" : "\n\n",
+            TranscriptInline(text: block.text, size: size, separator: document.transcriptSeparator(for: block),
                              color: block.quote ? Palette(scheme).strongText : nil)
                 #if DEBUG
                 .background {

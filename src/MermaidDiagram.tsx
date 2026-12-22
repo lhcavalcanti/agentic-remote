@@ -277,6 +277,16 @@ function ExpandedMermaid({
   const own = useMermaidDrawing(source)
   const svg = own.current?.svg ?? placeholder
 
+  // A node's tooltip lives outside the dialog and Mermaid hides it on the
+  // node's mouseout, which a dialog closed under the pointer never sends.
+  // Hidden here directly: Mermaid's handler fades it with a d3 transition the
+  // production bundle tree-shakes away, so sending mouseout would only throw.
+  useLayoutEffect(() => () => {
+    for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
+      tooltip.style.opacity = '0'
+    }
+  }, [])
+
   // Answered on the document, wherever the focus is -- a zoom button that
   // disables itself drops it to the body -- and before the app's own Escape,
   // so that does not put away whatever this dialog was opened over as well.

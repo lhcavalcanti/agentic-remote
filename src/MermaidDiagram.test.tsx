@@ -400,6 +400,46 @@ describe('Mermaid viewer', () => {
     expect(document.querySelectorAll(`[id="${svg.id}"]`)).toHaveLength(1)
   })
 
+  it('puts away a tooltip the expanded copy was showing when it closes', async () => {
+    // Mermaid shows a node's tooltip in a page-level element on mouseover and
+    // hides it on mouseout, which never comes once the dialog is gone.
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}"><g class="node"><text>A</text></g></svg>`,
+      bindFunctions: (element: Element) => {
+        let tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
+        if (!tooltip) {
+          tooltip = document.createElement('div')
+          tooltip.className = 'mermaidTooltip'
+          tooltip.style.opacity = '0'
+          document.body.append(tooltip)
+        }
+        const shown = tooltip
+        for (const node of element.querySelectorAll('g.node')) {
+          node.addEventListener('mouseover', () => { shown.style.opacity = '0.9' })
+          node.addEventListener('mouseout', () => { shown.style.opacity = '0' })
+        }
+      },
+    }))
+    try {
+      await drawn()
+      fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+      const tooltip = await waitFor(() => {
+        const node = dialog.querySelector('g.node')!
+        fireEvent.mouseOver(node)
+        const found = document.querySelector<HTMLElement>('.mermaidTooltip')!
+        expect(found.style.opacity).toBe('0.9')
+        return found
+      })
+
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      expect(tooltip.style.opacity).toBe('0')
+    } finally {
+      document.querySelector('.mermaidTooltip')?.remove()
+    }
+  })
+
   it('returns focus to Expand when the dialog is closed', async () => {
     await drawn()
     const expand = screen.getByRole('button', { name: 'Expand diagram' })

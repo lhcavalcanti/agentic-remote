@@ -4959,6 +4959,33 @@ for (const viewport of [uiViewports[0], phone]) {
       }
     })
 
+    test('puts a dot only on unread rows', async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        await expect(list.locator('.session-item--unread')).toHaveCount(1)
+        const rows = await list.locator('.session-item').evaluateAll((items) => items.map((item) => {
+          const shown = (selector: string) => [...item.querySelectorAll(selector)]
+            .filter((dot) => dot.getBoundingClientRect().width > 0).length
+          return {
+            name: item.querySelector('strong')?.textContent ?? '',
+            state: item.querySelector('.session-state')?.className ?? '',
+            unread: item.classList.contains('session-item--unread'),
+            statusDots: shown('.status-dot'),
+            unreadDots: shown('.session-item__unread-dot'),
+          }
+        }))
+        // Idle, working and waiting rows are all read in this scene.
+        expect(new Set(rows.filter((row) => !row.unread).map((row) => row.state)).size).toBeGreaterThanOrEqual(3)
+        for (const row of rows) {
+          expect(row.statusDots, `${row.name} (${row.state})`).toBe(0)
+          expect(row.unreadDots, `${row.name} (${row.state})`).toBe(row.unread ? 1 : 0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('aligns title and state above muted metadata and time in a compact row', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {
@@ -4976,14 +5003,11 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
         await expect(row.locator('.session-item__where')).toContainText('Copilot · tmux · ~/workspace-checks')
         const stateBox = (await state.boundingBox())!
-        const dot = state.locator('.status-dot')
-        await expect(dot).toBeVisible()
-        const dotBox = (await dot.boundingBox())!
+        // A read row carries no dot; its state is the label.
+        await expect(state.locator('.status-dot')).toBeHidden()
         const providerBox = (await provider.boundingBox())!
         const timeBox = (await time.boundingBox())!
         const titleBox = (await row.getByText('Check handbook links', { exact: true }).boundingBox())!
-        expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(titleBox.x)
-        expect(Math.abs(dotBox.y + dotBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(stateBox.y + stateBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(providerBox.y + providerBox.height / 2 - timeBox.y - timeBox.height / 2)).toBeLessThanOrEqual(2)
         expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(providerBox.y)

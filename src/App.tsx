@@ -12052,6 +12052,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setError(undefined)
   }
 
+  function requestSessionFork(parent: ManagedSession) {
+    const computer = computers.find(({ id }) => id === parent.computerId)
+    if (computer) setForkRequest({ parent, computer })
+  }
+
   function closeForkSession() {
     if (!forkPendingRef.current) setForkRequest(undefined)
   }
@@ -16172,6 +16177,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 unreadSessions={listedUnreadKeys}
                 markingUnreadSessions={markingUnreadKeys}
                 onToggleSessionUnread={toggleSessionUnread}
+                onForkSession={requestSessionFork}
                 recentlyClosedCount={recentlyClosed.sessions?.length}
                 onOpenRecentlyClosed={openRecentlyClosed}
                 categoryActions={categoryActions}
@@ -16706,10 +16712,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               {(selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork ? (
                 <button className="session-action"
                   disabled={!selectedComputerOnline || selectedClosing || !selected.isOpen || Boolean(selected.archivedAt || selected.interruption)}
-                  onClick={() => {
-                    const computer = computers.find(({ id }) => id === selected.computerId)
-                    if (computer) setForkRequest({ parent: selected, computer })
-                  }}
+                  onClick={() => requestSessionFork(selected)}
                   type="button">
                   <GitFork aria-hidden="true" size={17} />
                   <span>Fork session…</span>

@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { DndContext } from '@dnd-kit/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -10,6 +11,8 @@ import type {
   ManagedSession,
 } from '../shared/contracts'
 import type { CollapsedCategoryShows } from '../shared/session-categories'
+import { defaultHubFeatureFlags, effectivePreviewFeatures } from '../shared/feature-flags'
+import { PreviewFeaturesContext } from './preview-features'
 import { SessionNavigation, type PendingSessionCreation } from './SessionNavigation'
 import { useSessionListSensors } from './session-list-sensors'
 import type { SessionSort } from './session-presentation'
@@ -71,6 +74,7 @@ const actions = {
   unreadSessions: new Set<string>(),
   markingUnreadSessions: new Set<string>(),
   onToggleSessionUnread: vi.fn(),
+  onForkSession: vi.fn(),
   onSortChange: vi.fn(),
   onNewSession: vi.fn(),
 }
@@ -205,6 +209,20 @@ function NavigationHarness({
         onRefresh={onRefresh}
       />
     </DndContext>
+  )
+}
+
+function UiV2({ children }: { children: ReactNode }) {
+  const preferences = { uiV2: true }
+  return (
+    <PreviewFeaturesContext.Provider value={{
+      hubFlags: defaultHubFeatureFlags,
+      preferences,
+      effective: effectivePreviewFeatures(preferences, defaultHubFeatureFlags),
+      set: () => undefined,
+    }}>
+      {children}
+    </PreviewFeaturesContext.Provider>
   )
 }
 
@@ -767,6 +785,85 @@ describe('session navigation', () => {
       'Hide Last known work from the list',
       'Mark Last known work as unread',
     ])
+  })
+
+  describe('Fork on a UI v2 row', () => {
+    const forkComputers: ComputerSummary[] = computers.map((computer) => ({
+      ...computer,
+      providers: [
+        { id: 'copilot', name: 'GitHub Copilot', available: true, terminalBacked: true, supportsSessionFork: true },
+        { id: 'claude', name: 'Claude Code', available: true, terminalBacked: false },
+      ],
+    }))
+    const opened = (target: ManagedSession): ManagedSession => ({ ...target, isOpen: true })
+    const forkable = new Map([
+      ['studio', [opened(session), opened(question)]],
+      ['worker', [opened(worker)]],
+      ['travel', [opened(offline)]],
+    ])
+    const controls = (title: string) => {
+      const row = screen.getByRole('button', { name: new RegExp(`^${title},`) })
+        .closest<HTMLElement>('.session-item')
+      const group = row?.querySelector<HTMLElement>('.session-item__controls')
+      if (!group) throw new Error(`No controls for ${title}`)
+      return within(group)
+    }
+
+    it('follows Read on a Copilot row its computer can fork, and forks that row\'s session', () => {
+      render(<UiV2><NavigationHarness computerList={forkComputers} sessions={forkable} /></UiV2>)
+
+      expect(controls('Build docs').getAllByRole('button').map((button) => button.getAttribute('aria-label')))
+        .toEqual(['Close Build docs', 'Hide Build docs from the list', 'Mark Build docs as unread', 'Fork Build docs'])
+      const fork = controls('Build docs').getByRole('button', { name: 'Fork Build docs' })
+      expect(fork).toBeEnabled()
+      expect(fork).toHaveAttribute('title', 'Fork into a new session')
+      fireEvent.click(fork)
+      expect(actions.onForkSession).toHaveBeenCalledOnce()
+      expect(actions.onForkSession).toHaveBeenCalledWith(expect.objectContaining({ computerId: 'worker', id: 'build' }))
+      expect(actions.onSelectSession).not.toHaveBeenCalled()
+      // Claude sessions can't be forked.
+      expect(controls('Choose a direction').queryByRole('button', { name: /^Fork / })).toBeNull()
+    })
+
+    it('keeps Fork in its place but disabled where the header\'s Fork session would be', () => {
+      render(
+        <UiV2>
+          <NavigationHarness
+            closingSessions={new Set(['studio:review'])}
+            computerList={forkComputers}
+            sessions={new Map([
+              ['studio', [opened(session), { ...session, id: 'unopened', title: 'Not open yet' }]],
+              ['worker', [{
+                ...opened(worker),
+                interruption: { detectedAt: '2026-09-01T00:00:00Z', previousStatus: 'running' },
+              }]],
+              ['travel', [opened(offline)]],
+            ])}
+          />
+        </UiV2>,
+      )
+
+      for (const [title, reason] of [
+        ['Last known work', 'Reconnect Travel laptop to fork this session'],
+        ['Review the release', 'Closing this session'],
+        ['Build docs', 'Reopen this session to fork it'],
+        ['Not open yet', 'Only an open session can be forked'],
+      ]) {
+        const fork = controls(title).getByRole('button', { name: `Fork ${title}` })
+        expect(fork).toBeDisabled()
+        expect(fork).toHaveAttribute('title', reason)
+      }
+    })
+
+    it('leaves Fork out of classic rows and off computers that cannot fork', () => {
+      render(<NavigationHarness computerList={forkComputers} sessions={forkable} />)
+      expect(screen.queryByRole('button', { name: /^Fork / })).toBeNull()
+      cleanup()
+
+      render(<UiV2><NavigationHarness sessions={forkable} /></UiV2>)
+      expect(controls('Build docs').getAllByRole('button')).toHaveLength(3)
+      expect(screen.queryByRole('button', { name: /^Fork / })).toBeNull()
+    })
   })
 
   it('offers an Unread filter with its count, counting hidden sessions only while shown', () => {

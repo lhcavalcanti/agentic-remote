@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, IDLE_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
@@ -102,6 +102,47 @@ for (const viewport of [
         await page.getByRole('group', { name: 'Session actions' })
           .getByRole('button', { name: 'Close session', exact: true }).click()
         await expect(page.getByRole('dialog', { name: /^Close “/ })).toContainText('One fork will stay open')
+      } finally { fixture.assertHealthy() }
+    })
+
+    test('forks another session from its row and opens the child', async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+      })
+      try {
+        await page.goto(fixture.url)
+        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+        if (viewport.isMobile) {
+          await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true }).click()
+        }
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        const title = 'Draft the weekly summary'
+        const row = list.locator('.session-item').filter({
+          has: page.getByRole('button', { name: new RegExp(`^${title},`) }),
+        })
+        const fork = row.getByRole('button', { name: `Fork ${title}`, exact: true })
+        // A pointer finds the row's actions on hover; a touch screen behind its disclosure.
+        if (viewport.isMobile) await row.getByRole('button', { name: `Session actions for ${title}`, exact: true }).click()
+        else await row.hover()
+        await expect(fork).toBeVisible()
+        const { width, height } = (await fork.boundingBox())!
+        expect(Math.min(width, height)).toBeGreaterThanOrEqual(viewport.isMobile ? 44 : 32)
+        await fork.click()
+        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+        await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue(`${title} (fork)`)
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+        await expect(fork).toBeFocused()
+
+        await fork.click()
+        const request = page.waitForRequest((request) => request.method() === 'POST' &&
+          new URL(request.url()).pathname.endsWith(`/sessions/${IDLE_SESSION_ID}/fork`))
+        await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+        await request
+        await expect(page.locator('.conversation-header')).toContainText(`${title} (fork)`)
+        await expect(page.getByRole('link', { name: `Forked from ${title}`, exact: true })).toBeVisible()
       } finally { fixture.assertHealthy() }
     })
 

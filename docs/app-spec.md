@@ -2921,6 +2921,11 @@ people sharing a hub share its profile. See
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.
+- A v2 row of a Copilot session whose computer can fork it MUST offer **Fork**
+  after **Mark as read**/**Mark as unread**. It opens **Fork session** for that
+  row's session, whether or not it is open in the conversation, and is
+  disabled whenever the header's **Fork session…** would be: offline, closing,
+  not open, archived, or interrupted.
 - The v2 phone bottom bar opens Sessions, Oracle, and Settings, replacing
   swipe-to-open Sessions and the floating Oracle bubble on phones. The
   adjacent **+** opens New session; it does not send or record anything.

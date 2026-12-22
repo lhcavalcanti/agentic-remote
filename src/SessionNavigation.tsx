@@ -95,6 +95,15 @@ type SessionActions = {
   /** `computerId:sessionId` of the sessions whose read state is being saved. */
   markingUnreadSessions: ReadonlySet<string>
   onToggleSessionUnread: (session: ManagedSession) => void
+  /** Opens Fork session for a row's session; rows offer it in UI v2. */
+  onForkSession?: (session: ManagedSession) => void
+}
+
+/** A Copilot session whose owning computer can fork it. */
+function forkableOn(computer: ComputerSummary | undefined, session: ManagedSession): boolean {
+  return (session.provider ?? 'copilot') === 'copilot' && Boolean(computer?.providers?.some(
+    (provider) => provider.id === 'copilot' && provider.supportsSessionFork === true,
+  ))
 }
 
 export function SessionState({ presentation, activityTitle }: {
@@ -250,7 +259,9 @@ function SortableSessionItem({
   unreadSessions,
   markingUnreadSessions,
   onToggleSessionUnread,
+  onForkSession,
   recoverableClose,
+  forkable,
   showComputer = false,
 }: SessionActions & {
   session: ManagedSession
@@ -262,6 +273,8 @@ function SortableSessionItem({
   sorting: boolean
   /** The owning computer keeps a closed session to reopen. */
   recoverableClose: boolean
+  /** The owning computer can fork this session. */
+  forkable: boolean
   /** Names its computer, as a category's rows come from several. */
   showComputer?: boolean
 }) {
@@ -288,6 +301,9 @@ function SortableSessionItem({
   // serializes lifecycle work per session, so others can go at the same time.
   const closing = closingSessions.has(sessionKey(session))
   const closeUnavailable = !online || closing
+  // As the header's Fork session: only an open, uninterrupted session on a
+  // connected computer can be forked.
+  const forkUnavailable = closeUnavailable || !session.isOpen || Boolean(session.archivedAt || session.interruption)
   // The hub keeps this, not the owning computer, so it works offline too.
   const hidden = hiddenSessions.has(sessionKey(session))
   const hiding = hidingSessions.has(sessionKey(session))
@@ -495,6 +511,28 @@ function SortableSessionItem({
         >
           {unread ? <MailOpen aria-hidden="true" size={13} /> : <Mail aria-hidden="true" size={13} />}
         </button>
+        {uiV2 && forkable && onForkSession ? (
+          <button
+            aria-label={`Fork ${session.title}`}
+            className="session-item__fork"
+            disabled={forkUnavailable}
+            onClick={() => onForkSession(session)}
+            title={
+              !online
+                ? `Reconnect ${computerName} to fork this session`
+                : closing
+                  ? 'Closing this session'
+                  : session.interruption
+                    ? 'Reopen this session to fork it'
+                    : forkUnavailable
+                      ? 'Only an open session can be forked'
+                      : 'Fork into a new session'
+            }
+            type="button"
+          >
+            <GitFork aria-hidden="true" size={13} />
+          </button>
+        ) : null}
       </div>
     </div>
   )
@@ -624,6 +662,7 @@ function SortableComputerGroup({
                 recoverableClose={Boolean(computer.providers?.some(
                   (provider) => provider.supportsRecoverableClose === true,
                 ))}
+                forkable={forkableOn(computer, session)}
                 selected={sessionKey(session) === selectedKey}
                 session={session}
               />
@@ -939,6 +978,7 @@ function SessionCategorySectionView({
                 recoverableClose={Boolean(computer?.providers?.some(
                   (provider) => provider.supportsRecoverableClose === true,
                 ))}
+                forkable={forkableOn(computer, session)}
                 reorderDisabled={reorderDisabled}
                 selected={sessionKey(session) === selectedKey}
                 session={session}

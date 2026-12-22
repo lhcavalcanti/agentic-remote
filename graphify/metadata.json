@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 355,
+  "communities": 374,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45348,
+  "edges": 45357,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2088,7 +2088,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "214408bbb2d6bebd9c073aae85009864c735c3882163a64bd3a328fc8ed4cc7c",
+    "server/tmux-socket-routing.test.ts": "2b281de0b6034611b25058f8670f96231f896c28c2828ce713f49f03e0c001f0",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2521,7 +2521,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15680,
+  "nodes": 15681,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2965,50 +2965,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a2ba72e8febc7987341d65f7ce437ee99da84ef94cc619063947ae801a8fb3f5",
-    "communities.json": "0d2a061fa7af452cb0456f63d3fbe591c6006db828c71b9c492a000d24a36d5f",
-    "graph.html": "ff9e611afe428018df7a629991f04526f14257bcf09f77582dbeaee7573d4d41",
-    "graph.json": "c772e45d2674e6853fc4860ff76adf37ea8af234074a4bd1061671ff2a5aec43"
+    "GRAPH_REPORT.md": "185920fcca0bf945963a22f69dfa1167ec31f051b19c81f8585c0ca9c5ec1c48",
+    "communities.json": "5f16305d84adc8c3085e63c544957dbef529fe3b74a308236121398a8bc1fba8",
+    "graph.html": "3a93fab070e5ea0a2bd28215a531560d67b35a4105c1174ce878510dd5a2fb47",
+    "graph.json": "8a5a9f9f2ec0affb969551d7560489d6ab1a79fac52154baa48a75d157290eb3"
   },
   "schema_version": 1,
-  "source_commit": "305d6d3b0f978bc09e10f1cbd5954acc55a7b3d6",
-  "source_fingerprint": "6a5dda105014f73d68aa63315e2122e2ad1b7dd426b7c4f72cb6d2911e0c803e",
-  "working_tree_changes": [
-    ".github/dependabot.yml",
-    "apple/Makefile",
-    "apple/README.md",
-    "apple/Resources/Info.plist",
-    "apple/Sources/AgenticKit/Hub.swift",
-    "apple/Sources/AgenticKit/Inbox.swift",
-    "apple/Sources/AgenticKit/KnowledgeBrowser.swift",
-    "apple/Sources/AgenticKit/Workspace.swift",
-    "apple/Sources/AgenticRemote/AgenticRemoteApp.swift",
-    "apple/Sources/AgenticRemote/ChatComposer.swift",
-    "apple/Sources/AgenticRemote/MainWindow.swift",
-    "apple/Sources/AgenticRemote/NavigationSweep.swift",
-    "apple/Sources/AgenticRemote/ProfileControls.swift",
-    "apple/Sources/AgenticRemote/WorkspaceNavigation.swift",
-    "apple/Sources/AgenticRemote/WorkspaceSweep.swift",
-    "apple/Sources/HubWeb/ProfileSession.swift",
-    "apple/Sources/HubWeb/WebWorkspace.swift",
-    "apple/Tests/Checks/Checks.swift",
-    "apple/Tests/Checks/KnowledgeBrowserChecks.swift",
-    "apple/Tests/Checks/ProfileSwitches.swift",
-    "apple/Tests/Checks/VisitChecks.swift",
-    "apple/Tests/Checks/Voice.swift",
-    "apple/Tests/LoginChecks/LoginChecks.swift",
-    "apple/Tests/LoginChecks/ManagedChecks.swift",
-    "apple/Tests/WebChecks/Protected.swift",
-    "apple/Tests/WebChecks/WebChecks.swift",
-    "apple/Tests/connected_fixture.py",
-    "apple/Tests/events_fixture.py",
-    "apple/Tests/fixture.py",
-    "apple/Tests/knowledge_browser_fixture.py",
-    "apple/Tests/protected_fixture.py",
-    "apple/Tests/visit_fixture.py",
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
-  ]
+  "source_commit": "f265ad0f1a997ebb963a4a3bffb43b33a45f9376",
+  "source_fingerprint": "b1b1ea926dc833b821a7a6f5179b9b9b726583dcd7e70414a12085479cc9f0f0",
+  "working_tree_changes": []
 }

@@ -202,8 +202,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   picked up again, until the focus or a press goes elsewhere. When the category
   shows only counts, the focus goes to its header. If the hub refuses a keyboard
   move, the row MUST go back where it was and stay in sight there with the focus
-  on its handle, unless the user has gone elsewhere since; on a phone the drawer
-  stays open and shows the refusal. Each category change the hub commits
+  on its handle, unless the user has gone elsewhere since. The refusal is
+  reported once: on a phone the drawer stays open and shows it, and otherwise
+  the conversation does. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.

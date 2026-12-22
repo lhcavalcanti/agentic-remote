@@ -68,8 +68,11 @@ profile's selection for the next launch. **Connect** opens Sessions.
 A Dev Tunnel
 refusal on Sessions triggers one read of the computer roster to check the
 login, not a replay of the refused request.
-**Disconnect** stops automatic reconnect for that profile. Removing it or
-changing its address, mode or provider also clears that sign-in. Private HTTP
+**Disconnect** stops automatic reconnect for that profile. On iPhone it
+remains available in Settings if a refused write pauses the workspace but
+leaves the saved login intact. Check delivery before repeating the write.
+Removing the profile or changing its address, mode or provider also
+clears that sign-in. Private HTTP
 still needs fresh approval. Trying the sample or a temporary Hub Web view
 does not disconnect the saved native login. WebKit and Safari stay separate.
 
@@ -98,7 +101,10 @@ switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the
 existing secure slot. A private, nonsecret per-profile index records
-disconnects before cleanup. The older app's preference must still name
+disconnects before cleanup. If an older credential is locked, the app
+retries removal after unlock, including after a restart. It checks the
+credential's profile before deleting it; a saved slot ID alone is not proof
+of ownership. The older app's preference must still name
 that same slot; it can veto recovery but cannot authorize it by itself.
 
 **Before downgrading to a build that keeps sign-in only in memory, choose

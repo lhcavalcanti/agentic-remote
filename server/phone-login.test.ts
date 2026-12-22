@@ -11,12 +11,13 @@ const point = (key: KeyObject) => {
   return Buffer.concat([Buffer.of(4), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')])
 }
 const keyPair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-const app = () => Fastify()
-let server: ReturnType<typeof app>
+let server: ReturnType<typeof Fastify>
 afterEach(async () => { await server.close() })
 
-async function fixture() {
-  server = app()
+async function fixture(lines?: string[]) {
+  server = Fastify({
+    logger: lines ? { level: 'info', stream: { write: (line: string) => lines.push(line) } } : false,
+  })
   let now = 1_000_000
   const issuer = keyPair()
   const device = keyPair()
@@ -71,6 +72,10 @@ async function fixture() {
 }
 
 describe('paired phone login', () => {
+  function approvalEvents(lines: string[]) {
+    return lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'phone-login.approval')
+  }
+
   async function abandonStarts(count: number) {
     for (let index = 0; index < count; index += 1) {
       const state = randomBytes(32).toString('base64url')
@@ -111,6 +116,24 @@ describe('paired phone login', () => {
     await expect(f.open(String(result.headers.location), 'complete', 'other')).rejects.toThrow()
   })
 
+  it('records approval progress without exposing login data', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const proof = await f.proof(await f.challenge())
+    const approval = await f.consent(proof)
+    const result = await f.approve(approval)
+    expect(result.statusCode).toBe(303)
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'response', status: 303 },
+    ])
+    const log = lines.join('')
+    for (const secret of [f.state, proof, approval, 'synthetic.fixture.only', 'agenticremote-login:']) {
+      expect(log).not.toContain(secret)
+    }
+  })
+
   it('rejects arbitrary targets, unenrolled devices, missing proof and stale attempts before issuance', async () => {
     const f = await fixture()
     const bad = await server.inject({ url: `/api/phone-login/start?state=${f.state}&redirect=elsewhere` })
@@ -126,7 +149,8 @@ describe('paired phone login', () => {
   })
 
   it('expires a confirmed page without issuing and never exposes issuer errors or retries', async () => {
-    const f = await fixture()
+    const lines: string[] = []
+    const f = await fixture(lines)
     const approval = await f.consent(await f.proof(await f.challenge()))
     f.expire()
     expect((await f.approve(approval)).statusCode).toBeGreaterThanOrEqual(400)
@@ -136,6 +160,15 @@ describe('paired phone login', () => {
     const failed = await f.approve(fresh)
     expect(failed.statusCode).toBeGreaterThanOrEqual(400)
     expect(failed.payload).not.toContain('private-issuer-error')
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'response', status: 409 },
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'failed', phase: 'issuer' },
+      { stage: 'response', status: 503 },
+    ])
+    expect(lines.join('')).not.toContain('private-issuer-error')
     expect((await f.approve(fresh)).statusCode).toBeGreaterThanOrEqual(400)
     expect(f.issue).toHaveBeenCalledOnce()
   })

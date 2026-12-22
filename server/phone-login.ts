@@ -102,7 +102,17 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
 
     routes.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' },
       (_request, body, done) => done(null, body))
-    routes.post(`${base}/approve`, { bodyLimit: 128, logLevel: 'silent' }, async (request, reply) => {
+    routes.post(`${base}/approve`, {
+      bodyLimit: 128,
+      logLevel: 'silent',
+      // Use the app logger without turning on request logging for this route.
+      onRequest: async () => {
+        app.log.info({ event: 'phone-login.approval', stage: 'received' })
+      },
+      onResponse: async (_request, reply) => {
+        app.log.info({ event: 'phone-login.approval', stage: 'response', status: reply.statusCode })
+      },
+    }, async (request, reply) => {
       if (request.url !== `${base}/approve` || typeof request.body !== 'string' ||
           request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
           !/^approval=[A-Za-z0-9_-]{43}$/.test(request.body)) return unavailable(reply, 400)
@@ -115,12 +125,16 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       attempts.delete(state)
       if (now() >= attempt.deadline || issuing) return unavailable(reply, 409)
       issuing = true
+      let phase: 'issuer' | 'callback' = 'issuer'
       try {
+        app.log.info({ event: 'phone-login.approval', stage: 'issuer-started' })
         const grant = await issuer.issue(() => now() < attempt.deadline && !reply.raw.destroyed)
+        phase = 'callback'
         const location = await seal('complete', state, attempt.nonce, grant)
         if (now() >= attempt.deadline) return unavailable(reply, 409)
         return reply.code(303).header('location', location).send()
       } catch {
+        app.log.info({ event: 'phone-login.approval', stage: 'failed', phase })
         return unavailable(reply, 503)
       } finally {
         issuing = false

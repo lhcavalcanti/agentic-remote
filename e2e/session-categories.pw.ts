@@ -476,6 +476,33 @@ for (const device of devices) {
       }
     })
 
+    test('leaves a sign-in that lapsed during a keyboard move to its own notice', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      await open(page, testInfo.project.use.baseURL!, state)
+      const list = await sessionList(page)
+      const overReviews = page.getByRole('status')
+        .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+      await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+      await page.keyboard.press('Space')
+      for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+      await expect(overReviews).toHaveCount(1)
+      // Cloudflare Access's answer to every request once its session has lapsed.
+      await page.route('**/api/**', (route) => route.fulfill({
+        status: 401,
+        headers: {
+          'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"',
+        },
+      }))
+      await page.keyboard.press('Space')
+      await expect(page.locator('.sign-in-notice')).toBeVisible()
+      await expect(page.locator('.category-refusal-toast')).toHaveCount(0)
+    })
+
     test('gives the focus back after a refused keyboard move only while the user stays with the row', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []

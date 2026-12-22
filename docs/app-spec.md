@@ -207,7 +207,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   layout shows, rather than as the conversation's error; a later committed
   change clears it, and dismissing it gives the focus to the row, its
   category, or else what opens the list, whichever is on screen. Its Dismiss
-  is at least 40 px on touch screens. Each category change the hub commits
+  is at least 40 px on touch screens, and an expired sign-in's own notice
+  replaces it. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.

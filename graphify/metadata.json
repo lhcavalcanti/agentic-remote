@@ -1041,9 +1041,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 379,
+  "communities": 356,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46097,
+  "edges": 46106,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2096,7 +2096,7 @@
     "server/tmux-errors.ts": "355e3b3918a38742b2dfcd3700043b47a8ae75a3d9ce42d6a79489a22411e572",
     "server/tmux-fixture-root.test.ts": "52921a40b8187b0264eb3aa446a7fb681cd8c5dfb038fab2465060729fd44f3c",
     "server/tmux-fixture-watchdog.ts": "50513930f5e5e3daa4da38389788f24476102fa1a1a8d4938e3de69e33edfa4b",
-    "server/tmux-socket-routing.test.ts": "214408bbb2d6bebd9c073aae85009864c735c3882163a64bd3a328fc8ed4cc7c",
+    "server/tmux-socket-routing.test.ts": "2b281de0b6034611b25058f8670f96231f896c28c2828ce713f49f03e0c001f0",
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
@@ -2529,7 +2529,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15846,
+  "nodes": 15847,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2973,19 +2973,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8234ea7293a350b29e846f7b957f5b46dab439537727a734ce483959c0bb48d1",
-    "communities.json": "c5514d6119352d55d421c153cf3fb88567cb0669cde71f42bac11f60796e7855",
-    "graph.html": "69e4e16835e8a2acd79c3308a521a17facd40ab2d5edd9fdb5015168f32eaa6d",
-    "graph.json": "f2f971c2840d3341bd0f2f85b33227d4f181ce14e6bfa0db0ca4ba0dab16f5c4"
+    "GRAPH_REPORT.md": "ccb03cba559d9ab5b02ef36622d110e5599e9c581438bfc219c7af515cfd4050",
+    "communities.json": "37a5634ac7d39d22f429edc3fe6679cfe4a64f237dd50dc7ea550f0db10c360e",
+    "graph.html": "b2614057ccc06759e9b02bc864edd95ba537da4e3ed1b710c87d7bcaca8673ed",
+    "graph.json": "3587b055b7e6ac0e1ac1b40649343859834999af05e1ae976929c0a92f1104cf"
   },
   "schema_version": 1,
-  "source_commit": "18e1914fef119fa728ff73d7bc8416793c43ec63",
-  "source_fingerprint": "19464c9a11e45dd68ae85dd245276ec22515ce2fc23fffa85c6aa57dacc14a10",
+  "source_commit": "d9686cfd208747e7d605c112878d84a19333a86f",
+  "source_fingerprint": "cfa2963f2560cb974891bb37201f429c56c324e7414eb8e1474982c04ec91341",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/ManagedAccess.swift",
-    "apple/Tests/LoginChecks/ManagedChecks.swift",
-    "apple/Tests/relaunch.sh",
-    "apple/Tests/simulator-relaunch.sh"
+    "server/tmux-socket-routing.test.ts"
   ]
 }

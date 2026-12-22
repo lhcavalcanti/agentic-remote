@@ -45,6 +45,8 @@ async function fakeTmux() {
   await writeFile(binary, `#!${process.execPath}
 const { appendFileSync, readFileSync, writeFileSync } = require('node:fs')
 const args = process.argv.slice(2)
+// Stands in for a host where starting tmux is slow, such as WSL.
+if (process.env.FAKE_TMUX_DELAY_MS) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, Number(process.env.FAKE_TMUX_DELAY_MS))
 appendFileSync(process.env.FAKE_TMUX_LOG, JSON.stringify({
   args, tmux: process.env.TMUX ?? null, pane: process.env.TMUX_PANE ?? null,
 }) + '\\n')
@@ -649,7 +651,7 @@ it('allows acknowledged Stop to send one guarded Escape for an active terminal p
   }
 })
 
-it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', async (fixture) => {
+async function answersNativeApproval(fixture: typeof terminalApprovalFixtures[number]) {
   const pane = terminalApprovalPane(fixture)
   const { controller, keys, setPane } = await fakePermission(pane)
   const sessionId = randomUUID()
@@ -673,7 +675,10 @@ it.each(terminalApprovalFixtures)('binds native $name to its event and never sel
     const reply = service.replyPermission(sessionId, request!.requestId, 'terminal:allow')
     const observed = reply.catch((error: unknown) => error)
     try {
-      await vi.waitFor(async () => expect(await keys()).toEqual(yes === 1 ? [['Enter']] : [['Down'], ['Enter']]))
+      // Down, the recheck that confirms the new row and the guarded Enter each
+      // start tmux, which can take longer than waitFor's default second.
+      await vi.waitFor(async () => expect(await keys()).toEqual(yes === 1 ? [['Enter']] : [['Down'], ['Enter']]),
+        { timeout: 10_000 })
       events.push({
         type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
         data: { requestId: 'native', result: { kind: 'approved' } },
@@ -685,6 +690,13 @@ it.each(terminalApprovalFixtures)('binds native $name to its event and never sel
     await service.refreshTranscripts()
     expect(service.getSession(sessionId)?.pendingPermission).toBeUndefined()
   } finally { await service.stop() }
+}
+
+it.each(terminalApprovalFixtures)('binds native $name to its event and never selects a broader approval', answersNativeApproval)
+
+it('selects allow-once and then sends one guarded Enter when every tmux call is slow', async () => {
+  vi.stubEnv('FAKE_TMUX_DELAY_MS', '300')
+  await answersNativeApproval(terminalApprovalFixtures.find(({ name }) => name === 'path access')!)
 })
 
 it.each(['wrong path', 'different edit at the same path', 'literal trailing diff border', 'composer', 'clipped footer'] as const)(

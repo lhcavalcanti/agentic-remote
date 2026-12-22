@@ -47,7 +47,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
     override func startLoading() {
         let url = request.url!
         let (scenario, clientID) = Self.run.withLock { ($0.scenario, $0.clientID) }
-        let issuerBase = scenario == "different-issuer" ? "https://second.cloudflareaccess.com" : team
+        let issuerBase = scenario.hasPrefix("different-issuer") ? "https://second.cloudflareaccess.com" : team
         let auth = request.value(forHTTPHeaderField: "Authorization")
         precondition(request.value(forHTTPHeaderField: "Cookie") == nil)
         @Sendable func reply(_ json: String, _ status: Int = 200, _ headers: [String: String] = [:]) {
@@ -286,7 +286,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 run.grants += 1
             }
             let lifetime = scenario == "expiry" ? 1 : 900
-            if scenario == "no-refresh" {
+            if scenario == "no-refresh" || scenario == "different-issuer-session" {
                 return reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":900}"#)
             }
             reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":\#(lifetime),"refresh_token":"\#(renewal)"}"#)
@@ -297,7 +297,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
 
 @MainActor private func approve(_ attempt: ManagedAuthorization) throws -> URL {
     let url = attempt.url
-    let issuer = AccessFixture.run.withLock { $0.scenario == "different-issuer" ? "https://second.cloudflareaccess.com" : team }
+    let issuer = AccessFixture.run.withLock { $0.scenario.hasPrefix("different-issuer") ? "https://second.cloudflareaccess.com" : team }
     precondition(url.absoluteString.hasPrefix(issuer + "/cdn-cgi/access/oauth/authorization?"))
     let items = URLComponents(url: url, resolvingAgainstBaseURL: false)!.queryItems!
     let values = Dictionary(uniqueKeysWithValues: items.map { ($0.name, $0.value!) })
@@ -608,11 +608,95 @@ import SwiftUI
     return AccessFixture.run.withLock { $0.writes == 0 && $0.grants == 0 ? nil : "automatic side effect" }
 }
 
+@MainActor private func indexedRetryChecks() async throws -> [String] {
+    var failures = [String]()
+    for scenario in ["indexed", "session-only", "marker-only", "replace", "logout", "revoked"] {
+        let suite = "local.synthetic.indexed.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vault = FixtureVault()
+        func launch() -> PhoneModel {
+            let phone = PhoneModel(store: defaults, transport: AccessFixture.self,
+                                   logins: NativeLogins(defaults: defaults, vault: vault))
+            phone.space.inspector = .none
+            phone.managedBrowser = { _ in preconditionFailure("browser on automatic restore") }
+            return phone
+        }
+        func connect(_ phone: PhoneModel, _ client: String, _ mode: String, failAfterDiscovery: Bool = false) async {
+            AccessFixture.run.withLock { $0 = .init(scenario: mode, clientID: client) }
+            phone.managedBrowser = { attempt in
+                // Preflight saw the v2 index, but commit can no longer read it.
+                if failAfterDiscovery { vault.rejectControl = true }
+                return try approve(attempt)
+            }
+            phone.connect(hubURL)
+            await phone.refreshConnection()
+            precondition(phone.space.ready)
+        }
+        let phone = launch()
+        await connect(phone, "public", "")
+        let id = phone.profiles.active.id
+        let original = vault.records
+        let pointer = "nativeLogin.v1.\(id)"
+        let slot = defaults.string(forKey: pointer)!
+        vault.changes = []
+        vault.rejectSave = true
+        if scenario != "marker-only" { await connect(phone, "public-b", "different-issuer") }
+        vault.locked = true
+        let issuer = scenario == "session-only" ? "different-issuer-session" : "different-issuer"
+        await connect(phone, "public-c", issuer, failAfterDiscovery: true)
+        precondition(vault.rejectControl && vault.records == original)
+        vault.rejectControl = false
+        vault.locked = false
+        AccessFixture.run.withLock { $0 = .init() }
+        for rejectSuspension in [true, false, false] {
+            vault.rejectIndexWrite = rejectSuspension
+            let fresh = launch()
+            await fresh.restore()
+            if fresh.space.origin != nil || fresh.reconnecting != rejectSuspension ||
+                vault.records != original || !vault.changes.isEmpty || defaults.string(forKey: pointer) != slot ||
+                !(defaults.stringArray(forKey: "retiredNativeLogins.v1") ?? []).isEmpty ||
+                !(defaults.stringArray(forKey: "pendingNativeLogout.v1") ?? []).isEmpty {
+                failures.append("\(scenario): failed to suspend without retiring the slot")
+                break
+            }
+        }
+        let calls = AccessFixture.run.withLock { $0 }
+        if calls.rosterAttempts != 0 || calls.registrations != 0 || calls.refreshes != 0 || calls.writes != 0 {
+            failures.append("\(scenario): attempted automatic access while unverified")
+        }
+        vault.rejectIndexWrite = false
+        let recovery = launch()
+        if scenario == "logout" {
+            recovery.disconnect()
+        } else if scenario == "replace" {
+            vault.rejectSave = false
+            await connect(recovery, "public-d", "different-issuer")
+        } else {
+            // A verified session-only return may use only the original registration on next launch.
+            await connect(recovery, "public-e", "no-refresh")
+        }
+        vault.rejectSave = false
+        let mode = scenario == "replace" ? "different-issuer" : scenario == "revoked" ? "revoked" : ""
+        AccessFixture.run.withLock { $0 = .init(scenario: mode, clientID: scenario == "replace" ? "public-d" : "public") }
+        let next = launch()
+        await next.restore()
+        if next.space.origin != nil { await next.refreshConnection() }
+        let allowed = scenario != "logout" && scenario != "revoked"
+        if next.space.ready != allowed || vault.records.isEmpty == allowed ||
+            AccessFixture.run.withLock({ $0.refreshes != (scenario == "logout" ? 0 : 1) || $0.writes != 0 }) {
+            failures.append("\(scenario): incorrect recovery")
+        }
+        next.disconnect()
+    }
+    return failures
+}
+
 @MainActor private func transitionChecks() async throws -> [String] {
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
-    var failures = [String]()
+    var failures = try await indexedRetryChecks()
     let vault = FixtureVault()
     func launch(_ logins: NativeLogins) -> PhoneModel {
         let phone = PhoneModel(store: defaults, transport: AccessFixture.self, logins: logins)

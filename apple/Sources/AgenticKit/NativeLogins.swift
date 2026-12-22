@@ -601,19 +601,27 @@ private struct OwnershipLost: Error {}
         }
         try validateMarkers(slot, record: record)
         let actual = record.authorization.recoveryBinding(for: slot)
-        if defaults.object(forKey: unverified(profile.id)) != nil {
-            guard defaults.data(forKey: unverified(profile.id)) == actual else { throw OwnershipLost() }
-            defaults.removeObject(forKey: unverified(profile.id))
-        }
-        if let binding = state.binding, binding != actual {
-            if state.managed == true, case .managed = record.authorization {
-                // Never send a grant to a different issuer. Only a new verified
-                // sign-in can make the original issuer eligible again.
-                state.suspended = true
-                try publish(state, profile: profile.id)
-            } else { clearSaved(profile.id) }
+        let marker = unverified(profile.id)
+        let hasMarker = defaults.object(forKey: marker) != nil
+        let indexMismatch = state.binding != nil && state.binding != actual
+        let attemptedMismatch = hasMarker && defaults.data(forKey: marker) != actual
+        if indexMismatch || attemptedMismatch {
+            if indexMismatch {
+                guard state.managed == true, case .managed = record.authorization else {
+                    clearSaved(profile.id)
+                    throw HubError.access
+                }
+            } else if state.version != 2 || state.migrating == true {
+                throw OwnershipLost()
+            }
+            // A failed attempt can veto restore, but cannot revoke the saved
+            // registration. Keep the veto until suspension is durable.
+            state.suspended = true
+            try publish(state, profile: profile.id)
+            if hasMarker { defaults.removeObject(forKey: marker) }
             throw HubError.access
         }
+        if hasMarker { defaults.removeObject(forKey: marker) }
         let id = record.generation ?? slot
         try migrate(record, slot: slot, state: state)
         let lease: LoginLease

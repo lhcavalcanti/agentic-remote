@@ -88,8 +88,9 @@ unsaved replacement does not revoke a different saved registration. If an
 issuer change cannot be recorded, a mismatched login stays unavailable
 until the app can verify and save the correct issuer. If secure storage is
 locked during that check, the app keeps the saved login without scheduling
-its deletion. A nonsecret identity check can block automatic use but cannot
-authorize a login. If you intend to
+its deletion. A failed attempt at a different issuer blocks automatic use,
+even across restarts, but does not revoke the original registration.
+Verify the account and choose **Connect** to resume. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the

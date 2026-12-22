@@ -492,14 +492,28 @@ for (const device of devices) {
       for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
       await expect(overReviews).toHaveCount(1)
       // Cloudflare Access's answer to every request once its session has lapsed.
-      await page.route('**/api/**', (route) => route.fulfill({
-        status: 401,
-        headers: {
-          'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"',
-        },
-      }))
+      let movesRefused = 0
+      await page.route('**/api/**', (route) => {
+        if (new URL(route.request().url()).pathname === '/api/session-categories/move') movesRefused += 1
+        return route.fulfill({
+          status: 401,
+          headers: {
+            'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"',
+          },
+        })
+      })
       await page.keyboard.press('Space')
+      await expect.poll(() => movesRefused).toBe(1)
+      // Put back under its computer once the move's refusal is in.
+      await expect(list.getByRole('region', { name: 'Studio', exact: true })
+        .getByRole('button', { name: /^Draft the weekly summary,/ })).toBeVisible()
       await expect(page.locator('.sign-in-notice')).toBeVisible()
+      await expect(page.locator('.category-refusal-toast')).toHaveCount(0)
+      // Signed in again, as in another tab, the refusal stays unsaid.
+      await page.unroute('**/api/**')
+      await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+      await expect(page.locator('.sign-in-notice')).toHaveCount(0)
+      await nextFrames(page)
       await expect(page.locator('.category-refusal-toast')).toHaveCount(0)
     })
 

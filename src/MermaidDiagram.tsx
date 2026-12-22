@@ -4,7 +4,12 @@ import {
   useLayoutEffect,
   useRef,
   useState,
+  useSyncExternalStore,
 } from 'react'
+import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, Ref, RefObject } from 'react'
+import { createPortal } from 'react-dom'
+import { Check, Copy, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
+import { DialogFrame } from './components/DialogFrame'
 
 /**
  * How long a source has to stop changing before it is worth drawing.
@@ -32,9 +37,52 @@ let drawing: Promise<unknown> = Promise.resolve()
  */
 const BIND_TIMEOUT_MS = 2_000
 
+/** Zoom bounds and step, in percent, as the native apps have them. */
+const ZOOM_MIN = 50
+const ZOOM_MAX = 300
+const ZOOM_STEP = 25
+
+/** How long "Copied" or "Copy failed" stays next to the copy button. */
+const COPY_STATUS_MS = 2_000
+
+type MermaidTheme = 'dark' | 'default'
+
+function subscribeAppearance(notify: () => void): () => void {
+  const observer = new MutationObserver(notify)
+  observer.observe(document.documentElement, {
+    attributes: true,
+    attributeFilter: ['data-appearance'],
+  })
+  return () => observer.disconnect()
+}
+
+/** Mermaid's own theme for the app's appearance: its light one under Light. */
+function mermaidTheme(): MermaidTheme {
+  return document.documentElement.dataset.appearance === 'light' ? 'default' : 'dark'
+}
+
+/**
+ * Where Mermaid lays a diagram out before handing back its markup.
+ *
+ * Mermaid sizes each label and reads it back at once. Under reduced motion
+ * the app gives every element a near-zero transition, which still makes that
+ * read return the label's size from before Mermaid set it, and spreads the
+ * diagram out to many times its width. This container is exempt (index.css).
+ */
+function measuringContainer(): HTMLElement {
+  let container = document.querySelector<HTMLElement>('body > .mermaid-measure')
+  if (!container) {
+    container = document.createElement('div')
+    container.className = 'mermaid-measure'
+    document.body.append(container)
+  }
+  return container
+}
+
 function drawDiagram(
   id: string,
   source: string,
+  theme: MermaidTheme,
 ): Promise<{
   svg: string
   bindFunctions?: (element: Element) => void
@@ -51,14 +99,14 @@ function drawDiagram(
     const { default: mermaid } = await import('mermaid')
     mermaid.initialize({
       startOnLoad: false,
-      theme: 'dark',
+      theme,
       securityLevel: 'strict',
       // Mermaid otherwise draws a syntax-error diagram of its own into the
       // document and leaves it there, once per revision of a diagram that is
       // still being typed.
       suppressErrorRendering: true,
     })
-    const result = await mermaid.render(id, source)
+    const result = await mermaid.render(id, source, measuringContainer())
     return { ...result, bound: release }
   })
   drawing = next
@@ -73,7 +121,12 @@ function drawDiagram(
 }
 
 /**
- * Renders a Mermaid diagram, falling back to its source when it cannot.
+ * Renders a Mermaid diagram in a viewer, falling back to its source when it
+ * cannot be drawn.
+ *
+ * The viewer matches the native apps: a header naming it, a Preview / Source
+ * switch, zoom out and in with the level between them, Copy source, and
+ * Expand into a dialog with the same controls.
  *
  * Mermaid is large and most documents have no diagram in them, so it is only
  * fetched once one appears. A diagram that fails to parse is shown as the code
@@ -87,15 +140,23 @@ export function MermaidDiagram({ source }: { source: string }) {
   const [drawn, setDrawn] = useState<
     {
       source: string
+      id: string
       svg: string
       bind?: (element: Element) => void
       bound?: () => void
     }
     | undefined
   >(undefined)
+  // Whether the last attempt failed. Held until one succeeds, so the note does
+  // not flicker while a diagram that does not parse yet is still streaming.
+  const [failed, setFailed] = useState(false)
+  const [expanded, setExpanded] = useState(false)
   const host = useRef<HTMLDivElement>(null)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const wasExpanded = useRef(false)
   const base = useId().replace(/[^a-zA-Z0-9]/g, '')
   const attempt = useRef(0)
+  const theme = useSyncExternalStore(subscribeAppearance, mermaidTheme, () => 'dark' as const)
 
   useEffect(() => {
     let active = true
@@ -108,7 +169,7 @@ export function MermaidDiagram({ source }: { source: string }) {
         attempt.current += 1
         const id = `mermaid-${base}-${attempt.current}`
         try {
-          const result = await drawDiagram(id, source)
+          const result = await drawDiagram(id, source, theme)
           if (active) {
             // Mermaid attaches whatever interactions a diagram declared -- the
             // links a `click ... href ...` line asks for, for instance -- once
@@ -116,10 +177,12 @@ export function MermaidDiagram({ source }: { source: string }) {
             // diagrams drawn but inert.
             setDrawn({
               source,
+              id,
               svg: result.svg,
               bind: result.bindFunctions,
               bound: result.bound,
             })
+            setFailed(false)
           } else {
             result.bound()
           }
@@ -128,6 +191,7 @@ export function MermaidDiagram({ source }: { source: string }) {
           // a rejection leaves them in the document.
           document.getElementById(id)?.remove()
           document.getElementById(`d${id}`)?.remove()
+          if (active) setFailed(true)
         }
       })()
     }, SETTLE_MS)
@@ -135,7 +199,7 @@ export function MermaidDiagram({ source }: { source: string }) {
       active = false
       clearTimeout(timer)
     }
-  }, [base, source])
+  }, [base, source, theme])
 
   // Run once the markup is in the document, and only for the drawing it came
   // with, so a diagram's own links and handlers work.
@@ -150,27 +214,262 @@ export function MermaidDiagram({ source }: { source: string }) {
     drawn.bound?.()
   }, [drawn, source])
 
+  // The dialog hands the focus back to whatever had it, which a browser that
+  // does not focus a clicked button never gave to Expand.
+  useEffect(() => {
+    if (wasExpanded.current && !expanded) expandButton.current?.focus()
+    wasExpanded.current = expanded
+  }, [expanded])
+
   // Shown only for the source that produced it, so a diagram never appears
   // under text it does not belong to.
-  if (drawn?.source !== source) {
-    return (
-      <pre className="mermaid-source">
-        <code>{source}</code>
-      </pre>
-    )
+  const current = drawn?.source === source ? drawn : undefined
+
+  return (
+    <>
+      <MermaidPanel
+        expandRef={expandButton}
+        failed={failed}
+        hostRef={host}
+        onExpand={() => setExpanded(true)}
+        source={source}
+        svg={current?.svg}
+      />
+      {expanded ? (
+        <ExpandedMermaid
+          // The copy is drawn under ids of its own. Mermaid's styles, markers
+          // and links refer to the diagram by id, and two of each in one
+          // document would have the copy reaching into the inline drawing.
+          // Its interactions are not bound again: Mermaid binds a diagram
+          // from state the next diagram it draws has already replaced.
+          svg={current?.svg.split(current.id).join(`${current.id}-expanded`)}
+          failed={failed}
+          onClose={() => setExpanded(false)}
+          source={source}
+        />
+      ) : null}
+    </>
+  )
+}
+
+function ExpandedMermaid({
+  source,
+  svg,
+  failed,
+  onClose,
+}: {
+  source: string
+  svg?: string
+  failed: boolean
+  onClose: () => void
+}) {
+  // Answered here, so the app's own Escape does not put away whatever this
+  // dialog was opened over as well.
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
   }
+  // Out of the document's flow, which can sit in a part drawn with
+  // `content-visibility` and would clip a dialog drawn inside it.
+  return createPortal(
+    <div onKeyDown={onKeyDown} style={{ display: 'contents' }}>
+      <DialogFrame className="mermaid-expanded" onClose={onClose} title="Mermaid diagram">
+        <MermaidPanel expanded failed={failed} source={source} svg={svg} />
+      </DialogFrame>
+    </div>,
+    document.querySelector('.app-shell') ?? document.body,
+  )
+}
+
+/** The width a drawing asks for, in pixels, as Mermaid sized it. */
+function naturalWidth(svg: string): number | undefined {
+  const tag = svg.match(/<svg\b[^>]*>/)?.[0]
+  if (!tag) return undefined
+  const found =
+    tag.match(/\bstyle="[^"]*max-width:\s*([\d.]+)px/)?.[1] ??
+    tag.match(/\bwidth="([\d.]+)(?:px)?"/)?.[1] ??
+    tag.match(/\bviewBox="[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/)?.[1]
+  const width = found === undefined ? NaN : Number(found)
+  return Number.isFinite(width) && width > 0 ? width : undefined
+}
+
+function MermaidPanel({
+  source,
+  svg,
+  failed,
+  expanded = false,
+  hostRef,
+  expandRef,
+  onExpand,
+}: {
+  source: string
+  svg?: string
+  failed: boolean
+  expanded?: boolean
+  hostRef?: Ref<HTMLDivElement>
+  expandRef?: RefObject<HTMLButtonElement | null>
+  onExpand?: () => void
+}) {
+  const [showingSource, setShowingSource] = useState(false)
+  const [zoom, setZoom] = useState(100)
+  const [copyStatus, setCopyStatus] = useState<'Copied' | 'Copy failed'>()
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const mounted = useRef(false)
+  const viewId = useId()
+
+  useEffect(() => {
+    mounted.current = true
+    return () => {
+      mounted.current = false
+      clearTimeout(copyTimer.current)
+    }
+  }, [])
+
+  function changeZoom(next: number) {
+    setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)))
+  }
+
+  async function copy() {
+    clearTimeout(copyTimer.current)
+    setCopyStatus(undefined)
+    let status: 'Copied' | 'Copy failed' = 'Copied'
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
+      await navigator.clipboard.writeText(source)
+    } catch {
+      status = 'Copy failed'
+    }
+    if (!mounted.current) return
+    setCopyStatus(status)
+    copyTimer.current = setTimeout(() => setCopyStatus(undefined), COPY_STATUS_MS)
+  }
+
+  const natural = svg ? naturalWidth(svg) : undefined
+  const zoomable = Boolean(svg) && !showingSource
+  const sourceView = (
+    <pre className="mermaid-source">
+      <code>{source}</code>
+    </pre>
+  )
 
   return (
     <div
-      className="mermaid-diagram"
-      // Mermaid returns SVG markup, and it is rendered with `securityLevel`
-      // strict, which strips scripts and foreign content from it.
-      dangerouslySetInnerHTML={{ __html: drawn.svg }}
-      ref={host}
-      // Deliberately no `role`: an ARIA image is named by its author and its
-      // descendants are flattened away, which would hide the title, the
-      // description and the text Mermaid puts inside the SVG for exactly this
-      // purpose.
-    />
+      aria-label={expanded ? undefined : 'Mermaid diagram'}
+      className={`mermaid-viewer${expanded ? ' mermaid-viewer--expanded' : ''}`}
+      role={expanded ? undefined : 'group'}
+    >
+      <div className="mermaid-viewer__toolbar">
+        {expanded ? null : <span className="mermaid-viewer__label">Mermaid</span>}
+        <div aria-label="Mermaid view" className="mermaid-viewer__switch" role="group">
+          <button
+            aria-controls={viewId}
+            aria-pressed={!showingSource}
+            onClick={() => setShowingSource(false)}
+            type="button"
+          >
+            Preview
+          </button>
+          <button
+            aria-controls={viewId}
+            aria-pressed={showingSource}
+            onClick={() => setShowingSource(true)}
+            type="button"
+          >
+            Source
+          </button>
+        </div>
+        <div className="mermaid-viewer__tools">
+          {showingSource ? null : (
+            <>
+              <button
+                aria-label="Zoom out"
+                className="mermaid-viewer__tool"
+                disabled={!zoomable || zoom <= ZOOM_MIN}
+                onClick={() => changeZoom(zoom - ZOOM_STEP)}
+                title="Zoom out"
+                type="button"
+              >
+                <ZoomOut aria-hidden="true" size={16} />
+              </button>
+              <span aria-label="Zoom level" className="mermaid-viewer__zoom-level" role="status">
+                {zoom}%
+              </span>
+              <button
+                aria-label="Zoom in"
+                className="mermaid-viewer__tool"
+                disabled={!zoomable || zoom >= ZOOM_MAX}
+                onClick={() => changeZoom(zoom + ZOOM_STEP)}
+                title="Zoom in"
+                type="button"
+              >
+                <ZoomIn aria-hidden="true" size={16} />
+              </button>
+            </>
+          )}
+          <button
+            aria-label="Copy source"
+            className="mermaid-viewer__tool"
+            onClick={() => void copy()}
+            title="Copy source"
+            type="button"
+          >
+            {copyStatus === 'Copied'
+              ? <Check aria-hidden="true" size={16} />
+              : <Copy aria-hidden="true" size={16} />}
+          </button>
+          {expanded ? null : (
+            <button
+              aria-label="Expand diagram"
+              className="mermaid-viewer__tool"
+              onClick={onExpand}
+              ref={expandRef}
+              title="Expand"
+              type="button"
+            >
+              <Maximize2 aria-hidden="true" size={16} />
+            </button>
+          )}
+          <span aria-live="polite" className="mermaid-viewer__copy-status">
+            {copyStatus}
+          </span>
+        </div>
+      </div>
+      <div
+        className="mermaid-viewer__canvas"
+        id={viewId}
+      >
+        {svg ? (
+          <div
+            className="mermaid-diagram"
+            // Mermaid returns SVG markup, and it is rendered with
+            // `securityLevel` strict, which strips scripts and foreign content
+            // from it.
+            dangerouslySetInnerHTML={{ __html: svg }}
+            // Kept, hidden, while the source is shown, so whatever the diagram
+            // bound when it was drawn is still there when it comes back.
+            hidden={showingSource}
+            ref={hostRef}
+            style={{
+              '--mermaid-zoom': String(zoom / 100),
+              ...(natural ? { '--mermaid-width': `${natural}px` } : {}),
+            } as CSSProperties}
+            // Deliberately no `role`: an ARIA image is named by its author and
+            // its descendants are flattened away, which would hide the title,
+            // the description and the text Mermaid puts inside the SVG for
+            // exactly this purpose.
+          />
+        ) : null}
+        {showingSource ? sourceView : svg ? null : (
+          <>
+            {failed ? (
+              <p className="mermaid-viewer__note">Preview unavailable. Showing the source.</p>
+            ) : null}
+            {sourceView}
+          </>
+        )}
+      </div>
+    </div>
   )
 }

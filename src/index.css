@@ -3055,24 +3055,196 @@ button {
 /* Sticky inside the transcript's own scroll box, so it stays at the bottom
    right of what is on screen without moving with the conversation. Zero
    height keeps it out of the flow, so it never adds space of its own. */
-.mermaid-diagram {
-  overflow-x: auto;
+/* A Mermaid diagram sits in a framed viewer, as in the native apps: a header
+   with the Preview / Source switch, zoom, copy and expand, the drawing below. */
+.mermaid-viewer {
   margin: 12px 0;
-  padding: 12px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--panel-raised);
+  background: var(--navigation);
+}
+
+.mermaid-viewer__toolbar {
+  display: flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mermaid-viewer__label {
+  padding: 0 4px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mermaid-viewer__switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.mermaid-viewer__switch button {
+  min-height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+@media (pointer: coarse) {
+  .mermaid-viewer__switch button {
+    min-height: var(--target-min, 44px);
+  }
+}
+
+.mermaid-viewer__switch button:hover {
+  color: var(--text);
+}
+
+.mermaid-viewer__switch button[aria-pressed='true'] {
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.mermaid-viewer__tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.mermaid-viewer__tool {
+  display: inline-grid;
+  min-width: var(--target-min, 32px);
+  min-height: var(--target-min, 32px);
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+}
+
+.mermaid-viewer__tool:hover:not(:disabled) {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.mermaid-viewer__tool:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mermaid-viewer__switch button:focus-visible,
+.mermaid-viewer__tool:focus-visible {
+  outline: 2px solid var(--accent-foreground);
+  outline-offset: 1px;
+}
+
+.mermaid-viewer__zoom-level {
+  min-width: 44px;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.mermaid-viewer__copy-status {
+  padding: 0 4px;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+/* Zoomed past the frame, the drawing scrolls (or pans, by touch) inside it:
+   sideways past its width, and down past three quarters of the screen. */
+.mermaid-viewer__canvas {
+  max-height: 75dvh;
+  padding: 16px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* 100% fits the frame, never past the size Mermaid drew it at; each step
+   scales that width, and the SVG stays vector-sharp at every size. */
+.mermaid-diagram {
+  width: calc(var(--mermaid-zoom, 1) * 100%);
+  max-width: calc(var(--mermaid-zoom, 1) * var(--mermaid-width));
+  margin-inline: auto;
 }
 
 .mermaid-diagram svg {
-  max-width: 100%;
+  display: block;
+  width: 100%;
+  max-width: none !important;
   height: auto;
 }
 
 /* A diagram that will not parse yet — half-written, or still streaming — is
    shown as what it was written as rather than as an error. */
-.mermaid-source {
-  overflow-x: auto;
+.mermaid-viewer .mermaid-source {
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mermaid-viewer__note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Expanded: the same viewer filling a dialog the size of the viewport. */
+.dialog.mermaid-expanded {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dialog.mermaid-expanded .dialog__header {
+  margin-bottom: 12px;
+}
+
+.mermaid-viewer--expanded {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+}
+
+.mermaid-viewer--expanded .mermaid-viewer__canvas {
+  display: flex;
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+  flex-direction: column;
+}
+
+/* Centred while it fits; auto margins give way once it overflows, so a
+   zoomed drawing still scrolls from its first edge. */
+.mermaid-viewer--expanded .mermaid-diagram {
+  flex: none;
+  margin: auto;
 }
 
 /* Over the bottom right of the timeline: Scroll to latest above Oracle's
@@ -9947,6 +10119,14 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  /* Mermaid measures labels as it sizes them; even a near-zero transition
+     would hand it their old size (see MermaidDiagram's measuringContainer). */
+  .mermaid-measure,
+  .mermaid-measure * {
+    transition: none !important;
+    animation: none !important;
   }
 
   .manager-conversation-status__activity {

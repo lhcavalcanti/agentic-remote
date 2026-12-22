@@ -670,6 +670,8 @@ const retiredPairingMessage = 'The computer pairing changed. Start a new session
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 /** Where a category move made with the keyboard reports a refusal, and what follows its end. */
 type KeyboardMoveSettlement = { report: (message: string) => void; settled: (committed: boolean) => void }
+/** A category move the hub refused: what it said, and the row and category it left the session in. */
+type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -4668,6 +4670,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sidebarRef = useRef<HTMLElement>(null)
   const sidebarScrimRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const openSessionsButtonRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
@@ -5229,8 +5232,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
-  // A keyboard move the hub refused, reported in the list it was made in.
-  const [refusedCategoryMove, setRefusedCategoryMove] = useState<{ message: string; key: string; categoryId?: string }>()
+  // A keyboard move the hub refused, whose report is the app's error until
+  // dismissed or until a later change is committed.
+  const refusedCategoryMoveRef = useRef<RefusedCategoryMove>(undefined)
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -15333,7 +15337,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
       if (committed) {
         announceCategory(done)
-        setRefusedCategoryMove(undefined)
+        const refused = refusedCategoryMoveRef.current
+        refusedCategoryMoveRef.current = undefined
+        if (refused) setError((current) => (current === refused.message ? undefined : current))
       }
       keyboard?.settled(committed)
     })
@@ -15466,20 +15472,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /**
-   * How a move made with the keyboard ends. Refused, the row goes back where it
-   * was and stays in sight there with the focus, unless the user has gone
-   * elsewhere since. The refusal is reported in the list, which stays where it
-   * is through a layout change, if the list is on screen when it comes, and
-   * otherwise as any other.
+   * How a move made with the keyboard ends. Refused, it is reported as other
+   * failures are, and the row goes back where it was and stays in sight there
+   * with the focus, unless the user has gone elsewhere since. Where the report
+   * closes a phone's drawer, the focus goes to what opens it again.
    */
   function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
     return {
       report: (message) => {
-        if (sessionListInSight()) setRefusedCategoryMove({ message, key, categoryId })
-        else reportCategoryFailure(message)
+        refusedCategoryMoveRef.current = { message, key, categoryId }
+        reportCategoryFailure(message)
       },
       settled: (committed) => {
         if (committed || keyboardMovedKeyRef.current !== key) return
+        if (drawerIsOverlay()) {
+          focusListOpener()
+          return
+        }
         // Still with the move, the focus is in its row, or on the header a
         // counts-only category gave it instead, which it leaves.
         const focused = document.activeElement
@@ -15498,10 +15507,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       getComputedStyle(list).visibility === 'visible')
   }
 
-  /** Its Dismiss goes with the report, so the focus goes back to the row, or its category. */
-  function dismissCategoryRefusal() {
-    if (refusedCategoryMove) keepKeyboardOnMovedRow(refusedCategoryMove.key, refusedCategoryMove.categoryId)
-    setRefusedCategoryMove(undefined)
+  /** Gives the focus to what opens a phone's list: the phone navigation's Sessions, or Open sessions. */
+  function focusListOpener() {
+    (v2Phone ? phoneSessionsButtonRef : openSessionsButtonRef).current?.focus({ preventScroll: true })
+  }
+
+  /**
+   * Dismisses the app's error. A refused keyboard move's report gives the focus
+   * back to its row, or its category, if the list is on screen, and on a phone
+   * whose list is put away, to what opens it.
+   */
+  function dismissError() {
+    const refused = refusedCategoryMoveRef.current
+    refusedCategoryMoveRef.current = undefined
+    setError(undefined)
+    if (!refused || refused.message !== error) return
+    if (sessionListInSight()) keepKeyboardOnMovedRow(refused.key, refused.categoryId)
+    else if (drawerIsOverlay()) focusListOpener()
   }
 
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
@@ -16272,8 +16294,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 signInExpired={signInExpired}
                 loadingError={sessionLoadError}
                 onDismissCreationError={() => setSessionCreationError(undefined)}
-                categoryError={signInExpired ? undefined : refusedCategoryMove?.message}
-                onDismissCategoryError={dismissCategoryRefusal}
                 onNewSession={openNewSession}
                 loading={loading}
                 pendingCreations={placedSessionCreations}
@@ -16682,6 +16702,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Open sessions"
             className="icon-button mobile-menu"
             onClick={() => openSidebar('sessions')}
+            ref={openSessionsButtonRef}
             type="button"
           >
             <Menu size={21} />
@@ -17008,7 +17029,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {error && !signInExpired ? (
           <div className="error-banner" role="alert">
             <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
+            <button aria-label="Dismiss error" onClick={dismissError}>
               <X size={16} />
             </button>
           </div>
@@ -17463,7 +17484,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {error && !signInExpired ? (
           <div className="error-banner knowledge-panel__error">
             <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
+            <button aria-label="Dismiss error" onClick={dismissError}>
               <X size={16} />
             </button>
           </div>

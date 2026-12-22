@@ -202,12 +202,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   picked up again, until the focus or a press goes elsewhere. When the category
   shows only counts, the focus goes to its header. If the hub refuses a keyboard
   move, the row MUST go back where it was and stay in sight there with the focus
-  on its handle, unless the user has gone elsewhere since. The refusal is
-  reported as other failures are, and where that closes a phone's drawer, the
-  focus goes to what opens it. A later committed change clears the report;
-  dismissing it gives the focus back to the row, or its category, while the
-  list is on screen, and otherwise to what opens the list. Each category
-  change the hub commits
+  on its handle, unless the user has gone elsewhere since, and the list stays
+  open. The refusal is reported once, in a notice over the app that every
+  layout shows, rather than as the conversation's error; a later committed
+  change clears it, and dismissing it gives the focus to the row, its
+  category, or else what opens the list, whichever is on screen. Its Dismiss
+  is at least 40 px on touch screens. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.

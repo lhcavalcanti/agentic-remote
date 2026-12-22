@@ -355,13 +355,10 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
-        // Reported as other failures are, in the conversation, which a phone's
-        // drawer closes over, the focus going to what opens it again.
-        const report = page.locator('main.conversation .error-banner')
-        const phone = device.viewport.width <= 960
-        const opener = ui === 'v2'
-          ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
-          : page.getByRole('button', { name: 'Open sessions', exact: true })
+        // Reported in a notice every layout shows, the list staying open, and
+        // not as the conversation's error.
+        const report = page.locator('.category-refusal-toast')
+        const conversationErrors = page.locator('main.conversation .error-banner')
 
         await refuseNextMove()
         await handle.focus()
@@ -371,17 +368,11 @@ for (const device of devices) {
         await page.keyboard.press('Space')
         await expect.poll(() => refused).toBe(1)
         await expect(report).toContainText('Could not move Draft the weekly summary to Reviews')
+        await expect(conversationErrors).toHaveCount(0)
         expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
-        if (phone) {
-          await expect(opener).toBeFocused()
-          await sessionList(page)
-          await expect(inStudio).toBeVisible()
-          await handle.focus()
-        } else {
-          // Back under its computer, in sight, with the focus.
-          await expect(inStudio).toBeInViewport()
-          await expect(handle).toBeFocused()
-        }
+        // Back under its computer, in sight, with the focus.
+        await expect(inStudio).toBeInViewport()
+        await expect(handle).toBeFocused()
 
         // Moved in, it is kept in sight in the closed category, and the move
         // the hub took clears the report of the one it refused.
@@ -404,28 +395,82 @@ for (const device of devices) {
         await page.keyboard.press('Space')
         await expect.poll(() => refused).toBe(2)
         await expect(report).toContainText('Could not move Draft the weekly summary within Reviews')
-        if (phone) {
-          await expect(opener).toBeFocused()
-        } else {
-          // Put back by the refusal, before which it was shown first.
-          await expect(reviews.locator('.session-item__open strong'))
-            .toHaveText(['Review session recovery', 'Draft the weekly summary'])
-          await expect(reviews.getByRole('button', { name: draft })).toBeInViewport()
-          await expect(handle).toBeFocused()
-        }
+        // Put back by the refusal, before which it was shown first.
+        await expect(reviews.locator('.session-item__open strong'))
+          .toHaveText(['Review session recovery', 'Draft the weekly summary'])
+        await expect(reviews.getByRole('button', { name: draft })).toBeInViewport()
+        await expect(handle).toBeFocused()
         expect(state.sessionCategories.categories[0]?.sessions)
           .toEqual([studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)])
 
-        // Dismissed, the report gives the focus back: where the list is in
-        // sight, to the category, where the row is counted again once the focus
-        // left it, and on a phone, to what opens the list. First the 30 frames
-        // in which the refusal itself would still bring a lost focus back.
+        // Dismissed, the notice gives the focus back to the list: to the
+        // category, as the row is counted there again once the focus left it.
+        // First the 30 frames in which the refusal itself would still bring a
+        // lost focus back.
+        const dismiss = report.getByRole('button', { name: 'Dismiss category error' })
+        if (device.hasTouch) {
+          const box = await bounds(dismiss)
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(device.target)
+        }
         for (let frame = 0; frame < 32; frame += 2) await nextFrames(page)
-        await page.getByRole('button', { name: 'Dismiss error', exact: true }).focus()
+        await dismiss.focus()
         await page.keyboard.press('Enter')
         await expect(report).toHaveCount(0)
-        if (phone) await expect(opener).toBeFocused()
-        else await expect(list.locator('[data-category-toggle="reviews"]')).toBeFocused()
+        await expect(list.locator('[data-category-toggle="reviews"]')).toBeFocused()
+        await expect(conversationErrors).toHaveCount(0)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (device.hasTouch) for (const ui of ['classic', 'v2'] as const) test(`keeps a refused keyboard move's notice in sight as the list is put away or widened, in ${ui}`, async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      await page.route('**/api/session-categories/move', (route) =>
+        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+      try {
+        const list = await sessionList(page)
+        const report = page.locator('.category-refusal-toast')
+        const dismiss = report.getByRole('button', { name: 'Dismiss category error' })
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        const phoneSessions = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Sessions', exact: true })
+        const opener = ui === 'v2' ? phoneSessions : page.getByRole('button', { name: 'Open sessions', exact: true })
+        const moveIntoReviews = async () => {
+          await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+          await page.keyboard.press('Space')
+          await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+          for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+          await expect(overReviews).toHaveCount(1)
+          await page.keyboard.press('Space')
+          await expect(report).toContainText('Could not move Draft the weekly summary to Reviews')
+        }
+
+        // Put away, the list leaves the notice in sight, whose Dismiss gives
+        // the focus to what brings the list back.
+        await moveIntoReviews()
+        if (ui === 'v2') await phoneSessions.click()
+        else await page.locator('.sidebar__close').click()
+        await expect(report).toBeInViewport()
+        await dismiss.focus()
+        await page.keyboard.press('Enter')
+        await expect(report).toHaveCount(0)
+        await expect(opener).toBeFocused()
+
+        // Widened to a desktop's, the notice stays, its Dismiss keeping the focus.
+        await sessionList(page)
+        await moveIntoReviews()
+        await dismiss.focus()
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await expect(report).toBeInViewport()
+        await expect(dismiss).toBeFocused()
       } finally {
         fixture.assertHealthy()
       }
@@ -452,9 +497,6 @@ for (const device of devices) {
           .getByRole('button', { name: /^Draft the weekly summary,/ })
         const overReviews = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
-        // A phone's drawer closes over the report, and the focus goes to what opens it.
-        const phone = device.viewport.width <= 960
-        const opener = page.getByRole('button', { name: 'Open sessions', exact: true })
         const moveIn = async () => {
           await page.keyboard.press('Space')
           await expect(list.locator('.sortable-dragging')).toHaveCount(1)
@@ -469,27 +511,18 @@ for (const device of devices) {
         await handle.focus()
         await moveIn()
         await refuse()
-        if (phone) {
-          await expect(opener).toBeFocused()
-          await sessionList(page)
-          await expect(inStudio).toBeVisible()
-          await handle.focus()
-        } else {
-          // Back under its computer, the focus comes back to it from the header.
-          await expect(inStudio).toBeVisible()
-          await expect(handle).toBeFocused()
-        }
+        // Back under its computer, the focus comes back to it from the header.
+        await expect(inStudio).toBeVisible()
+        await expect(handle).toBeFocused()
 
         await moveIn()
         // Gone elsewhere before the hub answered, the user keeps the focus there.
         await list.getByRole('heading', { name: /^Sessions/ }).click()
         await refuse()
-        await expect(page.locator('main.conversation .error-banner'))
-          .toContainText('Could not move Draft the weekly summary to Reviews')
+        await expect(inStudio).toBeVisible()
         await nextFrames(page)
         await nextFrames(page)
         await expect(handle).not.toBeFocused()
-        if (phone) await expect(opener).not.toBeFocused()
         expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
       } finally {
         fixture.assertHealthy()

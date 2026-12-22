@@ -5210,14 +5210,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ? current : undefined
     })
   }, [])
-  // The report is in the conversation, which a phone's drawer covers.
-  function reportCategoryFailure(message: string) {
-    setSidebarOpen(false)
-    setError(message)
-  }
   const sessionCategories = useSessionCategories({
     onCategoriesChange: applyCategoryProjection,
-    onError: reportCategoryFailure,
+    onError: (message) => {
+      // The report is in the conversation, which a phone's drawer covers.
+      setSidebarOpen(false)
+      setError(message)
+    },
   })
   // Both are stable; the refs let the event socket's effect reach them.
   const syncSessionCategoriesRef = useRef(sessionCategories.sync)
@@ -5232,9 +5231,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
-  // A keyboard move the hub refused, whose report is the app's error until
-  // dismissed or until a later change is committed.
-  const refusedCategoryMoveRef = useRef<RefusedCategoryMove>(undefined)
+  // A keyboard move the hub refused, reported in a notice that every layout
+  // shows, the list staying open, until dismissed or a later change commits.
+  const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
+  // A notice already in the corner keeps its place; the refusal goes above it.
+  const noticeToastRef = useRef<HTMLDivElement>(null)
+  const noticeToastShown = Boolean(settingsNotice(settingsProfile)) || Boolean(updateRegistration && !updateToastDismissed)
+  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  useLayoutEffect(() => {
+    const notice = refusedCategoryMove && noticeToastShown ? noticeToastRef.current : null
+    if (!notice) {
+      setRefusalToastLift(0)
+      return
+    }
+    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
+    lift()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(lift)
+    observer.observe(notice)
+    return () => observer.disconnect()
+  }, [noticeToastShown, refusedCategoryMove])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -15337,9 +15353,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
       if (committed) {
         announceCategory(done)
-        const refused = refusedCategoryMoveRef.current
-        refusedCategoryMoveRef.current = undefined
-        if (refused) setError((current) => (current === refused.message ? undefined : current))
+        setRefusedCategoryMove(undefined)
       }
       keyboard?.settled(committed)
     })
@@ -15472,23 +15486,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /**
-   * How a move made with the keyboard ends. Refused, it is reported as other
-   * failures are, and the row goes back where it was and stays in sight there
-   * with the focus, unless the user has gone elsewhere since. Where the report
-   * closes a phone's drawer, the focus goes to what opens it again.
+   * How a move made with the keyboard ends. Refused, it is reported in a notice,
+   * the list staying open, and the row goes back where it was and stays in
+   * sight there with the focus, unless the user has gone elsewhere since.
    */
   function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
     return {
-      report: (message) => {
-        refusedCategoryMoveRef.current = { message, key, categoryId }
-        reportCategoryFailure(message)
-      },
+      report: (message) => setRefusedCategoryMove({ message, key, categoryId }),
       settled: (committed) => {
         if (committed || keyboardMovedKeyRef.current !== key) return
-        if (drawerIsOverlay()) {
-          focusListOpener()
-          return
-        }
         // Still with the move, the focus is in its row, or on the header a
         // counts-only category gave it instead, which it leaves.
         const focused = document.activeElement
@@ -15499,31 +15505,30 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  /** Whether the Sessions list is on screen and usable now. */
-  function sessionListInSight() {
-    const list = sidebarRef.current?.querySelector<HTMLElement>('.session-list')
-    return Boolean(list?.getClientRects().length && !list.closest('[inert]') &&
-      !(drawerIsOverlay() && list.closest('.sidebar:not(.sidebar--open)')) &&
-      getComputedStyle(list).visibility === 'visible')
-  }
-
-  /** Gives the focus to what opens a phone's list: the phone navigation's Sessions, or Open sessions. */
-  function focusListOpener() {
-    (v2Phone ? phoneSessionsButtonRef : openSessionsButtonRef).current?.focus({ preventScroll: true })
+  /** Whether an element is on screen to take the focus now. */
+  function onScreen(element: HTMLElement | null): element is HTMLElement {
+    return Boolean(element?.isConnected && element.getClientRects().length && !element.closest('[inert]') &&
+      !(drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)')) &&
+      getComputedStyle(element).visibility === 'visible')
   }
 
   /**
-   * Dismisses the app's error. A refused keyboard move's report gives the focus
-   * back to its row, or its category, if the list is on screen, and on a phone
-   * whose list is put away, to what opens it.
+   * Its Dismiss goes with the notice, so the focus goes to the row, its
+   * category, or else what opens the list, whichever is on screen.
    */
-  function dismissError() {
-    const refused = refusedCategoryMoveRef.current
-    refusedCategoryMoveRef.current = undefined
-    setError(undefined)
-    if (!refused || refused.message !== error) return
-    if (sessionListInSight()) keepKeyboardOnMovedRow(refused.key, refused.categoryId)
-    else if (drawerIsOverlay()) focusListOpener()
+  function dismissCategoryRefusal() {
+    const refused = refusedCategoryMove
+    setRefusedCategoryMove(undefined)
+    if (!refused) return
+    ;[
+      document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(refused.key)}"]`),
+      refused.categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
+        : null,
+      phoneSessionsButtonRef.current,
+      openSessionsButtonRef.current,
+      document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),
+    ].find(onScreen)?.focus()
   }
 
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
@@ -17029,7 +17034,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {error && !signInExpired ? (
           <div className="error-banner" role="alert">
             <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={dismissError}>
+            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
               <X size={16} />
             </button>
           </div>
@@ -17484,7 +17489,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {error && !signInExpired ? (
           <div className="error-banner knowledge-panel__error">
             <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={dismissError}>
+            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
               <X size={16} />
             </button>
           </div>
@@ -17845,7 +17850,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         <SignInExpiredNotice placement="floating" />
       ) : null}
       {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" role="status">
+        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
           <span>{settingsNotice(settingsProfile)}</span>
           <button
             aria-label="Dismiss settings notice"
@@ -17858,7 +17863,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </div>
       ) : null}
       {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" role="status">
+        <div className="update-toast" ref={noticeToastRef} role="status">
           <span>An Agentic Remote update is ready.</span>
           <button
             className="primary-button"
@@ -17872,6 +17877,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Dismiss update"
             className="update-toast__dismiss"
             onClick={() => setUpdateToastDismissed(true)}
+            type="button"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+      {refusedCategoryMove ? (
+        <div
+          className="update-toast category-refusal-toast"
+          role="alert"
+          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
+        >
+          <span>{refusedCategoryMove.message}</span>
+          <button
+            aria-label="Dismiss category error"
+            className="update-toast__dismiss"
+            onClick={dismissCategoryRefusal}
             type="button"
           >
             <X size={16} />

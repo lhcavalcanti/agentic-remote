@@ -225,6 +225,7 @@
     "e2e/oracle-host-status-fixture.ts",
     "e2e/oracle-host-status.pw.ts",
     "e2e/pairing-replacement.pw.ts",
+    "e2e/phone-login-continue.pw.ts",
     "e2e/pwa-update.pw.ts",
     "e2e/recently-closed.pw.ts",
     "e2e/render-workspace-gifs.ts",
@@ -1037,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 357,
+  "communities": 382,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45375,
+  "edges": 45435,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1333,7 +1334,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "73d2737014d73a4ab993fef6564b9344da9bf32776d12385bf6ef19d86d354af",
+    "docs/phone-login.md": "4f60c245b64dba9fc173f371f885314aaf9870378ecf53991ac9ad953b6169db",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -1386,6 +1387,7 @@
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
+    "e2e/phone-login-continue.pw.ts": "1e022058cebd496ec5869780deaba8706b839731b31bb6bb6946b164bf0f7bd1",
     "e2e/pwa-update.pw.ts": "3eb2d139e1425c35d5aada846885896fba4ef336a9cd265eb324bd4441cf64bc",
     "e2e/recently-closed.pw.ts": "35e9f459b1803c2461ffe370413d5da460425f9be5cb73ffbc5a533d451cd036",
     "e2e/render-workspace-gifs.ts": "94bc45412aa8d0dc77dbe9e013bcce86c22abd1a04fff645e7c2ec6c8bab87ae",
@@ -1739,7 +1741,7 @@
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "24b55606c7675d5b59dbc35c9b0df14ee57b8e9afc9dc8edb0b59ccc9d82d9b4",
     "server/agent-service.ts": "b817e8e33be4d77ac9c190baabc041e7faa1d676930c3f17a578fa019cb3cbf1",
-    "server/api-origin.test.ts": "35bc85f0f479e592165ca85eba7417eeb7e5a040e0d3bb302fdaf33cc00f8b9f",
+    "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
     "server/app-provenance.test.ts": "be5008e2b4d9baa2ceafea294a22c4ab023c290907227c921ce23490147ce1c7",
@@ -1926,11 +1928,11 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "a52e718ebefdbaabdb8f8f9a96cbcc71ea79604e266dad0f7cab4814038dd136",
-    "server/phone-login-issuer.ts": "54e25b6cc50c56e46adc8525bd8f857242dced933a4a047a20ebc9fc00241dea",
+    "server/phone-login-issuer.test.ts": "80b00fca2342ea8e76f1bc0af0255f78c2f11fbd3f1a7ae913901c890168cde6",
+    "server/phone-login-issuer.ts": "ea651664e45176b468249c4812812ad13cb5d1cf65c68afee5b534a255acce4b",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
-    "server/phone-login.test.ts": "1c02262520ccea6194e58bd29d8a46a57b3016afd6a4f10475a554711ef18f31",
-    "server/phone-login.ts": "31d7439e1831ef09bbaa9f6dde2a156f93929ad93ea7ecc3d2879dc41be9f469",
+    "server/phone-login.test.ts": "1f45d52c76320c0644dfd58f5241d1ff4ee5f817bf6a311791517d858937ebd0",
+    "server/phone-login.ts": "945f702f317d49d6e89bc3f639ea3c0f7852d191e9fd3648a8f991ad00fcdb94",
     "server/plan-approval.ts": "38cbb1ea0361fb449961a43395c9632b56f15868226c1476fcd3e7905996ca40",
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
@@ -2521,7 +2523,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15694,
+  "nodes": 15721,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2965,17 +2967,21 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0175f8b3a00f32c23b9e817509cdd110c081a3dd89d48dd18ef7e05c08d65a8d",
-    "communities.json": "163f4b464ab8f39b31d5c7ae86cd1d4218fd2e5bfe1dec934bd90ee85c86d1b8",
-    "graph.html": "9ae8f2680fcf0d5d9a2cad897d35fe71c4f0fc8381a781a7458a0009f92e60d3",
-    "graph.json": "66a4d0e8a7356958e85dc7b82b6218ef213746cf1fe09ffeac8380f9d1bb2a68"
+    "GRAPH_REPORT.md": "9fdd934fa0058008b187a6f821943cbba693fec85b9ef73f1d348dc1898c3ea5",
+    "communities.json": "ada2d4bb7b87b243ee61797e089f4646ec9732b8ac6cdf02972a1c0e88a6f6ba",
+    "graph.html": "e67ae51e7ccd46c240fcbe271f5c5c3e6274d650a9d8fc9449a6eb100f2b0b50",
+    "graph.json": "4a040c1da98cc4187ca2d36bade00a22a11b20000820acfdefd80d112a485b55"
   },
   "schema_version": 1,
-  "source_commit": "44f171a8d5c255a4be0889707bedc987b17405d0",
-  "source_fingerprint": "fa9c2d2fba100b8117f9fa8597010f08efcd4b968524319d61487d42b027b0f9",
+  "source_commit": "13553389e8497637c755b19616bb851c03d800c3",
+  "source_fingerprint": "077eefd1ecd23aae7623d033b8cea088bbe4d67958903c527bf5a78c9801d79b",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/session-categories.pw.ts",
-    "src/App.tsx"
+    "docs/phone-login.md",
+    "e2e/phone-login-continue.pw.ts",
+    "server/api-origin.test.ts",
+    "server/phone-login-issuer.test.ts",
+    "server/phone-login-issuer.ts",
+    "server/phone-login.test.ts",
+    "server/phone-login.ts"
   ]
 }

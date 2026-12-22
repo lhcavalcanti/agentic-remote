@@ -1,7 +1,10 @@
-import { randomBytes } from 'node:crypto'
+import { createHash, randomBytes } from 'node:crypto'
 import type { FastifyInstance, FastifyReply } from 'fastify'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
-import type { PhoneLoginIssuer } from './phone-login-issuer.js'
+import {
+  phoneLoginCategories, phoneLoginSteps, type PhoneLoginCategory, type PhoneLoginIssuer, type PhoneLoginStep,
+  type PreparedPhoneGrant,
+} from './phone-login-issuer.js'
 
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
 const base = '/api/phone-login'
@@ -11,7 +14,21 @@ const callback = 'agenticremote-login://phone/'
 const text = new TextEncoder()
 const lifetime = 120_000
 const maxAttempts = 32
-type Attempt = { nonce: string; deadline: number; approval?: string }
+type Failure = { step: PhoneLoginStep | 'unknown'; category: PhoneLoginCategory }
+type Attempt = { nonce: string; deadline: number; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure }
+const event = 'phone-login.approval'
+const knownSteps = new Set<string>(phoneLoginSteps)
+const knownCategories = new Set<string>(phoneLoginCategories)
+
+// The only script the Continue page may run, allowed by its hash. Without it
+// the form still submits once; with it a second tap cannot cancel the first.
+const continueScript = `document.querySelector('form').addEventListener('submit', function (event) {
+  var button = this.querySelector('button')
+  if (button.disabled) { event.preventDefault(); return }
+  button.disabled = true
+  document.getElementById('status').hidden = false
+})`
+const continueScriptHash = createHash('sha256').update(continueScript).digest('base64')
 
 function unavailable(reply: FastifyReply, status: number) {
   return reply.code(status).type('text/plain').send(status === 404
@@ -27,7 +44,7 @@ function unavailable(reply: FastifyReply, status: number) {
 export function tracePhoneLoginApprovals(app: FastifyInstance) {
   app.addHook('onRequest', async (request) => {
     if (request.method === 'POST' && request.routeOptions.url === `${base}/approve`) {
-      app.log.info({ event: 'phone-login.approval', stage: 'received' })
+      app.log.info({ event, stage: 'received' })
     }
   })
 }
@@ -41,7 +58,8 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         'cache-control': 'private, no-store',
         'referrer-policy': 'same-origin',
         'x-content-type-options': 'nosniff',
-        'content-security-policy': "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self' agenticremote-login:",
+        'content-security-policy': `default-src 'none'; script-src 'sha256-${continueScriptHash}'; ` +
+          "base-uri 'none'; frame-ancestors 'none'; form-action 'self' agenticremote-login:",
       })
     })
     routes.setErrorHandler((_error, _request, reply) => unavailable(reply, 400))
@@ -105,12 +123,23 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       }
       if (attempts.get(state) !== attempt || attempt.approval || now() >= attempt.deadline) return unavailable(reply, 403)
       attempt.approval = id()
+      // Only names from fixed lists reach the log; anything else is reduced to them.
+      attempt.prepared = issuer.prepare((step, ms, outcome) => {
+        const known = {
+          step: knownSteps.has(step) ? step : 'unknown' as const,
+          outcome: outcome === 'ok' || knownCategories.has(outcome) ? outcome : 'internal' as const,
+        }
+        app.log.info({ event, stage: 'issuer-step', ...known, ms: Math.round(Number(ms) || 0) })
+        if (known.outcome !== 'ok') attempt.failure ??= { step: known.step, category: known.outcome }
+      })
       return reply.type('text/html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentic Remote</title></head>
 <body><main><h1>Connect your paired iPhone?</h1><p>${origin}</p>
 <p>Continue only if you just started Login on the phone you paired with this hub.</p>
 <form method="post" action="${base}/approve"><input type="hidden" name="approval" value="${attempt.approval}">
-<button type="submit">Continue to Agentic Remote</button></form></main></body></html>`)
+<button type="submit">Continue to Agentic Remote</button></form>
+<p id="status" role="status" hidden>Connecting… Keep this page open; this can take a few seconds.</p>
+<script>${continueScript}</script></main></body></html>`)
     })
 
     routes.addContentTypeParser('application/x-www-form-urlencoded', { parseAs: 'string' },
@@ -120,9 +149,15 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       logLevel: 'silent',
       // Use the app logger without turning on request logging for this route.
       onResponse: async (_request, reply) => {
-        app.log.info({ event: 'phone-login.approval', stage: 'response', status: reply.statusCode })
+        app.log.info({ event, stage: 'response', status: reply.statusCode })
       },
     }, async (request, reply) => {
+      // A connection that ends without a complete response gets no response line.
+      reply.raw.once('close', () => {
+        if (!reply.raw.writableFinished) {
+          app.log.info({ event, stage: 'connection-closed', ms: Math.round(reply.elapsedTime), responded: reply.raw.headersSent })
+        }
+      })
       if (request.url !== `${base}/approve` || typeof request.body !== 'string' ||
           request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
           !/^approval=[A-Za-z0-9_-]{43}$/.test(request.body)) return unavailable(reply, 400)
@@ -133,18 +168,24 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       // Consume before the first await, including when the CLI fails or the
       // browser closes. A replay must never issue a second grant.
       attempts.delete(state)
-      if (now() >= attempt.deadline || issuing) return unavailable(reply, 409)
+      const { prepared } = attempt
+      attempt.prepared = undefined
+      if (now() >= attempt.deadline || issuing || !prepared) return unavailable(reply, 409)
       issuing = true
       let phase: 'issuer' | 'callback' = 'issuer'
       try {
-        app.log.info({ event: 'phone-login.approval', stage: 'issuer-started' })
-        const grant = await issuer.issue(() => now() < attempt.deadline && !reply.raw.destroyed)
+        app.log.info({ event, stage: 'issuer-started' })
+        const grant = await prepared.issue(() =>
+          reply.raw.destroyed ? 'closed' : now() >= attempt.deadline ? 'deadline' : 'ok')
         phase = 'callback'
         const location = await seal('complete', state, attempt.nonce, grant)
         if (now() >= attempt.deadline) return unavailable(reply, 409)
         return reply.code(303).header('location', location).send()
       } catch {
-        app.log.info({ event: 'phone-login.approval', stage: 'failed', phase })
+        const { step, category } = phase === 'callback'
+          ? { step: 'seal', category: 'internal' }
+          : attempt.failure ?? { step: 'unknown', category: 'internal' }
+        app.log.info({ event, stage: 'failed', phase, step, category })
         return unavailable(reply, 503)
       } finally {
         issuing = false

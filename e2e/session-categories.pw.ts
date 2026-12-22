@@ -238,7 +238,7 @@ for (const device of devices) {
       }
     })
 
-    test('keeps a row moved by keyboard into a closed category in sight and focused until the focus leaves it', async ({ page }, testInfo) => {
+    for (const leave of ['focus', 'press'] as const) test(`keeps a row moved by keyboard into a closed category in sight and focused until the ${leave} goes elsewhere`, async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []
       state.sessionCategories = {
@@ -263,7 +263,16 @@ for (const device of devices) {
         // Read and idle, it would be counted rather than shown; just moved, it stays.
         await expect(reviews.getByRole('button', { name: draft })).toBeVisible()
         await expect(handle).toBeFocused()
-        await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+        // Picked up again and put back with Escape, it is still there and focused.
+        await page.keyboard.press('Space')
+        await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        await page.keyboard.press('Escape')
+        await expect(list.locator('.sortable-dragging')).toHaveCount(0)
+        await expect(reviews.getByRole('button', { name: draft })).toBeVisible()
+        await expect(handle).toBeFocused()
+        // Moving the focus lets it go, and so does a press on blank space, which moves none.
+        if (leave === 'focus') await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+        else await list.getByRole('heading', { name: /^Sessions/ }).click()
         await expect(reviews.getByRole('button', { name: draft })).toHaveCount(0)
         await expect(reviews.getByRole('button', { name: /^Review session recovery,/ })).toBeVisible()
       } finally {

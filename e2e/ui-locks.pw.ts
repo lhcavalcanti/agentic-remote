@@ -5229,8 +5229,9 @@ test.describe('v2-sessions narrow desktop', () => {
               await expect(row.locator('.session-state')).toHaveText(failed ? 'Recovery failed' : 'Idle')
               await expect(row.locator('time')).toHaveText('11:58 AM')
               await expect(run).toHaveCount(scheduled ? 1 : 0)
-              // Fork widens the overlay to four targets, which must still clear the labels.
-              await expect(actions.getByRole('button', { name: `Fork ${session.title}`, exact: true })).toHaveCount(1)
+              // A mouse keeps three targets beside the labels: Fork stays in the header.
+              await expect(actions.locator('.session-item__fork')).toHaveCount(1)
+              await expect(actions.locator('.session-item__fork')).toBeHidden()
               for (const interaction of ['rest', 'hover', 'focus'] as const) {
                 const scene = `${sidebarWidth}px ${direction}, level ${level}, ${interaction}`
                 await page.mouse.move(0, 0)

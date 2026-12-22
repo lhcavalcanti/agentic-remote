@@ -612,10 +612,11 @@
     min-inline-size: calc(3 * var(--target-min));
   }
 
-  /* Fork makes the overlay one target wider. */
-  :root[data-ui="v2"] .session-item:is(:hover, :focus-within):has(> .session-item__controls > .session-item__fork)
-    .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
-    min-inline-size: calc(4 * var(--target-min));
+  /* The overlay holds three targets beside the labels at the default 300px
+     sidebar; a fourth would cover the folder and the row's centre. Fork stays
+     in the header's Session actions here and in the row's disclosure on touch. */
+  :root[data-ui="v2"] .session-item__fork {
+    display: none;
   }
 
   :root[data-ui="v2"] .session-item__details > .session-item__computer {

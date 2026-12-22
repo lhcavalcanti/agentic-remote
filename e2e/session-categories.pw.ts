@@ -124,7 +124,7 @@ for (const device of devices) {
       const state = createWorkspaceFixtureState()
       const fixture = await open(page, testInfo.project.use.baseURL!, state)
       try {
-        let list = await sessionList(page)
+        const list = await sessionList(page)
         await list.getByRole('button', { name: 'New category', exact: true }).click()
         const dialog = page.getByRole('dialog', { name: 'New category' })
         await dialog.getByRole('textbox', { name: 'Category name' }).fill('Field work')
@@ -135,7 +135,6 @@ for (const device of devices) {
 
         // Space picks the open session up by its handle, the arrows carry it
         // onto the empty category's header, and Space puts it down there.
-        list = await sessionList(page)
         const category = list.getByRole('region', { name: 'Category Field work' })
         await expect(category.getByText('Drag sessions here', { exact: true })).toBeVisible()
         const handle = list.getByRole('button', { name: 'Reorder Plan the knowledge workspace', exact: true })
@@ -170,10 +169,12 @@ for (const device of devices) {
         await screenshot(page, `${device.name}-created`)
 
         // Back out the same way, onto its own computer, and it is under it again.
+        // The first step down can land on the row's own place, which moves nothing.
         await handle.focus()
         await page.keyboard.press('Space')
-        const overStudio = page.getByRole('status')
-          .filter({ hasText: /was moved over droppable area (computer:fixture-studio|session:fixture-studio:)/ })
+        const overStudio = page.getByRole('status').filter({ hasText: new RegExp(
+          `was moved over droppable area (computer:fixture-studio\\b|session:fixture-studio:(?!${SELECTED_SESSION_ID}\\b))`,
+        ) })
         for (let step = 0; step < 8 && await overStudio.count() === 0; step += 1) await page.keyboard.press('ArrowDown')
         await expect(overStudio).toHaveCount(1)
         await page.keyboard.press('Space')

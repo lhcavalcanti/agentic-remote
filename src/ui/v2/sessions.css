@@ -322,12 +322,14 @@
   margin: 0;
 }
 
-:root[data-ui="v2"] .session-item__text--compact .session-state > :is(.status-dot, .session-creation-dots) {
+:root[data-ui="v2"] .session-item__text--compact .session-state > .session-creation-dots {
   position: absolute;
   inset-inline-start: 0;
 }
 
-:root[data-ui="v2"] .session-item--unread .session-item__text--compact .session-state > .status-dot {
+/* Only an unread row puts a dot in the gutter, as on the phone; a row's state
+   is its label. */
+:root[data-ui="v2"] .session-item__text--compact .session-state > .status-dot {
   display: none;
 }
 
@@ -714,10 +716,6 @@
 
     :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) > .session-item__unread-dot {
       margin-block-start: calc((var(--v2-row-title-height) - 7px) / 2);
-    }
-
-    :root[data-ui="v2"] .session-item__text--compact:has(.session-fork-row-icon) .session-state > .status-dot {
-      inset-block-start: calc((var(--v2-row-title-height) - 7px) / 2);
     }
 
     :root[data-ui="v2"] .session-item__text--compact:has(.session-item__computer) > strong {

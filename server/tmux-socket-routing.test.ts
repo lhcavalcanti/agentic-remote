@@ -671,19 +671,21 @@ async function answersNativeApproval(fixture: typeof terminalApprovalFixtures[nu
       ],
     })
     const yes = fixture.choices.indexOf('Yes') + 1
+    const sent = yes === 1 ? [['Enter']] : [['Down'], ['Enter']]
     vi.stubEnv('FAKE_MOVED_PANE', terminalApprovalPane(fixture, yes))
     const reply = service.replyPermission(sessionId, request!.requestId, 'terminal:allow')
     const observed = reply.catch((error: unknown) => error)
     try {
       // Down, the recheck that confirms the new row and the guarded Enter each
       // start tmux, which can take longer than waitFor's default second.
-      await vi.waitFor(async () => expect(await keys()).toEqual(yes === 1 ? [['Enter']] : [['Down'], ['Enter']]),
-        { timeout: 10_000 })
+      await vi.waitFor(async () => expect(await keys()).toEqual(sent), { timeout: 10_000 })
       events.push({
         type: 'permission.completed', id: 'done', parentId: 'opened', timestamp: new Date().toISOString(),
         data: { requestId: 'native', result: { kind: 'approved' } },
       })
       expect((await reply).pendingPermission).toBeUndefined()
+      // Nothing more is typed once the reply has settled.
+      expect(await keys()).toEqual(sent)
     } finally { await observed }
     // The test intentionally leaves the answered dialog on screen.
     await setPane(pane)

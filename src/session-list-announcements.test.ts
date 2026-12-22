@@ -26,6 +26,17 @@ describe('session list announcements', () => {
       .toBe('Moving Plan the workspace was cancelled.')
   })
 
+  it('keeps "Picked up" rather than saying the row is back where it already is', () => {
+    const fresh = sessionListAnnouncements((id) => names[id])
+    expect(fresh.onDragStart({ active: active('session:studio:plan') })).toBe('Picked up Plan the workspace.')
+    // dnd-kit says where the row is right after picking it up: its own place.
+    expect(fresh.onDragOver({ active: active('session:studio:plan'), over: over('session:studio:plan') })).toBeUndefined()
+    expect(fresh.onDragOver({ active: active('session:studio:plan'), over: over('category:lab') }))
+      .toBe('Plan the workspace is over the Homelab category.')
+    expect(fresh.onDragOver({ active: active('session:studio:plan'), over: over('session:studio:plan') }))
+      .toBe('Plan the workspace is back in its own place.')
+  })
+
   it('says when the carried row is back in its own place or over nothing', () => {
     expect(announce.onDragOver({ active: active('session:studio:plan'), over: over('session:studio:plan') }))
       .toBe('Plan the workspace is back in its own place.')

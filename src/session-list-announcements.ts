@@ -22,13 +22,21 @@ export function sessionListAnnouncements(nameOf: (id: string) => string | undefi
     const plain = name(id)
     return plain.charAt(0).toUpperCase() + plain.slice(1)
   }
+  // dnd-kit says where a row is as soon as it is picked up: its own place.
+  // Saying so would replace "Picked up …" and sound like a cancel.
+  let justPickedUp: UniqueIdentifier | undefined
   return {
-    onDragStart: ({ active }) => `Picked up ${name(active.id)}.`,
-    onDragOver: ({ active, over }) => !over
-      ? `${subject(active.id)} is not over a place it can go.`
-      : over.id === active.id
-        ? `${subject(active.id)} is back in its own place.`
-        : `${subject(active.id)} is over ${name(over.id)}.`,
+    onDragStart: ({ active }) => {
+      justPickedUp = active.id
+      return `Picked up ${name(active.id)}.`
+    },
+    onDragOver: ({ active, over }) => {
+      const first = justPickedUp === active.id
+      justPickedUp = undefined
+      if (!over) return `${subject(active.id)} is not over a place it can go.`
+      if (over.id === active.id) return first ? undefined : `${subject(active.id)} is back in its own place.`
+      return `${subject(active.id)} is over ${name(over.id)}.`
+    },
     onDragEnd: ({ active, over }) => !over
       ? `${subject(active.id)} was dropped where it was.`
       : over.id === active.id

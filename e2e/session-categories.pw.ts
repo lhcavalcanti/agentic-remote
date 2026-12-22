@@ -154,6 +154,9 @@ for (const device of devices) {
         await handle.focus()
         await page.keyboard.press('Space')
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        // Picking it up is said, not replaced at once by where it already is.
+        await expect(page.getByRole('status').filter({ hasText: 'Picked up Plan the knowledge workspace.' }))
+          .toHaveCount(1)
         for (let step = 0; step < 8 && !await dropTarget(); step += 1) await carry(page, 'ArrowUp')
         await expect(category).toHaveClass(/session-category--drop-target/)
         await expect(page.getByRole('status').filter({ hasText: ' is over ' }))

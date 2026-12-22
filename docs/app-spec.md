@@ -194,8 +194,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   and End, and give it back to its button on Escape or after an action. Keyboard
   users move a session with the row's keyboard handle, as a drag would: within
   its category, onto another category's header, empty or not, or back to its own
-  computer's group. Each header is a stop for the arrow keys. While a row is
-  carried, what it is over MUST be announced by name, never by id, and after a
+  computer's group. Each header is a stop for the arrow keys. Picking a row up,
+  and what it is over while carried, MUST be announced by name, never by id; the
+  row's own place right after the pickup is not announced. After a
   move the focus MUST stay on the row's handle, or on the category's header
   when the category shows only counts. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch

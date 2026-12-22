@@ -327,8 +327,8 @@
   inset-inline-start: 0;
 }
 
-/* Only an unread row puts a dot in the gutter, as on the phone; a row's state
-   is its label. */
+/* Apart from a starting session's progress dots, only an unread row puts a
+   dot in the gutter, as on the phone; a read row's state is its label. */
 :root[data-ui="v2"] .session-item__text--compact .session-state > .status-dot {
   display: none;
 }

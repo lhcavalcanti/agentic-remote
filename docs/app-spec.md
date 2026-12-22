@@ -106,8 +106,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   and "unread" in their accessible name, distinct from the status, attention,
   and hidden cues. The dot MUST sit in a gutter every row reserves before its
   text, so a title, its badges and its folder start at the same place whether
-  the session is read or not. Only an unread row puts a dot in that gutter; a
-  read row's state is its label, as in the phone app.
+  the session is read or not. Apart from the progress dots of a session that is
+  still starting, only an unread row puts a dot in that gutter; a read row's
+  state is its label, as in the phone app.
   Unread state is hub-owned and shared by every browser like hidden state: it
   MUST follow Clear and Recover replacements and MUST be dropped on close,
   delete, and unpair. The Unread filter MUST show its count, counting hidden

@@ -431,7 +431,7 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
 
       await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
       const toast = page.locator('.update-toast')
-      await expect(toast).toHaveCSS('position', 'absolute')
+      await expect(page.locator('.bottom-notices')).toHaveCSS('position', 'absolute')
       await expect(toast).toBeInViewport({ ratio: 1 })
     } finally { fixture.assertHealthy() }
   })

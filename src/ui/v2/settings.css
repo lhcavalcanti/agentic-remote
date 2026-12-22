@@ -1,8 +1,13 @@
 /* S7: Settings page. */
 @media (max-width: 960px) {
   :root[data-ui="v2"] .app-shell[data-settings-page] >
-    :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
+    :not(.v2-settings-surface, .dialog-backdrop, .bottom-notices) {
     visibility: hidden;
+  }
+
+  /* The page covers the navigation bar, so the notices go to the bottom. */
+  :root[data-ui="v2"] .app-shell[data-settings-page] {
+    --bottom-notices-offset: max(var(--app-safe-area-bottom), var(--space-2));
   }
 }
 
@@ -18,6 +23,11 @@
   position: absolute;
   inset: 0;
   z-index: 29;
+}
+
+/* A settings notice, the page's own refusals among them, covers none of it. */
+:root[data-ui="v2"] .app-shell--bottom-notices .v2-settings-surface {
+  bottom: var(--bottom-notices-band);
 }
 
 :root[data-ui="v2"] .v2-settings-page {

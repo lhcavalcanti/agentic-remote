@@ -5235,26 +5235,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // A notice already in the corner keeps its place; the refusal goes above it,
-  // measured again whenever one notice takes the other's place.
-  const noticeToastRef = useRef<HTMLDivElement>(null)
+  // The update or settings notice and, above it, a refused move share one
+  // stack at the bottom of the app. The panes give up its height while it
+  // shows, so none of their controls, or the focus, is ever under it.
+  const bottomNoticesRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
+  const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
   useLayoutEffect(() => {
-    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
-    if (!notice) {
-      setRefusalToastLift(0)
+    const stack = bottomNotices ? bottomNoticesRef.current : null
+    if (!stack) {
+      setBottomNoticeHeight(0)
       return
     }
-    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
-    lift()
+    const measure = () => setBottomNoticeHeight(Math.ceil(stack.getBoundingClientRect().height))
+    measure()
     if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(lift)
-    observer.observe(notice)
+    const observer = new ResizeObserver(measure)
+    observer.observe(stack)
     return () => observer.disconnect()
-  }, [noticeToast, refusedCategoryMove])
+  }, [bottomNotices])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -16557,6 +16559,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         signInExpired ? 'app-shell--signed-out' : ''
       } ${
+        bottomNoticeHeight ? 'app-shell--bottom-notices' : ''
+      } ${
         !v2Desktop &&
         oracleOpen &&
         oracleIndicator.available &&
@@ -16589,6 +16593,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
+          ...(bottomNoticeHeight ? { '--bottom-notices-height': `${bottomNoticeHeight}px` } : {}),
         } as CSSProperties
       }
     >
@@ -17864,56 +17869,56 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
-      {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
-          <span>{settingsNotice(settingsProfile)}</span>
-          <button
-            aria-label="Dismiss settings notice"
-            className="update-toast__dismiss"
-            onClick={() => settingsClient.dismissNotice()}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" ref={noticeToastRef} role="status">
-          <span>An Agentic Remote update is ready.</span>
-          <button
-            className="primary-button"
-            disabled={updatingApp}
-            onClick={() => void applyPwaUpdate()}
-            type="button"
-          >
-            {updatingApp ? 'Updating…' : 'Update now'}
-          </button>
-          <button
-            aria-label="Dismiss update"
-            className="update-toast__dismiss"
-            onClick={() => setUpdateToastDismissed(true)}
-            type="button"
-          >
-            <X size={16} />
-          </button>
-        </div>
-      ) : null}
-      {refusedCategoryMove && !signInExpired ? (
-        // An expired sign-in is the whole story, and its own notice says it.
-        <div
-          className="update-toast category-refusal-toast"
-          role="alert"
-          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
-        >
-          <span>{refusedCategoryMove.message}</span>
-          <button
-            aria-label="Dismiss category error"
-            className="update-toast__dismiss"
-            onClick={dismissCategoryRefusal}
-            type="button"
-          >
-            <X size={16} />
-          </button>
+      {bottomNotices ? (
+        <div className="bottom-notices" ref={bottomNoticesRef}>
+          {noticeToast === 'settings' ? (
+            <div className="update-toast settings-toast" role="status">
+              <span>{settingsNotice(settingsProfile)}</span>
+              <button
+                aria-label="Dismiss settings notice"
+                className="update-toast__dismiss"
+                onClick={() => settingsClient.dismissNotice()}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {noticeToast === 'update' ? (
+            <div className="update-toast" role="status">
+              <span>An Agentic Remote update is ready.</span>
+              <button
+                className="primary-button"
+                disabled={updatingApp}
+                onClick={() => void applyPwaUpdate()}
+                type="button"
+              >
+                {updatingApp ? 'Updating…' : 'Update now'}
+              </button>
+              <button
+                aria-label="Dismiss update"
+                className="update-toast__dismiss"
+                onClick={() => setUpdateToastDismissed(true)}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {refusedCategoryMove && !signInExpired ? (
+            // An expired sign-in is the whole story, and its own notice says it.
+            <div className="update-toast category-refusal-toast" role="alert">
+              <span>{refusedCategoryMove.message}</span>
+              <button
+                aria-label="Dismiss category error"
+                className="update-toast__dismiss"
+                onClick={dismissCategoryRefusal}
+                type="button"
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
         </div>
       ) : null}
       <RenameSessionDialog

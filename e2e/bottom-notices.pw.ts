@@ -1,0 +1,177 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
+import {
+  PENDING_SESSION_ID,
+  createWorkspaceFixtureState,
+  setupWorkspaceFixture,
+} from './workspace-fixtures'
+
+// The update, settings and refused-move notices sit at the bottom of the app.
+// While one shows, no control may lie under it, and the keyboard never lands
+// on one hidden there (WCAG 2.4.11).
+const devices = [
+  { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true },
+  { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false },
+]
+
+const studio = (id: string) => `fixture-studio:${id}`
+
+type Box = { x: number; y: number; width: number; height: number }
+
+async function bounds(locator: Locator): Promise<Box> {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('Expected a laid-out element')
+  return box
+}
+
+function overlap(a: Box, b: Box) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/** Fails when any part of the control is under a bottom notice or off screen. */
+async function expectClearOfNotices(page: Page, control: Locator, name: string) {
+  await expect(control, name).toBeInViewport({ ratio: 1 })
+  const box = await bounds(control)
+  const notices = page.locator('.update-toast')
+  expect(await notices.count()).toBeGreaterThan(0)
+  for (const notice of await notices.all()) {
+    expect.soft(overlap(box, await bounds(notice)), `${name} is under ${await notice.innerText()}`).toBe(false)
+  }
+}
+
+/** Presses Tab, at most `limit` times, until `control` has the focus. */
+async function tabTo(page: Page, control: Locator, limit = 12) {
+  for (let press = 0; press < limit; press += 1) {
+    if (await control.evaluate((element) => element === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  await expect(control).toBeFocused()
+}
+
+/** Scrolls the list, and whatever scrolls around it, to its start or end. */
+async function scrollList(list: Locator, to: 'start' | 'end') {
+  await list.evaluate((element, end) => {
+    const nodes = [...element.querySelectorAll('*')]
+    for (let node: Element | null = element; node; node = node.parentElement) nodes.push(node)
+    for (const node of nodes) node.scrollTop = end ? node.scrollHeight : 0
+  }, to === 'end')
+}
+
+async function screenshot(page: Page, name: string) {
+  if (process.env.NOTICES_SCREENSHOT) {
+    await page.screenshot({ animations: 'disabled', path: `${process.env.NOTICES_SCREENSHOT}-${name}.png` })
+  }
+}
+
+for (const device of devices) {
+  test.describe(`on a ${device.name}`, () => {
+    test.use({ hasTouch: device.hasTouch, viewport: device.viewport })
+
+    for (const ui of ['classic', 'v2'] as const) for (const appearance of ['graphite', 'light'] as const) {
+      test(`keeps Send, the composer's actions and the list's last row clear of the bottom notices, in ${ui} ${appearance}`, async ({ page }, testInfo) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        state.sessionOrder.unread = []
+        state.sessionCategories = {
+          revision: 1,
+          categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+        }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', appearance, state,
+        })
+        await page.goto(fixture.url)
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        await expect(message).toBeVisible()
+        await page.route('**/api/session-categories/move', (route) =>
+          route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+        try {
+          await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+          const update = page.locator('.update-toast').filter({ hasText: 'An Agentic Remote update is ready.' })
+          await expect(update).toBeVisible()
+
+          // The list, on a phone a layer of its own.
+          const opener = ui === 'v2'
+            ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+            : page.getByRole('button', { name: 'Open sessions', exact: true })
+          if (await opener.isVisible()) await opener.click()
+          const list = page.getByRole('navigation', { name: 'Sessions' })
+          await expect(list.locator('.session-item').first()).toBeVisible()
+
+          // A refused move stacks its notice above the update's.
+          const overReviews = page.getByRole('status')
+            .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+          await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+          await page.keyboard.press('Space')
+          for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) {
+            await page.keyboard.press('ArrowUp')
+            await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          }
+          await expect(overReviews).toHaveCount(1)
+          await page.keyboard.press('Space')
+          const refusal = page.locator('.category-refusal-toast')
+          await expect(refusal).toContainText('Could not move Draft the weekly summary to Reviews')
+          await expect(page.locator('.update-toast')).toHaveCount(2)
+
+          // Scrolled to its end, the list's last row is in sight.
+          const lastRow = list.locator('.session-item').last()
+          await scrollList(list, 'end')
+          await expectClearOfNotices(page, lastRow, 'the last row')
+          await screenshot(page, `${device.name}-${ui}-${appearance}-list`)
+
+          // Reached by keyboard from the top of the list, it is too.
+          await scrollList(list, 'start')
+          const lastOpen = lastRow.locator('.session-item__open')
+          const rows = list.locator('.session-item')
+          await rows.nth(await rows.count() - 2).locator('.session-item__open')
+            .evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
+          await tabTo(page, lastOpen)
+          await expectClearOfNotices(page, lastOpen, 'the focused last row')
+
+          // With the list put away on a phone, the message box's whole action row.
+          if (device.hasTouch) {
+            if (ui === 'v2') await opener.click()
+            else await page.locator('.sidebar__close').click()
+          }
+          await message.fill('A synthetic message for the notice check.')
+          const send = page.getByRole('button', { name: 'Send message', exact: true })
+          await expectClearOfNotices(page, send, 'Send')
+          for (const action of await page.locator('.composer-actions').getByRole('button').all()) {
+            if (await action.isVisible()) await expectClearOfNotices(page, action, await action.getAttribute('aria-label') ?? 'an action')
+          }
+          await screenshot(page, `${device.name}-${ui}-${appearance}-composer`)
+
+          // And tabbing onto Send from the message box keeps it in sight.
+          await message.focus()
+          await tabTo(page, send, 20)
+          await expectClearOfNotices(page, send, 'the focused Send')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+  })
+}
+
+test.describe('on a desktop with Knowledge beside the conversation', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Knowledge's actions clear of the update notice, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+    try {
+      await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+      await expect(page.locator('.update-toast')).toBeVisible()
+      const ask = page.getByRole('button', { name: 'Ask agent about file' })
+      await expect(ask.first()).toBeVisible()
+      for (const control of await ask.all()) {
+        if (await control.isVisible()) await expectClearOfNotices(page, control, 'Ask agent about file')
+      }
+      await screenshot(page, `desktop-${ui}-knowledge`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})

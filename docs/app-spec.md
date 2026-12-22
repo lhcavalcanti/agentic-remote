@@ -3154,6 +3154,10 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
+- The update prompt, a settings notice, and a refused category move's notice
+  stack at the bottom of the app. While one shows, every pane MUST end above
+  them, so they cover none of its controls and the keyboard focus is never
+  hidden under them.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

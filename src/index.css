@@ -6041,13 +6041,43 @@ button {
   }
 }
 
-.update-toast {
+/* The update or settings notice, with a refused move above it. */
+.bottom-notices {
   position: fixed;
   z-index: 40;
   right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: var(--bottom-notices-offset);
   display: flex;
   max-width: min(420px, calc(100vw - 32px));
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* While the notices show, every pane ends above them: none of its controls,
+   nor the focus, is ever under one. */
+.app-shell {
+  --bottom-notices-offset: max(16px, env(safe-area-inset-bottom));
+  --bottom-notices-band: 0px;
+}
+
+.app-shell--bottom-notices {
+  --bottom-notices-band: calc(var(--bottom-notices-offset) + var(--bottom-notices-height) + 8px);
+}
+
+@media (min-width: 961px) {
+  .app-shell.app-shell--bottom-notices {
+    padding-bottom: var(--bottom-notices-band);
+  }
+
+  .app-shell--bottom-notices .manager-panel:not(.manager-panel--docked) {
+    padding-bottom: var(--bottom-notices-band);
+  }
+}
+
+.update-toast {
+  display: flex;
+  max-width: 100%;
   min-width: 0;
   align-items: center;
   gap: 14px;
@@ -9846,11 +9876,25 @@ button {
     grid-template-columns: 1fr;
   }
 
-  .update-toast {
+  .app-shell {
+    --bottom-notices-offset: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .bottom-notices {
     right: max(8px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
     left: max(8px, env(safe-area-inset-left));
     max-width: none;
+    align-items: stretch;
+  }
+
+  /* Each layer of a phone ends above the notices; the list and Oracle keep
+     their surface under them. */
+  .app-shell--bottom-notices > .workspace {
+    height: calc(100% - var(--bottom-notices-band));
+  }
+
+  .app-shell--bottom-notices > :is(.sidebar, .manager-panel) {
+    padding-bottom: var(--bottom-notices-band);
   }
 }
 
@@ -9908,7 +9952,7 @@ button {
     }
   }
 
-  .app-shell--fills-screen > :is(.manager-panel, .update-toast) {
+  .app-shell--fills-screen > :is(.manager-panel, .bottom-notices) {
     position: absolute;
   }
 }

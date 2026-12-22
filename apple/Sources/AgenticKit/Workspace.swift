@@ -397,12 +397,18 @@ package final class Workspace {
 
     package func observeEvents(_ observe: (URLRequest) async throws -> Void) async throws {
         guard let client = hub else { throw HubError.stale }
+        let retrying = client.awaitingEventRenewal
         let request = try await eventRequest()
         do { try await observe(request) }
         catch EventUpgradeError.unauthorized {
             guard hub === client, !Task.isCancelled,
                   let rejected = request.value(forHTTPHeaderField: "Authorization")
             else { throw EventUpgradeError.unauthorized }
+            if retrying {
+                // A delayed renewal gets the same single upgrade attempt as an immediate one.
+                client.refuseEvents(for: request)
+                throw EventUpgradeError.unauthorized
+            }
             let renewed = try await client.eventRequest(replacing: rejected)
             guard hub === client, !Task.isCancelled else { throw HubError.stale }
             do { try await observe(renewed) }
@@ -416,6 +422,11 @@ package final class Workspace {
     package func followEvents() async {
         // URLProtocol can intercept HTTP, but not URLSession's WebSocket transport.
         guard let client = hub, !client.signedIn, client.transport == nil else { return }
+        await followEvents { request in try await client.feed.observe(request, space: self) }
+    }
+
+    package func followEvents(_ observe: (URLRequest) async throws -> Void) async {
+        guard let client = hub, !client.signedIn else { return }
         let run = UUID()
         eventRun = run
         var backoff = 2
@@ -428,7 +439,7 @@ package final class Workspace {
             do {
                 try await observeEvents { request in
                     guard eventRun == run, hub === client, !Task.isCancelled else { throw HubError.stale }
-                    try await client.feed.observe(request, space: self)
+                    try await observe(request)
                 }
             }
             catch {

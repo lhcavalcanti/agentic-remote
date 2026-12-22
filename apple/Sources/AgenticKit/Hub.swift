@@ -141,6 +141,8 @@ package final class Hub {
         return request
     }
 
+    var awaitingEventRenewal: Bool { access?.awaitingEventRenewal == true }
+
     func refuseEvents(for request: URLRequest) {
         access?.refuseEvents(for: request)
     }

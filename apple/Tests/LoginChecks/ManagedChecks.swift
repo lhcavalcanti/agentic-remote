@@ -791,9 +791,6 @@ import SwiftUI
             do { _ = try await hub.snapshot(automatic: true) }
             catch { failures.append("\(scenario) stalled HTTP polling"); break }
         }
-        do { _ = try await hub.eventRequest(); failures.append("\(scenario) retried a refused socket") }
-        catch EventUpgradeError.unauthorized {}
-        catch { failures.append("\(scenario) repeated socket renewal") }
         if vault.records != saved || !vault.changes.isEmpty ||
             AccessFixture.run.withLock({ $0.metadata != 2 || $0.refreshes != 0 || $0.httpFirst <= before }) {
             failures.append("\(scenario) HTTP fallback did not retain its own grant")
@@ -853,12 +850,113 @@ import SwiftUI
     return failures
 }
 
+@MainActor private func eventRecoveryChecks() async throws -> [String] {
+    var failures = [String]()
+    let origin = try Origin(hubURL)
+    for policy in [Hub.Policy.desktop, .phone] {
+        for outcome in ["success", "refused", "post-offline", "revoked"] {
+            AccessFixture.run.withLock { $0 = .init() }
+            let hub = Hub(origin, policy: policy, transport: AccessFixture.self)
+            hub.enableLogin(current: { true }, open: approve)
+            let space = Workspace(sample: false)
+            space.inspector = .none
+            space.beginConnection(client: hub)
+            defer { space.disconnect() }
+            await space.refresh()
+            let target = space.oracleTarget
+            space.edit("Unsent during event outage", for: target)
+            let label = "\(policy) \(outcome)"
+            var upgrades = 0
+            func observe(_ request: URLRequest) throws {
+                upgrades += 1
+                let bearer = request.value(forHTTPHeaderField: "Authorization")
+                if upgrades == 1 {
+                    precondition(bearer == "Bearer oauth:first")
+                    throw EventUpgradeError.unauthorized
+                }
+                guard upgrades == 2, bearer == "Bearer oauth:next" else {
+                    failures.append("\(label) repeated an upgrade or reused the rejected bearer")
+                    throw HubError.stale
+                }
+                if outcome == "refused" { throw EventUpgradeError.unauthorized }
+            }
+            AccessFixture.run.withLock { $0.scenario = "metadata-busy" }
+            #if !LEGACY_RELAUNCH
+            if outcome == "success" {
+                let start = ContinuousClock.now
+                var recovered: ContinuousClock.Instant?
+                let watcher = Task {
+                    await space.followEvents { request in
+                        try observe(request)
+                        recovered = .now
+                    }
+                }
+                let deadline = start + .seconds(12)
+                while AccessFixture.run.withLock({ $0.metadata < 3 }) && .now < deadline {
+                    try await Task.sleep(for: .milliseconds(10))
+                }
+                let retried = ContinuousClock.now
+                await space.refresh(automatic: true)
+                if start.duration(to: retried) < .seconds(2) || upgrades != 1 || !space.ready ||
+                    space.draft(target) != "Unsent during event outage" ||
+                    AccessFixture.run.withLock({ $0.metadata != 3 || $0.refreshes != 0 || $0.denyHTTP }) {
+                    failures.append("\(label) incorrect first backoff")
+                }
+                AccessFixture.run.withLock { $0.scenario = "" }
+                while recovered == nil && .now < deadline { try await Task.sleep(for: .milliseconds(10)) }
+                watcher.cancel()
+                await watcher.value
+                let calls = AccessFixture.run.withLock { $0 }
+                guard let recovered, start.duration(to: recovered) >= .seconds(6), upgrades == 2,
+                      calls.metadata == 4, calls.refreshes == 1, calls.registrations == 1, calls.grants == 1,
+                      calls.writes == 0, calls.effects.isEmpty, !calls.denyHTTP, space.ready else {
+                    failures.append("\(label) live updates did not recover on backoff")
+                    continue
+                }
+                print("PASS \(policy) live updates resumed after 2s/4s backoff without HTTP refusal")
+                continue
+            }
+            #endif
+            for _ in 0..<2 {
+                do { try await space.observeEvents(observe); failures.append("\(label) accepted refused upgrade") }
+                catch HubError.offline {}
+                catch { failures.append("\(label) stopped checking the issuer") }
+                await space.refresh(automatic: true)
+            }
+            if upgrades != 1 || !space.ready || space.draft(target) != "Unsent during event outage" ||
+                AccessFixture.run.withLock({ $0.metadata != 3 || $0.refreshes != 0 || $0.denyHTTP }) {
+                failures.append("\(label) did not keep HTTP independent")
+            }
+            AccessFixture.run.withLock { $0.scenario = outcome == "refused" ? "" : outcome }
+            do {
+                try await space.observeEvents(observe)
+                if outcome != "success" { failures.append("\(label) accepted failed renewal") }
+            } catch EventUpgradeError.unauthorized where outcome == "refused" {
+                do { try await space.observeEvents(observe); failures.append("\(label) retried second refusal") }
+                catch EventUpgradeError.unauthorized {}
+                await space.refresh(automatic: true)
+            } catch HubError.managedRefused where outcome == "post-offline" || outcome == "revoked" {
+                do { _ = try await space.eventRequest(); failures.append("\(label) reused an invalid grant") }
+                catch HubError.managedRefused {}
+            } catch { failures.append("\(label) did not resume from the socket path") }
+            let calls = AccessFixture.run.withLock { $0 }
+            if upgrades != (["success", "refused"].contains(outcome) ? 2 : 1) || calls.refreshes != 1 ||
+                calls.metadata != 4 || calls.writes != 0 || calls.grants != 1 || calls.registrations != 1 ||
+                !calls.effects.isEmpty || !space.ready {
+                failures.append("\(label) upgrades=\(upgrades) checks=\(calls.metadata) refreshes=\(calls.refreshes)")
+            }
+        }
+    }
+    return failures
+}
+
 @MainActor private func transitionChecks() async throws -> [String] {
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     var failures = try await indexedRetryChecks()
     failures += try await offlineRenewalChecks()
+    failures += try await eventRecoveryChecks()
     let vault = FixtureVault()
     func launch(_ logins: NativeLogins) -> PhoneModel {
         let phone = PhoneModel(store: defaults, transport: AccessFixture.self, logins: logins)

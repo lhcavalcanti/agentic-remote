@@ -24,6 +24,7 @@ package final class ProfileSession {
     private let logins: NativeLogins?
     package var cachedTunnel: NativeLogins.CachedTunnel?
     package var reconnecting: Bool { current.reconnecting }
+    package var suspendedLogin: Bool { logins?.hasSuspendedLogin(active.id) == true }
     package var restoreError: String? { current.restoreError }
     package var loginWarning: String? { logins?.warning }
     package var managedBrowser: ManagedBrowser?

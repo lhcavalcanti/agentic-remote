@@ -90,7 +90,8 @@ until the app can verify and save the correct issuer. If secure storage is
 locked during that check, the app keeps the saved login without scheduling
 its deletion. A failed attempt at a different issuer blocks automatic use,
 even across restarts, but does not revoke the original registration.
-On iPhone, **Settings** still offers **Disconnect** for that profile.
+The Mac profile menu and **Settings** on both platforms still offer
+**Disconnect** for that profile.
 It removes the saved login without forgetting the address or pairing.
 Verify the account and choose **Connect** to resume. If you intend to
 switch accounts, disconnect first. Older failed-save markers must match the
@@ -138,7 +139,10 @@ Connect retries one initial roster timeout; background polls never start sign-in
 hub origin as the OAuth resource and refreshes expiring grants for API and
 live updates. If only the event connection is refused and the issuer check
 fails, the app keeps polling with the current HTTP grant until renewal is
-required. It retries live updates on a new grant. An HTTP refusal or a
+required. The existing live-update retry checks the issuer again after
+2 seconds, doubling the delay up to 30 seconds. It never retries the refused
+bearer. If the renewed grant is also refused, live updates wait for a new
+grant while HTTP polling continues. An HTTP refusal or a
 possibly submitted refresh never falls back to the rejected grant.
 It never repeats a write or notification acknowledgment to regain access.
 After cancellation, refusal or an expired grant, check the account and

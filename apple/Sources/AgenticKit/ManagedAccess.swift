@@ -84,13 +84,14 @@ private struct Token: Decodable {
 @MainActor final class ManagedAccess {
     private struct Rejection: Decodable { let error: String }
     private struct NotDispatched: Error {}
+    enum EventAccess { case available, awaitingRenewal, refused }
     struct Grant {
         let server: Server
         let client: String
         let bearer: String
         let refresh: String?
         let deadline: ContinuousClock.Instant
-        var eventsRefused = false
+        var events = EventAccess.available
         var renewal: Renewal? {
             guard let refresh, server.grant_types_supported?.contains("refresh_token") != false else { return nil }
             return Renewal(issuer: server.issuer, client: client, refresh: refresh)
@@ -106,6 +107,7 @@ private struct Token: Decodable {
     private var needsRefresh = false
     var renewal: Renewal? { grant?.renewal }
     var issuer: String? { grant?.server.issuer }
+    var awaitingEventRenewal: Bool { grant?.events == .awaitingRenewal }
 
     init(origin: Origin, transport: URLProtocol.Type?, lease: LoginLease?) {
         resource = origin.url.absoluteString
@@ -322,10 +324,11 @@ private struct Token: Decodable {
             needsRefresh = true
             try lease?.beginRotation(saved)
             do {
-                let next = try await exchange(server, client: saved.client, parameters: [
+                var next = try await exchange(server, client: saved.client, parameters: [
                     "grant_type": "refresh_token", "refresh_token": saved.refresh
                 ])
                 guard lease?.current != false else { throw HubError.stale }
+                if grant?.bearer == next.bearer, grant?.events != .available { next.events = .refused }
                 if lease?.verified == true, let value = next.renewal { lease?.commit(.managed(value)) }
                 if !closed {
                     grant = next
@@ -405,7 +408,7 @@ private struct Token: Decodable {
 
     func refuseEvents(for request: URLRequest) {
         guard let grant, request.value(forHTTPHeaderField: "Authorization") == "Bearer " + grant.bearer else { return }
-        self.grant?.eventsRefused = true
+        self.grant?.events = .refused
     }
 
     func authorize(_ request: inout URLRequest, replacing rejected: String? = nil) async throws {
@@ -413,31 +416,29 @@ private struct Token: Decodable {
               url.absoluteString.hasPrefix(resource + "/api/") ||
                 (request.httpMethod == "GET" && url.absoluteString == "wss" + resource.dropFirst(5) + EventFeed.suffix)
         else { throw HubError.managedRefused }
-        // A gateway can refuse upgrades but still serve the roster. Only a new grant
-        // should try the socket again; regular HTTP polling still rotates the grant.
-        if url.scheme == "wss", let grant {
-            if grant.eventsRefused { throw EventUpgradeError.unauthorized }
-            if grant.renewal == nil, rejected == "Bearer " + grant.bearer {
-                self.grant?.eventsRefused = true
-                throw EventUpgradeError.unauthorized
+        let socket = url.scheme == "wss"
+        guard let previous = grant else { throw HubError.managedRefused }
+        let denied = rejected == "Bearer " + previous.bearer
+        if socket {
+            if previous.events == .refused { throw EventUpgradeError.unauthorized }
+            if denied {
+                guard previous.renewal != nil else {
+                    grant?.events = .refused
+                    throw EventUpgradeError.unauthorized
+                }
+                // The next backoff attempt must renew, never retry the refused bearer.
+                grant?.events = .awaitingRenewal
             }
         }
-        if let previous = grant, needsRefresh || previous.deadline <= .now + .seconds(15) || rejected == "Bearer " + previous.bearer {
+        let required = needsRefresh || previous.deadline <= .now + .seconds(15) || (!socket && denied)
+        if required || (socket && awaitingEventRenewal) {
             guard let saved = previous.renewal else { throw HubError.managedRefused }
-            if url.scheme == "wss", rejected == "Bearer " + previous.bearer,
-               previous.deadline > .now + .seconds(15) {
-                // A refused socket cannot invalidate HTTP while checking the issuer.
-                // Suppress this socket until rotation, without clearing a concurrent roster denial.
-                grant?.eventsRefused = true
-            } else {
-                needsRefresh = true
-            }
-            let next = try await renew(saved, server: previous.server)
-            guard !closed else { throw HubError.stale }
-            grant = next
-            needsRefresh = false
+            // A socket-only preflight must not block HTTP or undo a concurrent roster denial.
+            if required { needsRefresh = true }
+            _ = try await renew(saved, server: previous.server)
         }
         guard !closed, let grant, grant.deadline > .now else { throw HubError.managedRefused }
+        if socket, grant.events != .available { throw EventUpgradeError.unauthorized }
         try Task.checkCancellation()
         request.setValue("Bearer " + grant.bearer, forHTTPHeaderField: "Authorization")
     }

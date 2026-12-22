@@ -26,9 +26,11 @@ plutil -create xml1 "$ent"
 plutil -insert application-identifier -string "$id" "$ent"
 build() {
     local products="$1/.build/phone-derived/Build/Products/Debug-iphonesimulator"
+    local flags=(-parse-as-library -swift-version 6)
+    if [[ -n "${3:-}" ]]; then flags+=(-D LEGACY_RELAUNCH); fi
     plutil -replace CFBundleVersion -string "$2" "$plist"
     xcrun --sdk iphonesimulator swiftc -target arm64-apple-ios26.0-simulator -package-name apple \
-        -parse-as-library -swift-version 6 -I "$products" "$products/AgenticKit.o" "$products/PhoneUI.o" \
+        "${flags[@]}" -I "$products" "$products/AgenticKit.o" "$products/PhoneUI.o" \
         -Xlinker -sectcreate -Xlinker __TEXT -Xlinker __entitlements -Xlinker "$ent" \
         "${3:-$1}/Tests/LoginChecks/ManagedChecks.swift" -o "$app/Relaunch"
     # Simulator entitlements are linked into __TEXT, not macOS code-signing rights.

@@ -47,7 +47,7 @@ if [[ -n "${2:-}" ]]; then
     # Link the same offline driver against the unmodified prior product.
     previous="$2/.build/debug"
     driver="$(dirname "$app")/LegacyChecks"
-    xcrun swiftc -target arm64-apple-macosx26.0 -package-name apple -parse-as-library -swift-version 6 \
+    xcrun swiftc -target arm64-apple-macosx26.0 -package-name apple -parse-as-library -swift-version 6 -D LEGACY_RELAUNCH \
         -Xcc "-fmodule-map-file=$2/.build/out/Intermediates.noindex/GeneratedModuleMaps/CNativeASR.modulemap" \
         -I "$previous" "$previous"/{AgenticKit,HubWeb,PhoneUI,LoginKit,CNativeASR}.o \
         -lc++ -larchive Tests/LoginChecks/{LoginChecks,ManagedChecks,BrowserChecks}.swift -o "$driver"

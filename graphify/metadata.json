@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 370,
+  "communities": 364,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45353,
+  "edges": 45355,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1392,7 +1392,7 @@
     "e2e/screenshot-stability.test.ts": "f6193a86a40580d461d7a5473490196e8ebe6aab978a2d794bd157f6bc1c82f4",
     "e2e/screenshot-stability.ts": "7f52b64902d7dc77c02cd11a69682dd46f3c6028d19221098794ef31d2c7e16a",
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
-    "e2e/session-categories.pw.ts": "5bad0345227c263a9a8d1be29d729de7224a33e10db81c5d5ceecdb9aa1c6983",
+    "e2e/session-categories.pw.ts": "c9b87ec0aca4fb803ba7c4c6fd746bc7cb723fcceee7419e426c7d8c077d0b29",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
     "e2e/session-fork.pw.ts": "33f904f49f16250362c213e530200f7c6635dff64100b0db6ce26326a5f83dbc",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
@@ -1833,7 +1833,7 @@
     "server/host-telemetry/transport.test.ts": "10eacd86c8f668abac081bfcdad0fc9113249933f959982f1bdf9e0dca451e1d",
     "server/hub-health.test.ts": "51beab60a3106fe84ccc8c42a9ad9bafa2afed45b6408a88d85766ab086d136b",
     "server/hub-routes.test.ts": "673dc4e94e4961fa14441a5bd8d3f100b7f3f1350f090b3e8d1ae78256c4d249",
-    "server/hub-routes.ts": "96ea69f17824a08bf3cecb92b6e63bbd31a4e895101f963b56a46cf4d44ffba6",
+    "server/hub-routes.ts": "08131fef378c16a0cbcc8c79ce3b8a064ff60e1f82e7b23b5d0b195e100616d5",
     "server/index.ts": "99c153810f0d62c84fe3805d3b048fda2477fe89b7c2219623f913909a026eda",
     "server/knowledge-store.test.ts": "ba5a5577bad3226997a4b64b370b20e31c9aead220cb9667a4afc31f8643b111",
     "server/knowledge-store.ts": "3f8d66b1b7b496ebf2812e0d13ba707b47d0203612072feeefa5ee18a55c7606",
@@ -2196,7 +2196,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "9ef91fb9087ee384ce9481936c970ac3d36abdb183825288ba4fbc761d6975dd",
-    "src/App.tsx": "fcfe749a30866b5993b626de6884f599f8f4af7f00402b91c463b8be968f07fa",
+    "src/App.tsx": "365fa3284cbfde5bc84eed045db5f5cfec5c4288ae1edee835033af167dd6051",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2521,7 +2521,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15685,
+  "nodes": 15686,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2965,13 +2965,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "3c26efb966b50c59881c9744175dd690cc71a0d3fb7da824e54fae0899949b4e",
-    "communities.json": "2cfe3f1db880d7fded48d87cae462c6509d13b44fae674f0db87513c34ad41b8",
-    "graph.html": "9f77077b9fcb636d405a8439e5b654cea50559c358939d87cf608e11f1f67d3f",
-    "graph.json": "b8b58f82e73c968014fb1c327933c616b7644647d72d553b11e6d91c8d2e0ece"
+    "GRAPH_REPORT.md": "e97be350e8fac3ed31f564c74229753b1e37396861564ec7ea13562ef743f733",
+    "communities.json": "4e592357b986d4f091cac618ebf9fed2737e969088cd337ee78b0120e06414c3",
+    "graph.html": "bb11806eb3302cfecad42d94a7ce40b99d4487022399600c402b500ab58f029d",
+    "graph.json": "1a7b265cfbd59d7f01f1574da5ad2fa7ab64c999623176c5c9765d3b86de3d3b"
   },
   "schema_version": 1,
-  "source_commit": "41ca329187d7fa1501bc0604fe3bb5b663b679b4",
-  "source_fingerprint": "169df0257ed95606d7d515162f751ee05e790b435a36f570888809ee08326e3e",
-  "working_tree_changes": []
+  "source_commit": "37f4aa81166d7353d595637fde79fd61f620af36",
+  "source_fingerprint": "0f5ceb790649bc953094b8dc02edd825bc36d59ab4a3d21568c378bfc35f9d89",
+  "working_tree_changes": [
+    "e2e/session-categories.pw.ts",
+    "server/hub-routes.ts",
+    "src/App.tsx"
+  ]
 }

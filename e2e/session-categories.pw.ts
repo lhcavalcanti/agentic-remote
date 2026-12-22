@@ -542,6 +542,44 @@ for (const device of devices) {
       }
     })
 
+    test('gives the focus to the list\'s filter once it hides a refused row and its category', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      await page.route('**/api/session-categories/move', (route) =>
+        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const notice = page.locator('.category-refusal-toast')
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await expect(overReviews).toHaveCount(1)
+        await page.keyboard.press('Space')
+        await expect(notice).toContainText('Could not move Draft the weekly summary to Reviews')
+        // Filtered for what needs the user, the idle row is out of the list and
+        // its category's header takes no presses.
+        const needsYou = list.getByRole('group', { name: 'Filter sessions' }).getByRole('button', { name: 'Needs you' })
+        await needsYou.click()
+        await expect(handle).toHaveCount(0)
+        await expect(list.locator('[data-category-toggle="reviews"]')).toBeDisabled()
+        for (let frame = 0; frame < 32; frame += 2) await nextFrames(page)
+        await notice.getByRole('button', { name: 'Dismiss category error' }).focus()
+        await page.keyboard.press('Enter')
+        await expect(notice).toHaveCount(0)
+        await expect(needsYou).toBeFocused()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('gives the focus back after a refused keyboard move only while the user stays with the row', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []

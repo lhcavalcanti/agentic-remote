@@ -206,7 +206,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   open. The refusal is reported once, in a notice over the app that every
   layout shows, rather than as the conversation's error; a later committed
   change clears it, and dismissing it gives the focus to the row, its
-  category, or else what opens the list, whichever is on screen. Its Dismiss
+  category, the list's filter that hides them, or else what opens the list,
+  whichever is on screen and takes it. Its Dismiss
   is at least 40 px on touch screens, and an expired sign-in's own notice
   replaces it. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch

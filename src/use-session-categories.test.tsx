@@ -155,6 +155,26 @@ describe('useSessionCategories', () => {
     await waitFor(() => expect(hook.result.current.categories).toEqual([{ ...lab, name: 'Their lab' }]))
   })
 
+  it('reports a change to the report it came with rather than to onError', async () => {
+    const { hook, onError } = await loaded()
+    const report = vi.fn()
+    let refused: Promise<boolean> | undefined
+    act(() => {
+      hook.result.current.change({ type: 'create', id: 'x', name: 'HOMELAB' }, 'Could not create HOMELAB', report)
+    })
+    expect(report).toHaveBeenCalledWith('Could not create HOMELAB: A category named HOMELAB already exists')
+    // Another device moved the hub on.
+    hub = { revision: 5, categories: [lab] }
+    act(() => {
+      refused = hook.result.current.change(
+        { type: 'update', categoryId: 'lab', collapsed: true }, 'Could not collapse Homelab', report,
+      )
+    })
+    await act(async () => { expect(await refused).toBe(false) })
+    expect(report).toHaveBeenLastCalledWith('Could not collapse Homelab: Categories changed on another device')
+    expect(onError).not.toHaveBeenCalled()
+  })
+
   it('reports a change the categories cannot take without sending it', async () => {
     const { hook, onError } = await loaded()
     let saved: Promise<boolean> | undefined

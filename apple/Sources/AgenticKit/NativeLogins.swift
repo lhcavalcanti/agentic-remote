@@ -77,6 +77,12 @@ private struct LoginControl: Codable {
 
 private struct OwnershipLost: Error {}
 
+private struct RollbackSlot {
+    let id: UUID
+    let original: SHA256.Digest
+    var attempted: SHA256.Digest?
+}
+
 /// One lifetime per successful sign-in, independent of the current profile visit.
 @MainActor final class LoginLease {
     fileprivate weak var owner: NativeLogins?
@@ -85,6 +91,7 @@ private struct OwnershipLost: Error {}
     fileprivate var pending: NativeAuthorization?
     // Evidence for retaining a prior slot during a lock, never authority to restore it.
     fileprivate var prior: (slot: UUID, binding: Data, client: String?)?
+    fileprivate var rollback: RollbackSlot?
     var renewal: Task<ManagedAccess.Grant, Error>?
     var verified = false
 
@@ -150,14 +157,23 @@ private struct OwnershipLost: Error {}
     @ObservationIgnored fileprivate var candidates = [UUID: LoginLease]()
     private var known = [UUID: LoginControl]()
     @ObservationIgnored private var blocked = Set<UUID>()
+    @ObservationIgnored private var pendingCleanup: [String: [String]]
+    @ObservationIgnored private var uncheckedIndexes = Set<UUID>()
     package fileprivate(set) var warning: String?
     private let retired = "retiredNativeLogins.v1"
     private let pendingRemoval = "pendingNativeLogout.v1"
+    private let cleanupKey = "pendingNativeCleanup.v1"
+    private let cleanupMessage = "Unlock this device to finish removing the previous sign-in."
 
     package init(defaults: UserDefaults, vault: (any LoginVault)? = nil) {
         self.defaults = defaults
         self.vault = vault ?? DeviceLoginVault()
+        pendingCleanup = defaults.dictionary(forKey: cleanupKey) as? [String: [String]] ?? [:]
         blocked = Set((defaults.stringArray(forKey: pendingRemoval) ?? []).compactMap(UUID.init(uuidString:)))
+        // A rollback client can save a new pointer while an old cleanup index still exists.
+        if defaults.data(forKey: "profiles") != nil, let profiles = try? Profiles.load(from: defaults) {
+            uncheckedIndexes = Set(profiles.items.map(\.id))
+        }
         clean()
     }
 
@@ -167,18 +183,33 @@ private struct OwnershipLost: Error {}
 
     private func unverified(_ profile: UUID) -> String { "unverifiedNativeLogin.v1.\(profile)" }
 
+    private func readIndex(_ profile: UUID) throws -> LoginControl? {
+        guard let data = try vault.loadControl(profile) else { return nil }
+        guard let state = try? PropertyListDecoder().decode(LoginControl.self, from: data),
+              state.version == 2, state.profile == profile,
+              (state.slot == nil) == (state.binding == nil),
+              !((state.cleanup ?? []).contains { $0 == state.slot }),
+              state.retiring == nil || state.slot == nil else { throw OwnershipLost() }
+        return state
+    }
+
     private func control(_ profile: UUID) throws -> LoginControl {
         let visible = pointer(profile)
         if defaults.object(forKey: "nativeLogin.v1.\(profile)") != nil && visible == nil { throw OwnershipLost() }
         if let visible, defaults.stringArray(forKey: retired)?.contains(visible.uuidString) == true {
             throw OwnershipLost()
         }
-        if let data = try vault.loadControl(profile) {
-            guard let state = try? PropertyListDecoder().decode(LoginControl.self, from: data),
-                  state.version == 2, state.profile == profile, state.slot == visible,
-                  (state.slot == nil) == (state.binding == nil),
-                  !((state.cleanup ?? []).contains { $0 == state.slot }),
-                  state.retiring == nil || state.slot == nil else { throw OwnershipLost() }
+        if var state = try readIndex(profile) {
+            if let current = state.slot, current != visible {
+                // A rollback client can replace an indexed login while cleanup is pending.
+                // Retire the stale index, without adopting or deleting the new credential.
+                guard let visible, let data = try vault.load(visible),
+                      let record = readRecord(data, legacy: true), record.generation == nil,
+                      record.scope.profile == profile else { throw OwnershipLost() }
+                state = LoginControl(profile: profile, cleanup: state.cleanup)
+                try publish(state, profile: profile)
+            }
+            // A tombstone never authorizes a login, even with a visible pointer.
             known[profile] = state
             return state
         }
@@ -214,10 +245,14 @@ private struct OwnershipLost: Error {}
         clearBindings(slot)
     }
 
+    private func hasLegacyMarkers(_ slot: UUID) -> Bool {
+        defaults.object(forKey: "replacement.\(slot)") != nil ||
+            defaults.object(forKey: "replacement.v2.\(slot)") != nil || defaults.bool(forKey: "renewing.\(slot)")
+    }
+
     private func verifySlot(_ slot: UUID, profile: UUID) throws {
         guard try control(profile).slot == slot else { throw OwnershipLost() }
-        if defaults.object(forKey: "replacement.\(slot)") != nil ||
-            defaults.object(forKey: "replacement.v2.\(slot)") != nil || defaults.bool(forKey: "renewing.\(slot)") {
+        if hasLegacyMarkers(slot) {
             guard let data = try vault.load(slot), let record = readRecord(data, legacy: true),
                   record.scope.profile == profile else { throw OwnershipLost() }
             try validateMarkers(slot, record: record)
@@ -232,13 +267,20 @@ private struct OwnershipLost: Error {}
     }
 
     package func hasSuspendedLogin(_ profile: UUID) -> Bool {
-        guard let state = known[profile], let slot = state.slot else { return false }
-        return state.suspended == true && !blocked.contains(profile) && pointer(profile) == slot
+        guard !blocked.contains(profile), let state = known[profile], let visible = pointer(profile) else { return false }
+        return state.slot == nil || (state.suspended == true && state.slot == visible)
+    }
+
+    package func retainsLogin(_ profile: UUID) -> Bool {
+        guard !blocked.contains(profile) else { return false }
+        if leases[profile] != nil || candidates[profile]?.pending != nil { return true }
+        guard let slot = known[profile]?.slot else { return false }
+        return pointer(profile) == slot
     }
 
     package func hasLogin(_ profile: UUID) -> Bool {
         guard !blocked.contains(profile) else { return false }
-        if candidates[profile]?.pending != nil { return true }
+        if let candidate = candidates[profile], candidate.pending != nil, candidate.rollback == nil { return true }
         do {
             let state = try control(profile)
             return state.slot != nil && state.suspended != true
@@ -279,6 +321,7 @@ private struct OwnershipLost: Error {}
 
     private func removeOwned(_ slots: [UUID], profile: UUID, owned: UUID? = nil) -> [UUID] {
         slots.filter { slot in
+            guard slot != pointer(profile) else { return false }
             do {
                 guard let data = try vault.load(slot) else { return false }
                 // A divergent preference is not authority to delete another profile's grant.
@@ -303,11 +346,19 @@ private struct OwnershipLost: Error {}
         warning = "Saved sign-in changed in another version. Verify the account and choose Connect again."
     }
 
+    private func trackCleanup(_ slots: [UUID], profile: UUID) {
+        let ids = slots.isEmpty ? nil : slots.map(\.uuidString)
+        guard pendingCleanup[profile.uuidString] != ids else { return }
+        pendingCleanup[profile.uuidString] = ids
+        defaults.set(pendingCleanup, forKey: cleanupKey)
+    }
+
     fileprivate func clearSaved(_ profile: UUID) {
         if let lease = leases.removeValue(forKey: profile) { defaults.removeObject(forKey: "focus.\(lease.id)") }
         blocked.insert(profile)
         defer { defaults.set(blocked.map(\.uuidString), forKey: pendingRemoval) }
         var slots = Set([known[profile]?.slot, pointer(profile)].compactMap { $0 })
+        slots.formUnion((pendingCleanup[profile.uuidString] ?? []).compactMap(UUID.init(uuidString:)))
         var owned = known[profile]?.migrating == true ? nil : known[profile]?.slot
         defaults.removeObject(forKey: "nativeLogin.v1.\(profile)")
         defaults.removeObject(forKey: unverified(profile))
@@ -323,11 +374,14 @@ private struct OwnershipLost: Error {}
             try publish(LoginControl(cleanup: Array(slots)), profile: profile)
             let pending = removeOwned(Array(slots), profile: profile, owned: owned)
             if !slots.isEmpty { try publish(LoginControl(cleanup: pending), profile: profile) }
+            trackCleanup(pending, profile: profile)
             blocked.remove(profile)
-            warning = pending.isEmpty ? nil : "Unlock this device to finish removing the previous sign-in."
+            warning = pending.isEmpty ? nil : cleanupMessage
         } catch {
             // If the index cannot be written, still remove the known secure
             // record and keep the profile blocked until the tombstone lands.
+            // A legacy pointer may be the only reference if even the first index write failed.
+            trackCleanup(Array(slots), profile: profile)
             _ = removeOwned(Array(slots), profile: profile, owned: owned)
             warning = "Couldn’t finish removing this sign-in. Unlock this device before quitting."
         }
@@ -341,6 +395,7 @@ private struct OwnershipLost: Error {}
         guard previous.slot == nil || (previous.version != nil && previous.migrating != true) else {
             throw OwnershipLost()
         }
+        guard previous.slot != nil || pointer(profile) == nil else { throw HubError.stale }
         let pending = removeOwned(previous.cleanup ?? [], profile: profile)
         let slot = previous.slot ?? UUID()
         if previous.slot != nil { try verifySlot(slot, profile: profile) }
@@ -348,6 +403,7 @@ private struct OwnershipLost: Error {}
         if previous.binding != expected || previous.suspended == true {
             try publish(LoginControl(slot: slot, binding: expected, managed: managed,
                                      cleanup: pending), profile: profile)
+            trackCleanup(pending, profile: profile)
             // This is a veto, not the source of truth. Never repair a missing
             // pointer on restore or rotation: a legacy Disconnect removes it.
             if previous.slot == nil { defaults.set(slot.uuidString, forKey: "nativeLogin.v1.\(profile)") }
@@ -363,10 +419,11 @@ private struct OwnershipLost: Error {}
         lease.prior = (slot, record.authorization.recoveryBinding(for: slot), client)
     }
 
-    private func deferReplacement(_ lease: LoginLease, binding: (UUID) -> Data) {
+    private func deferReplacement(_ lease: LoginLease, managed: Bool, binding: (UUID) -> Data) {
         let profile = lease.scope.profile
         guard let slot = pointer(profile), !blocked.contains(profile) else { return }
         let state = known[profile]
+        if let state, state.slot == nil { return }
         let expected = binding(slot)
         // The index can name an attempted issuer, not the actual registration.
         // A failed read at Connect is not evidence that this login was lost.
@@ -381,6 +438,12 @@ private struct OwnershipLost: Error {}
             }
         }
         guard let prior = lease.prior, prior.slot == slot else { requireReconnect(profile); return }
+        if managed, prior.client != nil, prior.binding != expected,
+           let state, state.slot == slot, state.binding == prior.binding, state.migrating != true {
+            // The index still matches the old issuer. Veto restore until suspension can be published.
+            defaults.set(expected, forKey: unverified(profile))
+            return
+        }
         defaults.removeObject(forKey: unverified(profile))
         if state?.slot == slot, state?.suspended == true || state?.binding == expected { return }
         if prior.binding == expected || (state?.slot == slot && state?.binding.map { $0 != prior.binding } == true) { return }
@@ -389,6 +452,10 @@ private struct OwnershipLost: Error {}
 
     fileprivate func rejectCandidate(_ lease: LoginLease) {
         let profile = lease.scope.profile
+        if lease.rollback != nil {
+            abandonReplacement(lease)
+            return
+        }
         guard case .managed(let attempted) = lease.pending,
               let prior = lease.prior, prior.slot == pointer(profile), let client = prior.client,
               prior.binding != NativeAuthorization.managedBinding(attempted.issuer, slot: prior.slot) ||
@@ -404,6 +471,10 @@ private struct OwnershipLost: Error {}
 
     fileprivate func sessionOnly(_ lease: LoginLease, issuer: String?) {
         let profile = lease.scope.profile
+        if lease.rollback != nil {
+            warning = "This sign-in can’t be renewed. Connect again after quitting."
+            return
+        }
         guard let issuer else {
             clearSaved(profile)
             warning = "This sign-in can’t be renewed. Connect again after quitting."
@@ -419,7 +490,7 @@ private struct OwnershipLost: Error {}
             requireReconnect(profile)
         } catch {
             warning = "This sign-in can’t be renewed. Unlock this device to check the previous login."
-            deferReplacement(lease, binding: binding)
+            deferReplacement(lease, managed: true, binding: binding)
         }
     }
 
@@ -437,6 +508,13 @@ private struct OwnershipLost: Error {}
         if candidates[lease.scope.profile] === lease {
             // Never rotate a possibly committed candidate without a durable intent.
             guard case .managed(let attempted) = lease.pending, attempted == saved else { throw HubError.offline }
+            if let rollback = lease.rollback {
+                let (state, digest) = try rollbackState(rollback, for: lease)
+                guard state.slot == nil, digest == rollback.original, lease.prior?.client != saved.client else {
+                    throw HubError.offline
+                }
+                return
+            }
             if let slot = try control(lease.scope.profile).slot {
                 let data = try vault.load(slot)
                 observePrior(data, slot: slot, lease: lease)
@@ -461,13 +539,78 @@ private struct OwnershipLost: Error {}
         try vault.save(PropertyListEncoder().encode(StoredLogin(login: intent)), id: slot, paired: false)
     }
 
+    private func abandonReplacement(_ lease: LoginLease) {
+        let profile = lease.scope.profile
+        guard candidates[profile] === lease else { return }
+        candidates[profile] = nil
+        lease.pending = nil
+        defaults.removeObject(forKey: "focus.\(lease.id)")
+        warning = "The replacement sign-in could not be saved. Verify the account and choose Connect again."
+    }
+
+    private func rollbackState(_ slot: RollbackSlot, for lease: LoginLease) throws -> (LoginControl, SHA256.Digest) {
+        let profile = lease.scope.profile
+        guard candidates[profile] === lease, pointer(profile) == slot.id,
+              !(defaults.stringArray(forKey: retired) ?? []).contains(slot.id.uuidString),
+              !hasLegacyMarkers(slot.id),
+              let state = try readIndex(profile), let data = try vault.load(slot.id) else { throw OwnershipLost() }
+        let digest = SHA256.hash(data: data)
+        guard digest == slot.original || digest == slot.attempted else { throw OwnershipLost() }
+        // An earlier logout can still be waiting for its index write. Keep this
+        // verified candidate in memory, but recheck ownership on every retry.
+        guard !blocked.contains(profile) else { throw HubError.offline }
+        return (state, digest)
+    }
+
+    private func write(_ data: Data, to slot: UUID, for lease: LoginLease) throws {
+        do {
+            try vault.save(data, id: slot, paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
+        } catch {
+            // A file replacement may have committed before a later metadata update failed.
+            let stored = try vault.load(slot)
+            guard stored == data else {
+                if lease.rollback == nil { observePrior(stored, slot: slot, lease: lease) }
+                throw error
+            }
+        }
+    }
+
+    private func replaceRollback(_ slot: RollbackSlot, data: Data, binding: Data, managed: Bool,
+                                 for lease: LoginLease) throws {
+        let profile = lease.scope.profile
+        let (state, digest) = try rollbackState(slot, for: lease)
+        // Keep the tombstone and pointer in place across the atomic vault update.
+        // A restart before publication leaves either credential suspended, never orphaned.
+        if digest == slot.original {
+            guard state.slot == nil else { throw OwnershipLost() }
+            lease.rollback?.attempted = SHA256.hash(data: data)
+            try write(data, to: slot.id, for: lease)
+        }
+        guard let attempt = lease.rollback else { throw OwnershipLost() }
+        let (current, saved) = try rollbackState(attempt, for: lease)
+        guard saved == attempt.attempted else { throw OwnershipLost() }
+        if current.slot != nil {
+            guard current.slot == slot.id, current.binding == binding, current.suspended != true,
+                  current.migrating != true else { throw OwnershipLost() }
+        } else {
+            let pending = current.cleanup?.filter { $0 != slot.id } ?? []
+            try publish(LoginControl(slot: slot.id, binding: binding, managed: managed, cleanup: pending), profile: profile)
+            trackCleanup(pending, profile: profile)
+        }
+        defaults.removeObject(forKey: unverified(profile))
+        lease.rollback = nil
+        lease.prior = nil
+    }
+
     fileprivate func save(_ authorization: NativeAuthorization, for lease: LoginLease) {
         let profile = lease.scope.profile
         let replacement = candidates[profile] === lease
+        let managed = if case .managed = authorization { true } else { false }
         let slot: UUID
         do {
-            if replacement {
-                let managed = if case .managed = authorization { true } else { false }
+            if let rollback = lease.rollback {
+                slot = rollback.id
+            } else if replacement {
                 slot = try prepare(lease, managed: managed) { authorization.recoveryBinding(for: $0) }
             } else {
                 let (current, record) = try committed(lease)
@@ -479,7 +622,7 @@ private struct OwnershipLost: Error {}
             return
         } catch {
             warning = "Couldn’t verify secure storage. Unlock this device before quitting."
-            if replacement { deferReplacement(lease) { authorization.recoveryBinding(for: $0) } }
+            if replacement { deferReplacement(lease, managed: managed) { authorization.recoveryBinding(for: $0) } }
             if lease.current { lease.pending = authorization }
             return
         }
@@ -487,17 +630,13 @@ private struct OwnershipLost: Error {}
         do {
             let record = LoginRecord(scope: lease.scope, authorization: authorization, generation: lease.id)
             let data = try PropertyListEncoder().encode(StoredLogin(login: record))
-            try verifySlot(slot, profile: profile)
-            lease.prior = nil
-            do {
-                try vault.save(data, id: slot, paired: lease.scope.phone && lease.scope.origin.tunnel != nil)
-            } catch {
-                // A file replacement may have committed before a later metadata update failed.
-                let stored = try vault.load(slot)
-                guard stored == data else {
-                    observePrior(stored, slot: slot, lease: lease)
-                    throw error
-                }
+            if let rollback = lease.rollback {
+                try replaceRollback(rollback, data: data, binding: authorization.recoveryBinding(for: slot),
+                                    managed: managed, for: lease)
+            } else {
+                try verifySlot(slot, profile: profile)
+                lease.prior = nil
+                try write(data, to: slot, for: lease)
             }
             if replacement {
                 candidates[profile] = nil
@@ -507,10 +646,13 @@ private struct OwnershipLost: Error {}
             lease.pending = nil
             if candidates[profile]?.pending == nil { warning = nil }
         } catch is OwnershipLost {
-            requireReconnect(profile)
+            if lease.rollback != nil { abandonReplacement(lease) }
+            else { requireReconnect(profile) }
         } catch {
             lease.pending = authorization
-            if replacement {
+            if lease.rollback != nil {
+                warning = "Couldn’t finish saving this sign-in. Unlock this device before quitting or connect again next time."
+            } else if replacement {
                 warning = "Couldn’t save this sign-in. Unlock this device before quitting. The previous login may reopen next time. Disconnect before switching accounts."
             } else {
                 warning = "Couldn’t save sign-in securely. Unlock this device before quitting. Otherwise, connect again next time."
@@ -518,8 +660,50 @@ private struct OwnershipLost: Error {}
         }
     }
 
+    private func retryCleanup(_ profile: UUID) throws {
+        let logout = blocked.contains(profile)
+        let index = try readIndex(profile)
+        var state = index ?? LoginControl()
+        var slots = Set(state.cleanup ?? [])
+        if logout {
+            // The logout owns only the original targets, not the pointer or
+            // a different live index written in the meantime.
+            let original = (pendingCleanup[profile.uuidString] ?? []).compactMap(UUID.init(uuidString:))
+            slots.formUnion(original)
+            if let current = state.slot, original.contains(current) || current != pointer(profile) {
+                // Older versions did not track targets they had already removed.
+                // Retire the stale index, not an unproven credential at its slot.
+                state = LoginControl()
+            }
+        }
+        if let current = state.slot { slots.remove(current) }
+        let pending = removeOwned(Array(slots), profile: profile)
+        if (logout && state.slot == nil) || Set(pending) != Set(index?.cleanup ?? []) {
+            state.cleanup = pending
+            try publish(state, profile: profile)
+        }
+        trackCleanup(pending, profile: profile)
+        if blocked.remove(profile) != nil {
+            defaults.set(blocked.map(\.uuidString), forKey: pendingRemoval)
+            warning = pending.isEmpty ? nil : cleanupMessage
+        } else if pending.isEmpty, pendingCleanup.isEmpty, warning == cleanupMessage {
+            warning = nil
+        }
+    }
+
     package func retryStorage() {
-        for profile in blocked { clearSaved(profile) }
+        let profiles = uncheckedIndexes.union(blocked).union(pendingCleanup.keys.compactMap(UUID.init(uuidString:)))
+        for profile in profiles {
+            do {
+                try retryCleanup(profile)
+                uncheckedIndexes.remove(profile)
+            } catch is OwnershipLost {
+                // Only normal login reconciliation can resolve a conflicting pointer.
+                uncheckedIndexes.remove(profile)
+            } catch {
+                if pendingCleanup[profile.uuidString] != nil, warning == nil { warning = cleanupMessage }
+            }
+        }
         for lease in Array(leases.values) + Array(candidates.values) {
             if lease.current, lease.renewal == nil, let pending = lease.pending { save(pending, for: lease) }
         }
@@ -562,6 +746,18 @@ private struct OwnershipLost: Error {}
                 try verifySlot(slot, profile: profile.id)
                 try migrate(record, slot: slot, state: state)
                 observePrior(prior, slot: slot, lease: lease)
+            } else if let displaced = pointer(profile.id) {
+                guard let prior = try vault.load(displaced),
+                      let record = readRecord(prior, legacy: true), record.scope.profile == profile.id else {
+                    throw OwnershipLost()
+                }
+                guard record.scope == scope, record.rotating != true, !hasLegacyMarkers(displaced) else {
+                    warning = "The saved sign-in changed. Choose Disconnect before connecting again."
+                    client.close()
+                    return false
+                }
+                observePrior(prior, slot: displaced, lease: lease)
+                lease.rollback = RollbackSlot(id: displaced, original: SHA256.hash(data: prior))
             }
         } catch is OwnershipLost {
             requireReconnect(profile.id)

@@ -68,8 +68,11 @@ profile's selection for the next launch. **Connect** opens Sessions.
 A Dev Tunnel
 refusal on Sessions triggers one read of the computer roster to check the
 login, not a replay of the refused request.
-**Disconnect** stops automatic reconnect for that profile. Removing it or
-changing its address, mode or provider also clears that sign-in. Private HTTP
+**Disconnect** stops automatic reconnect for that profile. On iPhone it
+remains available in Settings if a refused write pauses the workspace but
+leaves the saved login intact. Check delivery before repeating the write.
+Removing the profile or changing its address, mode or provider also
+clears that sign-in. Private HTTP
 still needs fresh approval. Trying the sample or a temporary Hub Web view
 does not disconnect the saved native login. WebKit and Safari stay separate.
 
@@ -98,7 +101,10 @@ switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the
 existing secure slot. A private, nonsecret per-profile index records
-disconnects before cleanup. The older app's preference must still name
+disconnects before cleanup. If an older credential is locked, the app
+retries removal after unlock, including after a restart. It checks the
+credential's profile before deleting it; a saved slot ID alone is not proof
+of ownership. The older app's preference must still name
 that same slot; it can veto recovery but cannot authorize it by itself.
 
 **Before downgrading to a build that keeps sign-in only in memory, choose
@@ -111,9 +117,17 @@ Before replacing a legacy sign-in, the app protects the existing record in
 the new format. If it can't do that, unlock the device and choose Connect
 again. The previous sign-in stays intact and no replacement has started.
 Disconnecting or replacing the saved login there prevents this build from
-silently reopening the old account. If the records disagree, including a
-new login after a previous disconnect, verify the account and choose
-**Connect** again. An experimental index without an ownership marker also
+silently reopening the old account. When a previous Disconnect still has
+cleanup to finish, it targets the original credential, not a newer sign-in
+saved by the older app. If the records disagree, verify the account and choose
+**Connect** again. The older app's login stays suspended in its existing
+secure slot until a verified replacement can be written there atomically.
+If a previous logout is still waiting for its index write, the app keeps the
+verified replacement in memory and retries storage without another sign-in.
+Quitting before that retry discards the pending replacement.
+If the app quits between that write and saving the index, the replacement
+stays suspended too. Choose **Connect** again, or **Disconnect** to remove it.
+An experimental index without an ownership marker also
 requires a fresh Connect. If a migrated record stays unreadable after
 unlocking the device, choose **Disconnect**, then **Connect**.
 

@@ -433,7 +433,13 @@ private struct LockedIndex: LockedRecords {
         restored = phone.space.origin != nil || phone.reconnecting
         #endif
         let run = AccessFixture.run.withLock { $0 }
-        guard !restored, !logins.hasLogin(profile.id), store.object(forKey: "nativeLogin.v1.\(profile.id)") == nil,
+        let pointer = store.string(forKey: "nativeLogin.v1.\(profile.id)")
+        #if LEGACY_RELAUNCH
+        let retained = false
+        #else
+        let retained = pointer == priorPointer && logins.hasSuspendedLogin(profile.id)
+        #endif
+        guard !restored, !logins.hasLogin(profile.id), pointer == nil || retained,
               run.rosterAttempts == 0, run.grants == 0, run.refreshes == 0, run.writes == 0 else {
             print("FAIL \(step) restored=\(restored) renewals=\(run.refreshes)")
             exit(1)
@@ -576,6 +582,8 @@ import SwiftUI
     var unreadable: UUID?
     var rejectSave = false
     var throwAfterSave = false
+    var lockAfterSave = false
+    var failPublication = false
     var controls = [UUID: Data]()
     var rejectControl = false
     var rejectIndexWrite = false
@@ -596,12 +604,23 @@ import SwiftUI
         guard !locked, !rejectSave else { throw HubError.offline }
         records[id] = data
         changes.append("saved")
+        if failPublication { rejectIndexWrite = true }
+        if lockAfterSave { locked = true; throw HubError.offline }
         if throwAfterSave { throw HubError.offline }
     }
     func remove(_ id: UUID) throws {
         guard !locked else { throw HubError.offline }
         records[id] = nil
         changes.append("removed")
+    }
+
+    func makeLegacy(_ slot: UUID, profile: UUID) throws {
+        let envelope = try PropertyListSerialization.propertyList(from: records[slot]!, format: nil) as! [String: Any]
+        var record = envelope["login"] as! [String: Any]
+        record["generation"] = nil
+        record["rotating"] = nil
+        records[slot] = try PropertyListSerialization.data(fromPropertyList: record, format: .binary, options: 0)
+        controls[profile] = nil
     }
 }
 
@@ -652,7 +671,8 @@ import SwiftUI
 
 @MainActor private func indexedRetryChecks() async throws -> [String] {
     var failures = [String]()
-    for scenario in ["indexed", "session-only", "marker-only", "replace", "logout", "revoked"] {
+    for scenario in ["indexed", "session-only", "marker-only", "replace", "logout", "revoked",
+                     "readable-index", "readable-session"] {
         let suite = "local.synthetic.indexed.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -682,12 +702,19 @@ import SwiftUI
         let pointer = "nativeLogin.v1.\(id)"
         let slot = defaults.string(forKey: pointer)!
         vault.changes = []
-        vault.rejectSave = true
-        if scenario != "marker-only" { await connect(phone, "public-b", "different-issuer") }
-        vault.locked = true
-        let issuer = scenario == "session-only" ? "different-issuer-session" : "different-issuer"
-        await connect(phone, "public-c", issuer, failAfterDiscovery: true)
-        precondition(vault.rejectControl && vault.records == original)
+        let readable = scenario.hasPrefix("readable-")
+        vault.rejectSave = !readable
+        if !readable && scenario != "marker-only" { await connect(phone, "public-b", "different-issuer") }
+        vault.locked = !readable
+        vault.rejectIndexWrite = readable
+        let sessionOnly = scenario == "session-only" || scenario == "readable-session"
+        let issuer = sessionOnly ? "different-issuer-session" : "different-issuer"
+        await connect(phone, "public-c", issuer, failAfterDiscovery: !readable)
+        precondition(vault.rejectControl == !readable)
+        if vault.records != original || defaults.string(forKey: pointer) != slot {
+            failures.append("\(scenario): lost prior registration before replacement")
+            continue
+        }
         vault.rejectControl = false
         vault.locked = false
         AccessFixture.run.withLock { $0 = .init() }
@@ -737,6 +764,341 @@ import SwiftUI
     }
     return failures
 }
+
+@MainActor private func disconnectChecks() async throws -> [String] {
+    var failures = [String]()
+    for scenario in ["refusal", "legacy", "restart", "foreign", "locked-index", "reconnect", "prior-index",
+                     "rollback-blocked", "rollback-indexed", "rollback-index-only", "rollback-reused", "rollback-current",
+                     "rollback-old-block", "rollback-active-queue", "rollback-replace"] {
+        let suite = "local.synthetic.disconnect.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vault = FixtureVault()
+        let owner = NativeLogins(defaults: defaults, vault: vault)
+        let phone = PhoneModel(store: defaults, transport: AccessFixture.self, logins: owner)
+        phone.space.inspector = .oracle
+        phone.managedBrowser = approve
+        let work = phone.profiles.active.id
+        let personal = phone.profiles.items[1].id
+        AccessFixture.run.withLock { $0 = .init() }
+        phone.pick(personal)
+        phone.connect(hubURL)
+        await phone.refreshConnection()
+        let other = vault.records
+        precondition(other.count == 1)
+        let otherSlot = other.keys.first!
+        phone.pick(work)
+        phone.connect(hubURL)
+        await phone.refreshConnection()
+        let key = "nativeLogin.v1.\(work)"
+        let slot = UUID(uuidString: defaults.string(forKey: key)!)!
+        let savedIndex = vault.controls[work]
+        precondition(phone.space.ready && vault.records.count == 2)
+        if scenario == "refusal" {
+            #if !LEGACY_RELAUNCH
+            AccessFixture.run.withLock { $0 = .init(scenario: "action-denied") }
+            let target = phone.space.oracleTarget
+            phone.space.edit("Synthetic question", for: target)
+            await phone.space.submit(target)
+            guard phone.space.origin == nil, phone.space.handoffOrigin != nil, owner.hasLogin(work),
+                  phone.space.draft(target) == "Synthetic question", AccessFixture.run.withLock({ $0.writes == 1 })
+            else { throw HubError.stale }
+            if !phone.canDisconnect { failures.append("no Disconnect after refused write") }
+            phone.disconnect()
+            precondition(owner.hasLogin(work))
+            phone.confirmChange()
+            if phone.canDisconnect { failures.append("Disconnect still offered after logout") }
+            #endif
+        } else {
+            // Legacy slots have no index; the preference alone cannot prove ownership.
+            try vault.makeLegacy(slot, profile: work)
+            if scenario == "foreign" { defaults.set(otherSlot.uuidString, forKey: key) }
+            vault.locked = true
+            vault.rejectIndexWrite = ["locked-index", "rollback-blocked", "rollback-current"].contains(scenario)
+            let locked = NativeLogins(defaults: defaults, vault: vault)
+            locked.forget(work)
+            locked.retryStorage()
+            precondition(!locked.hasLogin(work) && vault.records.count == 2)
+            if scenario.hasPrefix("rollback-") {
+                let newer = scenario == "rollback-reused" ? slot : UUID()
+                let otherIndex = vault.controls[personal]
+                let original = vault.records[slot]!
+                if scenario == "rollback-active-queue" {
+                    // An intervening Connect carried the old queue forward. The rollback client
+                    // then replaced that login and retired its slot, leaving the index behind.
+                    vault.locked = false
+                    vault.unreadable = slot
+                    let interim = PhoneModel(store: defaults, transport: AccessFixture.self, logins: locked)
+                    interim.managedBrowser = approve
+                    interim.space.inspector = .none
+                    interim.connect(hubURL)
+                    await interim.refreshConnection()
+                    let interimSlot = UUID(uuidString: defaults.string(forKey: key)!)!
+                    precondition(interim.space.ready && interimSlot != slot)
+                    vault.records[interimSlot] = nil
+                    vault.unreadable = nil
+                }
+                vault.records[newer] = original
+                defaults.set(newer.uuidString, forKey: key)
+                if scenario == "rollback-index-only" { defaults.removeObject(forKey: "pendingNativeCleanup.v1") }
+                if scenario == "rollback-old-block" {
+                    // A previous client removed its indexed record but failed to publish the tombstone.
+                    vault.controls[work] = savedIndex
+                    vault.records[slot] = nil
+                    defaults.removeObject(forKey: "pendingNativeCleanup.v1")
+                    defaults.set([work.uuidString], forKey: "pendingNativeLogout.v1")
+                }
+                var profiles = try Profiles.load(from: defaults)
+                try profiles.pick(personal)
+                try profiles.save(to: defaults)
+                vault.locked = false
+                vault.rejectIndexWrite = false
+                if scenario == "rollback-current" {
+                    // An intervening client has its own authenticated index and generation.
+                    defaults.removeObject(forKey: "pendingNativeLogout.v1")
+                    let client = NativeLogins(defaults: defaults, vault: vault)
+                    let hub = try await client.restore(profiles.items[0], policy: .phone, transport: AccessFixture.self)
+                    guard let hub else { throw HubError.stale }
+                    hub.close()
+                    defaults.set([work.uuidString], forKey: "pendingNativeLogout.v1")
+                }
+                let replacement = vault.records[newer]!
+                AccessFixture.run.withLock { $0 = .init() }
+                for stage in ["locked", "index-failure", "unlock", "repeat"] {
+                    vault.locked = stage == "locked"
+                    vault.rejectIndexWrite = stage == "index-failure"
+                    let retry = NativeLogins(defaults: defaults, vault: vault)
+                    retry.retryStorage()
+                    retry.retryStorage()
+                    if vault.records[newer] != replacement || defaults.string(forKey: key) != newer.uuidString ||
+                        vault.records[otherSlot] != other[otherSlot] || vault.controls[personal] != otherIndex {
+                        failures.append("\(scenario): cleanup changed a current login at \(stage)")
+                        break
+                    }
+                }
+                vault.locked = false
+                vault.rejectIndexWrite = false
+                if newer != slot, vault.records[slot] != nil { failures.append("\(scenario): stale slot survived") }
+                let fresh = NativeLogins(defaults: defaults, vault: vault)
+                fresh.retryStorage()
+                if scenario == "rollback-current" {
+                    if !fresh.hasLogin(work) { failures.append("blocked retry tombstoned a newer index") }
+                } else {
+                    do {
+                        if try await fresh.restore(profiles.items[0], policy: .phone, transport: AccessFixture.self) != nil {
+                            failures.append("\(scenario): restored a divergent login")
+                        }
+                    } catch HubError.access {}
+                    if fresh.hasLogin(work) || vault.records[newer] != replacement ||
+                        defaults.string(forKey: key) != newer.uuidString {
+                        failures.append("\(scenario): reconciliation consumed the rollback login")
+                    }
+                }
+                if AccessFixture.run.withLock({ $0.refreshes != 0 || $0.rosterAttempts != 0 || $0.writes != 0 }) {
+                    failures.append("\(scenario): cleanup contacted the provider")
+                }
+                #if !LEGACY_RELAUNCH
+                if scenario == "rollback-replace" {
+                    failures += try await rollbackReplacementChecks(profiles.items[0], slot: newer, other: otherSlot,
+                                                                    original: vault)
+                }
+                #endif
+                continue
+            }
+            if scenario == "prior-index" {
+                // The previous version left only an index on disk. Work isn't visited on relaunch.
+                defaults.removeObject(forKey: "pendingNativeCleanup.v1")
+                var profiles = try Profiles.load(from: defaults)
+                try profiles.pick(personal)
+                try profiles.save(to: defaults)
+            }
+            let retry = scenario == "legacy" ? locked : NativeLogins(defaults: defaults, vault: vault)
+            vault.rejectControl = scenario == "prior-index"
+            retry.retryStorage()
+            vault.rejectControl = false
+            vault.locked = false
+            vault.rejectIndexWrite = false
+            if scenario == "reconnect" {
+                vault.unreadable = slot
+                let replacement = PhoneModel(store: defaults, transport: AccessFixture.self, logins: retry)
+                replacement.managedBrowser = approve
+                replacement.space.inspector = .none
+                replacement.connect(hubURL)
+                await replacement.refreshConnection()
+                guard replacement.space.ready, vault.records.count == 3 else { throw HubError.stale }
+                vault.unreadable = nil
+                retry.retryStorage()
+                if !retry.hasLogin(work) || vault.records.count != 2 || vault.records[slot] != nil {
+                    failures.append("delayed removal missed the old slot or deleted the new login")
+                }
+                replacement.disconnect()
+            }
+            retry.retryStorage()
+            retry.retryStorage()
+            if scenario == "prior-index" {
+                var profiles = try Profiles.load(from: defaults)
+                try profiles.pick(work)
+                try profiles.save(to: defaults)
+            }
+            if scenario == "foreign" {
+                if vault.records.count != 2 { failures.append("foreign pointer authorized removal") }
+            } else if vault.records != other || retry.warning != nil {
+                failures.append("\(scenario): unlock left the previous login behind")
+            }
+        }
+        let reopened = NativeLogins(defaults: defaults, vault: vault)
+        let fresh = PhoneModel(store: defaults, transport: AccessFixture.self, logins: reopened)
+        await fresh.restore()
+        if fresh.space.origin != nil || fresh.profiles.active.origin?.url.absoluteString != hubURL ||
+            !reopened.hasLogin(personal) || vault.records[otherSlot] != other[otherSlot] ||
+            AccessFixture.run.withLock({ $0.refreshes != 0 || $0.writes != (scenario == "refusal" ? 1 : 0) }) {
+            failures.append("\(scenario): logout reopened, replayed or crossed profiles")
+        }
+        if scenario != "foreign", vault.records[slot] != nil { failures.append("\(scenario): retained disconnected slot") }
+    }
+    return failures
+}
+
+#if !LEGACY_RELAUNCH
+@MainActor private func rollbackReplacementChecks(_ profile: Profile, slot: UUID, other: UUID,
+                                                  original: FixtureVault) async throws -> [String] {
+    var failures = [String]()
+    for scenario in ["saved", "failed", "retry", "late", "locked", "unpublished", "publish-retry", "session",
+                     "cancel", "logout", "new-pointer", "reused", "foreign", "rejected", "superseded",
+                     "missing-at-start", "foreign-at-start", "renewing", "replacement", "replacement.v2",
+                     "blocked-saved", "blocked-cancel", "blocked-logout", "blocked-superseded", "blocked-reused",
+                     "blocked-new-pointer", "blocked-changed-back", "blocked-terminated"] {
+        let blocked = scenario.hasPrefix("blocked-")
+        let step = blocked ? String(scenario.dropFirst("blocked-".count)) : scenario
+        let suite = "local.synthetic.swap.\(UUID())"
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let vault = FixtureVault()
+        vault.records = original.records
+        vault.controls = original.controls
+        let key = "nativeLogin.v1.\(profile.id)"
+        defaults.set(slot.uuidString, forKey: key)
+        if blocked {
+            defaults.set([profile.id.uuidString], forKey: "pendingNativeLogout.v1")
+            vault.rejectIndexWrite = true
+        }
+        let owner = NativeLogins(defaults: defaults, vault: vault)
+        let client = Hub(profile.origin!, policy: .phone, transport: AccessFixture.self)
+        defer { client.close() }
+        if step == "missing-at-start" { vault.records[slot] = nil }
+        if step == "foreign-at-start" { defaults.set(other.uuidString, forKey: key) }
+        let marked = ["renewing", "replacement", "replacement.v2"].contains(step)
+        if marked { defaults.set(true, forKey: "\(step).\(slot)") }
+        let accepted = owner.remember(client, profile: profile)
+        if marked {
+            if accepted || owner.warning?.contains("Disconnect") != true || vault.records != original.records {
+                failures.append("\(step): did not stop before sign-in with a recovery action")
+            }
+            owner.forget(profile.id)
+            if vault.records[slot] != nil || vault.records[other] != original.records[other] {
+                failures.append("\(step): marker cleanup crossed profiles")
+            }
+            continue
+        }
+        if step.hasSuffix("-at-start") {
+            if !accepted || defaults.object(forKey: key) != nil || vault.records[other] != original.records[other] {
+                failures.append("\(step): unusable pointer blocked a fresh Connect")
+            }
+            continue
+        }
+        precondition(accepted)
+        client.enableLogin(current: { true }, open: approve)
+        let mode = step == "session" ? "no-refresh" : step == "cancel" ? "cancel" : ""
+        AccessFixture.run.withLock { $0 = .init(scenario: mode, clientID: "public-b") }
+        vault.rejectSave = !blocked && !["saved", "late", "locked", "unpublished", "publish-retry"].contains(step)
+        vault.throwAfterSave = step == "late"
+        vault.lockAfterSave = step == "locked"
+        vault.failPublication = step == "unpublished" || step == "publish-retry"
+        do { _ = try await client.snapshot() }
+        catch HubError.managedCancelled where step == "cancel" {}
+        if blocked {
+            for _ in 0..<3 { owner.retryStorage() }
+            if vault.records != original.records || !vault.changes.isEmpty || owner.hasLogin(profile.id) {
+                failures.append("\(scenario): saved or authorized before the logout index was durable")
+            }
+            if step == "changed-back" {
+                defaults.set(other.uuidString, forKey: key)
+                owner.retryStorage()
+                defaults.set(slot.uuidString, forKey: key)
+            }
+        }
+        if step == "rejected" {
+            AccessFixture.run.withLock { $0.scenario = "reject-candidate" }
+            do { _ = try await client.computers(); failures.append("rejected candidate succeeded") }
+            catch HubError.managedRefused, HubError.offline {}
+        }
+        if step == "logout" { owner.forget(profile.id) }
+        if step == "foreign" { defaults.set(other.uuidString, forKey: key) }
+        if step == "reused" { vault.records[slot] = original.records[other] }
+        if step == "new-pointer" {
+            let newer = UUID()
+            vault.records[newer] = vault.records.removeValue(forKey: slot)
+            defaults.set(newer.uuidString, forKey: key)
+        }
+        if step == "superseded" {
+            let next = Hub(profile.origin!, policy: .phone, transport: AccessFixture.self)
+            precondition(owner.remember(next, profile: profile))
+            next.close()
+        }
+        let expected = vault.records
+        let pointer = defaults.string(forKey: key)
+        vault.locked = false
+        vault.lockAfterSave = false
+        vault.throwAfterSave = false
+        vault.rejectSave = step == "failed"
+        if step != "unpublished" { vault.rejectIndexWrite = false; vault.failPublication = false }
+        if step != "terminated" {
+            owner.retryStorage()
+            owner.retryStorage()
+        }
+        if blocked, AccessFixture.run.withLock({ $0.grants != (step == "cancel" ? 0 : 1) ||
+            $0.refreshes != 0 || $0.writes != 0 || $0.registrations != 1 }) {
+            failures.append("\(scenario): storage retry repeated a provider request")
+        }
+        let committed = ["saved", "retry", "late", "locked", "publish-retry"].contains(step)
+        let restart = NativeLogins(defaults: defaults, vault: vault)
+        vault.rejectIndexWrite = false
+        restart.retryStorage()
+        let actual = defaults.string(forKey: key)
+        if committed {
+            if vault.records.count != 2 || vault.records[slot] == original.records[slot] ||
+                actual != slot.uuidString || vault.changes != ["saved"] {
+                failures.append("\(scenario): did not replace exactly one credential")
+            }
+        } else if actual != pointer || vault.records != expected ||
+                    (["failed", "session", "cancel", "rejected"].contains(step) &&
+                     (vault.records != original.records || actual != slot.uuidString)) {
+            failures.append("\(scenario): lost or changed the preserved registration")
+        }
+        if step == "unpublished", vault.records[slot] == original.records[slot] {
+            failures.append("publication interruption did not follow the secure write")
+        }
+        AccessFixture.run.withLock { $0 = .init(clientID: "public-b") }
+        let reopened: Hub?
+        do { reopened = try await restart.restore(profile, policy: .phone, transport: AccessFixture.self) }
+        catch HubError.access { failures.append("\(step): lost registration during reconciliation"); reopened = nil }
+        reopened?.close()
+        if (reopened != nil) != committed || vault.records[other] != original.records[other] ||
+            AccessFixture.run.withLock({ $0.refreshes != (committed ? 1 : 0) || $0.grants != 0 || $0.writes != 0 }) {
+            failures.append("\(scenario): incorrect automatic access")
+        }
+        if !["foreign", "reused"].contains(step) {
+            restart.forget(profile.id)
+            restart.retryStorage()
+            if vault.records.count != 1 || vault.records[other] != original.records[other] {
+                failures.append("\(step): explicit logout leaked or crossed profiles")
+            }
+        }
+    }
+    return failures
+}
+
+#endif
 
 @MainActor private func offlineRenewalChecks() async throws -> [String] {
     let suite = "local.synthetic.offline.\(UUID())"
@@ -955,6 +1317,7 @@ import SwiftUI
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     var failures = try await indexedRetryChecks()
+    failures += try await disconnectChecks()
     failures += try await offlineRenewalChecks()
     failures += try await eventRecoveryChecks()
     let vault = FixtureVault()
@@ -1264,12 +1627,7 @@ import SwiftUI
         precondition(original.count == 1)
         let saved = original.keys.first!
         if scenario.hasPrefix("legacy") || scenario == "interrupted" {
-            let envelope = try PropertyListSerialization.propertyList(from: original[saved]!, format: nil) as! [String: Any]
-            var record = envelope["login"] as! [String: Any]
-            record["generation"] = nil
-            record["rotating"] = nil
-            vault.records[saved] = try PropertyListSerialization.data(fromPropertyList: record, format: .binary, options: 0)
-            vault.controls[profile.id] = nil
+            try vault.makeLegacy(saved, profile: profile.id)
             defaults.set(saved.uuidString, forKey: "nativeLogin.v1.\(profile.id)")
         }
         if scenario.hasPrefix("legacy") {

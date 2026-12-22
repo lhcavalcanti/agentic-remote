@@ -27,6 +27,12 @@ struct TranscriptFragment {
         return result
     }
 
+    func parsing(_ text: String) -> Self {
+        var result = self
+        result.source = .parsing(text)
+        return result
+    }
+
     func forActivity(_ message: Message, output: Bool) -> Self {
         var result = self
         let slot: TranscriptCall? = if case .summary = source { call } else { nil }
@@ -40,6 +46,7 @@ struct TranscriptFragment {
 enum TranscriptSource {
     case excluded
     case message(String, ReadingDocument?)
+    case parsing(String)
     case activity(TranscriptActivity)
     case summary(TranscriptSummary)
 
@@ -58,14 +65,19 @@ enum TranscriptSource {
 
     // A removed paragraph can leave its old prefix at the same offset in
     // its successor. Validate the block before validating the selected bytes.
-    func retains(_ index: Int, in next: ReadingDocument?) -> Bool {
+    func retains(_ index: Int, in next: ReadingDocument?, anchor: Int? = nil) -> Bool {
         guard case .message(_, let previous?) = self, let next else { return true }
         guard previous.blocks.indices.contains(index), next.blocks.indices.contains(index) else { return false }
         let before = previous.blocks[index], after = next.blocks[index]
         guard before.language == after.language, before.heading == after.heading,
               before.table.isEmpty == after.table.isEmpty else { return false }
         if before.text.characters.elementsEqual(after.text.characters) { return true }
-        guard next.blocks.count >= previous.blocks.count else { return false }
+        if next.blocks.count < previous.blocks.count {
+            // A later fence can disappear during a drag. An explicit
+            // extension still needs the original text through the click.
+            guard let anchor, String(before.text.characters).utf16.prefix(anchor + 1)
+                .elementsEqual(String(after.text.characters).utf16.prefix(anchor + 1)) else { return false }
+        }
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
     }
 }
@@ -130,6 +142,10 @@ struct TranscriptKey: Hashable {
     let path: [Int]
 
     var isBody: Bool { (path.first ?? -1) >= 0 }
+
+    func shiftedRow(by offset: Int) -> Self {
+        Self(block: block, call: call, path: [path[0] + offset, path[1]])
+    }
 
     var patchParent: Self { Self(block: block, call: call, path: Array(path.dropLast())) }
 
@@ -292,6 +308,7 @@ final class TranscriptSelection: NSView {
     private var memberOrder: [String: Int]?
     func updateOrder(_ next: [Transcript.BlockID]) {
         guard next != blocks else { return }
+        if let span, !span.containsSameRows(next.lazy.filter { $0.block == 0 }.map(\.message)) { clear() }
         blocks = next
         order = Dictionary(next.enumerated().map { ($1, $0) }, uniquingKeysWith: min)
     }
@@ -301,11 +318,28 @@ final class TranscriptSelection: NSView {
         switch call {
         case .primary: return -2
         case .summary: return -1
-        case .member(let id):
-            if memberOrder == nil {
-                memberOrder = Dictionary(messages.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
-            }
-            return memberOrder?[id] ?? Int.max
+        case .member(let id): return messagePosition(id) ?? Int.max
+        }
+    }
+    private func messagePosition(_ id: String) -> Int? {
+        if memberOrder == nil {
+            memberOrder = Dictionary(messages.enumerated().map { ($0.element.id, $0.offset) }, uniquingKeysWith: min)
+        }
+        return memberOrder?[id]
+    }
+
+    // A lazy stack can keep retired rows attached to the window while
+    // only the replacement's byline and four-line preview are interactive.
+    private func currentField(_ view: TranscriptTextView) -> Bool {
+        guard view.window === window, order[view.key.block] != nil, !view.source.excluded else { return false }
+        switch view.source {
+        case .message(let text, let document):
+            guard let index = messagePosition(view.key.block.message) else { return false }
+            return messages[index].content == text && (!view.key.isBody || document != nil || messages[index].role == "user")
+        case .parsing(let text):
+            guard let index = messagePosition(view.key.block.message) else { return false }
+            return messages[index].content == text
+        default: return true
         }
     }
     private func before(_ a: TranscriptKey, _ b: TranscriptKey) -> Bool {
@@ -326,6 +360,12 @@ final class TranscriptSelection: NSView {
     }
     private struct Span {
         let first, last: Endpoint
+        let rows: [String]
+
+        func containsSameRows(_ current: some Sequence<String>) -> Bool {
+            guard let start = rows.first else { return false }
+            return current.drop(while: { $0 != start }).prefix(rows.count).elementsEqual(rows)
+        }
 
         func range(for key: TranscriptKey, length: Int) -> NSRange {
             let lower = key == first.key ? min(length, first.offset) : 0
@@ -358,11 +398,49 @@ final class TranscriptSelection: NSView {
             guard start < end else { return nil }
             return row.calls[start..<end]
         }
+
+        // Markdown rows have no ID. Only transfer a contiguous run when its
+        // complete rows are unique on both sides, never by a selected prefix.
+        func tableOffset(_ id: Transcript.BlockID, from source: TranscriptSource, to document: ReadingDocument) -> Int? {
+            guard case .message(_, let old?) = source, old.blocks.indices.contains(id.block),
+                  document.blocks.indices.contains(id.block) else { return nil }
+            let before = old.blocks[id.block], after = document.blocks[id.block]
+            let rows = before.table, next = after.table
+            guard !rows.isEmpty, !next.isEmpty, before.tableHasHeader == after.tableHasHeader,
+                  !before.tableHasHeader || rows.first == next.first else { return nil }
+            let startsHere = first.key.block == id && first.key.isBody
+            let endsHere = last.key.block == id
+            // Long tables are split into lazy blocks. An unchanged first
+            // block doesn't prove the same text follows its last row.
+            func continues(in value: ReadingDocument) -> Bool {
+                guard value.blocks.indices.contains(id.block + 1) else { return false }
+                let following = value.blocks[id.block + 1]
+                return !following.table.isEmpty && !following.tableHasHeader
+            }
+            let continued = continues(in: old)
+            guard endsHere || continued == continues(in: document) else { return nil }
+            if rows == next { return 0 }
+            // A row may have moved across a chunk boundary. A local match
+            // alone cannot disambiguate that row from an identical sibling.
+            guard before.tableHasHeader, !continued, !continues(in: document) else { return nil }
+            let start = startsHere ? first.key.path[0] : 0
+            let end = endsHere ? last.key.path[0] + 1 : rows.count
+            guard start < end, end <= rows.count, let moved = next.firstIndex(of: rows[start]) else { return nil }
+            let offset = moved - start
+            guard (startsHere || moved == 0), (endsHere || end + offset == next.count),
+                  end + offset <= next.count else { return nil }
+            for index in start..<end {
+                let row = rows[index]
+                guard next[index + offset] == row, rows.firstIndex(of: row) == rows.lastIndex(of: row),
+                      next.firstIndex(of: row) == next.lastIndex(of: row) else { return nil }
+            }
+            return offset
+        }
     }
     private struct Slice {
         let text, separator: String
         let patch: [ReadingPatch.Line]?
-        let source: TranscriptSource
+        var source: TranscriptSource
         let range: NSRange
 
         @MainActor static func captured(_ view: TranscriptTextView, range: NSRange? = nil) -> Self {
@@ -379,11 +457,28 @@ final class TranscriptSelection: NSView {
                 guard a.id == b.id, b.calls.starts(with: a.calls), view.window != nil,
                       !view.visibleRect.isEmpty else { return false }
             case let (.message(old, _), .message(new, document)):
+                // SwiftUI may give an old cell the new message and no
+                // document. Only refreshBody can transfer row ownership.
+                if view.key.path.count == 2, patch == nil {
+                    return document != nil && old == new && matches(view.string)
+                }
                 guard old != new else { return true }
+                if view.key.isBody, document == nil { return false }
                 guard source.retains(view.key.block.block, in: document) else { return false }
+            case let (.parsing(old), .parsing(new)): return old == new && matches(view.string)
             default: return false
             }
             return matches(view.string)
+        }
+
+        // An explicit extension can include edits to the anchored paragraph,
+        // but cannot start over in a different paragraph at its old index.
+        @MainActor func ownsAnchor(in view: TranscriptTextView, at offset: Int) -> Bool {
+            if case .message(_, _?) = source, case .message(_, let document?) = view.source,
+               view.key.isBody, view.key.path.count == 1 {
+                return source.retains(view.key.block.block, in: document, anchor: offset)
+            }
+            return stillSelected(in: view)
         }
 
         func matches(_ value: String) -> Bool {
@@ -439,7 +534,8 @@ final class TranscriptSelection: NSView {
         let range: NSRange?
         let line: Int?
 
-        func resolved(_ document: ReadingDocument, next: Excerpt?, patches: inout [Int: [Substring]]) -> String? {
+        func resolved(_ document: ReadingDocument, next: Excerpt?, patches: inout [Int: [Substring]],
+                      span: Span, tableOffsets: inout [Int: Int]) -> String? {
             let index = key.block.block
             guard document.blocks.indices.contains(index), source.retains(index, in: document) else { return nil }
             let block = document.blocks[index]
@@ -457,7 +553,9 @@ final class TranscriptSelection: NSView {
                     value = lines[line...].joined(separator: "\n")
                 } else { value = String(lines[line]) }
             } else if key.path.count == 2 {
-                let row = key.path[0], column = key.path[1]
+                guard let offset = tableOffsets[index] ?? span.tableOffset(key.block, from: source, to: document) else { return nil }
+                tableOffsets[index] = offset
+                let row = key.path[0] + offset, column = key.path[1]
                 guard block.table.indices.contains(row), block.table[row].indices.contains(column) else { return nil }
                 value = String(block.table[row][column].characters)
             } else { value = String(block.text.characters) }
@@ -558,6 +656,63 @@ final class TranscriptSelection: NSView {
         if !matchesActivities(activities, in: Self.rowsByID(next)) { clear() }
     }
 
+    func refreshBody(_ message: Message, document: ReadingDocument) {
+        guard let anchor, message.role == "assistant" else { return }
+        let key = anchor.point.key
+        if key.block.message == message.id, key.isBody, anchor.field.patch == nil,
+           !anchor.field.source.retains(key.block.block, in: document, anchor: anchor.point.offset) { clear(); return }
+        // A parsing endpoint owns only the text that fit in its preview.
+        // Never reinterpret raw Markdown offsets as rendered block offsets.
+        let prefix = TranscriptKey(block: .init(message: message.id, block: 0), path: [0])
+        if let saved = slices[prefix] ?? (key == prefix ? anchor.field : nil), case .parsing(let source) = saved.source {
+            guard source == message.content, let block = document.blocks.first, block.language == nil,
+                  block.table.isEmpty, block.preview == nil, !block.divider else { clear(); return }
+            let text = String(block.text.characters)
+            guard saved.matches(text), span?.last.key == prefix ||
+                    (document.blocks.count == 1 && NSMaxRange(saved.range) == text.utf16.count) else { clear(); return }
+            let owner = TranscriptSource.message(source, document)
+            let separator = document.transcriptSeparator(for: block)
+            if slices[prefix] != nil {
+                slices[prefix] = Slice(text: saved.text, separator: separator, patch: nil, source: owner, range: saved.range)
+            }
+            if key == prefix {
+                // A reversal may need the whole anchor before its lazy
+                // view mounts, not the rest of the raw Markdown preview.
+                self.anchor?.field = Slice(text: text, separator: separator, patch: nil, source: owner,
+                                           range: NSRange(location: 0, length: text.utf16.count))
+            }
+            return
+        }
+        guard let span else { return }
+        // Move all selected cells and endpoints before SwiftUI reuses their
+        // positional views. Moving one at a time could overwrite an adjacent row.
+        let cells = slices.filter { key, slice in
+            key.block.message == message.id && key.path.count == 2 && slice.patch == nil
+        }
+        guard !cells.isEmpty else { return }
+        var offsets = [Transcript.BlockID: Int]()
+        for (key, slice) in cells where offsets[key.block] == nil {
+            guard let offset = span.tableOffset(key.block, from: slice.source, to: document) else { clear(); return }
+            offsets[key.block] = offset
+        }
+        func moved(_ point: Endpoint) -> Endpoint {
+            guard cells[point.key] != nil, let offset = offsets[point.key.block] else { return point }
+            return Endpoint(key: point.key.shiftedRow(by: offset), offset: point.offset)
+        }
+        let owner = TranscriptSource.message(message.content, document)
+        for key in cells.keys { slices.removeValue(forKey: key) }
+        for (key, var slice) in cells {
+            guard let offset = offsets[key.block] else { clear(); return }
+            slice.source = owner
+            slices[key.shiftedRow(by: offset)] = slice
+        }
+        if cells[anchor.point.key] != nil {
+            self.anchor?.point = moved(anchor.point)
+            self.anchor?.field.source = owner
+        }
+        self.span = Span(first: moved(span.first), last: moved(span.last), rows: span.rows)
+    }
+
     // The gesture owns the original reply even if its view is recycled or
     // refreshed before the user first presses Copy.
     private func captureBody(_ id: String, source: String) {
@@ -648,7 +803,7 @@ final class TranscriptSelection: NSView {
     }
 
     func begin(_ view: TranscriptTextView, offset: Int, clicks: Int, extending: Bool) {
-        guard !view.source.excluded else { clear(); return }
+        guard currentField(view) else { clear(); return }
         guard session != nil, window?.makeFirstResponder(self) == true else { return }
         // Move SwiftUI focus too, before the composer's deferred resignation can clear it.
         focus?.wrappedValue = .transcript
@@ -661,6 +816,7 @@ final class TranscriptSelection: NSView {
         var range = NSRange(location: offset, length: 0)
         if clicks >= 2 {
             range = view.selectionRange(forProposedRange: range, granularity: clicks == 2 ? .selectByWord : .selectByParagraph)
+            range = NSIntersectionRange(range, NSRange(location: 0, length: view.visibleLength))
         }
         // A single click has no selected slice yet. Keep the field that
         // supplied the insertion point, not a reference to its lazy view.
@@ -673,7 +829,7 @@ final class TranscriptSelection: NSView {
         let point = event.locationInWindow
         var nearest: TranscriptTextView?
         var distance = CGFloat.infinity
-        for view in views.allObjects where view.window === window && !view.source.excluded {
+        for view in views.allObjects where currentField(view) {
             if let scroll, view.enclosingScrollView !== scroll { continue }
             let visible = view.bounds.intersection(view.visibleRect)
             guard !visible.isEmpty else { continue }
@@ -759,8 +915,8 @@ final class TranscriptSelection: NSView {
         let end = Endpoint(key: endpoint.key, offset: offset)
         let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
         let (first, last) = forward ? (anchor, end) : (end, anchor)
-        guard let start = order[first.key.block], let finish = order[last.key.block] else { return }
-        let mounted = views.allObjects.filter { $0.window === window }
+        guard let start = order[first.key.block], let finish = order[last.key.block], start <= finish else { return }
+        let mounted = views.allObjects.filter { currentField($0) }
         let loading = loadingPatches.values.filter { block, owner in
             guard case .message(let source, _?) = owner else { return false }
             return messages.contains { $0.id == block.message && $0.content == source && $0.appGenerated != true }
@@ -777,9 +933,13 @@ final class TranscriptSelection: NSView {
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
         export?.cancel()
-        let span = Span(first: first, last: last)
+        let rows = blocks[start...finish].compactMap { $0.block == 0 || $0 == first.key.block ? $0.message : nil }
+        let span = Span(first: first, last: last, rows: rows)
         self.span = span
-        slices = slices.filter { includes($0.key) }
+        slices = slices.filter { key, slice in
+            if case .parsing = slice.source { return key == first.key || key == last.key }
+            return includes(key)
+        }
         // Recompute the anchor from the original field on every extension,
         // including a reversal over a previously selected partial line.
         let range = span.range(for: anchor.key, length: field.range.length)
@@ -796,9 +956,21 @@ final class TranscriptSelection: NSView {
         }
         for view in mounted {
             guard includes(view.key) else { view.highlight(nil); continue }
-            if view.key == anchor.key, case .activity = field.source, !field.stillSelected(in: view) {
-                view.highlight(nil)
-                continue
+            if case .parsing = view.source {
+                // An existing rendered anchor can share this temporary
+                // field's key. Keep its owner until the new parse resolves.
+                if view.key == anchor.key, case .message = field.source {
+                    view.highlight(nil)
+                    continue
+                }
+                if view.key != first.key && view.key != last.key {
+                    view.highlight(nil)
+                    continue
+                }
+            }
+            if view.key == anchor.key, field.patch == nil, !field.ownsAnchor(in: view, at: anchor.offset) {
+                clear()
+                return
             }
             if field.patch != nil, view.key.samePatch(as: anchor.key),
                !field.ownsPatch(view, from: anchorStart, to: anchorEnd) {
@@ -862,20 +1034,42 @@ final class TranscriptSelection: NSView {
         guard keys.first == span.first.key, keys.last == span.last.key,
               keys.allSatisfy({ messageIndex($0) != nil }) else { return }
         let bodyBlocks = Set(keys.filter(\.isBody).map(\.block))
+        let selectedKeys = Set(keys)
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.
         func covered(_ document: ReadingDocument, id: String) -> Bool {
             guard let selected = span.blocks(in: document, message: id) else { return false }
             return selected.allSatisfy { block in
-                block.divider || block.preview != nil || bodyBlocks.contains(.init(message: id, block: block.id))
+                let blockID = Transcript.BlockID(message: id, block: block.id)
+                if !block.table.isEmpty, span.containsWholeBlock(blockID) {
+                    return block.table.indices.allSatisfy { row in
+                        block.table[row].indices.allSatisfy { column in
+                            selectedKeys.contains(TranscriptKey(block: blockID, path: [row, column]))
+                        }
+                    }
+                }
+                return block.divider || block.preview != nil || bodyBlocks.contains(blockID)
             }
         }
         let selectedIDs = Set(keys.map(\.block.message)).union(activities.map(\.id))
+        let previews = slices.compactMap { key, slice -> (id: String, source: String)? in
+            if case .parsing(let source) = slice.source { return (key.block.message, source) }
+            return nil
+        }
+        for preview in previews {
+            guard keys.count(where: { $0.block.message == preview.id && $0.isBody }) == 1 else { return }
+        }
         func selectedMessages(_ session: Session) -> [String: Message] {
             var result = [String: Message]()
+            if span.rows.count > 1 {
+                let rows = ReadingRow.group(Transcript.matching(session.messages, query: query))
+                guard span.rows.allSatisfy(selectedIDs.contains),
+                      span.containsSameRows(rows.lazy.filter { $0.message?.appGenerated != true }.map(\.id)) else { return [:] }
+            }
             for message in session.messages where selectedIDs.contains(message.id) && message.appGenerated != true {
                 result[message.id] = message
             }
+            guard previews.allSatisfy({ result[$0.id]?.content == $0.source && result[$0.id]?.role == "assistant" }) else { return [:] }
             if !summaries.isEmpty || !activities.isEmpty {
                 let rows = Self.rowsByID(Transcript.matching(session.messages, query: query))
                 guard matchesActivities(activities, in: rows) else { return [:] }
@@ -951,10 +1145,12 @@ final class TranscriptSelection: NSView {
                     let document = await parse(message.content)
                     guard covered(document, id: id) else { return nil }
                     var patches = [Int: [Substring]]()
+                    var tableOffsets = [Int: Int]()
                     for index in positions[id] ?? [] {
                         let next = index + 1 < excerpts.count ? excerpts[index + 1] : nil
                         guard !Task.isCancelled,
-                              let value = excerpts[index].resolved(document, next: next, patches: &patches) else { return nil }
+                              let value = excerpts[index].resolved(document, next: next, patches: &patches,
+                                                                   span: span, tableOffsets: &tableOffsets) else { return nil }
                         replacements[index] = value
                     }
                 }
@@ -1089,7 +1285,17 @@ final class TranscriptTextView: NSTextView {
         guard let container = textContainer, container.maximumNumberOfLines > 0,
               let layoutManager else { return string.utf16.count }
         let glyphs = layoutManager.glyphRange(for: container)
-        return NSMaxRange(layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil))
+        var end = NSMaxRange(glyphs)
+        if end > 0 {
+            let hidden = layoutManager.truncatedGlyphRange(inLineFragmentForGlyphAt: end - 1)
+            if hidden.location != NSNotFound { end = min(end, hidden.location) }
+        }
+        let length = layoutManager.characterRange(forGlyphRange: NSRange(location: 0, length: end), actualGlyphRange: nil).length
+        // TextKit includes the break into a fifth, undisplayed line.
+        if length > 0, length < string.utf16.count, (string as NSString).character(at: length - 1) == 10 {
+            return length - 1
+        }
+        return length
     }
     func offset(_ point: NSPoint) -> Int {
         let local = convert(point, from: nil)

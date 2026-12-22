@@ -431,6 +431,44 @@ class Connected(Handler):
                     turns = [dict(turns[0], content="First endpoint."),
                              dict(turns[1], id="pending-middle", content=middle),
                              dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                if 98 <= s.step <= 117:
+                    lines = ["Row A | Zone A", "Route B | Zone B", "Route C | Zone C"]
+                    if s.step >= 116:
+                        lines = [f"Path {i} | Park" for i in range(60)] + lines
+                    if s.step % 2:
+                        if s.step == 107:
+                            lines.pop(1)
+                        elif s.step == 109:
+                            lines[0] = lines[1]
+                        elif s.step == 111:
+                            lines.insert(2, "New row | Inserted")
+                        elif s.step == 113:
+                            lines[0] = "Unrelated | Zone A"
+                        elif s.step == 115:
+                            lines.insert(0, "New row | Inserted")
+                        elif s.step == 117:
+                            lines.append("New row | Inserted")
+                        else:
+                            lines.pop(0)
+                            if s.step == 101:
+                                lines[1] = "Other C | Area C"
+                    content = "| Name | Region |\n| --- | --- |\n" + "\n".join(f"| {line} |" for line in lines)
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content + "\n\nEnd of survey."),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                if 118 <= s.step <= 127:
+                    grid = "| Path | Miles |\n| --- | --- |\n| Elm | 5 |"
+                    content = {118: "Shared origin.\n\nShared successor.", 119: "Shared successor.",
+                               120: "Shared successor.", 121: grid, 122: grid + "\n| Pine | 8 |",
+                               123: "Streaming here.\nSecond\nThird\nFourth\nHidden fifth line.",
+                               124: "Updated stream.", 125: "Updated stream. More.",
+                               126: "Wrapped reply " + "wide " * 300 + "Hidden tail",
+                               127: "Anchor alpha.\n\n**Tail start.** " + "loop " * 4000 + "Tail end."}[s.step]
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content, streaming=s.step >= 123),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                    if s.step == 120:
+                        turns.insert(2, dict(turns[0], id="inserted", content="Inserted message."))
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
                                                     messagesStart=offset, messagesTotal=offset + len(turns))))

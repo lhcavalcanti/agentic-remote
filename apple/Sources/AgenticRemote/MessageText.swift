@@ -54,6 +54,10 @@ struct MessageText: View {
         return Group {
             if let parsed, parsed.source == source {
                 ReadingBlocks(document: parsed.document)
+            } else if let fragment, case .message = fragment.source, onBlocks != nil {
+                TranscriptText(fragment: fragment.parsing(text), text: AttributedString(String(text.prefix(4_096))),
+                               size: density.size(14), lines: 4)
+                    .fixedSize(horizontal: false, vertical: true)
             } else {
                 Text(verbatim: String(text.prefix(4_096))).textSelection(.enabled)
                     .lineLimit(onBlocks == nil ? nil : 4)

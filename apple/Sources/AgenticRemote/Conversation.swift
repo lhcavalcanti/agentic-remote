@@ -417,6 +417,7 @@ struct Transcript: View {
                         ReadingBlocks(document: document, blockIndex: item.index)
                     } else {
                         MessageText(text: message.content, markdown: true, oracle: oracle, mode: .conversation) { document in
+                            selection.refreshBody(message, document: document)
                             documents[message.id] = (message.content, message.role, document)
                         }.frame(maxWidth: .infinity, alignment: .leading)
                     }

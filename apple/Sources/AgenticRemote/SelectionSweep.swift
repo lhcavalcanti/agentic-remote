@@ -52,16 +52,22 @@ extension ConnectedSweep {
             log("COPY \(label) \(paste.string.prefix(260).debugDescription)")
             return paste.string
         }
-        func locate(_ prefix: String, _ index: Int) -> NSPoint {
-            let candidates = responder.views.allObjects.filter { $0.window === window && $0.string.hasPrefix(prefix) }
-            guard let view = candidates.first(where: { $0.string == prefix }) ?? candidates.first,
-                  let manager = view.layoutManager, let container = view.textContainer else {
-                require(false, "missing \(prefix)")
+        func locate(_ view: TranscriptTextView, _ index: Int) -> NSPoint {
+            guard let manager = view.layoutManager, let container = view.textContainer else {
+                require(false, "missing field layout")
                 return .zero
             }
             let glyph = manager.glyphIndexForCharacter(at: index)
             let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
             return view.convert(NSPoint(x: rect.minX + 0.3, y: rect.midY), to: nil)
+        }
+        func locate(_ prefix: String, _ index: Int) -> NSPoint {
+            let candidates = responder.views.allObjects.filter { $0.window === window && $0.string.hasPrefix(prefix) }
+            guard let view = candidates.first(where: { $0.string == prefix }) ?? candidates.first else {
+                require(false, "missing \(prefix)")
+                return .zero
+            }
+            return locate(view, index)
         }
         // The panel ignores window-server input. Deliver only to its hit-tested text views.
         func drag(_ from: NSPoint, _ to: NSPoint? = nil, clicks: Int = 1) {
@@ -72,6 +78,14 @@ extension ConnectedSweep {
             view.mouseDown(with: event(.leftMouseDown, from, clicks: clicks))
             if let to { view.mouseDragged(with: event(.leftMouseDragged, to)) }
             view.mouseUp(with: event(.leftMouseUp, to ?? from, clicks: clicks))
+        }
+        let reverse = desk.scheme == .light
+        if ProcessInfo.processInfo.environment["SYNTHETIC_UI_ANCHORS"] == "1" {
+            await checkParagraphAnchors()
+            require(desk.space.draft(target) == "Draft stays here.", "anchor selection changed the draft")
+            checkIsolation("paragraph anchors")
+            log(failed ? "FAIL transcript selection" : "PASS transcript selection")
+            return
         }
         let excerpt = "ing water and a map.\n\nKeep the map offline.\n\nPack a rain shell.\nCheck the bridge.\nRoute\tDistance\nCedar\t3.5 km\ntrail check\ntrail s"
         let a = locate("Bring", 2)
@@ -220,7 +234,6 @@ extension ConnectedSweep {
             await desk.space.refresh(automatic: true)
         }
         await showReplies()
-        let reverse = desk.scheme == .light
         let lower = locate("-river", 1), upper = locate("+river", 6)
         drag(reverse ? upper : lower, reverse ? lower : upper)
         require(copy("diff before append") == "river old\n crossing\n+river", "wrong initial diff selection")
@@ -1422,6 +1435,66 @@ extension ConnectedSweep {
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")
         require(desk.space.draft(target) == "Draft stays here.", "selection changed the draft")
+        func checkParagraphAnchors() async {
+            func firstParagraph() -> TranscriptTextView? {
+                let current = desk.space.detail?.messages.first { $0.id == "pending-middle" }?.content
+                return responder.views.allObjects.first { view in
+                    guard view.window === window, view.key.block == .init(message: "pending-middle", block: 0),
+                          view.key.path == [0], case .message(let source, _?) = view.source else { return false }
+                    return source == current && view.bounds.intersects(view.visibleRect)
+                }
+            }
+            func checkAnchor(_ scenario: String, bare: Bool) async {
+                let label = "paragraph \(scenario) bare=\(bare)"
+                await refreshSurvey()
+                await waitFor("missing original \(label)") { firstParagraph()?.string == "Trail north." }
+                guard let original = firstParagraph() else { require(false, "missing first paragraph"); return }
+                // The identical successor has the same text. Hit the original by block.
+                drag(locate(original, 3), bare ? nil : locate(original, 6))
+                let saved = responder.contextMenu(for: "pending-middle")
+                if !bare {
+                    require(original.selectedRange() == NSRange(location: 3, length: 3), "wrong initial range \(label)")
+                    await checkExcerpt(label + " initial", expected: "il ") { saved }
+                }
+                let revision = board.changeCount
+                if scenario == "after append" || scenario == "streamed" {
+                    await refreshSurvey()
+                    await waitFor("missing intermediate \(label)") { firstParagraph() != nil }
+                    require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
+                }
+                if !bare && (scenario == "replaced identical" || scenario == "after append") {
+                    holdMiddle = true
+                    await nextSurvey()
+                    shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
+                    await checkExcerpt(label + " parsing", expected: nil) { saved }
+                    holdMiddle = false
+                } else { await refreshSurvey() }
+                await waitFor("missing replacement \(label)") {
+                    firstParagraph() != nil && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
+                }
+                require(board.changeCount == revision, "passive copy \(label)")
+                let valid = scenario == "unrelated" || scenario == "streamed"
+                if !valid {
+                    require(firstParagraph()?.selectedRange().length == 0, "successor inherited selection: \(label)")
+                }
+                shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
+                if valid {
+                    let growth = scenario == "streamed" ? " More." : ""
+                    let text = reverse ? "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nTra" :
+                        "il north.\(growth)\n\nFixed end.\n\nYou\n\(lastStamp())\nLast"
+                    await checkExcerpt(label, expected: text) { saved }
+                } else {
+                    require(!responder.views.allObjects.contains { $0.window === window && $0.selectedRange().length > 0 },
+                            "deleted paragraph left a highlight: \(label)")
+                    await checkExcerpt(label, expected: nil) { saved }
+                }
+            }
+            for scenario in ["shared", "identical", "edited", "unrelated", "replaced identical", "replaced edited",
+                             "after append", "streamed"] {
+                await checkAnchor(scenario, bare: true)
+                await checkAnchor(scenario, bare: false)
+            }
+        }
         guard let other = desk.session.items.first(where: { $0.id != desk.profile.id }),
               let endpoint, desk.layoutDefaults == nil else { log("FAIL missing isolated second profile"); exit(89) }
         let original = desk.space

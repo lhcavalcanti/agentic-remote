@@ -78,11 +78,44 @@ enum TranscriptSource {
         let before = previous.blocks[index], after = next.blocks[index]
         guard before.language == after.language, before.heading == after.heading,
               before.table.isEmpty == after.table.isEmpty else { return false }
-        if before.text.characters.elementsEqual(after.text.characters) { return true }
+        let unchanged = before.text.characters.elementsEqual(after.text.characters)
+        if anchor != nil, before.language == nil {
+            guard Self.keepsParagraph(before, unchanged: unchanged, previous: previous, next: next) else { return false }
+        }
+        if unchanged { return true }
         if let anchor {
             guard Self.keepsClick(anchor, from: String(before.text.characters), to: String(after.text.characters)) else { return false }
         } else if next.blocks.count < previous.blocks.count { return false }
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
+    }
+
+    // An append can mask a deletion in the total block count. Compare the
+    // gap up to the first surviving, distinct paragraph instead. When the
+    // clicked text is unchanged, only a lost duplicate makes it ambiguous.
+    private static func keepsParagraph(_ original: ReadingDocument.Block, unchanged: Bool,
+                                       previous: ReadingDocument, next: ReadingDocument) -> Bool {
+        func peer(_ block: ReadingDocument.Block) -> Bool {
+            block.language == nil && block.heading == original.heading &&
+                block.depth == original.depth && block.quote == original.quote &&
+                block.table.isEmpty && !block.divider && block.preview == nil
+        }
+        guard peer(next.blocks[original.id]) else { return false }
+        let text = String(original.text.characters)
+        var boundaries = [String: Int]()
+        var gap = 0
+        for block in previous.blocks.dropFirst(original.id + 1) where peer(block) {
+            let value = String(block.text.characters)
+            if value != text, boundaries[value] == nil { boundaries[value] = gap }
+            if !unchanged || value == text { gap += 1 }
+        }
+        guard gap > 0 else { return true }
+        var remaining = 0
+        for block in next.blocks.dropFirst(original.id + 1) where peer(block) {
+            let value = String(block.text.characters)
+            if let distance = boundaries[value] { return remaining >= distance }
+            if !unchanged || value == text { remaining += 1 }
+        }
+        return remaining >= gap
     }
 }
 
@@ -489,9 +522,9 @@ final class TranscriptSelection: NSView {
             if case .summary(let old) = source, case .summary(let new) = view.source, old != new {
                 return TranscriptSource.keepsClick(offset, from: old.label, to: new.label) && stillSelected(in: view)
             }
-            if case .message(_, _?) = source, case .message(_, let document?) = view.source,
+            if case .message(let old, _?) = source, case .message(let current, let document?) = view.source,
                view.key.isBody, view.key.path.count == 1 {
-                return source.retains(view.key.block.block, in: document, anchor: offset)
+                return old == current || source.retains(view.key.block.block, in: document, anchor: offset)
             }
             return stillSelected(in: view)
         }
@@ -726,6 +759,15 @@ final class TranscriptSelection: NSView {
         guard let anchor, message.role == "assistant" else { return }
         let key = anchor.point.key
         guard anchor.point.retained(by: anchor.field.source, in: document, message: message.id) else { clear(); return }
+        if key.block.message == message.id, key.isBody, key.path.count == 1, case .message(_, _?) = anchor.field.source,
+           document.blocks[key.block.block].language == nil {
+            // Compare the next refresh against the verified revision, not
+            // the original click. Keep the selected slices independently.
+            let block = document.blocks[key.block.block]
+            let text = String(block.text.characters)
+            self.anchor?.field = Slice(text: text, separator: document.transcriptSeparator(for: block), patch: nil,
+                                       source: .message(message.content, document), range: NSRange(location: 0, length: text.utf16.count))
+        }
         let prefix = TranscriptKey(block: .init(message: message.id, block: 0), path: [0])
         if let saved = slices[prefix] ?? (key == prefix ? anchor.field : nil), case .parsing(let source) = saved.source {
             guard source == message.content, adoptPreview(saved, key: prefix, source: source, document: document)
@@ -1100,10 +1142,11 @@ final class TranscriptSelection: NSView {
         let origin = anchor
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.
-        func covered(_ document: ReadingDocument, id: String) -> Bool {
+        func covered(_ document: ReadingDocument, id: String, source: String) -> Bool {
             // On a reverse extension the clicked character is just beyond
             // the selected bytes. Verify it even before the new views mount.
-            if let origin, !origin.point.retained(by: origin.field.source, in: document, message: id) { return false }
+            if let origin, case .message(let original, _) = origin.field.source, original != source,
+               !origin.point.retained(by: origin.field.source, in: document, message: id) { return false }
             guard let selected = span.blocks(in: document, message: id) else { return false }
             return selected.allSatisfy { block in
                 let blockID = Transcript.BlockID(message: id, block: block.id)
@@ -1159,7 +1202,7 @@ final class TranscriptSelection: NSView {
                     if key.isBody || (id != span.last.key.block.message && live[id]?.role == "assistant") {
                         changed.insert(id)
                     }
-                } else if let document, checked.insert(id).inserted, !covered(document, id: id) { return }
+                } else if let document, checked.insert(id).inserted, !covered(document, id: id, source: source) { return }
             }
             func append(_ text: String, range: NSRange?, line: Int? = nil) {
                 if case .message = slice.source, key.isBody {
@@ -1209,7 +1252,7 @@ final class TranscriptSelection: NSView {
                         continue
                     }
                     let document = await parse(message.content)
-                    guard covered(document, id: id) else { return nil }
+                    guard covered(document, id: id, source: message.content) else { return nil }
                     var patches = [Int: [Substring]]()
                     var tableOffsets = [Int: Int]()
                     for index in positions[id] ?? [] {

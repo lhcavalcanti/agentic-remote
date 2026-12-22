@@ -150,7 +150,7 @@ the debug bundle and the nonactivating panel fixtures:
 bash scripts/bundle.sh debug
 SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
   panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light \
-  selection-dark selection-light
+  selection-dark selection-light selection-anchors-dark selection-anchors-light
 ```
 
 Selection checks use a private pasteboard and in-process mouse and keyboard

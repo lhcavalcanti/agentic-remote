@@ -57,6 +57,25 @@ def follow_messages(server, oracle):
     return turns
 
 
+def anchor_messages(step):
+    original, edited = "Trail north.", "Trail west."
+    identical = [original, original, "Last note."]
+    shared = [original, "Trail east.", "Last note."]
+    stable = [original, "Fixed end.", "Last note."]
+    grown = ["Trail north. More.", "Fixed end.", "Last note."]
+    # Bare clicks and existing selections see the same revisions.
+    sequences = [(shared, shared[1:]), (identical, identical[1:]),
+                 (shared, [edited, "Last note."]), (stable, stable[:2]),
+                 (identical, [original, "Last note.", "Added."]),
+                 (shared, [edited, "Last note.", "Added."]),
+                 (shared, shared + ["Added."], [edited, "Last note.", "Added."]),
+                 (stable, grown, grown[:2])]
+    revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
+    return [dict(message, id="m0", role="user", content="First endpoint."),
+            dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),
+            dict(message, id="last-endpoint", role="user", content="Last endpoint.")]
+
+
 def uneven_table(label):
     return (f"| {label} | " + "Review notes " * 9 + "| Count |\n|:---|:---:|---:|\n"
             "| Map | " + "long text " * 22 + "| **123** |\n"
@@ -299,6 +318,9 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.anchors and s.step:
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
+                                                    messages=anchor_messages(s.step), messagesStart=3, messagesTotal=6)))
             if s.selection:
                 turns = [
                     dict(message, id="m0", role="user", content="Check the Cedar Loop route before departure."),
@@ -581,6 +603,7 @@ class Connected(Handler):
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
     assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
+                          "selection-anchors-dark", "selection-anchors-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -595,6 +618,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.follow = appearance.startswith("follow-")
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
+        s.anchors = appearance.startswith("selection-anchors-")
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
@@ -644,6 +668,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
                             "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
                             "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
+                            "--env", "SYNTHETIC_UI_ANCHORS=" + str(int(s.anchors)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)

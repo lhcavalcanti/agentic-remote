@@ -63,8 +63,22 @@ describe('session list collisions', () => {
     expect(['session:hub:c', 'computer:hub', 'session:hub:d']).toContain(collisions[0])
   })
 
-  it('leaves categories out of a keyboard move, and computers only trade places with computers', () => {
-    expect(ids(sessionListCollisions(args('session:hub:c', null, rect(105, 30))))).not.toContain('category:plans')
+  // A keyboard move has no pointer: it carries the row's top edge onto its target's.
+  it('lands a keyboard move on the category whose header it reaches, open, closed or empty', () => {
+    expect(ids(sessionListCollisions(args('session:hub:c', null, rect(0, 30)))))
+      .toEqual(['category:reviews'])
+    expect(ids(sessionListCollisions(args('session:hub:c', null, rect(110, 30)))))
+      .toEqual(['category:plans'])
+  })
+
+  it('trades places by the nearest centre in a keyboard move onto a session, in a category or not', () => {
+    expect(ids(sessionListCollisions(args('session:hub:c', null, rect(60, 30))))[0]).toBe('session:hub:b')
+    expect(ids(sessionListCollisions(args('session:hub:a', null, rect(220, 30))))[0]).toBe('session:hub:d')
+    // Between a category and the computer below it, the row stays out of the category.
+    expect(ids(sessionListCollisions(args('session:hub:d', null, rect(142, 30))))).not.toContain('category:plans')
+  })
+
+  it('lets computers trade places only with computers', () => {
     expect(ids(sessionListCollisions(args('computer:hub', { x: 100, y: 10 }, rect(0, 30)))))
       .toEqual(['computer:hub'])
   })

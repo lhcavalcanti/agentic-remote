@@ -66,7 +66,6 @@ import {
   recoverConversation,
   createSession,
   configureRuntime,
-  configureRetention,
   closeSession,
   deleteSession,
   dispatchQueuedPrompt,
@@ -389,7 +388,6 @@ vi.mock('./api', async (importOriginal) => ({
   clearConversation: vi.fn(),
   recoverConversation: vi.fn(),
   restartSession: vi.fn(),
-  configureRetention: vi.fn(),
   activateSession: vi.fn(),
   sendMessage: vi.fn(),
   executeCommand: vi.fn(),
@@ -3086,13 +3084,6 @@ describe('App', () => {
   })
 
   it('keeps the Oracle shortcut behind the active modal dialog', async () => {
-    vi.mocked(listComputers).mockResolvedValue([{
-      ...computer,
-      providers: computer.providers?.map((provider) => ({
-        ...provider,
-        supportsSessionRetention: true,
-      })),
-    }])
     vi.mocked(getManager).mockResolvedValue({
       available: true,
       status: 'idle',
@@ -3102,8 +3093,8 @@ describe('App', () => {
     })
     render(<App />)
     await screen.findAllByText('Project chat')
-    fireEvent.click(await findSessionAction('Session retention'))
-    const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
+    fireEvent.click(await findSessionAction('Rename session'))
+    const dialog = await screen.findByRole('dialog', { name: 'Rename session' })
 
     fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Close' }), {
       key: 'o',
@@ -14874,22 +14865,6 @@ describe('App', () => {
     expect(screen.getByText('Hello agent')).toBeInTheDocument()
   })
 
-  it('saves retention on the owning computer and closes the retention dialog with Escape', async () => {
-    vi.mocked(listComputers).mockResolvedValue([{
-      ...computer, providers: computer.providers?.map((provider) => ({ ...provider, supportsSessionRetention: true })),
-    }])
-    vi.mocked(configureRetention).mockResolvedValue({ ...session, retention: { pinned: true } })
-    render(<App />)
-    await screen.findAllByText('Project chat')
-    fireEvent.click(await findSessionAction('Session retention'))
-    const dialog = await screen.findByRole('dialog', { name: 'Session retention' })
-    fireEvent.click(within(dialog).getByRole('checkbox', { name: 'Keep for review' }))
-    await waitFor(() => expect(within(dialog).getByRole('checkbox')).toBeChecked())
-    expect(configureRetention).toHaveBeenCalledWith('computer-1', 'session-1', { pinned: true })
-    fireEvent.keyDown(document, { key: 'Escape' })
-    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Session retention' })).toBeNull())
-  })
-
   it('renders an active command-catalog failure instead of silently clearing it', async () => {
     vi.mocked(listCommands).mockRejectedValueOnce(new Error('Catalog unavailable'))
 
@@ -23619,12 +23594,14 @@ describe('App', () => {
     ).toHaveTextContent('Review the implementation')
   })
 
-  it.each([true, false])('offers Background tasks in the session header while asking aside only in UI v2 (%s)', async (uiV2) => {
+  it.each([true, false])('keeps Background tasks and retention out of Session actions, and Alt+T opens tasks while asking aside (UI v2 %s)', async (uiV2) => {
     seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: false, backgroundTasks: false } })
     vi.mocked(listComputers).mockResolvedValue([{
       ...taskComputer,
       providers: taskComputer.providers?.map((provider) =>
-        provider.id === 'copilot' ? { ...provider, supportsSideQuestions: true } : provider),
+        provider.id === 'copilot'
+          ? { ...provider, supportsSideQuestions: true, supportsSessionRetention: true }
+          : provider),
     }])
     vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
     const { container } = render(<App />)
@@ -23634,15 +23611,17 @@ describe('App', () => {
     fireEvent.change(question, { target: { value: 'Keep this question' } })
     expect(screen.queryByTestId('web-statusline')).not.toBeInTheDocument()
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
-    fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+    const toggle = header.getByRole('button', { name: 'Session actions' })
+    fireEvent.click(toggle)
     const actions = within(header.getByRole('group', { name: 'Session actions' }))
-    if (uiV2) {
-      fireEvent.click(actions.getByRole('button', { name: 'Background tasks' }))
-      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
-      expect(question).toHaveValue('Keep this question')
-    } else {
-      expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
-    }
+    expect(actions.getByRole('button', { name: 'Rename session' })).toBeVisible()
+    expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
+    expect(actions.queryByRole('button', { name: /retention|Kept for review/i })).not.toBeInTheDocument()
+    fireEvent.click(toggle)
+
+    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+    expect(question).toHaveValue('Keep this question')
   })
 
   it('shows the running tasks first in the panel, then the newest finished', async () => {
@@ -26646,50 +26625,17 @@ describe('App', () => {
       if (toggle?.getAttribute('aria-expanded') !== 'true') fireEvent.click(toggle ?? document.body)
     }
 
-    it('moves the open session into a category from its actions, and back out', async () => {
+    it('leaves category moves to the list rather than the session actions', async () => {
       listed([session, other])
       hubCategories = { revision: 2, categories: [category('lab', 'Homelab', [])] }
 
       render(<App />)
       await screen.findByLabelText('Message')
-      fireEvent.click(await findSessionAction('Move to category…'))
-      let dialog = screen.getByRole('dialog', { name: 'Move to category' })
-      expect(within(dialog).getByRole('button', { name: 'No category' })).toHaveAttribute('aria-current', 'true')
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Homelab' }))
-      expect(screen.queryByRole('dialog', { name: 'Move to category' })).toBeNull()
-
-      await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenCalledWith(2, { type: 'move', sessions: [key(session)], categoryId: 'lab' }))
+      expect(await findSessionAction('Rename session')).toBeVisible()
+      const actions = within(screen.getByRole('group', { name: 'Session actions' }))
+      expect(actions.queryByRole('button', { name: /category/i })).toBeNull()
       openList()
-      expect(within(region('Category Homelab')).getByRole('button', { name: /^Project chat,/ })).toBeVisible()
-      expect(within(region(computer.name)).queryByRole('button', { name: /^Project chat,/ })).toBeNull()
-
-      fireEvent.click(await findSessionAction('Move to category…'))
-      dialog = screen.getByRole('dialog', { name: 'Move to category' })
-      expect(within(dialog).getByRole('button', { name: 'Homelab' })).toHaveAttribute('aria-current', 'true')
-      fireEvent.click(within(dialog).getByRole('button', { name: 'No category' }))
-      await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenLastCalledWith(3, { type: 'move', sessions: [key(session)], categoryId: null }))
-      expect(within(region(computer.name)).getByRole('button', { name: /^Project chat,/ })).toBeVisible()
-    })
-
-    it('creates a category and moves the open session into it in one step', async () => {
-      listed([session, other])
-
-      render(<App />)
-      await screen.findByLabelText('Message')
-      fireEvent.click(await findSessionAction('Move to category…'))
-      const dialog = screen.getByRole('dialog', { name: 'Move to category' })
-      fireEvent.click(within(dialog).getByRole('button', { name: 'New category…' }))
-      fireEvent.change(within(dialog).getByRole('textbox', { name: 'Category name' }), { target: { value: 'Homelab' } })
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Create and move' }))
-
-      await waitFor(() => expect(saveSessionCategoryChange).toHaveBeenCalledWith(0, {
-        type: 'create', id: expect.any(String), name: 'Homelab', sessions: [key(session)],
-      }))
-      expect(saveSessionCategoryChange).toHaveBeenCalledTimes(1)
-      openList()
-      expect(within(region('Category Homelab')).getByRole('button', { name: /^Project chat,/ })).toBeVisible()
+      expect(within(region('Category Homelab')).getByText('Drag sessions here')).toBeVisible()
     })
 
     it('creates, renames, moves and deletes categories from the list, and the sessions stay', async () => {

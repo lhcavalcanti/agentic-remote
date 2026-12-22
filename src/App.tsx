@@ -143,8 +143,6 @@ import {
   FileText,
   GitFork,
   History,
-  Layers,
-  ListTodo,
   LoaderCircle,
   Maximize2,
   Menu,
@@ -196,7 +194,6 @@ import {
 } from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
-import { SessionRetentionSettings } from './SessionRetentionSettings'
 import { SessionResources } from './SessionResources'
 import {
   isSessionResourceCommandName,
@@ -215,7 +212,6 @@ import { useSessionListSensors } from './session-list-sensors'
 import {
   CategoryNameDialog,
   DeleteCategoryDialog,
-  MoveToCategoryDialog,
 } from './SessionCategoryDialogs'
 import { useSessionCategories } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
@@ -327,7 +323,6 @@ import {
   checkHubSignIn,
   clearConversation,
   recoverConversation,
-  configureRetention,
   createSession,
   deleteSession,
   closeSession,
@@ -4653,7 +4648,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [clearing, setClearing] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [restarting, setRestarting] = useState(false)
-  const [retentionOpen, setRetentionOpen] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [movingToTmux, setMovingToTmux] = useState(false)
   const [movingSessionFolder, setMovingSessionFolder] = useState(false)
@@ -5228,7 +5222,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [categoryDialog, setCategoryDialog] = useState<
     | { kind: 'create' }
     | { kind: 'rename' | 'delete'; categoryId: string }
-    | { kind: 'move'; session: ManagedSession }
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
@@ -7815,8 +7808,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ? sessionCategories.categories.find((category) => category.id === categoryDialog.categoryId)
     : undefined
   // A category deleted on another device takes its open dialog with it.
-  const categoryDialogOpen = categoryDialog?.kind === 'create' || categoryDialog?.kind === 'move' ||
-    Boolean(dialogCategory)
+  const categoryDialogOpen = categoryDialog?.kind === 'create' || Boolean(dialogCategory)
 
   useEffect(() => {
     if (computers.length === 0) {
@@ -10949,7 +10941,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
-      [retentionOpen, () => setRetentionOpen(false)],
       [backgroundTasksOpen, () => setBackgroundTasksOpen(false)],
       [renameOpen, () => setRenameOpen(false)],
       [categoryDialogOpen, () => setCategoryDialog(undefined)],
@@ -15334,20 +15325,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return undefined
   }
 
-  function moveSessionToCategory(session: ManagedSession, categoryId: string | null) {
-    setCategoryDialog(undefined)
-    const key = sessionKey(session)
-    const from = sessionCategoryOf(sessionCategories.categories, key)
-    if ((from?.id ?? null) === categoryId) return
-    const target = sessionCategories.categories.find((category) => category.id === categoryId)
-    if (categoryId !== null && !target) return
-    changeCategories(
-      { type: 'move', sessions: [key], categoryId },
-      target ? `Could not move ${session.title} to ${target.name}` : `Could not take ${session.title} out of ${from?.name}`,
-      target ? `Moved ${session.title} to ${target.name}` : `Moved ${session.title} out of ${from?.name}`,
-    )
-  }
-
   /**
    * Starts a session where a category's latest work happens, on that
    * session's computer and in its folder, as New session would with its
@@ -16715,27 +16692,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   <span>Fork session…</span>
                 </button>
               ) : null}
-              {uiV2 && selectedSupportsBackgroundTasks ? (
-                <button
-                  className="session-action"
-                  onClick={openBackgroundTasks}
-                  type="button"
-                >
-                  <ListTodo aria-hidden="true" size={17} />
-                  <span>Background tasks</span>
-                </button>
-              ) : null}
-              {selectedProviderCapability?.supportsSessionRetention ? (
-                <button
-                  className="session-action"
-                  disabled={!selectedComputerOnline}
-                  onClick={() => setRetentionOpen(true)}
-                  type="button"
-                >
-                  <History size={17} />
-                  <span>{selected.retention?.pinned ? 'Kept for review' : 'Session retention'}</span>
-                </button>
-              ) : null}
               <button
                 aria-label="View session skills"
                 className="session-action"
@@ -16765,17 +16721,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 <Pencil size={17} />
                 <span>Rename session</span>
               </button>
-              {/* The hub keeps categories, so this works while the computer is offline too. */}
-              {sessionCategories.available ? (
-                <button
-                  className="session-action"
-                  onClick={() => setCategoryDialog({ kind: 'move', session: selected })}
-                  type="button"
-                >
-                  <Layers aria-hidden="true" size={17} />
-                  <span>Move to category…</span>
-                </button>
-              ) : null}
               <button
                 aria-label={
                   selectedNotificationsMuted
@@ -17263,11 +17208,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               focusComposer(selectedKey)
             }}
             sessionActions={selected ? [
-              { label: 'Background tasks', onClick: openBackgroundTasks, disabled: !selectedSupportsBackgroundTasks },
               { label: 'Skills', onClick: () => openSessionResources('skills') },
               { label: 'MCP servers', onClick: () => openSessionResources('mcp') },
-              ...(selectedProviderCapability?.supportsSessionRetention
-                ? [{ label: 'Session retention', onClick: () => setRetentionOpen(true), disabled: !selectedComputerOnline }] : []),
               { label: 'Rename', onClick: () => setRenameOpen(true), disabled: !selectedComputerOnline },
               { label: selectedNotificationsMuted ? 'Unmute notifications' : 'Mute notifications', onClick: () => void toggleSelectedSessionMute(), disabled: mutingSession },
               ...(selected.provider !== 'claude' && selected.executionMode === 'sdk' && selectedProviderCapability?.supportsTmuxMigration
@@ -17564,16 +17506,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           sessions={dialogCategory.sessions.length}
         />
       ) : null}
-      {categoryDialog?.kind === 'move' ? (
-        <MoveToCategoryDialog
-          categories={sessionCategories.categories}
-          current={sessionCategoryOf(sessionCategories.categories, sessionKey(categoryDialog.session))?.id ?? null}
-          onClose={() => setCategoryDialog(undefined)}
-          onCreate={(name) => createSessionCategory(name, [sessionKey(categoryDialog.session)])}
-          onMove={(categoryId) => moveSessionToCategory(categoryDialog.session, categoryId)}
-          sessionTitle={categoryDialog.session.title}
-        />
-      ) : null}
 
       {closeRequestSession ? (
         <CloseSessionDialog
@@ -17738,19 +17670,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={runtimeOpen}
         session={selected}
       />
-      {retentionOpen && selected ? (
-        <DialogFrame eyebrow="Session" title="Session retention" onClose={() => setRetentionOpen(false)}>
-          <SessionRetentionSettings
-            key={selectedKey}
-            disabled={!selectedComputerOnline}
-            value={selected.retention}
-            save={async (input) => {
-              const updated = await configureRetention(selected.computerId, selected.id, input)
-              setSessions((current) => upsertSession(current, updated))
-            }}
-          />
-        </DialogFrame>
-      ) : null}
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />

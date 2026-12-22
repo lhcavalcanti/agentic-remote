@@ -960,9 +960,7 @@ function SessionCategorySectionView({
         ) : null}
         {!section.collapsed && section.sessions.length === 0 ? (
           <p className="session-category__empty">
-            {sorting
-              ? "Use Move to category in a session's actions"
-              : "Drag sessions here, or use Move to category in a session's actions"}
+            {sorting ? 'Choose Custom order to drag sessions here' : 'Drag sessions here'}
           </p>
         ) : null}
       </div>

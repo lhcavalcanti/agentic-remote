@@ -120,28 +120,36 @@ for (const device of devices) {
   test.describe(`on a ${device.name}`, () => {
     test.use({ hasTouch: device.hasTouch, viewport: device.viewport })
 
-    test('creates a category with the open session in it, and moves it with the menu', async ({ page }, testInfo) => {
+    test('creates a category from the list, and the keyboard handle moves the open session in and out', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       const fixture = await open(page, testInfo.project.use.baseURL!, state)
       try {
-        const moveTo = async () => {
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-          await page.getByRole('group', { name: 'Session actions' })
-            .getByRole('button', { name: 'Move to category…' }).click()
-          return page.getByRole('dialog', { name: 'Move to category' })
-        }
-        let dialog = await moveTo()
-        await expect(dialog.getByRole('button', { name: 'No category' })).toHaveAttribute('aria-current', 'true')
-        await dialog.getByRole('button', { name: 'New category…' }).click()
+        let list = await sessionList(page)
+        await list.getByRole('button', { name: 'New category', exact: true }).click()
+        const dialog = page.getByRole('dialog', { name: 'New category' })
         await dialog.getByRole('textbox', { name: 'Category name' }).fill('Field work')
-        await screenshot(page, `${device.name}-move-dialog`)
-        await dialog.getByRole('button', { name: 'Create and move' }).click()
+        await dialog.getByRole('button', { name: 'Create category' }).click()
         await expect(dialog).toHaveCount(0)
         await expect.poll(() => state.sessionCategories.categories.map(({ name, sessions }) => [name, sessions]))
-          .toEqual([['Field work', [studio(SELECTED_SESSION_ID)]]])
+          .toEqual([['Field work', []]])
 
-        let list = await sessionList(page)
+        // Space picks the open session up by its handle, the arrows carry it
+        // onto the empty category's header, and Space puts it down there.
+        list = await sessionList(page)
         const category = list.getByRole('region', { name: 'Category Field work' })
+        await expect(category.getByText('Drag sessions here', { exact: true })).toBeVisible()
+        const handle = list.getByRole('button', { name: 'Reorder Plan the knowledge workspace', exact: true })
+        const dropTarget = () => category.evaluate((element) => element.classList.contains('session-category--drop-target'))
+        await handle.focus()
+        await page.keyboard.press('Space')
+        await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        for (let step = 0; step < 8 && !await dropTarget(); step += 1) await page.keyboard.press('ArrowUp')
+        await expect(category).toHaveClass(/session-category--drop-target/)
+        await page.keyboard.press('Space')
+        await expect.poll(() => state.sessionCategories.categories.map(({ name, sessions }) => [name, sessions]))
+          .toEqual([['Field work', [studio(SELECTED_SESSION_ID)]]])
+        await expect(page.getByRole('status').filter({ hasText: 'Moved Plan the knowledge workspace to Field work' }))
+          .toHaveCount(1)
         await expect(category.getByRole('button', { name: /^Plan the knowledge workspace,/ })).toBeVisible()
         await expect(list.getByRole('region', { name: 'Studio', exact: true })
           .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toHaveCount(0)
@@ -161,13 +169,17 @@ for (const device of devices) {
         )).toBeLessThanOrEqual(0)
         await screenshot(page, `${device.name}-created`)
 
-        // Back out with the same menu, and it is under its computer again.
-        if (device.name === 'phone') await page.getByRole('button', { name: 'Close sessions', exact: true }).first().click()
-        dialog = await moveTo()
-        await expect(dialog.getByRole('button', { name: 'Field work' })).toHaveAttribute('aria-current', 'true')
-        await dialog.getByRole('button', { name: 'No category' }).click()
+        // Back out the same way, onto its own computer, and it is under it again.
+        await handle.focus()
+        await page.keyboard.press('Space')
+        const overStudio = page.getByRole('status')
+          .filter({ hasText: /was moved over droppable area (computer:fixture-studio|session:fixture-studio:)/ })
+        for (let step = 0; step < 8 && await overStudio.count() === 0; step += 1) await page.keyboard.press('ArrowDown')
+        await expect(overStudio).toHaveCount(1)
+        await page.keyboard.press('Space')
         await expect.poll(() => state.sessionCategories.categories[0]?.sessions).toEqual([])
-        list = await sessionList(page)
+        await expect(page.getByRole('status').filter({ hasText: 'Moved Plan the knowledge workspace out of Field work' }))
+          .toHaveCount(1)
         await expect(list.getByRole('region', { name: 'Studio', exact: true })
           .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toBeVisible()
       } finally {
@@ -231,7 +243,7 @@ for (const device of devices) {
         // Still closed, and the open session stays in sight in it.
         await expect(reviews.getByRole('button', { name: /^Reviews, .*5 sessions$/ })).toHaveAttribute('aria-expanded', 'false')
         await expect(reviews.getByRole('button', { name: /^Plan the knowledge workspace,/ })).toBeVisible()
-        await expect(plans.getByText("Drag sessions here, or use Move to category in a session's actions")).toBeVisible()
+        await expect(plans.getByText('Drag sessions here', { exact: true })).toBeVisible()
 
         await reviews.getByRole('button', { name: 'Show 1 more session in Reviews' }).click()
         await expect(reviews.getByRole('button', { name: 'Reviews, 5 sessions' })).toHaveAttribute('aria-expanded', 'true')
@@ -443,32 +455,3 @@ for (const device of devices) {
     })
   })
 }
-
-test.describe('on a phone showing Knowledge', () => {
-  test.use({ hasTouch: true, viewport: devices[0].viewport })
-
-  test('still says a move made from the session actions while the list is out of sight', async ({ page }, testInfo) => {
-    const state = categorizedState()
-    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
-    try {
-      await page.goto(fixture.url)
-      // A phone opens on the docked reader. Its files are the drawer's
-      // Knowledge view, which stays the drawer's view back in the conversation.
-      await page.getByRole('complementary', { name: 'Session knowledge' })
-        .getByRole('button', { name: 'Back to files', exact: true }).click()
-      await page.getByRole('button', { name: 'Close files', exact: true }).click()
-      await page.getByRole('button', { name: 'Return to conversation', exact: true }).click()
-      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
-      await expect(page.locator('.app-shell')).toHaveAttribute('data-sidebar-view', 'knowledge')
-
-      await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-      await page.getByRole('group', { name: 'Session actions' }).getByRole('button', { name: 'Move to category…' }).click()
-      await page.getByRole('dialog', { name: 'Move to category' }).getByRole('button', { name: 'Reviews', exact: true }).click()
-      await expect.poll(() => state.sessionCategories.categories[0].sessions).toContain(studio(SELECTED_SESSION_ID))
-      await expect(page.getByRole('status').filter({ hasText: 'Moved Plan the knowledge workspace to Reviews' }))
-        .toHaveCount(1)
-    } finally {
-      fixture.assertHealthy()
-    }
-  })
-})

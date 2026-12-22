@@ -5234,12 +5234,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // A notice already in the corner keeps its place; the refusal goes above it.
+  // A notice already in the corner keeps its place; the refusal goes above it,
+  // measured again whenever one notice takes the other's place.
   const noticeToastRef = useRef<HTMLDivElement>(null)
-  const noticeToastShown = Boolean(settingsNotice(settingsProfile)) || Boolean(updateRegistration && !updateToastDismissed)
+  const noticeToast = updateRegistration && !updateToastDismissed
+    ? 'update'
+    : settingsNotice(settingsProfile) ? 'settings' : undefined
   const [refusalToastLift, setRefusalToastLift] = useState(0)
   useLayoutEffect(() => {
-    const notice = refusedCategoryMove && noticeToastShown ? noticeToastRef.current : null
+    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
     if (!notice) {
       setRefusalToastLift(0)
       return
@@ -5250,7 +5253,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const observer = new ResizeObserver(lift)
     observer.observe(notice)
     return () => observer.disconnect()
-  }, [noticeToastShown, refusedCategoryMove])
+  }, [noticeToast, refusedCategoryMove])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -17883,7 +17886,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           </button>
         </div>
       ) : null}
-      {refusedCategoryMove ? (
+      {refusedCategoryMove && !signInExpired ? (
+        // An expired sign-in is the whole story, and its own notice says it.
         <div
           className="update-toast category-refusal-toast"
           role="alert"

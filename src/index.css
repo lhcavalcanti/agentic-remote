@@ -1595,6 +1595,15 @@ button {
   padding: 8px 9px;
 }
 
+/* A touch target for the list's Dismiss that leaves the banner's size as it is. */
+@media (pointer: coarse) {
+  .session-list__error button {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+    margin: -9px;
+  }
+}
+
 .error-banner .error-banner__retry {
   display: block;
   padding: 4px 7px;

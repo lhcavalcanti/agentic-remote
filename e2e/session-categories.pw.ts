@@ -542,12 +542,15 @@ for (const device of devices) {
       }
     })
 
-    test('gives the focus to the list\'s filter once it hides a refused row and its category', async ({ page }, testInfo) => {
+    for (const hides of ['filter', 'search'] as const) test(`gives the focus to Clear filters once a ${hides} hides a refused row and its category`, async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []
       state.sessionCategories = {
         revision: 1,
-        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+        categories: [{
+          id: 'reviews', name: 'Reviews', collapsed: false,
+          sessions: [studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)],
+        }],
       }
       const fixture = await open(page, testInfo.project.use.baseURL!, state)
       await page.route('**/api/session-categories/move', (route) =>
@@ -556,25 +559,63 @@ for (const device of devices) {
         const list = await sessionList(page)
         const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
         const notice = page.locator('.category-refusal-toast')
-        const overReviews = page.getByRole('status')
-          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        const overRecovery = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
+        // Refused, a reorder inside Reviews leaves the row there.
         await handle.focus()
         await page.keyboard.press('Space')
-        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
-        await expect(overReviews).toHaveCount(1)
+        await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        for (let step = 0; step < 4 && await overRecovery.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await expect(overRecovery).toHaveCount(1)
         await page.keyboard.press('Space')
-        await expect(notice).toContainText('Could not move Draft the weekly summary to Reviews')
-        // Filtered for what needs the user, the idle row is out of the list and
-        // its category's header takes no presses.
-        const needsYou = list.getByRole('group', { name: 'Filter sessions' }).getByRole('button', { name: 'Needs you' })
-        await needsYou.click()
+        await expect(notice).toContainText('Could not move Draft the weekly summary within Reviews')
+        // Filtered or searched for something else, the row is out of the list
+        // and its category's header takes no presses.
+        if (hides === 'filter') {
+          await list.getByRole('group', { name: 'Filter sessions' }).getByRole('button', { name: 'Needs you' }).click()
+        } else {
+          await list.getByRole('searchbox', { name: 'Search sessions' }).fill('recovery')
+        }
         await expect(handle).toHaveCount(0)
         await expect(list.locator('[data-category-toggle="reviews"]')).toBeDisabled()
         for (let frame = 0; frame < 32; frame += 2) await nextFrames(page)
         await notice.getByRole('button', { name: 'Dismiss category error' }).focus()
         await page.keyboard.press('Enter')
         await expect(notice).toHaveCount(0)
-        await expect(needsYou).toBeFocused()
+        await expect(list.getByRole('button', { name: 'Clear filters', exact: true })).toBeFocused()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test('lets go of a row moved by keyboard once a press on blank space follows at once', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{
+          id: 'reviews', name: 'Reviews', collapsed: false,
+          sessions: [studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)],
+        }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const overRecovery = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        for (let step = 0; step < 4 && await overRecovery.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await expect(overRecovery).toHaveCount(1)
+        // Put down and left at once: the press on blank space keeps the page's focus.
+        await page.keyboard.press('Space')
+        await list.getByRole('heading', { name: /^Sessions/ }).click()
+        await expect.poll(() => state.sessionCategories.categories[0]?.sessions)
+          .toEqual([studio(IDLE_SESSION_ID), studio(PENDING_SESSION_ID)])
+        for (let frame = 0; frame < 32; frame += 2) await nextFrames(page)
+        await expect(handle).not.toBeFocused()
       } finally {
         fixture.assertHealthy()
       }

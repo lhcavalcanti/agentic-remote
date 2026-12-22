@@ -5946,6 +5946,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
+  // A row the keyboard just moved into a collapsed category stays in sight
+  // there, focused, until the focus leaves it.
+  const [keyboardMovedKey, setKeyboardMovedKey] = useState<string>()
+  useEffect(() => {
+    if (!keyboardMovedKey) return
+    const leave = (event: FocusEvent) => {
+      const row = event.target instanceof Element ? event.target.closest('[data-session-row]') : null
+      if (row?.getAttribute('data-session-row') !== keyboardMovedKey) setKeyboardMovedKey(undefined)
+    }
+    document.addEventListener('focusin', leave)
+    return () => document.removeEventListener('focusin', leave)
+  }, [keyboardMovedKey])
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
     ? readLaterReveal.key : undefined
@@ -5962,6 +5974,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         categories: categorizedSessions,
         selectedKey,
         revealedKey: revealedReadLaterKey,
+        keptKey: keyboardMovedKey,
         collapsedShows: sessionCategories.collapsedShows,
       },
     ),
@@ -5977,6 +5990,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       categorizedSessions,
       selectedKey,
       revealedReadLaterKey,
+      keyboardMovedKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -15443,7 +15457,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         `Could not move ${dragged.title} to ${target.name}`,
         from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
       )
-      if (event.activatorEvent instanceof KeyboardEvent) keepKeyboardOnMovedRow(draggedKey, target.id)
+      if (event.activatorEvent instanceof KeyboardEvent) {
+        setKeyboardMovedKey(draggedKey)
+        keepKeyboardOnMovedRow(draggedKey, target.id)
+      }
       return true
     }
     if (!from) return false
@@ -16133,6 +16150,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               }}
               onDragStart={() => {
                 sortableDragActiveRef.current = true
+                setKeyboardMovedKey(undefined)
               }}
               sensors={sessionListSensors}
             >

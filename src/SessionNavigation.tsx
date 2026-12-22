@@ -369,6 +369,7 @@ function SortableSessionItem({
         selected ? 'session-item--active' : ''
       } ${closing ? 'session-item--closing' : ''} ${isDragging ? 'sortable-dragging' : ''}`}
       data-actions-open={uiV2 && actionsOpen ? '' : undefined}
+      data-session-row={sessionKey(session)}
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       {...press}

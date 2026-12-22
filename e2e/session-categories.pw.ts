@@ -235,6 +235,39 @@ for (const device of devices) {
       }
     })
 
+    test('keeps a row moved by keyboard into a closed category in sight and focused until the focus leaves it', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      try {
+        const list = await sessionList(page)
+        const reviews = list.getByRole('region', { name: 'Category Reviews' })
+        const draft = /^Draft the weekly summary,/
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await expect(overReviews).toHaveCount(1)
+        await page.keyboard.press('Space')
+        await expect.poll(() => state.sessionCategories.categories[0]?.sessions)
+          .toEqual([studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)])
+        // Read and idle, it would be counted rather than shown; just moved, it stays.
+        await expect(reviews.getByRole('button', { name: draft })).toBeVisible()
+        await expect(handle).toBeFocused()
+        await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
+        await expect(reviews.getByRole('button', { name: draft })).toHaveCount(0)
+        await expect(reviews.getByRole('button', { name: /^Review session recovery,/ })).toBeVisible()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('moves a session dragged onto a closed category, which sums up what is in it', async ({ page }, testInfo) => {
       const state = categorizedState()
       const fixture = await open(page, testInfo.project.use.baseURL!, state)

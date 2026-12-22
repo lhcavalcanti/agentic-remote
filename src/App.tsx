@@ -15525,8 +15525,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /**
    * Its Dismiss goes with the notice, so the focus goes to the row, its
-   * category, the list's Clear filters when a search or filter hides them, or
-   * else what opens the list, whichever is on screen and takes it.
+   * category, the list's Clear filters when a search or filter hides them, its
+   * chosen filter when something else does, or else what opens the list,
+   * whichever is on screen and takes it.
    */
   function dismissCategoryRefusal() {
     const refused = refusedCategoryMove
@@ -15538,6 +15539,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
         : null,
       document.querySelector<HTMLElement>('.session-list__results button'),
+      document.querySelector<HTMLElement>('.session-filters [aria-pressed="true"]'),
       phoneSessionsButtonRef.current,
       openSessionsButtonRef.current,
       document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),

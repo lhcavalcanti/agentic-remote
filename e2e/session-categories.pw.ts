@@ -588,6 +588,45 @@ for (const device of devices) {
       }
     })
 
+    test('gives the focus to the chosen filter once hidden sessions leave the list with a refused row', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionOrder.hidden = [studio(IDLE_SESSION_ID)]
+      state.sessionOrder.showHidden = true
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      await page.route('**/api/session-categories/move', (route) =>
+        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const notice = page.locator('.category-refusal-toast')
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await expect(overReviews).toHaveCount(1)
+        await page.keyboard.press('Space')
+        await expect(notice).toContainText('Could not move Draft the weekly summary to Reviews')
+        // Back under its computer, the hidden session leaves the list with
+        // the others; nothing narrows it, so there is nothing to clear.
+        await list.getByRole('button', { name: 'Include hidden sessions' }).click()
+        await expect(handle).toHaveCount(0)
+        await expect(list.getByRole('button', { name: 'Clear filters', exact: true })).toHaveCount(0)
+        for (let frame = 0; frame < 32; frame += 2) await nextFrames(page)
+        await notice.getByRole('button', { name: 'Dismiss category error' }).focus()
+        await page.keyboard.press('Enter')
+        await expect(notice).toHaveCount(0)
+        await expect(list.getByRole('group', { name: 'Filter sessions' }).getByRole('button', { name: 'All' })).toBeFocused()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('lets go of a row moved by keyboard once a press on blank space follows at once', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "911a629567eff48ae3c2901ddd02864a6c8fa4e8",
+  "built_at_commit": "f265ad0f1a997ebb963a4a3bffb43b33a45f9376",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -410252,7 +410252,7 @@
       "relation": "indirect_call",
       "source": "server_tmux_socket_routing_test",
       "source_file": "server/tmux-socket-routing.test.ts",
-      "source_location": "L695",
+      "source_location": "L697",
       "target": "server_tmux_socket_routing_test_answersnativeapproval",
       "weight": 1.0
     },
@@ -410410,7 +410410,7 @@
       "relation": "calls",
       "source": "server_tmux_socket_routing_test_answersnativeapproval",
       "source_file": "server/tmux-socket-routing.test.ts",
-      "source_location": "L690",
+      "source_location": "L692",
       "target": "server_agent_service_agentservice_refreshtranscripts",
       "weight": 1.0
     },
@@ -410422,7 +410422,7 @@
       "relation": "calls",
       "source": "server_tmux_socket_routing_test_answersnativeapproval",
       "source_file": "server/tmux-socket-routing.test.ts",
-      "source_location": "L675",
+      "source_location": "L676",
       "target": "server_agent_service_agentservice_replypermission",
       "weight": 1.0
     },
@@ -410446,7 +410446,7 @@
       "relation": "calls",
       "source": "server_tmux_socket_routing_test_answersnativeapproval",
       "source_file": "server/tmux-socket-routing.test.ts",
-      "source_location": "L692",
+      "source_location": "L694",
       "target": "server_agent_service_agentservice_stop",
       "weight": 1.0
     },

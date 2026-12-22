@@ -15468,6 +15468,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function keepKeyboardOnMovedRow(key: string, categoryId?: string) {
     let frames = 0
     const check = () => {
+      // Let go as soon as the user goes elsewhere, a press on blank space included.
+      if (keyboardMovedKeyRef.current !== key) return
       const focused = document.activeElement
       if (focused && focused !== document.body && focused.isConnected) {
         if (++frames < 30) requestAnimationFrame(check)
@@ -15523,8 +15525,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /**
    * Its Dismiss goes with the notice, so the focus goes to the row, its
-   * category, the list's filter that hides them, or else what opens the list,
-   * whichever is on screen and takes it.
+   * category, the list's Clear filters when a search or filter hides them, or
+   * else what opens the list, whichever is on screen and takes it.
    */
   function dismissCategoryRefusal() {
     const refused = refusedCategoryMove
@@ -15535,7 +15537,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       refused.categoryId
         ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
         : null,
-      document.querySelector<HTMLElement>('.session-filters [aria-pressed="true"]'),
+      document.querySelector<HTMLElement>('.session-list__results button'),
       phoneSessionsButtonRef.current,
       openSessionsButtonRef.current,
       document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),

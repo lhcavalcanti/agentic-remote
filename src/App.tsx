@@ -5947,16 +5947,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
   // A row the keyboard just moved into a collapsed category stays in sight
-  // there, focused, until the focus leaves it.
+  // there, focused, until the focus or a press goes somewhere else.
   const [keyboardMovedKey, setKeyboardMovedKey] = useState<string>()
   useEffect(() => {
     if (!keyboardMovedKey) return
-    const leave = (event: FocusEvent) => {
+    const leave = (event: Event) => {
       const row = event.target instanceof Element ? event.target.closest('[data-session-row]') : null
       if (row?.getAttribute('data-session-row') !== keyboardMovedKey) setKeyboardMovedKey(undefined)
     }
+    // A press on blank space takes the focus to the page without a focusin.
     document.addEventListener('focusin', leave)
-    return () => document.removeEventListener('focusin', leave)
+    document.addEventListener('pointerdown', leave)
+    return () => {
+      document.removeEventListener('focusin', leave)
+      document.removeEventListener('pointerdown', leave)
+    }
   }, [keyboardMovedKey])
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
@@ -16148,9 +16153,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 sortableDragActiveRef.current = false
                 handleDragEnd(event)
               }}
-              onDragStart={() => {
+              onDragStart={({ active }) => {
                 sortableDragActiveRef.current = true
-                setKeyboardMovedKey(undefined)
+                // Picked up again, the kept row stays mounted for the whole drag.
+                setKeyboardMovedKey((key) => (key && `session:${key}` === String(active.id) ? key : undefined))
               }}
               sensors={sessionListSensors}
             >

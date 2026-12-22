@@ -1065,7 +1065,7 @@ describe('session categories in the list', () => {
     expect(within(studio).getByRole('button', { name: /^Review the release,/ })).toBeVisible()
     expect(screen.getByRole('region', { name: 'Build node' })).toHaveTextContent('1 session in a category')
     expect(homelab.compareDocumentPosition(studio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(within(sectionNamed('Plans')).getByText('Drag sessions here, or use Move to category in a session\'s actions'))
+    expect(within(sectionNamed('Plans')).getByText('Drag sessions here'))
       .toBeVisible()
 
     fireEvent.click(toggle)

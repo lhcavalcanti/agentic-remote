@@ -261,7 +261,7 @@ async function desktop(page: Page, fixture: WorkspaceFixture) {
     ))
     await page.keyboard.press('ArrowDown')
     await expect(page.getByRole('status')).toContainText(
-      'was moved over droppable area session:fixture-studio:fixture-review-recovery',
+      'Plan the knowledge workspace is over Review session recovery.',
     )
     await page.keyboard.press('Space')
     await expect.poll(studioOrder).not.toEqual(customOrder)
@@ -274,7 +274,7 @@ async function desktop(page: Page, fixture: WorkspaceFixture) {
     ))
     await page.keyboard.press('ArrowUp')
     await expect(page.getByRole('status')).toContainText(
-      'was moved over droppable area session:fixture-studio:fixture-review-recovery',
+      'Plan the knowledge workspace is over Review session recovery.',
     )
     await page.keyboard.press('Space')
     await expect.poll(studioOrder).toEqual(customOrder)

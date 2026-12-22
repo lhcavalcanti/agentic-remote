@@ -86,6 +86,8 @@ export interface CategorizedSessions {
   selectedKey?: string
   /** A listed row a return to Sessions can reveal through a filter or collapsed category. */
   revealedKey?: string
+  /** A row just moved into a category by keyboard, kept in sight there like the open session. */
+  keptKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
 }
@@ -266,8 +268,8 @@ export function sessionNavigationView(
       ...included.filter(({ state }) => state.needsAttention),
       ...shows === 'attention' ? [] : included.filter((entry) => entry.unread && !entry.state.needsAttention),
     ].slice(0, COLLAPSED_CATEGORY_ROWS).map(({ session }) => sessionKey(session)))
-    if (shows !== 'none' && included.some(({ session }) => sessionKey(session) === categorized.selectedKey)) {
-      kept.add(categorized.selectedKey!)
+    for (const key of [categorized.selectedKey, categorized.keptKey]) {
+      if (key && shows !== 'none' && included.some(({ session }) => sessionKey(session) === key)) kept.add(key)
     }
     if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
       kept.add(categorized.revealedKey)

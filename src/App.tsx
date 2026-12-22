@@ -142,8 +142,6 @@ import {
   FolderOpen,
   FileText,
   GitFork,
-  History,
-  Layers,
   ListTodo,
   LoaderCircle,
   Maximize2,
@@ -196,7 +194,6 @@ import {
 } from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
-import { SessionRetentionSettings } from './SessionRetentionSettings'
 import { SessionResources } from './SessionResources'
 import {
   isSessionResourceCommandName,
@@ -215,11 +212,11 @@ import { useSessionListSensors } from './session-list-sensors'
 import {
   CategoryNameDialog,
   DeleteCategoryDialog,
-  MoveToCategoryDialog,
 } from './SessionCategoryDialogs'
-import { useSessionCategories } from './use-session-categories'
+import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
+import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
   newSessionCategoryId,
@@ -327,7 +324,6 @@ import {
   checkHubSignIn,
   clearConversation,
   recoverConversation,
-  configureRetention,
   createSession,
   deleteSession,
   closeSession,
@@ -383,6 +379,7 @@ import {
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
+  HubSignInExpiredError,
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
@@ -672,6 +669,10 @@ type HeldSubmission = { session: ManagedSession; message: HeldMessage }
 const retiredPairingMessage = 'The computer pairing changed. Start a new session to use the current pairing.'
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
+/** Where a category move made with the keyboard reports a refusal, and what follows its end. */
+type KeyboardMoveSettlement = { report: FailureReport; settled: (committed: boolean) => void }
+/** A category move the hub refused: what it said, and the row and category it left the session in. */
+type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -4653,7 +4654,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [clearing, setClearing] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [restarting, setRestarting] = useState(false)
-  const [retentionOpen, setRetentionOpen] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [movingToTmux, setMovingToTmux] = useState(false)
   const [movingSessionFolder, setMovingSessionFolder] = useState(false)
@@ -4671,6 +4671,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sidebarRef = useRef<HTMLElement>(null)
   const sidebarScrimRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const openSessionsButtonRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
@@ -5228,10 +5229,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [categoryDialog, setCategoryDialog] = useState<
     | { kind: 'create' }
     | { kind: 'rename' | 'delete'; categoryId: string }
-    | { kind: 'move'; session: ManagedSession }
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
+  // A keyboard move the hub refused, reported in a notice that every layout
+  // shows, the list staying open, until dismissed or a later change commits.
+  const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
+  // A notice already in the corner keeps its place; the refusal goes above it,
+  // measured again whenever one notice takes the other's place.
+  const noticeToastRef = useRef<HTMLDivElement>(null)
+  const noticeToast = updateRegistration && !updateToastDismissed
+    ? 'update'
+    : settingsNotice(settingsProfile) ? 'settings' : undefined
+  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  useLayoutEffect(() => {
+    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
+    if (!notice) {
+      setRefusalToastLift(0)
+      return
+    }
+    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
+    lift()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(lift)
+    observer.observe(notice)
+    return () => observer.disconnect()
+  }, [noticeToast, refusedCategoryMove])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -5952,6 +5975,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
+  // A row the keyboard just moved into a collapsed category stays in sight
+  // there, focused, until the focus or a press goes somewhere else.
+  const [keyboardMovedKey, setKeyboardMovedKeyState] = useState<string>()
+  // The same at once, for a move the hub settles later.
+  const keyboardMovedKeyRef = useRef<string | undefined>(undefined)
+  const setKeyboardMovedKey = useCallback((
+    next: string | undefined | ((current: string | undefined) => string | undefined),
+  ) => {
+    keyboardMovedKeyRef.current = typeof next === 'function' ? next(keyboardMovedKeyRef.current) : next
+    setKeyboardMovedKeyState(keyboardMovedKeyRef.current)
+  }, [])
+  // Set while the app moves the focus after a move, which is not the user going elsewhere.
+  const movingKeyboardFocusRef = useRef(false)
+  useEffect(() => {
+    if (!keyboardMovedKey) return
+    const leave = (event: Event) => {
+      if (movingKeyboardFocusRef.current) return
+      const row = event.target instanceof Element ? event.target.closest('[data-session-row]') : null
+      if (row?.getAttribute('data-session-row') !== keyboardMovedKey) setKeyboardMovedKey(undefined)
+    }
+    // A press on blank space takes the focus to the page without a focusin.
+    document.addEventListener('focusin', leave)
+    document.addEventListener('pointerdown', leave)
+    return () => {
+      document.removeEventListener('focusin', leave)
+      document.removeEventListener('pointerdown', leave)
+    }
+  }, [keyboardMovedKey, setKeyboardMovedKey])
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
     ? readLaterReveal.key : undefined
@@ -5968,6 +6019,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         categories: categorizedSessions,
         selectedKey,
         revealedKey: revealedReadLaterKey,
+        keptKey: keyboardMovedKey,
         collapsedShows: sessionCategories.collapsedShows,
       },
     ),
@@ -5983,6 +6035,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       categorizedSessions,
       selectedKey,
       revealedReadLaterKey,
+      keyboardMovedKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -7811,12 +7864,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const sessionListSensors = useSessionListSensors()
+  // Spoken while a row is carried through the list: names, never ids.
+  const sessionListAccessibility = useMemo(() => ({
+    announcements: sessionListAnnouncements((id) => {
+      const [kind, ...rest] = id.split(':')
+      const key = rest.join(':')
+      if (kind === 'session') return sessions.find((session) => sessionKey(session) === key)?.title
+      if (kind === 'computer') return computers.find((computer) => computer.id === key)?.name
+      const category = sessionCategories.categories.find((entry) => entry.id === key)
+      return category ? `the ${category.name} category` : undefined
+    }),
+  }), [sessions, computers, sessionCategories.categories])
   const dialogCategory = categoryDialog && 'categoryId' in categoryDialog
     ? sessionCategories.categories.find((category) => category.id === categoryDialog.categoryId)
     : undefined
   // A category deleted on another device takes its open dialog with it.
-  const categoryDialogOpen = categoryDialog?.kind === 'create' || categoryDialog?.kind === 'move' ||
-    Boolean(dialogCategory)
+  const categoryDialogOpen = categoryDialog?.kind === 'create' || Boolean(dialogCategory)
 
   useEffect(() => {
     if (computers.length === 0) {
@@ -10949,7 +11012,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
-      [retentionOpen, () => setRetentionOpen(false)],
       [backgroundTasksOpen, () => setBackgroundTasksOpen(false)],
       [renameOpen, () => setRenameOpen(false)],
       [categoryDialogOpen, () => setCategoryDialog(undefined)],
@@ -15286,9 +15348,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /** Shows a category change at once and sends it; `done` is announced once the hub commits it. */
-  function changeCategories(change: SessionCategoryChange, failure: string, done: string) {
-    void sessionCategories.change(change, failure).then((committed) => {
-      if (committed) announceCategory(done)
+  function changeCategories(
+    change: SessionCategoryChange,
+    failure: string,
+    done: string,
+    keyboard?: KeyboardMoveSettlement,
+  ) {
+    void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
+      if (committed) {
+        announceCategory(done)
+        setRefusedCategoryMove(undefined)
+      }
+      keyboard?.settled(committed)
     })
   }
 
@@ -15332,20 +15403,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       `Renamed ${before ?? 'the category'} to ${sessionCategoryName(name)}`,
     )
     return undefined
-  }
-
-  function moveSessionToCategory(session: ManagedSession, categoryId: string | null) {
-    setCategoryDialog(undefined)
-    const key = sessionKey(session)
-    const from = sessionCategoryOf(sessionCategories.categories, key)
-    if ((from?.id ?? null) === categoryId) return
-    const target = sessionCategories.categories.find((category) => category.id === categoryId)
-    if (categoryId !== null && !target) return
-    changeCategories(
-      { type: 'move', sessions: [key], categoryId },
-      target ? `Could not move ${session.title} to ${target.name}` : `Could not take ${session.title} out of ${from?.name}`,
-      target ? `Moved ${session.title} to ${target.name}` : `Moved ${session.title} out of ${from?.name}`,
-    )
   }
 
   /**
@@ -15403,6 +15460,92 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * it kept there. Answers whether the drop was about categories at all: an
    * ordinary reorder under a computer is not.
    */
+  /**
+   * A row moved by keyboard between a category and its computer is drawn
+   * anew there, and the focus falls to the page. Give it back to the row's
+   * handle, or to the category's header when the category shows only counts.
+   */
+  function keepKeyboardOnMovedRow(key: string, categoryId?: string) {
+    let frames = 0
+    const check = () => {
+      // Let go as soon as the user goes elsewhere, a press on blank space included.
+      if (keyboardMovedKeyRef.current !== key) return
+      const focused = document.activeElement
+      if (focused && focused !== document.body && focused.isConnected) {
+        if (++frames < 30) requestAnimationFrame(check)
+        return
+      }
+      const handle = document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(key)}"]`)
+      const header = categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(categoryId)}"]`)
+        : null
+      const target = handle ?? header
+      if (!target) return
+      movingKeyboardFocusRef.current = true
+      try {
+        target.focus()
+      } finally {
+        movingKeyboardFocusRef.current = false
+      }
+    }
+    requestAnimationFrame(check)
+  }
+
+  /**
+   * How a move made with the keyboard ends. Refused, it is reported in a notice,
+   * the list staying open, and the row goes back where it was and stays in
+   * sight there with the focus, unless the user has gone elsewhere since.
+   */
+  function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
+    return {
+      // The move's own lapsed sign-in is for its notice to say, now and once
+      // signed in again; the hub's own refusal is said whenever it comes.
+      report: (message, cause) => {
+        if (!(cause instanceof HubSignInExpiredError)) setRefusedCategoryMove({ message, key, categoryId })
+      },
+      settled: (committed) => {
+        if (committed || keyboardMovedKeyRef.current !== key) return
+        // Still with the move, the focus is in its row, or on the header a
+        // counts-only category gave it instead, which it leaves.
+        const focused = document.activeElement
+        if (focused instanceof HTMLElement && focused !== document.body &&
+          !focused.closest(`[data-session-row="${CSS.escape(key)}"]`)) focused.blur()
+        keepKeyboardOnMovedRow(key, categoryId)
+      },
+    }
+  }
+
+  /** Whether an element is on screen to take the focus now. */
+  function onScreen(element: HTMLElement | null): element is HTMLElement {
+    return Boolean(element?.isConnected && element.getClientRects().length && !element.matches(':disabled') &&
+      !element.closest('[inert]') &&
+      !(drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)')) &&
+      getComputedStyle(element).visibility === 'visible')
+  }
+
+  /**
+   * Its Dismiss goes with the notice, so the focus goes to the row, its
+   * category, the list's Clear filters when a search or filter hides them, its
+   * chosen filter when something else does, or else what opens the list,
+   * whichever is on screen and takes it.
+   */
+  function dismissCategoryRefusal() {
+    const refused = refusedCategoryMove
+    setRefusedCategoryMove(undefined)
+    if (!refused) return
+    ;[
+      document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(refused.key)}"]`),
+      refused.categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
+        : null,
+      document.querySelector<HTMLElement>('.session-list__results button'),
+      document.querySelector<HTMLElement>('.session-filters [aria-pressed="true"]'),
+      phoneSessionsButtonRef.current,
+      openSessionsButtonRef.current,
+      document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),
+    ].find(onScreen)?.focus()
+  }
+
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
@@ -15427,11 +15570,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const over = event.over?.rect
         index = dropped && over && dropped.top + dropped.height / 2 > over.top + over.height / 2 ? at + 1 : at
       }
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      // A pointer moving the row to another category counts it there, as it always has.
+      if (!keyboard && from?.id !== target.id) setKeyboardMovedKey(undefined)
+      const where = from?.id === target.id ? 'within' : 'to'
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: target.id, ...(index === undefined ? {} : { index }) },
-        `Could not move ${dragged.title} to ${target.name}`,
-        from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
+        `Could not move ${dragged.title} ${where} ${target.name}`,
+        `Moved ${dragged.title} ${where} ${target.name}`,
+        keyboard ? keyboardMoveSettlement(draggedKey, from?.id) : undefined,
       )
+      if (keyboard) {
+        setKeyboardMovedKey(draggedKey)
+        keepKeyboardOnMovedRow(draggedKey, target.id)
+      }
       return true
     }
     if (!from) return false
@@ -15439,11 +15591,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? overId.slice('computer:'.length)
       : sessions.find((session) => sessionKey(session) === overKey)?.computerId
     if (overComputer === dragged.computerId) {
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      setKeyboardMovedKey(keyboard ? draggedKey : undefined)
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: null },
         `Could not take ${dragged.title} out of ${from.name}`,
         `Moved ${dragged.title} out of ${from.name}`,
+        keyboard ? keyboardMoveSettlement(draggedKey, from.id) : undefined,
       )
+      if (keyboard) keepKeyboardOnMovedRow(draggedKey)
     }
     return true
   }
@@ -16109,6 +16265,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
         <div className="sidebar__body" inert={v2Desktop && settingsOpen}>
             <DndContext
+              accessibility={sessionListAccessibility}
               collisionDetection={sessionListCollisions}
               onDragCancel={() => {
                 sortableDragActiveRef.current = false
@@ -16117,8 +16274,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 sortableDragActiveRef.current = false
                 handleDragEnd(event)
               }}
-              onDragStart={() => {
+              onDragStart={({ active }) => {
                 sortableDragActiveRef.current = true
+                // Picked up again, the kept row stays mounted for the whole drag.
+                setKeyboardMovedKey((key) => (key && `session:${key}` === String(active.id) ? key : undefined))
               }}
               sensors={sessionListSensors}
             >
@@ -16563,6 +16722,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Open sessions"
             className="icon-button mobile-menu"
             onClick={() => openSidebar('sessions')}
+            ref={openSessionsButtonRef}
             type="button"
           >
             <Menu size={21} />
@@ -16715,25 +16875,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   <span>Fork session…</span>
                 </button>
               ) : null}
-              {uiV2 && selectedSupportsBackgroundTasks ? (
-                <button
-                  className="session-action"
-                  onClick={openBackgroundTasks}
-                  type="button"
-                >
+              {/* The status line's task count opens them; while it's hidden, this does. */}
+              {selectedSupportsBackgroundTasks && !(statusline.enabled && statusline.backgroundTasks) ? (
+                <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
-                </button>
-              ) : null}
-              {selectedProviderCapability?.supportsSessionRetention ? (
-                <button
-                  className="session-action"
-                  disabled={!selectedComputerOnline}
-                  onClick={() => setRetentionOpen(true)}
-                  type="button"
-                >
-                  <History size={17} />
-                  <span>{selected.retention?.pinned ? 'Kept for review' : 'Session retention'}</span>
                 </button>
               ) : null}
               <button
@@ -16765,17 +16911,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 <Pencil size={17} />
                 <span>Rename session</span>
               </button>
-              {/* The hub keeps categories, so this works while the computer is offline too. */}
-              {sessionCategories.available ? (
-                <button
-                  className="session-action"
-                  onClick={() => setCategoryDialog({ kind: 'move', session: selected })}
-                  type="button"
-                >
-                  <Layers aria-hidden="true" size={17} />
-                  <span>Move to category…</span>
-                </button>
-              ) : null}
               <button
                 aria-label={
                   selectedNotificationsMuted
@@ -17263,11 +17398,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               focusComposer(selectedKey)
             }}
             sessionActions={selected ? [
-              { label: 'Background tasks', onClick: openBackgroundTasks, disabled: !selectedSupportsBackgroundTasks },
               { label: 'Skills', onClick: () => openSessionResources('skills') },
               { label: 'MCP servers', onClick: () => openSessionResources('mcp') },
-              ...(selectedProviderCapability?.supportsSessionRetention
-                ? [{ label: 'Session retention', onClick: () => setRetentionOpen(true), disabled: !selectedComputerOnline }] : []),
               { label: 'Rename', onClick: () => setRenameOpen(true), disabled: !selectedComputerOnline },
               { label: selectedNotificationsMuted ? 'Unmute notifications' : 'Mute notifications', onClick: () => void toggleSelectedSessionMute(), disabled: mutingSession },
               ...(selected.provider !== 'claude' && selected.executionMode === 'sdk' && selectedProviderCapability?.supportsTmuxMigration
@@ -17564,16 +17696,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           sessions={dialogCategory.sessions.length}
         />
       ) : null}
-      {categoryDialog?.kind === 'move' ? (
-        <MoveToCategoryDialog
-          categories={sessionCategories.categories}
-          current={sessionCategoryOf(sessionCategories.categories, sessionKey(categoryDialog.session))?.id ?? null}
-          onClose={() => setCategoryDialog(undefined)}
-          onCreate={(name) => createSessionCategory(name, [sessionKey(categoryDialog.session)])}
-          onMove={(categoryId) => moveSessionToCategory(categoryDialog.session, categoryId)}
-          sessionTitle={categoryDialog.session.title}
-        />
-      ) : null}
 
       {closeRequestSession ? (
         <CloseSessionDialog
@@ -17738,25 +17860,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={runtimeOpen}
         session={selected}
       />
-      {retentionOpen && selected ? (
-        <DialogFrame eyebrow="Session" title="Session retention" onClose={() => setRetentionOpen(false)}>
-          <SessionRetentionSettings
-            key={selectedKey}
-            disabled={!selectedComputerOnline}
-            value={selected.retention}
-            save={async (input) => {
-              const updated = await configureRetention(selected.computerId, selected.id, input)
-              setSessions((current) => upsertSession(current, updated))
-            }}
-          />
-        </DialogFrame>
-      ) : null}
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
       {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" role="status">
+        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
           <span>{settingsNotice(settingsProfile)}</span>
           <button
             aria-label="Dismiss settings notice"
@@ -17769,7 +17878,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </div>
       ) : null}
       {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" role="status">
+        <div className="update-toast" ref={noticeToastRef} role="status">
           <span>An Agentic Remote update is ready.</span>
           <button
             className="primary-button"
@@ -17783,6 +17892,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Dismiss update"
             className="update-toast__dismiss"
             onClick={() => setUpdateToastDismissed(true)}
+            type="button"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+      {refusedCategoryMove && !signInExpired ? (
+        // An expired sign-in is the whole story, and its own notice says it.
+        <div
+          className="update-toast category-refusal-toast"
+          role="alert"
+          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
+        >
+          <span>{refusedCategoryMove.message}</span>
+          <button
+            aria-label="Dismiss category error"
+            className="update-toast__dismiss"
+            onClick={dismissCategoryRefusal}
             type="button"
           >
             <X size={16} />

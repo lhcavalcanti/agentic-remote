@@ -246,6 +246,12 @@
   color: color-mix(in srgb, var(--danger) 78%, var(--text));
 }
 
+/* On the selected tint Graphite's red falls below 4.5:1; some of the text
+   colour lifts it. Light keeps the rule above. */
+:root[data-ui="v2"] .session-list .session-item--active .session-state--error {
+  color: color-mix(in srgb, var(--danger) 78%, var(--text));
+}
+
 :root[data-ui="v2"] .conversation-header .session-state--tasks {
   color: var(--task);
 }
@@ -304,6 +310,11 @@
   grid-area: 1 / 3;
   align-items: center;
   gap: var(--space-1);
+}
+
+:root[data-ui="v2"] .session-item__pinned {
+  display: inline-flex;
+  color: var(--muted-strong);
 }
 
 :root[data-ui="v2"] .session-item__text--compact > .session-state {

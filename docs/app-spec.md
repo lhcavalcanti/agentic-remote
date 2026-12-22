@@ -204,7 +204,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   move, the row MUST go back where it was and stay in sight there with the focus
   on its handle, unless the user has gone elsewhere since. The refusal is
   reported once: on a phone the drawer stays open and shows it, and otherwise
-  the conversation does. Each category change the hub commits
+  the conversation does. Dismissing it gives the focus back to the row where
+  the list is in sight, and otherwise to what opens the list. Each category
+  change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.

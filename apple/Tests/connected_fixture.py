@@ -244,11 +244,18 @@ class Connected(Handler):
                 return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
             if path == "/api/knowledge/roots" and "recovered" in s.settings_phases:
                 return self.reply(dict(roots=[]))
+        # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
+        if (s.follow or s.selection) and path == "/api/closed-sessions":
+            s.step += 1
+            return self.reply(dict(sessions=[]))
+        if s.selection and path == base + "/s-1/messages":
+            self.check(parse_qs(url.query) == dict(before=["3"], beforeId=["m0"], limit=["100"]), "wrong page")
+            return self.reply(dict(messagesStart=0, messagesTotal=7, messages=[
+                dict(message, id="old", role="user", content="**First**\n" + "earlier\n" * 340 + "  END\n"),
+                dict(message, id="control", role="user", appGenerated=True, content="Generated context"),
+                dict(message, id="diff", content="---\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n" +
+                     "".join(f"+extra {i}\n" for i in range(100)) + "```")]))
         if s.follow:
-            # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
-            if path == "/api/closed-sessions":
-                s.step += 1
-                return self.reply(dict(sessions=[]))
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], messages=follow_messages(s, False))))
@@ -278,9 +285,18 @@ class Connected(Handler):
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], revision=10)))
+        if s.selection and path == base + "/s-1/activities/preview":
+            self.check(s.step == 19, "unexpected tool detail request")
+            return self.reply(dict(toolCallId="preview", toolName="view", result=dict(text="Full displayed output.")))
+        if s.selection and path == "/api/computers":
+            return self.reply(dict(computers=[dict(studio, providers=[
+                dict(studio["providers"][0], supportsActivityDetails=True)]), atlas]))
         if path == "/api/computers":
             return self.reply(dict(computers=[studio, atlas]))
         if path == "/api/sessions":
+            if s.selection:
+                return self.reply(dict(sessions=[dict(rows[0], title="Trail handoff", revision=1 + s.step), *rows[1:]],
+                                       answeredComputerIds=["forge", "atlas"], pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
             return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
                                    pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
         if path == "/api/last-opened-session":
@@ -300,6 +316,141 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.selection:
+                turns = [
+                    dict(message, id="m0", role="user", content="Check the Cedar Loop route before departure."),
+                    dict(message, id="m1", content="## Trail briefing\n\nBring **water** and a [map](https://example.org/map)."
+                         "\n\nKeep the map offline.\n\n- Pack a rain shell.\n- Check the bridge.\n\n"
+                         "| Route | Distance |\n| --- | --- |\n| Cedar | 3.5 km |\n\n```sh\ntrail check\ntrail save\n```"),
+                    dict(message, id="tool:route", role="activity", activityKind="tool", activityStatus="completed",
+                         content="Read · Route notes", activityResult="Bridge checked.\nNo closures."),
+                    dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
+                for turn in turns:
+                    turn["createdAt"] = "2026-09-04T16:20:00.000Z"
+                if 1 <= s.step <= 6:
+                    patch = "-river old\n crossing\n+river new\n" if s.step < 3 else (
+                        "-river old bank\n crossing open\n+river new bank\n+lower line\n")
+                    if s.step >= 3:
+                        patch += "".join(f"+bridge {i}\n" for i in range(28 if s.step == 3 else 92))
+                    turns[1]["content"] += "\n\n```diff\n" + patch + "```"
+                    # Leave more than the lazy stack's prefetch margin below the selected reply.
+                    turns[-1]["content"] += "\n\nField update." * 48
+                if 1 <= s.step <= 7:
+                    turns[1]["content"] += "\n\nNew streamed detail."
+                    turns[1]["streaming"] = True
+                if 2 <= s.step <= 6:
+                    turns[1]["content"] = turns[1]["content"].replace("Pack a rain shell.", "Pack a jacket.")
+                    turns[1]["content"] = turns[1]["content"].replace("map offline.", "map offline. Check the date.")
+                if s.step in (5, 6):
+                    turns[1]["content"] = turns[1]["content"].replace("Trail briefing", "Route briefing")
+                if s.step == 6:
+                    turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
+                if s.step >= 7:
+                    turns[1]["content"] = turns[1]["content"].replace("water", "juice")
+                if 9 <= s.step <= 16:
+                    output = "Route inspected\n" + "".join(f"note {i}\n" for i in range(64))
+                    if s.step in (12, 15, 16):
+                        output = output.replace("Route inspected", "Inspection withdrawn")
+                    article = "Start here.\n\n" + ("Discard this paragraph.\n\n" if s.step <= 10 else "")
+                    article += "Successor must stay unselected.\n\n```diff\n" + "".join(f"+mile {i}\n" for i in range(64)) + "```"
+                    call = dict(message, id="tool:survey", role="activity", activityKind="tool",
+                                activityStatus="running" if s.step == 9 else "completed", content="Read · Survey",
+                                activityResult=None if s.step == 9 else output)
+                    calls = [call]
+                    if s.step >= 13:
+                        calls = [dict(message, id="tool:inspection", role="activity", activityKind="skill",
+                                      content="Skill · Survey"), dict(call, activityGroupId="tool:inspection",
+                                      id="tool:replacement" if s.step == 16 else call["id"])]
+                    turns = [turns[0], dict(turns[1], content=article), *calls,
+                             dict(turns[-1], content="End of survey.\n\n" + "Field note.\n\n" * 30)]
+                if s.step in (17, 18):
+                    prefix = "Shared trail.\n\n" if s.step == 17 else ""
+                    turns = [dict(turns[0], content="Visible question."),
+                             dict(turns[0], id="brief", content="Recovery instruction.", appGenerated=True),
+                             dict(turns[1], content="Visible answer.\n\n" + prefix +
+                                  "Shared trail. Different destination.\n\nShared final paragraph.")]
+                if s.step in (19, 20, 21, 22):
+                    call = dict(turns[2], id="tool:preview", content="Read · Preview", activityResult="Result preview.")
+                    calls = [call]
+                    if s.step >= 20:
+                        calls.append(dict(call, id="tool:second"))
+                    if s.step >= 21:
+                        calls.append(dict(call, id="tool:third", content="Run · Verify"))
+                    if s.step == 22:
+                        calls.append(dict(call, id="tool:fourth"))
+                    turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
+                             dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
+                if 81 <= s.step <= 85:
+                    first = dict(turns[2], id="tool:reopen", content="Read · Journal", activityResult="Original journal.")
+                    calls = [first]
+                    if s.step in (82, 84):
+                        calls.append(dict(first, id="tool:follow", content="Read · Appendix"))
+                    turns = [turns[0], *calls, dict(turns[-1], content="After regroup.")]
+                if 86 <= s.step <= 97:
+                    group = "tool:map" if s.step < 94 else "tool:other-map"
+                    header = dict(turns[2], id=group, activityKind="skill", content="Skill · Mapping")
+                    cedar = dict(turns[2], id="tool:zulu" if s.step < 93 else "tool:substitute",
+                                 activityGroupId=group, content="Read · Cedar", activityResult="Stable journal text.")
+                    harbor = dict(cedar, id="tool:alpha", content="Read · Harbor", activityResult="Harbor receipt.")
+                    calls = [cedar, harbor]
+                    if s.step == 91:
+                        calls.insert(1, dict(cedar, id="tool:between", content="Read · Inserted"))
+                    if s.step >= 95:
+                        harbor["activityStatus"] = "running"
+                    if s.step == 97:
+                        calls.append(dict(cedar, id="tool:tail", content="Read · Tail"))
+                    if s.step not in (87, 89, 95):
+                        calls.insert(0, dict(cedar, id=f"tool:prior-{s.step}", content="Read · Prior",
+                                             activityResult="Prior receipt."))
+                    turns = [turns[0], header, *calls, dict(turns[-1], content="After mapping.")]
+                if 23 <= s.step <= 80:
+                    if s.step <= 25:
+                        middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
+                                  25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
+                                      "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
+                    elif s.step >= 72:
+                        line = "+changed destination" if s.step == 77 else "+🌲 café trail"
+                        tail = "+tail\n+streamed" if s.step == 80 else "+tail"
+                        middle = f"```diff\n-prefix\n{line}\n{tail}\n```\n\nLater prose {s.step}."
+                    elif s.step >= 70:
+                        update = "+original held" if s.step == 70 else "+different held"
+                        middle = f"```diff\n-common first\n{update}\n```\n\nSame ending."
+                    elif s.step >= 66:
+                        middle = {66: "flowchart LR\nAlpha-->Beta", 67: "graph TD\nGamma-->Delta",
+                                  68: "<html><body>Local preview</body></html>",
+                                  69: "New selectable body."}[s.step]
+                    elif s.step >= 62:
+                        prefix = "Previous prose.\n\n" if s.step == 65 else ""
+                        middle = prefix + f"```diff\n-held {s.step}\n+ready {s.step}\n```\n\nAfter block {s.step}."
+                    elif s.step >= 58:
+                        if s.step < 60:
+                            patch = "-known\n+selected" if s.step == 58 else "-other\n+replaced\n+unexpected"
+                        else:
+                            patch = "\n".join("+changed 66" if s.step == 61 and n == 66 else f"+selected {n}"
+                                              for n in range(90))
+                        middle = f"```diff\n{patch}\n```"
+                    elif s.step >= 48:
+                        gap = "```html\n<p>Preview only</p>\n```" if 52 <= s.step < 56 else "---"
+                        if s.step % 2:
+                            gap = f"```diff\n-unselected old\n+unselected new {s.step}\n```"
+                        middle = gap if s.step < 52 else "Still selected.\n\n" + gap + "\n\nAfter preview."
+                    else:
+                        label = ["Replace", "Append", "Restyle", "Before copy", "Drag", "Mounted", "Mounted drag",
+                                 "Fresh append", "Fresh restyle", "Fresh drag", "Fresh shift"][(s.step - 26) // 2]
+                        change = label.split()[-1].lower()
+                        refreshed = s.step % 2 == 1
+                        update = "+original"
+                        if refreshed and change != "restyle":
+                            update = "+original\n+extension" if change == "append" else "+replacement"
+                        heading = label if refreshed and change == "restyle" else f"**{label}**"
+                        tail = "" if change in ("append", "restyle") else "\n-same last line"
+                        middle = f"{heading}\n\n```diff\n-same first line\n{update}{tail}\n```"
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=middle),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                offset = 3 if s.step else 0
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
+                                                    messagesStart=offset, messagesTotal=offset + len(turns))))
             if s.spacing:
                 return self.reply(dict(session=dict(rows[0], messages=activity_messages())))
             if s.tables:
@@ -394,7 +545,7 @@ class Connected(Handler):
 
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
-    assert appearance in ("dark", "light", "keys", "speech", "pointer", "workspace-dark", "workspace-light",
+    assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -412,6 +563,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
+        s.selection = appearance.startswith("selection-")
         s.navigation = appearance.startswith("navigation-")
         s.round_trip = appearance == "navigation-light"
         s.away = threading.Event()
@@ -440,7 +592,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                 subprocess.run(["codesign", "--verify", "--strict", "--deep", str(fixture_app)], check=True)
             else:
                 fixture_app = preview
-            background = s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
+            background = s.selection or s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
             if s.workspace and not background and os.getenv("EXCLUSIVE_PREVIEW") != "1":
                 raise RuntimeError("Use panels-dark / panels-light for background checks. Full workspace menus require an exclusive desktop.")
             subprocess.run(["open", "-n", "-W", *(["-g"] if background else []),
@@ -457,7 +609,8 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_SPEECH=" + str(int(appearance == "speech")),
                             "--env", "SYNTHETIC_UI_POINTER=" + str(int(s.pointer)),
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
-                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing)),
+                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
+                            "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)
@@ -480,6 +633,10 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         (dest / "layout.log").write_text("\n".join(lines) + "\n")
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
+        if s.selection:
+            if s.errors or s.writes or "PASS transcript selection" not in lines:
+                raise RuntimeError((s.errors, s.writes))
+            continue
         if s.navigation:
             expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4"), "recall"]
             if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:

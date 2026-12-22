@@ -214,6 +214,18 @@ pause on sleep or a network change.
 **Command-1** through **Command-9** open sessions
 in the current sidebar order, respecting filters and collapsed groups.
 
+Drag across text, replies, lists, tables, code or expanded tool output, then
+press **Command-C** or right-click **Copy**. Double-click selects a word.
+Hold the pointer near the edge of a long diff or tool result to scroll it
+while selecting. Scrolling away keeps the excerpt; collapsing the selected
+output or replacing its tool call prevents copying the hidden text.
+**Copy message** keeps the original Markdown and all lines of a collapsed
+prompt. **Copy conversation** uses the active session's loaded turns in order,
+not the viewport. With partial history, use **Copy loaded messages only**
+or **Load earlier messages** first. **Command-A** in the transcript selects
+the loaded messages (matching messages during search). Right-click the
+session header or status line to copy the full title, path or session ID.
+
 Use the matching hub for pairing-checked session actions and revision-checked
 **Run Now**. On older hubs these actions fail rather than retrying without
 the confirmation. **Mute** and **Unmute** require a hub that enforces the
@@ -237,10 +249,13 @@ the debug bundle and the nonactivating panel fixtures:
 ```sh
 bash scripts/bundle.sh debug
 SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
-  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light
+  panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light \
+  selection-dark selection-light
 ```
 
-The spacing checks measure the transcript at three densities and two widths.
+Selection checks use a private pasteboard and in-process mouse and keyboard
+events against a never-ordered panel. The spacing checks measure the
+transcript at three densities and two widths.
 Standard density places adjacent activity summaries 48 points apart and
 nested rows 32 points apart without shrinking the click targets.
 

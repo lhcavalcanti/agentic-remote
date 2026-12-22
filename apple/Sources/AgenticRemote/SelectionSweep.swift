@@ -1,0 +1,1155 @@
+#if DEBUG
+import SwiftUI
+import AgenticKit
+
+extension ConnectedSweep {
+    static var holdMiddle = false
+    static var holdPatch = false
+    static var heldMiddle: (token: UUID, source: String)?
+
+    static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
+        checkIsolation("selection")
+        desk.hideInspector()
+        desk.space.edit("Draft stays here.", for: target)
+        window.setContentSize(.init(width: 1440, height: 960))
+        await waitFor("rendered code") { WindowProbe.find("prose.6", in: window.contentView) != nil }
+        await waitFor("initial composer focus") { (window.firstResponder as? NSTextView)?.string == "Draft stays here." }
+        await settle()
+        guard let body = window.contentView,
+              let start = WindowProbe.find("prose.1", in: body),
+              let end = WindowProbe.find("prose.6", in: body) else { exit(89) }
+        func point(_ view: NSView, x: CGFloat, y: CGFloat) -> NSPoint {
+            view.convert(NSPoint(x: x, y: view.isFlipped ? y : view.bounds.height - y), to: nil)
+        }
+        guard let hit = body.hitTest(body.superview!.convert(point(start, x: 14, y: 10), from: nil)) else { exit(89) }
+        func event(_ type: NSEvent.EventType, _ location: NSPoint, clicks: Int = 1, flags: NSEvent.ModifierFlags = []) -> NSEvent {
+            NSEvent.mouseEvent(with: type, location: location, modifierFlags: flags,
+                timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
+                eventNumber: 1, clickCount: clicks, pressure: 1)!
+        }
+        guard let responder = (hit as? TranscriptTextView)?.selection else { log("FAIL native selection hit"); return }
+        let board = testBoard
+        defer { board.releaseGlobally() }
+        let command = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items).first {
+            $0.keyEquivalent == "c" && $0.keyEquivalentModifierMask == .command
+        }
+        require(command?.target == nil && command?.action == #selector(NSText.copy(_:)), "Edit > Copy does not use the responder chain")
+        func copy(_ label: String) -> String {
+            board.clearContents()
+            guard window.firstResponder === responder else {
+                require(false, "lost responder: \(label), \(String(describing: window.firstResponder)), focus \(String(describing: ResizeSweep.focus))")
+                return ""
+            }
+            // A never-ordered panel cannot be the app's key window. Dispatch
+            // its actual Edit selector from this panel's first responder.
+            guard let command, let action = command.action,
+                  window.firstResponder?.tryToPerform(action, with: command) == true else {
+                require(false, "Command-C was not handled")
+                return ""
+            }
+            let paste = NSTextView()
+            require(paste.readSelection(from: board, type: .string), "missing text: \(label)")
+            log("COPY \(label) \(paste.string.prefix(260).debugDescription)")
+            return paste.string
+        }
+        func locate(_ prefix: String, _ index: Int) -> NSPoint {
+            let candidates = responder.views.allObjects.filter { $0.window === window && $0.string.hasPrefix(prefix) }
+            guard let view = candidates.first(where: { $0.string == prefix }) ?? candidates.first,
+                  let manager = view.layoutManager, let container = view.textContainer else {
+                require(false, "missing \(prefix)")
+                return .zero
+            }
+            let glyph = manager.glyphIndexForCharacter(at: index)
+            let rect = manager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
+            return view.convert(NSPoint(x: rect.minX + 0.3, y: rect.midY), to: nil)
+        }
+        // The panel ignores window-server input. Deliver only to its hit-tested text views.
+        func drag(_ from: NSPoint, _ to: NSPoint? = nil, clicks: Int = 1) {
+            guard let view = body.hitTest(body.superview!.convert(from, from: nil)) as? TranscriptTextView else {
+                require(false, "no drag target at \(from)")
+                return
+            }
+            view.mouseDown(with: event(.leftMouseDown, from, clicks: clicks))
+            if let to { view.mouseDragged(with: event(.leftMouseDragged, to)) }
+            view.mouseUp(with: event(.leftMouseUp, to ?? from, clicks: clicks))
+        }
+        let excerpt = "ing water and a map.\n\nKeep the map offline.\n\nPack a rain shell.\nCheck the bridge.\nRoute\tDistance\nCedar\t3.5 km\ntrail check\ntrail s"
+        let a = locate("Bring", 2)
+        let b = locate("trail check", 19)
+        require(end.convert(end.bounds, to: nil).contains(b), "code endpoint outside the block")
+        for index in 0..<3 {
+            if index > 0 {
+                desk.reveal(.session)
+                await waitFor("return to draft") {
+                    desk.focus == nil && ResizeSweep.focus == .session &&
+                        (window.firstResponder as? NSTextView)?.string == "Draft stays here."
+                }
+            }
+            drag(locate("Bring", 2), locate("trail check", 19))
+            require(window.firstResponder === responder, "drag did not acquire the transcript responder")
+            await settle()
+            require(desk.focus == nil && ResizeSweep.focus == .transcript, "transcript focus did not settle after drag")
+            require(copy("blocks") == excerpt, "cross-block copy differs from web v2")
+        }
+        await visit(window, "blocks", 1440, 960)
+        drag(b, a)
+        require(copy("reverse") == excerpt, "reverse drag")
+        drag(locate("Bring", 8), clicks: 2)
+        require(copy("word") == "water", "word selection")
+        if let source = hit as? TranscriptTextView {
+            require(source.selectedRange() == NSRange(location: 6, length: 5), "native selected range unavailable to accessibility")
+            require(source.textStorage?.attribute(.link, at: 19, effectiveRange: nil) as? URL == URL(string: "https://example.org/map"),
+                    "lost the approved conversation link")
+        }
+        drag(locate("Cedar", 1), locate("3.5", 4))
+        require(copy("table") == "edar\t3.5 ", "table selection")
+        board.clearContents()
+        require(responder.tryToPerform(#selector(NSResponder.selectAll(_:)), with: nil), "missing Select All")
+        require(responder.tryToPerform(#selector(NSText.copy(_:)), with: nil), "missing Copy")
+        await responder.finishCopy()
+        let selected = board.string(forType: .string) ?? ""
+        require(selected.contains("Check the Cedar Loop") && selected.contains("Watch for ice.") &&
+                !selected.contains("Draft stays here."), "Select All not scoped to loaded turns")
+        if let info = responder.contextMenu(for: "m0")?.item(withTitle: "Session")?.submenu {
+            for (name, value) in [("Copy title", "Trail handoff"), ("Copy path", "/home/demo/work/field-notes"),
+                                  ("Copy session ID", "s-1")] {
+                choose(name, info)
+                require(board.string(forType: .string) == value, "wrong full \(name)")
+            }
+        } else { require(false, "missing session copy values") }
+        desk.reveal(.session)
+        await waitFor("tool click from editor") { window.firstResponder is NSTextView }
+        let beforeClick = window.firstResponder
+        let tool = locate("Read ·", 3)
+        drag(tool, NSPoint(x: tool.x + 1, y: tool.y))
+        await settle()
+        require(window.firstResponder === beforeClick, "tool click stole composer focus")
+        drag(locate("Check the Cedar", 6), locate("The northern", 33))
+        let turns = copy("messages")
+        require(turns.hasPrefix("the Cedar Loop route before departure.") && turns.contains("Read · Route notes") &&
+                turns.contains("Bridge checked.\nNo closures.") && turns.hasSuffix("The northern trail is open. Watch"),
+                "missing selection across prompts, tools and replies")
+        await visit(window, "messages", 1440, 1060)
+        drag(locate("Bring", 2), locate("Keep the", 8))
+        let trailing = locate("Keep the", 8)
+        choose("Copy", menu(at: NSPoint(x: trailing.x - 1, y: trailing.y)))
+        require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "trailing half of glyph lost excerpt")
+        drag(locate("Bring", 2), locate("Keep the", 8))
+        window.setContentSize(.init(width: 1440, height: 3400))
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("streaming update and trailing prose") {
+            desk.space.detail?.messages[1].streaming == true && responder.views.allObjects.contains {
+                $0.window === window && $0.key.block == .init(message: "m3", block: 48) && $0.key.isBody
+            }
+        }
+        require(copy("refresh") == "ing water and a map.\n\nKeep the", "lost selection on refresh")
+        func menu(at point: NSPoint) -> NSMenu? {
+            (body.hitTest(body.superview!.convert(point, from: nil)) as? TranscriptTextView)?
+                .menu(for: event(.rightMouseDown, point))
+        }
+        func choose(_ title: String, _ menu: NSMenu?) {
+            guard let menu, let index = menu.items.firstIndex(where: { $0.title.hasPrefix(title) }) else {
+                require(false, "missing \(title)")
+                return
+            }
+            menu.performActionForItem(at: index)
+        }
+        let linkMenu = menu(at: locate("Bring", 19))
+        board.clearContents()
+        choose("Copy", linkMenu)
+        require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "context menu changed selection")
+        choose("Copy message", linkMenu)
+        require(board.string(forType: .string) == desk.space.detail?.messages[1].content, "Markdown source changed")
+        require(linkMenu?.item(withTitle: "Copy conversation") == nil, "offered complete copy with missing history")
+        choose("Copy loaded messages", linkMenu)
+        await responder.finishCopy()
+        require(board.string(forType: .string)?.contains("Check the Cedar Loop") == true, "loaded messages unavailable")
+        func moveToTail(until retired: () -> Bool) async {
+            window.setContentSize(.init(width: 1440, height: 450))
+            await waitFor("compact viewport did not retire the selected rows at the tail") {
+                guard let scroll = WindowProbe.find("chatDocument", in: body)?.enclosingScrollView,
+                      let document = scroll.documentView, scroll.contentSize.height <= 450 else { return false }
+                let bottom = document.isFlipped ? max(0, document.bounds.height - scroll.contentSize.height) : 0
+                if abs(bottom - scroll.documentVisibleRect.minY) < 2 { return retired() }
+                scroll.contentView.scroll(to: NSPoint(x: 0, y: bottom))
+                scroll.reflectScrolledClipView(scroll.contentView)
+                return false
+            }
+        }
+        func retireReply() async {
+            let selected = Set(responder.views.allObjects.filter {
+                $0.window === window && $0.key.block.message == "m1" && $0.selectedRange().length > 0
+            }.map(\.key))
+            require(!selected.isEmpty, "missing selected views before retirement")
+            // The same prose index exists in both replies. Check the selected
+            // native fields by message and path, including any remounted views.
+            await moveToTail {
+                !responder.views.allObjects.contains { $0.window === window && selected.contains($0.key) }
+            }
+            log("RETIRE \(selected.count) selected fields, \(responder.views.allObjects.count { $0.window === window && selected.contains($0.key) }) still attached")
+        }
+        await retireReply()
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("sibling paragraph not updated") { desk.space.detail?.messages[1].content.contains("Pack a jacket.") == true }
+        require(!responder.views.allObjects.contains { $0.window === window && $0.string.hasPrefix("Bring") },
+                "selection was mounted during sibling rewrite")
+        board.clearContents()
+        responder.copy(nil)
+        await responder.finishCopy()
+        require(board.string(forType: .string) == "ing water and a map.\n\nKeep the", "lost unchanged offscreen excerpt")
+        func showReplies() async {
+            window.setContentSize(.init(width: 1440, height: 3400))
+            await waitFor("replies did not remount") {
+                responder.views.allObjects.contains { $0.window === window && $0.string.hasPrefix("-river old") }
+            }
+            await settle()
+        }
+        func changeOffscreen() async {
+            await retireReply()
+            _ = await desk.space.history(closed: true)
+            await desk.space.refresh(automatic: true)
+        }
+        await showReplies()
+        let reverse = desk.scheme == .light
+        let lower = locate("-river", 1), upper = locate("+river", 6)
+        drag(reverse ? upper : lower, reverse ? lower : upper)
+        require(copy("diff before append") == "river old\n crossing\n+river", "wrong initial diff selection")
+        await changeOffscreen()
+        require(desk.space.detail?.messages[1].content.contains("+lower line") == true, "diff did not grow")
+        board.clearContents()
+        responder.copy(nil)
+        await responder.finishCopy()
+        let offscreen = board.string(forType: .string)
+        require(offscreen == "river old bank\n crossing open\n+river",
+                "diff selection must include growing interior lines but stop at the partial endpoint")
+        await showReplies()
+        let highlighted = ["-river old bank", " crossing open", "+river new bank"].compactMap { line -> String? in
+            guard let view = responder.views.allObjects.first(where: { $0.window === window && $0.string == line }) else { return nil }
+            return (view.string as NSString).substring(with: view.selectedRange())
+        }.joined(separator: "\n")
+        log("DIFF reverse=\(reverse) remounted=\(highlighted.debugDescription) offscreen=\(String(describing: offscreen))")
+        require(highlighted == offscreen && copy("remounted diff") == highlighted, "offscreen copy differs from rendered selection")
+        func revealTail(_ last: String) async {
+            guard let scroll = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("-river") })?.enclosingScrollView,
+                  let document = scroll.documentView else { require(false, "missing streaming diff"); return }
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: max(0, document.bounds.height - scroll.contentSize.height)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await waitFor("missing diff tail \(last)") {
+                responder.views.allObjects.contains { $0.window === window && $0.string == last }
+            }
+        }
+        drag(locate("-river", 1), locate("New streamed", 3))
+        await revealTail("+bridge 27")
+        await changeOffscreen()
+        await showReplies()
+        await revealTail("+bridge 91")
+        require(!responder.views.allObjects.contains { $0.window === window && $0.string == "+bridge 27" },
+                "former diff tail still mounted")
+        board.clearContents()
+        responder.copy(nil)
+        await responder.finishCopy()
+        let extended = board.string(forType: .string) ?? ""
+        let expectedLines = (0..<92).map { "+bridge \($0)" }
+        let copiedLines = extended.components(separatedBy: "\n").filter { $0.hasPrefix("+bridge ") }
+        log("PATCH expected=\(expectedLines.count) copied=\(copiedLines.count)")
+        require(copiedLines == expectedLines && extended.hasSuffix("New"), "growing diff duplicated or dropped a selected line")
+        drag(locate("New streamed", 0), locate("The northern", 33))
+        require(copy("two replies").hasSuffix("The northern trail is open. Watch"), "second reply not selected")
+        await changeOffscreen()
+        let beforeEdit = board.changeCount
+        var refreshed = false
+        responder.copyExcerpt { source in
+            if !refreshed {
+                _ = await desk.space.history(closed: true)
+                await desk.space.refresh(automatic: true)
+                refreshed = true
+            }
+            return await ReadingDocument.parse(source, mode: .conversation)
+        }
+        await waitFor("no edit during parse") { refreshed && desk.space.detail?.messages.last?.content.hasPrefix("Closed") == true }
+        await settle()
+        require(board.changeCount == beforeEdit, "published deleted text from another selected reply")
+        await showReplies()
+        drag(locate("Bring", 2), locate("Keep the", 8))
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("changed streaming text") {
+            responder.views.allObjects.contains { $0.window === window && $0.string.contains("Bring juice") }
+        }
+        responder.drag(event(.leftMouseDragged, locate("Keep the", 8)))
+        require(copy("changed") == "ing juice and a map.\n\nKeep the", "copied stale selected bytes")
+        drag(locate("New streamed", 0), locate("New streamed", 12))
+        require(copy("before removal") == "New streamed", "missing selection before shortening")
+        _ = await desk.space.history(closed: true)
+        await desk.space.refresh(automatic: true)
+        await waitFor("reply shortened") {
+            desk.space.detail?.messages[1].content.contains("New streamed") == false &&
+                WindowProbe.find("prose.6", in: body) != nil && WindowProbe.find("prose.7", in: body) == nil
+        }
+        let beforeRemoval = board.changeCount
+        responder.copy(nil)
+        await responder.finishCopy()
+        require(board.changeCount == beforeRemoval, "copied a paragraph deleted during reparse")
+        drag(locate("Bring", 2), locate("Keep the", 8))
+        choose("Load earlier messages", linkMenu)
+        await settle()
+        require(desk.space.detail?.messagesStart == 0, "earlier page not loaded")
+        window.setContentSize(.init(width: 1440, height: 2100))
+        await settle()
+        if let remounted = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("Bring") }) {
+            require(remounted.selectedRange().location == 2 && remounted.selectedRange().length == 20,
+                    "loading history moved selection")
+        } else { require(false, "missing selection after history load") }
+        if let byline = responder.views.allObjects.first(where: { $0.key.block.message == "diff" && $0.string == "Copilot SDK" }) {
+            drag(point(byline, x: 1, y: 6), locate("-old", 3))
+            require(copy("divider").hasPrefix("Copilot SDK"), "byline of a divider-first message cannot start selection")
+        } else { require(false, "missing diff byline") }
+        if let old = responder.views.allObjects.first(where: { $0.string == "-old" }) {
+            drag(point(old, x: old.bounds.maxX - 0.5, y: 8), locate("+new", 3))
+            require(copy("line break") == "\n+ne", "leading diff newline was dropped")
+        }
+        drag(locate("-old", 1), locate("Check the Cedar", 5))
+        let throughPatch = copy("long diff")
+        require(throughPatch.hasPrefix("old\n+new\n+extra 0") && throughPatch.contains("+extra 99") &&
+                throughPatch.hasSuffix("Check"), "unmounted patch lines missing")
+        if let scroll = responder.views.allObjects.first(where: { $0.string == "-old" })?.enclosingScrollView {
+            scroll.contentView.scroll(to: NSPoint(x: 0, y: 1350))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+            let inside = responder.views.allObjects.first { $0.window === window && $0.string == "+extra 65" }
+            require(inside?.selectedRange().length == 9, "remounted diff interior is not highlighted")
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+            await settle()
+        } else { require(false, "missing nested diff viewport") }
+        let prompt = menu(at: locate("**First", 3))
+        if let view = responder.views.allObjects.first(where: { $0.string.hasPrefix("**First") }) {
+            require(view.visibleLength < 200, "truncated prompt exposes hidden text to a drag")
+        }
+        choose("Copy message", prompt)
+        let earlier = "**First**\n" + String(repeating: "earlier\n", count: 340) + "  END\n"
+        require(board.string(forType: .string) == earlier, "collapsed message lost content")
+        drag(locate("-old", 1), locate("+new", 3))
+        require(copy("diff") == "old\n+ne", "diff range included line numbers")
+        desk.space.chatCovered = true
+        let covered = board.changeCount
+        responder.copy(nil)
+        require(board.changeCount == covered, "hidden chat copied text")
+        guard let info = prompt?.item(withTitle: "Session")?.submenu, board === TranscriptClipboard.board else { exit(89) }
+        func checkInactive(_ reason: String) {
+            for name in ["Copy title", "Copy path", "Copy session ID"] {
+                let count = board.changeCount
+                choose(name, info)
+                require(board.changeCount == count, "\(reason) wrote \(name)")
+            }
+        }
+        checkInactive("covered selection")
+        desk.space.chatCovered = false
+        desk.reveal(.search)
+        await waitFor("search focus from transcript") { ResizeSweep.focus == .search && window.firstResponder !== responder }
+        window.setContentSize(.init(width: 1440, height: 450))
+        await settle()
+        choose("Copy conversation", prompt)
+        await responder.finishCopy()
+        let whole = board.string(forType: .string) ?? ""
+        require(whole.contains(earlier) && whole.components(separatedBy: "Check the Cedar Loop").count == 2 &&
+                whole.hasSuffix("Watch for ice.") && whole.contains("Read · Route notes") &&
+                !whole.contains("Generated context") && !whole.contains("Draft stays here."), "wrong history boundary")
+        log("HISTORY bytes \(whole.utf8.count)")
+        if let view = responder.views.allObjects.first(where: { $0.window === window && $0.string.hasPrefix("The northern") }),
+           let scroll = view.enclosingScrollView {
+            let start = locate("The northern", 5)
+            let edge = scroll.convert(scroll.bounds, to: nil)
+            let past = NSPoint(x: start.x, y: edge.maxY + 24)
+            view.mouseDown(with: event(.leftMouseDown, start))
+            view.mouseDragged(with: event(.leftMouseDragged, past))
+            await waitFor("drag did not retire the original row") { view.window == nil }
+            let before = scroll.documentVisibleRect.minY
+            // Lazy height estimates can change as earlier rows mount. Verify
+            // the start is reached, not a monotone sequence of pixel offsets.
+            await waitFor("autoscroll stopped when source unmounted") { scroll.documentVisibleRect.minY < 2 }
+            log("SCROLL retired at \(before), ended at \(scroll.documentVisibleRect.minY)")
+            view.mouseUp(with: event(.leftMouseUp, past))
+            require(copy("held drag").contains("Check the Cedar Loop"), "held drag missed original prompt")
+        } else { require(false, "missing autoscroll start") }
+        func field(_ prefix: String) -> TranscriptTextView? {
+            responder.views.allObjects.first { $0.window === window && $0.string.hasPrefix(prefix) }
+        }
+        func ready(_ prefix: String, at offset: Int) -> Bool {
+            guard let view = field(prefix), !view.visibleRect.isEmpty else { return false }
+            return body.hitTest(body.superview!.convert(locate(prefix, offset), from: nil)) === view
+        }
+        func nextSurvey() async {
+            _ = await desk.space.history(closed: true)
+            await desk.space.refresh(automatic: true)
+            if let messages = desk.space.detail?.messages, messages.contains(where: { $0.role == "activity" }) {
+                let displayed = Transcript.matching(messages, query: responder.query)
+                await waitFor("activity revision did not reach the transcript") {
+                    responder.messages.elementsEqual(displayed) {
+                        $0.id == $1.id && $0.content == $1.content && $0.activityGroupId == $1.activityGroupId &&
+                            $0.activityStatus == $1.activityStatus && $0.activityResult == $1.activityResult
+                    }
+                }
+                body.layoutSubtreeIfNeeded()
+                return
+            }
+            guard holdMiddle, let source = desk.space.detail?.messages.first(where: { $0.id == "pending-middle" })?.content else {
+                await settle()
+                return
+            }
+            // The tall and short replies deliberately reuse their endpoints and
+            // ID. Wait for this parser and this byline, not the previous layout.
+            var waiting = "parser"
+            await waitFor("delayed reply did not reach its placeholder") {
+                waiting = "parser and responder source"
+                guard heldMiddle?.source == source, responder.messages.first(where: { $0.id == "pending-middle" })?.content == source else {
+                    return false
+                }
+                body.layoutSubtreeIfNeeded()
+                let rows = responder.views.allObjects.filter { $0.window === window && $0.key.block.message == "pending-middle" }
+                waiting = "previous body retirement"
+                if rows.contains(where: { $0.key.isBody }) { return false }
+                waiting = "current byline"
+                guard rows.contains(where: { row in
+                    if case .message(let text, nil) = row.source { return text == source && !row.visibleRect.isEmpty }
+                    return false
+                }) else { return false }
+                for (text, offset) in [("First endpoint.", 6), ("Last endpoint.", 4)] {
+                    waiting = text
+                    guard ready(text, at: offset) else { return false }
+                }
+                waiting = "ready"
+                return true
+            }
+            log("PLACEHOLDER \(source.prefix(18).debugDescription) \(waiting)")
+        }
+        func showSurvey() async {
+            window.setContentSize(.init(width: 1440, height: 2900))
+            await waitFor("survey not rendered") { field("Start here.") != nil }
+            await settle()
+        }
+        func hideSurvey() async {
+            await moveToTail { field("Read · Survey") == nil && field("Route inspected") == nil }
+        }
+        func holdInside(_ prefix: String, expected: String, fromInside: Bool = false) async {
+            let startText = fromInside ? prefix : "Start here."
+            guard let source = field(startText), let nested = field(prefix)?.enclosingScrollView,
+                  let outer = field("Start here.")?.enclosingScrollView, outer !== nested else {
+                require(false, "missing nested scroll for \(prefix)")
+                return
+            }
+            let from = locate(startText, 3)
+            let edge = nested.convert(nested.bounds, to: nil)
+            let to = NSPoint(x: edge.minX + 170, y: edge.minY + (fromInside ? -6 : 3))
+            let initial = outer.documentVisibleRect.minY
+            source.mouseDown(with: event(.leftMouseDown, from))
+            source.mouseDragged(with: event(.leftMouseDragged, to))
+            await waitFor("nested selection did not advance in \(prefix)") {
+                nested.documentVisibleRect.minY >= 165
+            }
+            source.mouseUp(with: event(.leftMouseUp, to))
+            let text = copy("nested \(prefix)")
+            log("NESTED \(prefix) fromInside=\(fromInside) moved=\(nested.documentVisibleRect.minY) outer=\(outer.documentVisibleRect.minY - initial)")
+            require(nested.documentVisibleRect.minY > 90 && text.contains(expected) && !text.contains("End of survey.") &&
+                    abs(outer.documentVisibleRect.minY - initial) < 2, "drag did not scroll \(prefix)")
+            await waitFor("nested viewport did not reset") {
+                if nested.documentVisibleRect.minY == 0 { return true }
+                nested.contentView.scroll(to: .zero)
+                nested.reflectScrolledClipView(nested.contentView)
+                return false
+            }
+        }
+        func noCopy(_ reason: String) async {
+            let initial = board.changeCount
+            responder.copy(nil)
+            await responder.finishCopy()
+            log("STALE \(reason) delta=\(board.changeCount - initial)")
+            require(board.changeCount == initial, reason)
+        }
+        await nextSurvey()
+        await showSurvey()
+        drag(locate("Read · Survey", 0), locate("Read · Survey", 4))
+        require(copy("running label") == "Read", "running label selection missing")
+        await nextSurvey()
+        require(field("Read · Survey")?.selectedRange().length == 4 && copy("completed label") == "Read",
+                "label selection lost on completion")
+        await holdInside("+mile 0", expected: "+mile 18")
+        await holdInside("+mile 0", expected: "+mile 18", fromInside: true)
+        drag(locate("Discard this", 0), locate("Discard this", 12))
+        require(copy("discard") == "Discard this", "missing paragraph before removal")
+        await nextSurvey()
+        await waitFor("paragraph change and subsequent tool did not finish layout") {
+            field("Discard this") == nil && field("Successor") != nil && field("+mile 0") != nil && ready("Read · Survey", at: 2)
+        }
+        require(field("Successor")?.selectedRange().length == 0, "successor inherited the deleted selection")
+        await noCopy("deleted paragraph copied its successor")
+        func expandSurvey() async {
+            if field("Read · Survey") == nil {
+                await waitFor("missing survey group hit target") { ready("Read 1 file", at: 3) }
+                drag(locate("Read 1 file", 3))
+            }
+            await waitFor("missing survey call hit target") { ready("Read · Survey", at: 2) }
+            if field("Route inspected") == nil && field("Inspection withdrawn") == nil {
+                drag(locate("Read · Survey", 2))
+                await waitFor("missing survey output hit target") {
+                    ready("Route inspected", at: 3) || ready("Inspection withdrawn", at: 3)
+                }
+            }
+        }
+        func selectOutput() {
+            drag(locate("Route inspected", 0), locate("Route inspected", 15))
+            require(copy("result") == "Route inspected", "tool output selection missing")
+        }
+        await expandSurvey()
+        await holdInside("Route inspected", expected: "note 18")
+        await holdInside("Route inspected", expected: "note 18", fromInside: true)
+        drag(locate("Start here.", 0), locate("Start here.", 5))
+        drag(locate("Read · Survey", 2))
+        await waitFor("tool did not collapse for unrelated selection") { field("Route inspected") == nil }
+        require(copy("unrelated collapse") == "Start", "collapsing unrelated output cleared prose")
+        await expandSurvey()
+        selectOutput()
+        drag(locate("Read · Survey", 2))
+        await waitFor("tool did not collapse") { field("Route inspected") == nil }
+        await noCopy("collapsed tool output still selected")
+        await expandSurvey()
+        drag(locate("Route inspected", 3))
+        let heldMenu = responder.contextMenu(for: "tool:survey")
+        drag(locate("Read · Survey", 2))
+        await waitFor("anchor output did not collapse") { field("Route inspected") == nil }
+        shiftClick(locate("End of survey.", 3))
+        await noCopy("collapsed output anchor survived Shift-click")
+        let anchorRevision = board.changeCount
+        choose("Copy", heldMenu)
+        await responder.finishCopy()
+        require(board.changeCount == anchorRevision, "menu copied a hidden output anchor")
+        await expandSurvey()
+        selectOutput()
+        await hideSurvey()
+        require(copy("offscreen result") == "Route inspected", "scrolling alone lost a tool selection")
+        await nextSurvey()
+        require(desk.space.detail?.messages.first { $0.id == "tool:survey" }?.activityResult?.hasPrefix("Inspection withdrawn") == true,
+                "result unchanged")
+        await noCopy("stale offscreen result copied")
+        await nextSurvey()
+        await showSurvey()
+        await expandSurvey()
+        selectOutput()
+        drag(locate("Read 1 file", 2))
+        await waitFor("group did not collapse") { field("Read · Survey") == nil }
+        await noCopy("collapsed group still selected")
+        await expandSurvey()
+        selectOutput()
+        await hideSurvey()
+        await nextSurvey()
+        require(copy("offscreen grouped result") == "Route inspected", "stable grouped result lost on refresh")
+        await nextSurvey()
+        require(desk.space.detail?.messages.first { $0.id == "tool:survey" }?.activityResult?.hasPrefix("Inspection withdrawn") == true,
+                "grouped result unchanged")
+        await noCopy("stale grouped result copied")
+        await showSurvey()
+        await expandSurvey()
+        drag(locate("Inspection withdrawn", 0), locate("Inspection withdrawn", 10))
+        require(copy("revised result") == "Inspection", "updated tool result not selectable")
+        await hideSurvey()
+        await nextSurvey()
+        require(desk.space.detail?.messages.contains { $0.id == "tool:replacement" } == true, "nested call was not replaced")
+        await noCopy("replaced tool call kept old selection")
+        window.setContentSize(.init(width: 1440, height: 2100))
+        await nextSurvey()
+        await waitFor("missing recovery test reply") { field("Visible question.") != nil && field("Visible answer.") != nil }
+        await settle()
+        drag(locate("Visible question.", 0), locate("Visible answer.", 14))
+        let surrounding = copy("around recovery")
+        require(surrounding.hasPrefix("Visible question.") && surrounding.hasSuffix("Visible answer") &&
+                !surrounding.contains("Recovery instruction."), "recovery prompt included in drag")
+        board.clearContents()
+        choose("Copy", menu(at: locate("Visible question.", 4)))
+        require(board.string(forType: .string) == surrounding && !surrounding.contains("Recovery instruction."),
+                "recovery prompt included in contextual copy")
+        drag(locate("Recovery instruction.", 3), locate("Visible answer.", 5))
+        await noCopy("recovery drag extended a previous selection")
+        drag(locate("Visible answer.", 8), locate("Shared trail. Different", 6))
+        require(copy("before shared removal") == "answer.\n\nShared trail.\n\nShared", "unexpected shared prefix selection")
+        await nextSurvey()
+        await waitFor("original paragraph still mounted") {
+            !responder.views.allObjects.contains { $0.window === window && $0.string == "Shared trail." }
+        }
+        require(field("Shared trail. Different")?.selectedRange().length == 0 &&
+                field("Shared final")?.selectedRange().length == 0, "matching successor inherited highlight")
+        await noCopy("matching successor inherited copy")
+        await nextSurvey()
+        await showSurvey()
+        drag(locate("Read · Preview", 2))
+        await waitFor("no result preview") { field("Result preview.") != nil }
+        drag(locate("Result preview.", 0), locate("Result preview.", 6))
+        require(copy("preview") == "Result", "preview selection failed")
+        await switchTo("details:tool:preview")
+        await waitFor("tool output did not replace preview") {
+            field("Full displayed output.") != nil && field("Result preview.") == nil
+        }
+        await noCopy("replaced result preview remained selected")
+        drag(locate("Full displayed", 0), locate("Full displayed", 14))
+        require(copy("output") == "Full displayed", "loaded output not selectable")
+        drag(locate("Full displayed", 2))
+        await nextSurvey()
+        await waitFor("no group caption") { field("Read 2 files") != nil && field("Full displayed") == nil }
+        shiftClick(locate("Final status.", 5))
+        await noCopy("regrouped output anchor survived Shift-click")
+        let regrouped = board.changeCount
+        choose("Copy", responder.contextMenu(for: "tool:preview"))
+        await responder.finishCopy()
+        require(board.changeCount == regrouped, "menu copied a regrouped output anchor")
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
+        require(copy("group") == "Read 2 file", "missing group selection")
+        await hideSurvey()
+        await waitFor("summary did not retire") { field("Read 2 files") == nil }
+        require(copy("unmounted group") == "Read 2 file", "unchanged offscreen group lost")
+        await nextSurvey()
+        require(desk.space.detail?.messages.contains { $0.id == "tool:third" } == true, "group did not grow")
+        await noCopy("stale group summary copied")
+        await switchTo("selectionFind:Read")
+        await waitFor("filtered group missing") { field("Read 2 files") != nil }
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
+        require(copy("filtered group") == "Read 2 file", "Find rejected displayed group")
+        drag(locate("Read 2 files", 0), locate("Read 2 files", 4))
+        await nextSurvey()
+        await waitFor("visible group did not grow") { field("Read 3 files") != nil }
+        require(copy("live group") == "Read" && field("Read 3 files")?.selectedRange().length == 4,
+                "unchanged visible group excerpt lost on append")
+        await switchTo("selectionFind:")
+        holdMiddle = true
+        window.setContentSize(.init(width: 1440, height: 1150))
+        await nextSurvey()
+        await waitFor("missing endpoints") { field("First endpoint.") != nil && field("Last endpoint.") != nil }
+        require(field("Middle reply.") == nil, "Markdown was not held")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
+        let beforeInterrupt = board.changeCount
+        require(field("First endpoint.")?.selectedRange().length == 9, "missing selection before covering chat")
+        responder.copy(nil)
+        desk.space.chatCovered = true
+        await settle()
+        desk.space.chatCovered = false
+        require(board.changeCount == beforeInterrupt && field("First endpoint.")?.selectedRange().length == 0,
+                "covered pending reply left a stale selection")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
+        responder.copy(nil)
+        drag(locate("First endpoint.", 0), locate("First endpoint.", 5))
+        await settle()
+        require(board.changeCount == beforeInterrupt && copy("changed range") == "First",
+                "delayed copy superseded a new selection")
+        drag(locate("First endpoint.", 6), locate("Last endpoint.", 4))
+        board.clearContents()
+        responder.copy(nil)
+        require(board.string(forType: .string) == nil || board.string(forType: .string)?.contains("Middle reply.") == true,
+                "copied only endpoints during parse")
+        holdMiddle = false
+        await waitFor("delayed body did not render with both highlights") {
+            field("Middle reply.")?.selectedRange().length == 13 && field("Second block.")?.selectedRange().length == 13
+        }
+        require(board.string(forType: .string)?.contains("Middle reply.\n\nSecond block.") == true,
+                "original copy did not wait for the rendered reply")
+        let afterParse = copy("after parse")
+        require(afterParse.contains("Middle reply.\n\nSecond block.") && field("Middle reply.")?.selectedRange().length == 13 &&
+                field("Second block.")?.selectedRange().length == 13, "delayed Markdown skipped inside selection")
+        for tall in [false, true] {
+            holdMiddle = true
+            await nextSurvey()
+            drag(locate("Last endpoint.", 4), locate("First endpoint.", 6))
+            board.clearContents()
+            responder.copy(nil)
+            holdMiddle = false
+            await waitFor("delayed selection never copied") { board.string(forType: .string) != nil }
+            await settle()
+            let pasted = board.string(forType: .string) ?? ""
+            require(pasted.hasPrefix("endpoint.") && pasted.hasSuffix("Last"), "no copy after delayed \(tall ? "tall reply" : "divider")")
+            if tall {
+                let expected = (0..<100).map { "Waypoint \($0)." }.joined(separator: "\n\n")
+                require(pasted.contains("Survey\n" + expected + "\nPath\tMiles\nElm\t5\n-old\n+new"),
+                        "delayed reply missing lazy blocks or table/diff")
+                require(field("Waypoint 45.") == nil, "copy forced middle of lazy reply to mount")
+                require(copy("tall remount") == pasted, "mounting delayed diff duplicated its text")
+            }
+        }
+        func lastStamp() -> String {
+            guard let stamp = responder.views.allObjects.first(where: {
+                $0.window === window && $0.key.block.message == "last-endpoint" && $0.key.path == [-1]
+            }) else { require(false, "missing endpoint date"); return "" }
+            return stamp.string
+        }
+        func shortenDiff(_ label: String, dragging: TranscriptTextView?) async {
+            let line = reverse ? "-same last line" : "-same first line"
+            let whole = label == "Fresh shift"
+            var destination = locate(line, whole ? 0 : reverse ? 6 : 5)
+            if whole, !reverse, let view = field(line) {
+                destination.x = view.convert(view.bounds, to: nil).maxX - 0.25
+            }
+            guard let target = body.hitTest(body.superview!.convert(destination, from: nil)) as? TranscriptTextView,
+                  target.string == line else { require(false, "missing endpoint for \(label)"); return }
+            if let dragging {
+                dragging.mouseDragged(with: event(.leftMouseDragged, destination))
+                dragging.mouseUp(with: event(.leftMouseUp, destination))
+            } else {
+                target.mouseDown(with: event(.leftMouseDown, destination, flags: .shift))
+                target.mouseUp(with: event(.leftMouseUp, destination, flags: .shift))
+            }
+            await settle(100)
+            let selected = whole ? line : reverse ? "last line" : "-same"
+            let expected = reverse ? "\(selected)\n\nYou\n\(lastStamp())\nLast" :
+                "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\n\(label)\n\(selected)"
+            let highlight = NSRange(location: reverse && !whole ? 6 : 0, length: selected.utf16.count)
+            require(target.selectedRange() == highlight && field("+replacement")?.selectedRange().length == 0 &&
+                    field(reverse ? "-same first line" : "-same last line")?.selectedRange().length == 0,
+                    "wrong narrowed highlight: \(label) \(target.selectedRange())")
+            board.clearContents()
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true, "narrowed copy responder")
+            await responder.finishCopy()
+            let keyboard = board.string(forType: .string)
+            board.clearContents()
+            choose("Copy", menu(at: locate(reverse ? "Last endpoint." : "First endpoint.", reverse ? 2 : 8)))
+            await responder.finishCopy()
+            let context = board.string(forType: .string)
+            log("NARROW \(label) reverse=\(reverse) range=\(target.selectedRange()) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            require(keyboard == expected && context == expected, "wrong narrowed copy: \(label)")
+        }
+        for label in ["Replace", "Append", "Restyle", "Before copy", "Drag", "Mounted", "Mounted drag",
+                      "Fresh append", "Fresh restyle", "Fresh drag", "Fresh shift"] {
+            let delayed = !label.hasPrefix("Mounted")
+            holdMiddle = delayed
+            await nextSurvey()
+            if !delayed {
+                await waitFor("original diff not mounted") {
+                    field("+original") != nil && field("First endpoint.")?.visibleRect.isEmpty == false &&
+                        field("Last endpoint.")?.visibleRect.isEmpty == false
+                }
+            }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            let start = reverse ? right : left, end = reverse ? left : right
+            board.clearContents()
+            let initial = board.changeCount
+            var dragging: TranscriptTextView?
+            if label.lowercased().hasSuffix("drag") {
+                dragging = body.hitTest(body.superview!.convert(start, from: nil)) as? TranscriptTextView
+                require(dragging != nil, "missing held drag origin")
+                dragging?.mouseDown(with: event(.leftMouseDown, start))
+                dragging?.mouseDragged(with: event(.leftMouseDragged, end))
+            } else { drag(start, end) }
+            let priorCopy = delayed && label != "Before copy" && !label.hasPrefix("Fresh")
+            if priorCopy {
+                responder.copy(nil)
+                await responder.finishCopy()
+                require(board.string(forType: .string)?.contains("\(label)\n-same first line\n+original") == true,
+                        "missing original diff before refresh")
+            }
+            require((field("-same first line") == nil) == delayed, "wrong diff mount before the snapshot")
+            await nextSurvey()
+            if delayed { require(field("-same first line") == nil, "diff mounted before refresh") }
+            holdMiddle = false
+            let lastLine = label.lowercased().hasSuffix("append") ? "+extension" :
+                label.lowercased().hasSuffix("restyle") ? "+original" : "+replacement"
+            await waitFor("refreshed diff not mounted") {
+                field("-same first line")?.visibleRect.isEmpty == false && field(lastLine)?.visibleRect.isEmpty == false
+            }
+            if !priorCopy { require(board.changeCount == initial, "gesture wrote to pasteboard before Copy: \(label)") }
+            if dragging != nil || !delayed || label == "Fresh shift" {
+                await shortenDiff(label, dragging: dragging)
+                continue
+            }
+            if label.hasPrefix("Fresh") {
+                require(field("+original")?.selectedRange().length == 9, "missing highlight before first copy: \(label)")
+            }
+            let revision = board.changeCount
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                    "refreshed diff lost the Copy responder")
+            await responder.finishCopy()
+            let keyboard = board.changeCount == revision ? nil : board.string(forType: .string)
+            let beforeMenu = board.changeCount
+            choose("Copy", menu(at: locate("First endpoint.", 8)))
+            await responder.finishCopy()
+            let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
+            log("TRANSFER \(label) reverse=\(reverse) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            if label == "Replace" || label == "Before copy" {
+                require(field("+replacement")?.selectedRange().length == 0 &&
+                        field("-same first line")?.selectedRange().length == 0, "replacement diff inherited highlight")
+                require(board.changeCount == revision, "replacement diff transferred to copy")
+                await shortenDiff(label, dragging: nil)
+            } else {
+                let update = label.lowercased().hasSuffix("append") ? "+original\n+extension" : "+original"
+                let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\n\(label)\n-same first line\n\(update)\n\nYou\n\(lastStamp())\nLast"
+                require(keyboard == expected && context == expected, "changed or duplicated \(label) diff excerpt")
+                require(field("+original")?.selectedRange().length == 9, "original diff lost selection")
+            }
+        }
+        for mixed in [false, true] {
+            for copied in [true, false] {
+                holdMiddle = true
+                await nextSurvey()
+                let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+                let revision = board.changeCount
+                drag(reverse ? right : left, reverse ? left : right)
+                let middle = mixed ? "\n\nStill selected.\n\nAfter preview." : ""
+                let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\(middle)\n\nYou\n\(lastStamp())\nLast"
+                if copied {
+                    responder.copy(nil)
+                    await waitFor("no excerpt across non-text block") { board.changeCount != revision }
+                    require(board.string(forType: .string) == expected, "non-text block changed surrounding excerpt")
+                    board.clearContents()
+                    choose("Copy", menu(at: locate("First endpoint.", 8)))
+                    require(board.string(forType: .string) == expected, "context omitted surrounding text")
+                }
+                await nextSurvey()
+                if !copied { require(board.changeCount == revision, "passive refresh wrote an excerpt") }
+                let before = board.changeCount
+                if copied {
+                    responder.copy(nil)
+                    await responder.finishCopy()
+                    require(board.changeCount == before, "copied partial range while replacement was parsing")
+                }
+                holdMiddle = false
+                await waitFor("replacement patch missing") { field("+unselected new") != nil }
+                await settle(100)
+                require(field("-unselected old")?.selectedRange().length == 0 &&
+                        field("+unselected new")?.selectedRange().length == 0, "unowned patch inherited highlight")
+                require(board.changeCount == before, "passive refresh changed the pasteboard")
+                let mounted = board.changeCount
+                require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                        "missing Copy responder on passive mount")
+                await responder.finishCopy()
+                let keyboard = board.changeCount - mounted
+                let beforeMenu = board.changeCount
+                choose("Copy", menu(at: locate("First endpoint.", 8)))
+                await responder.finishCopy()
+                log("PASSIVE mixed=\(mixed) copied=\(copied) reverse=\(reverse) keyboard=\(keyboard) menu=\(board.changeCount - beforeMenu)")
+                require(board.changeCount == mounted, "passive mount copied a new patch or partial excerpt")
+                drag(locate("+unselected new", 1), locate("+unselected new", 11))
+                require(copy("explicit new patch") == "unselected", "new patch not explicitly selectable")
+            }
+        }
+        await nextSurvey()
+        await waitFor("missing inline divider endpoints") { field("Still selected.") != nil && field("After preview.") != nil }
+        let beforeGap = locate("Still selected.", 6), afterGap = locate("After preview.", 5)
+        drag(reverse ? afterGap : beforeGap, reverse ? beforeGap : afterGap)
+        require(copy("across inline divider") == "selected.\n\nAfter", "divider lost surrounding inline text")
+        await nextSurvey()
+        await waitFor("missing inline replacement") { field("+unselected new 57") != nil }
+        require(field("+unselected new 57")?.selectedRange().length == 0, "inline patch inherited highlight")
+        await noCopy("inline replacement copied incomplete range")
+        let beforeInlineMenu = board.changeCount
+        choose("Copy", menu(at: locate("Still selected.", 8)))
+        await responder.finishCopy()
+        require(board.changeCount == beforeInlineMenu, "context copied incomplete inline range")
+        for long in [false, true] {
+            await nextSurvey()
+            await waitFor("original selected patch missing") { field(long ? "+selected 0" : "-known") != nil }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            drag(reverse ? right : left, reverse ? left : right)
+            require(copy("mounted original").contains(long ? "+selected 66" : "-known\n+selected"), "original patch missing")
+            await nextSurvey()
+            await waitFor("passive patch did not refresh") {
+                long ? field("+selected 0")?.patch?.contains(where: { $0.text == "+changed 66" }) == true : field("+unexpected") != nil
+            }
+            if long {
+                require(field("+changed 66") == nil, "changed lazy line unexpectedly mounted")
+            } else {
+                require(field("+unexpected")?.selectedRange().length == 0, "old sibling selected a new patch")
+            }
+            await noCopy("old sibling accepted replacement long=\(long)")
+            let revision = board.changeCount
+            choose("Copy", menu(at: locate("First endpoint.", 8)))
+            await responder.finishCopy()
+            require(board.changeCount == revision, "old sibling accepted replacement menu long=\(long)")
+        }
+        func checkExcerpt(_ label: String, at point: @autoclosure () -> NSPoint, expected: String?) async {
+            let start = board.changeCount
+            require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                    "missing Copy responder: \(label)")
+            await responder.finishCopy()
+            let keyboard = board.changeCount == start ? nil : board.string(forType: .string)
+            let beforeMenu = board.changeCount
+            // A preview can resize during the asynchronous keyboard export.
+            // Hit-test the current glyph rather than reusing its old position.
+            await waitFor("missing context target: \(label)") {
+                body.hitTest(body.superview!.convert(point(), from: nil)) is TranscriptTextView
+            }
+            choose("Copy", menu(at: point()))
+            await responder.finishCopy()
+            let context = board.changeCount == beforeMenu ? nil : board.string(forType: .string)
+            log("INTERVAL \(label) keyboard=\(String(describing: keyboard)) menu=\(String(describing: context))")
+            require(keyboard == expected && context == expected, "wrong interval copy: \(label)")
+            if expected == nil { require(board.changeCount == start, "unexpected write: \(label)") }
+        }
+        for step in 62...65 {
+            holdPatch = true
+            await nextSurvey()
+            let after = "After block \(step)."
+            await waitFor("missing prose after held diff") { field(after) != nil }
+            require(field("-held \(step)") == nil, "lines mounted before delayed patch selection")
+            let stamp = lastStamp()
+            guard let byline = responder.views.allObjects.first(where: {
+                $0.window === window && $0.key.block.message == "pending-middle" && $0.key.path == [-2]
+            }) else { require(false, "missing held diff byline"); return }
+            let start = step == 65 ? locate("Previous prose.", 3) :
+                step == 64 ? point(byline, x: 0.25, y: 7) : locate("First endpoint.", 6)
+            let end = step == 62 ? locate("Last endpoint.", 4) : locate(after, 5)
+            drag(reverse ? end : start, reverse ? start : end)
+            let prefix = step == 65 ? "vious prose." : step == 64 ? "Copilot SDK\n\(stamp)" : "endpoint.\n\nCopilot SDK\n\(stamp)"
+            let suffix = step == 62 ? "\(after)\n\nYou\n\(stamp)\nLast" : "After"
+            let expected = "\(prefix)\n-held \(step)\n+ready \(step)\n\n\(suffix)"
+            await checkExcerpt("pending \(step)", at: locate(after, 2), expected: expected)
+            holdPatch = false
+            await waitFor("missing released diff") { field("+ready \(step)") != nil }
+            require(field("-held \(step)")?.selectedRange().length == 8 &&
+                    field("+ready \(step)")?.selectedRange().length == 9 &&
+                    field(after)?.selectedRange().length == (step == 62 ? after.utf16.count : 5),
+                    "wrong released highlights: \(step)")
+            await checkExcerpt("mounted \(step)", at: locate(after, 2), expected: expected)
+        }
+        for step in 66...69 {
+            await nextSurvey()
+            if step == 66 {
+                let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+                drag(reverse ? right : left, reverse ? left : right)
+            }
+            if step == 69 {
+                await waitFor("missing replacement prose") { field("New selectable body.") != nil }
+                require(field("New selectable body.")?.selectedRange().length == 0, "preview replacement inherited selection")
+            } else {
+                require(!responder.views.allObjects.contains {
+                    $0.window === window && $0.key.block.message == "pending-middle" && $0.key.isBody
+                }, "whole preview leaked a native text view")
+            }
+            let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nYou\n\(lastStamp())\nLast"
+            await checkExcerpt("whole \(step)", at: locate("First endpoint.", 8), expected: step == 69 ? nil : expected)
+        }
+        holdPatch = true
+        await nextSurvey()
+        await waitFor("missing ending before patch replacement") { field("Same ending.") != nil }
+        let leadingStart = locate("First endpoint.", 6), leadingEnd = locate("Same ending.", 4)
+        drag(reverse ? leadingEnd : leadingStart, reverse ? leadingStart : leadingEnd)
+        require(field("-common first") == nil, "original held lines already mounted")
+        await nextSurvey()
+        holdPatch = false
+        await waitFor("missing replaced leading diff") { field("+different held") != nil }
+        require(field("-common first")?.selectedRange().length == 0 && field("+different held")?.selectedRange().length == 0,
+                "new leading diff adopted the original selection")
+        await checkExcerpt("replaced leading", at: locate("Same ending.", 2), expected: nil)
+        func shiftClick(_ location: NSPoint) {
+            guard let view = body.hitTest(body.superview!.convert(location, from: nil)) as? TranscriptTextView else {
+                require(false, "missing shift target")
+                return
+            }
+            view.mouseDown(with: event(.leftMouseDown, location, flags: .shift))
+            view.mouseUp(with: event(.leftMouseUp, location, flags: .shift))
+        }
+        let anchorText = "+🌲 café trail"
+        for step in [72, 74, 76, 78] {
+            await nextSurvey()
+            await waitFor("missing original anchor") { field(anchorText) != nil }
+            let origin = locate(anchorText, 9)
+            require(field(anchorText)?.offset(origin) == 9, "wrong UTF-16 anchor")
+            let revision = board.changeCount
+            drag(origin, step == 74 ? locate(anchorText, 11) : nil)
+            if step == 74 { require(copy("initial partial") == "tr", "wrong initial partial selection") }
+            holdPatch = true
+            for next in (step + 1)...(step == 78 ? 80 : step + 1) {
+                holdMiddle = true
+                await nextSurvey()
+                holdMiddle = false
+                await waitFor("no later prose during remount") { field("Later prose \(next).") != nil }
+                require(field("-prefix") == nil, "anchor was mounted during refresh")
+            }
+            if step != 74 { require(board.changeCount == revision, "anchor click wrote before extension") }
+            let endpoint = reverse ? "First endpoint." : "Later prose"
+            shiftClick(locate(endpoint, reverse ? 6 : 5))
+            let context = locate(endpoint, reverse ? 8 : 2)
+            let suffix = step == 78 ? "\n+streamed" : ""
+            let wanted = reverse ? "endpoint.\n\nCopilot SDK\n\(lastStamp())\n-prefix\n+🌲 café " :
+                "trail\n+tail\(suffix)\n\nLater"
+            await checkExcerpt("anchor pending \(step)", at: context, expected: step == 76 ? nil : wanted)
+            holdPatch = false
+            let current = step == 76 ? "+changed destination" : anchorText
+            await waitFor("missing remounted anchor") { field(current) != nil }
+            if step == 76 {
+                require(field(current)?.selectedRange().length == 0, "changed anchor inherited selection")
+            } else {
+                let expected = reverse ? NSRange(location: 0, length: 9) : NSRange(location: 9, length: 5)
+                require(field(current)?.selectedRange() == expected, "anchor did not retain its exact range")
+                require(field(reverse ? "+tail" : "-prefix")?.selectedRange().length == 0, "excluded line highlighted")
+            }
+            await checkExcerpt("anchor mounted \(step)", at: locate(endpoint, reverse ? 8 : 2),
+                               expected: step == 76 ? nil : wanted)
+            if step == 72 {
+                shiftClick(locate(anchorText, reverse ? 4 : 11))
+                require(copy("anchor narrow") == (reverse ? "café " : "tr"), "narrowed Unicode endpoint mismatch")
+            } else if step == 78 {
+                shiftClick(locate("+streamed", 4))
+                require(field("+streamed")?.selectedRange() == NSRange(location: 0, length: 4),
+                        "extension to appended row lost its endpoint")
+                await checkExcerpt("anchor extended", at: locate(anchorText, 10), expected: "trail\n+tail\n+str")
+            }
+        }
+        await nextSurvey()
+        for bare in [true, false] {
+            await waitFor("standalone journal missing") { field("Read · Journal") != nil }
+            drag(locate("Read · Journal", 2))
+            await waitFor("journal result missing") { field("Original journal.") != nil }
+            drag(locate("Original journal.", 2), bare ? nil : locate("Original journal.", 8))
+            if !bare { require(copy("journal before regroup") == "iginal", "missing original journal excerpt") }
+            await nextSurvey()
+            await waitFor("journal not folded") { field("Read 2 files") != nil && field("Original journal.") == nil }
+            await nextSurvey()
+            await waitFor("journal did not return collapsed") {
+                field("Read · Journal") != nil && field("Original journal.") == nil && field("Read 2 files") == nil
+            }
+            if bare { shiftClick(locate("After regroup.", 5)) }
+            await noCopy("hidden output after regroup round trip bare=\(bare)")
+            let revision = board.changeCount
+            choose("Copy", responder.contextMenu(for: "tool:reopen"))
+            await responder.finishCopy()
+            require(board.changeCount == revision, "menu restored hidden output after regroup round trip")
+        }
+        await nextSurvey()
+        await waitFor("missing mapping group") { field("Read 3 files") != nil }
+        drag(locate("Read 3 files", 2))
+        await waitFor("missing mapping calls") { field("Read · Cedar") != nil && field("Read · Harbor") != nil }
+        func expandCedar() async {
+            drag(locate("Read · Cedar", 2))
+            await waitFor("missing Cedar output") { field("Stable journal") != nil }
+        }
+        await expandCedar()
+        drag(locate("Read · Harbor", 2))
+        await waitFor("missing Harbor output") { field("Harbor receipt.") != nil }
+        let journal = NSRange(location: 7, length: 7)
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("before sibling removal") == "journal", "original tool excerpt missing")
+        await nextSurvey()
+        require(field("Read · Prior") == nil && field("Stable journal")?.selectedRange() == journal,
+                "earlier sibling removal lost tool highlight")
+        await checkExcerpt("member removal", at: locate("Stable journal", 9), expected: "journal")
+        drag(locate("Stable journal", 7))
+        await nextSurvey()
+        shiftClick(locate("Stable journal", 14))
+        require(field("Read · Prior")?.selectedRange().length == 0 && field("Stable journal")?.selectedRange() == journal,
+                "earlier sibling insertion moved the bare anchor")
+        await checkExcerpt("member insertion", at: locate("Stable journal", 9), expected: "journal")
+        drag(locate("Read · Cedar", 2))
+        await waitFor("moved call did not collapse") { field("Stable journal") == nil }
+        await noCopy("collapsed moved output remained selected")
+        await expandCedar()
+        let cedar = locate("Stable journal", 7), harbor = locate("Harbor receipt.", 6)
+        drag(reverse ? harbor : cedar, reverse ? cedar : harbor)
+        let across = "journal text.\n\nRead · Harbor\nHarbor"
+        require(copy("before member shifts") == across, "original member order")
+        for inserted in [false, true] {
+            await nextSurvey()
+            require((field("Read · Prior") != nil) == inserted &&
+                    field("Stable journal")?.selectedRange() == NSRange(location: 7, length: 13) &&
+                    field("Read · Harbor")?.selectedRange().length == 13 &&
+                    field("Harbor receipt.")?.selectedRange() == NSRange(location: 0, length: 6),
+                    "member shift changed multi-call highlights")
+            await checkExcerpt("member range \(inserted)", at: locate("Stable journal", 9), expected: across)
+        }
+        await nextSurvey()
+        await waitFor("missing member between endpoints") { field("Read · Inserted") != nil }
+        require(field("Read · Inserted")?.selectedRange().length == 0, "inserted member inherited the selection")
+        await noCopy("new interior member left a partial tool range")
+        await nextSurvey()
+        await waitFor("old member interval did not return") { field("Read · Inserted") == nil }
+        await noCopy("invalidated member interval revived")
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("before identical replacement") == "journal", "could not select member again")
+        await nextSurvey()
+        await waitFor("replacement call not closed") { field("Stable journal") == nil }
+        await noCopy("identical replacement inherited tool range")
+        await expandCedar()
+        require(field("Stable journal")?.selectedRange().length == 0, "identical replacement highlighted")
+        drag(locate("Stable journal", 7), locate("Stable journal", 14))
+        require(copy("replacement explicitly selected") == "journal", "explicit replacement selection")
+        await nextSurvey()
+        await waitFor("new group not closed") { field("Read · Cedar") == nil }
+        await noCopy("new group inherited the old member selection")
+        await nextSurvey()
+        await waitFor("missing running group") { field("Read 2 files") != nil && field("Read · Harbor") != nil }
+        drag(locate("Read 2 files", 2))
+        await waitFor("running group did not expand") { field("Read · Cedar") != nil }
+        await expandCedar()
+        guard let running = responder.views.allObjects.first(where: {
+            $0.window === window && $0.key.call == .summary && $0.string == "Read · Harbor"
+        }) else { require(false, "missing running line"); return }
+        let headerPoint = point(running, x: 2, y: 7), outputPoint = locate("Stable journal", 14)
+        drag(reverse ? outputPoint : headerPoint, reverse ? headerPoint : outputPoint)
+        let fromHeader = copy("running line through first member")
+        require(fromHeader.contains("Harbor\n\nRead · Cedar\nStable journal") && !fromHeader.contains("Read 2 files"),
+                "wrong range from running line")
+        await nextSurvey()
+        require(field("Read · Prior") != nil, "first member not inserted")
+        await noCopy("new first member left a partial range from the running line")
+        let memberPoint = locate("Stable journal", 7), outside = locate("After mapping.", 5)
+        drag(reverse ? outside : memberPoint, reverse ? memberPoint : outside)
+        let toProse = copy("member through following prose")
+        require(toProse.hasPrefix("journal text.\n\nRead · Harbor") && toProse.hasSuffix("After"),
+                "wrong range through end of group")
+        await nextSurvey()
+        require(field("Read · Tail") != nil, "last member not inserted")
+        await noCopy("new last member left a partial range into prose")
+        await nextSurvey()
+        desk.reveal(.session)
+        await settle()
+        require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")
+        require(desk.space.draft(target) == "Draft stays here.", "selection changed the draft")
+        guard let other = desk.session.items.first(where: { $0.id != desk.profile.id }),
+              let endpoint, desk.layoutDefaults == nil else { log("FAIL missing isolated second profile"); exit(89) }
+        let original = desk.space
+        let firstID = desk.profile.id
+        desk.space.edit("", for: target)
+        let snapshot = board.changeCount
+        choose("Copy conversation", prompt)
+        desk.chooseProfile(other.id, from: desk.session.ticket)
+        require(desk.profile.id == other.id, "failed to switch profiles")
+        let retained = desk.space !== original
+        if retained {
+            require(original.selection == target && original.chatCovered, "original profile not parked")
+        }
+        checkInactive("switched profile")
+        choose("Copy message", prompt)
+        desk.chooseProfile(firstID, from: desk.session.ticket)
+        // Return before the export can run or the original responder can be dismantled.
+        original.chatCovered = false
+        checkInactive("previous visit")
+        await settle()
+        require(desk.profile.id == firstID && board.changeCount == snapshot, "stale export after profile round trip")
+        if retained { require(original.selection == target, "return lost the parked selection") }
+        desk.chooseProfile(other.id, from: desk.session.ticket)
+        do {
+            var second = desk.profile
+            second.origin = try Origin(endpoint)
+            second.mode = .native
+            try desk.session.apply(.save(second, connect: true), from: desk.session.ticket)
+        } catch { require(false, "could not set up second synthetic profile"); return }
+        await waitFor("second profile with same session ID") {
+            desk.profile.id == other.id && desk.space.selection?.key == target.key && desk.space.detail?.key == target.key
+        }
+        checkInactive("same session ID on another profile")
+        require(board.changeCount == snapshot, "parked profile changed pasteboard")
+        log("VISIT retained=\(retained) sameID=\(desk.space.selection?.key == target.key) delta=\(board.changeCount - snapshot)")
+        window.setContentSize(.init(width: 1440, height: 1060))
+        await waitFor("same-ID transcript rendered") { WindowProbe.find("prose.1", in: body) != nil }
+        if let current = WindowProbe.find("prose.1", in: body) {
+            let second = menu(at: point(current, x: 14, y: 10))
+            let metadata = second?.item(withTitle: "Session")?.submenu
+            choose("Copy session ID", metadata)
+            require(board.string(forType: .string) == "s-1", "active profile metadata unavailable")
+            let stamp = board.changeCount
+            choose("Copy loaded messages", second)
+            desk.space.select(Key(computer: "forge", session: "s-3"))
+            await settle()
+            require(board.changeCount == stamp, "session switch wrote the clipboard")
+        }
+        log(failed ? "FAIL transcript selection" : "PASS transcript selection")
+    }
+
+    static let testBoard = NSPasteboard.withUniqueName()
+}
+#endif

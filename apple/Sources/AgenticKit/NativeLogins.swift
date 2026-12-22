@@ -148,7 +148,7 @@ private struct OwnershipLost: Error {}
     private let vault: any LoginVault
     @ObservationIgnored fileprivate var leases = [UUID: LoginLease]()
     @ObservationIgnored fileprivate var candidates = [UUID: LoginLease]()
-    @ObservationIgnored private var known = [UUID: LoginControl]()
+    private var known = [UUID: LoginControl]()
     @ObservationIgnored private var blocked = Set<UUID>()
     package fileprivate(set) var warning: String?
     private let retired = "retiredNativeLogins.v1"
@@ -182,6 +182,7 @@ private struct OwnershipLost: Error {}
             known[profile] = state
             return state
         }
+        known[profile] = nil
         return LoginControl(version: nil, slot: visible)
     }
 
@@ -228,6 +229,11 @@ private struct OwnershipLost: Error {}
               state.version != nil || record.generation == nil,
               record.scope.profile == profile else { throw OwnershipLost() }
         return record
+    }
+
+    package func hasSuspendedLogin(_ profile: UUID) -> Bool {
+        guard let state = known[profile], let slot = state.slot else { return false }
+        return state.suspended == true && !blocked.contains(profile) && pointer(profile) == slot
     }
 
     package func hasLogin(_ profile: UUID) -> Bool {

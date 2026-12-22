@@ -319,6 +319,7 @@ private struct Token: Decodable {
                       metadata.grant_types_supported?.contains("refresh_token") != false else { throw HubError.offline }
             }
             guard !closed, !Task.isCancelled, lease?.current != false else { throw HubError.stale }
+            needsRefresh = true
             try lease?.beginRotation(saved)
             do {
                 let next = try await exchange(server, client: saved.client, parameters: [
@@ -416,14 +417,21 @@ private struct Token: Decodable {
         // should try the socket again; regular HTTP polling still rotates the grant.
         if url.scheme == "wss", let grant {
             if grant.eventsRefused { throw EventUpgradeError.unauthorized }
-            if grant.refresh == nil, rejected == "Bearer " + grant.bearer {
+            if grant.renewal == nil, rejected == "Bearer " + grant.bearer {
                 self.grant?.eventsRefused = true
                 throw EventUpgradeError.unauthorized
             }
         }
         if let previous = grant, needsRefresh || previous.deadline <= .now + .seconds(15) || rejected == "Bearer " + previous.bearer {
             guard let saved = previous.renewal else { throw HubError.managedRefused }
-            needsRefresh = true
+            if url.scheme == "wss", rejected == "Bearer " + previous.bearer,
+               previous.deadline > .now + .seconds(15) {
+                // A refused socket cannot invalidate HTTP while checking the issuer.
+                // Suppress this socket until rotation, without clearing a concurrent roster denial.
+                grant?.eventsRefused = true
+            } else {
+                needsRefresh = true
+            }
             let next = try await renew(saved, server: previous.server)
             guard !closed else { throw HubError.stale }
             grant = next

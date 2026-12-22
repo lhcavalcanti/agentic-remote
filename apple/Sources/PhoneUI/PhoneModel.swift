@@ -52,6 +52,9 @@ package final class PhoneModel {
     private var tabChosen = false
     package private(set) var reconnecting = false
     var loginWarning: String? { logins?.warning }
+    var canDisconnect: Bool {
+        space.origin != nil || reconnecting || logins?.hasSuspendedLogin(profiles.active.id) == true
+    }
     private enum Change {
         case disconnect, pick(UUID), forget, connect(Origin, web: Bool), reconnect, clearDrafts
     }

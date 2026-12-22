@@ -593,7 +593,7 @@ private struct PhoneSettings<Header: View>: View {
                         }.disabled(phone.space.refreshing)
                         SafariNote(browserOnly: entered?.browserOnly == true)
                     }
-                    if phone.space.origin != nil || phone.reconnecting {
+                    if phone.canDisconnect {
                         Button(action: phone.disconnect) {
                             ActionLabel(title: "Disconnect", symbol: "power")
                         }

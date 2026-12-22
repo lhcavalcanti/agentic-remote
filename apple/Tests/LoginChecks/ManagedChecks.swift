@@ -15,6 +15,8 @@ private let callback = "io.github.lhcavalcanti.agenticremote:/oauth/callback"
 private final class AccessFixture: URLProtocol, @unchecked Sendable {
     struct Run {
         var scenario = ""
+        var denyHTTP = false
+        var httpFirst = 0
         var clientID = "public"
         var challenge = ""
         var rosterAttempts = 0
@@ -95,6 +97,12 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 return reply("", 401, ["WWW-Authenticate": "Bearer realm=\"Access\", resource_metadata=\"\(host)/.well-known/\(path)\""])
             } else {
                 precondition(["Bearer oauth:first", "Bearer oauth:next", "Bearer oauth:restored"].contains(auth!))
+                if auth == "Bearer oauth:first", Self.run.withLock({ run in
+                    run.httpFirst += 1
+                    return run.denyHTTP
+                }) {
+                    return reply("", 401, ["WWW-Authenticate": "Bearer error=\"invalid_token\""])
+                }
                 if scenario == "firewall" { return reply("Unavailable", 403, ["Content-Type": "text/html"]) }
                 if (scenario == "separate" && url.path == "/api/manager") ||
                     (scenario == "separate-list" && url.path == "/api/sessions") {
@@ -207,8 +215,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             if scenario == "metadata-busy" { return reply("", 503) }
             let token = scenario == "endpoint" ? "https://other.example" : issuerBase
             let metadata = #"{"issuer":"\#(issuerBase)","authorization_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#
-            if scenario == "held-metadata" {
-                Self.run.withLock { $0.held = { reply(metadata) } }
+            if scenario == "held-metadata" || scenario == "held-outage" {
+                Self.run.withLock { $0.held = { scenario == "held-outage" ? reply("", 503) : reply(metadata) } }
                 return
             }
             reply(metadata)
@@ -703,6 +711,10 @@ import SwiftUI
         let recovery = launch()
         if scenario == "logout" {
             recovery.disconnect()
+            if recovery.profiles.active.origin?.url.absoluteString != hubURL ||
+                defaults.string(forKey: pointer) != nil || !vault.records.isEmpty {
+                failures.append("suspended Disconnect did not preserve just the address")
+            }
         } else if scenario == "replace" {
             vault.rejectSave = false
             await connect(recovery, "public-d", "different-issuer")
@@ -774,12 +786,69 @@ import SwiftUI
             failures.append("\(scenario) changed secure storage")
             continue
         }
-        AccessFixture.run.withLock { $0.scenario = "" }
+        let before = calls.httpFirst
+        for _ in 0..<2 {
+            do { _ = try await hub.snapshot(automatic: true) }
+            catch { failures.append("\(scenario) stalled HTTP polling"); break }
+        }
+        do { _ = try await hub.eventRequest(); failures.append("\(scenario) retried a refused socket") }
+        catch EventUpgradeError.unauthorized {}
+        catch { failures.append("\(scenario) repeated socket renewal") }
+        if vault.records != saved || !vault.changes.isEmpty ||
+            AccessFixture.run.withLock({ $0.metadata != 2 || $0.refreshes != 0 || $0.httpFirst <= before }) {
+            failures.append("\(scenario) HTTP fallback did not retain its own grant")
+        }
+        AccessFixture.run.withLock { $0.scenario = "rotate" }
         let snapshot = try await hub.snapshot(automatic: true)
         let events = try await hub.eventRequest()
         guard snapshot.sessions.count == 1, events.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:next",
               AccessFixture.run.withLock({ $0.metadata == 3 && $0.refreshes == 1 && $0.grants == 1 && $0.writes == 0 })
         else { failures.append("\(scenario) failed silent recovery"); continue }
+    }
+    for policy in [Hub.Policy.desktop, .phone] {
+        AccessFixture.run.withLock { $0 = .init() }
+        let hub = Hub(origin, policy: policy, transport: AccessFixture.self)
+        defer { hub.close() }
+        hub.enableLogin(current: { true }, open: approve)
+        _ = try await hub.snapshot()
+        AccessFixture.run.withLock { $0.scenario = "held-outage" }
+        let socket = Task { try await hub.eventRequest(replacing: "Bearer oauth:first") }
+        for _ in 0..<300 where AccessFixture.run.withLock({ $0.held == nil }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        guard let release = AccessFixture.run.withLock({ run in defer { run.held = nil }; return run.held }) else {
+            throw HubError.stale
+        }
+        let before = AccessFixture.run.withLock { $0.httpFirst }
+        let poll = Task { try await hub.snapshot(automatic: true) }
+        for _ in 0..<200 where AccessFixture.run.withLock({ $0.httpFirst == before }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        if AccessFixture.run.withLock({ $0.httpFirst == before }) {
+            failures.append("\(policy) poll waited for socket metadata")
+            release()
+            _ = await socket.result
+            _ = await poll.result
+            continue
+        }
+        _ = try await poll.value
+        let sent = AccessFixture.run.withLock { run in run.denyHTTP = true; return run.httpFirst }
+        let roster = Task { try await hub.computers() }
+        for _ in 0..<200 where AccessFixture.run.withLock({ $0.httpFirst == sent }) {
+            try await Task.sleep(for: .milliseconds(5))
+        }
+        AccessFixture.run.withLock { $0.scenario = "metadata-busy" }
+        release()
+        do { _ = try await socket.value; failures.append("accepted refused socket") }
+        catch HubError.offline, EventUpgradeError.unauthorized {}
+        do { _ = try await roster.value; failures.append("accepted refused roster") }
+        catch HubError.offline {}
+        let denied = AccessFixture.run.withLock { run in run.denyHTTP = false; return run.httpFirst }
+        do { _ = try await hub.snapshot(automatic: true); failures.append("cleared HTTP denial") }
+        catch HubError.offline {}
+        if denied != sent + 1 || AccessFixture.run.withLock({ $0.httpFirst != denied || $0.refreshes != 0 || $0.writes != 0 }) {
+            failures.append("retried an HTTP-denied bearer")
+        }
     }
     return failures
 }

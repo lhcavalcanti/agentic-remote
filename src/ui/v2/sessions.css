@@ -612,6 +612,12 @@
     min-inline-size: calc(3 * var(--target-min));
   }
 
+  /* Fork makes the overlay one target wider. */
+  :root[data-ui="v2"] .session-item:is(:hover, :focus-within):has(> .session-item__controls > .session-item__fork)
+    .session-item__body:not(:has(> .session-origin-run-link)) .session-item__time {
+    min-inline-size: calc(4 * var(--target-min));
+  }
+
   :root[data-ui="v2"] .session-item__details > .session-item__computer {
     min-inline-size: 34px;
   }

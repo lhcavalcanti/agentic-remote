@@ -127,6 +127,9 @@ for (const viewport of [
         if (viewport.isMobile) await row.getByRole('button', { name: `Session actions for ${title}`, exact: true }).click()
         else await row.hover()
         await expect(fork).toBeVisible()
+        if (process.env.FORK_SCREENSHOT) {
+          await page.screenshot({ animations: 'disabled', path: `${process.env.FORK_SCREENSHOT}-${viewport.name}-row.png` })
+        }
         const { width, height } = (await fork.boundingBox())!
         expect(Math.min(width, height)).toBeGreaterThanOrEqual(viewport.isMobile ? 44 : 32)
         await fork.click()

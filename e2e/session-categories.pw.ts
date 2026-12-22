@@ -1,4 +1,4 @@
-import { expect, test, type Browser, type Locator, type Page } from '@playwright/test'
+import { expect, test, type Browser, type Locator, type Page, type Route } from '@playwright/test'
 import {
   BACKGROUND_SESSION_ID,
   IDLE_SESSION_ID,
@@ -354,9 +354,8 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
-        // A phone's drawer stays open over the report, so the list says it.
-        const saidRefused = page.getByRole('status')
-          .filter({ hasText: 'Could not move Draft the weekly summary to Reviews' })
+        // A phone's drawer stays open over the report, so the list shows it too.
+        const listReport = list.getByRole('alert')
         const drawer = device.viewport.width <= 960
 
         await refuseNextMove()
@@ -371,7 +370,8 @@ for (const device of devices) {
         await expect(inStudio).toBeInViewport()
         await expect(handle).toBeFocused()
         expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
-        if (drawer) await expect(saidRefused).toHaveCount(1)
+        if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary to Reviews')
+        else await expect(listReport).toHaveCount(0)
 
         // Moved in, it is kept in sight in the closed category; a refused
         // reorder there leaves it so.
@@ -383,6 +383,8 @@ for (const device of devices) {
         await expect.poll(() => state.sessionCategories.categories[0]?.sessions)
           .toEqual([studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)])
         await expect(handle).toBeFocused()
+        // A move the hub took clears the report of the one it refused.
+        await expect(listReport).toHaveCount(0)
         await refuseNextMove()
         await page.keyboard.press('Space')
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
@@ -390,11 +392,67 @@ for (const device of devices) {
         await expect(overRecovery).toHaveCount(1)
         await page.keyboard.press('Space')
         await expect.poll(() => refused).toBe(2)
-        await expect(list.locator('.sortable-dragging')).toHaveCount(0)
+        // Put back by the refusal, before which it was shown first.
+        await expect(reviews.locator('.session-item__open strong'))
+          .toHaveText(['Review session recovery', 'Draft the weekly summary'])
         await expect(reviews.getByRole('button', { name: draft })).toBeInViewport()
         await expect(handle).toBeFocused()
+        if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary within Reviews')
         expect(state.sessionCategories.categories[0]?.sessions)
           .toEqual([studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)])
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test('gives the focus back after a refused keyboard move only while the user stays with the row', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      // Closed, Reviews shows only counts, so a row moved in gives its header the focus.
+      state.sessionCategories = {
+        revision: 1,
+        collapsedShows: 'none',
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      const held: Route[] = []
+      await page.route('**/api/session-categories/move', (route) => { held.push(route) })
+      const refuse = () => held.shift()!.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } })
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const header = list.locator('[data-category-toggle="reviews"]')
+        const inStudio = list.getByRole('region', { name: 'Studio', exact: true })
+          .getByRole('button', { name: /^Draft the weekly summary,/ })
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        const moveIn = async () => {
+          await page.keyboard.press('Space')
+          await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+          for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+          await expect(overReviews).toHaveCount(1)
+          await page.keyboard.press('Space')
+          await expect.poll(() => held.length).toBe(1)
+          await expect(inStudio).toHaveCount(0)
+          await expect(header).toBeFocused()
+        }
+
+        await handle.focus()
+        await moveIn()
+        await refuse()
+        // Back under its computer, the focus comes back to it from the header.
+        await expect(inStudio).toBeVisible()
+        await expect(handle).toBeFocused()
+
+        await moveIn()
+        // Gone elsewhere before the hub answered, the user keeps the focus there.
+        await list.getByRole('heading', { name: /^Sessions/ }).click()
+        await refuse()
+        await expect(inStudio).toBeVisible()
+        await nextFrames(page)
+        await nextFrames(page)
+        await expect(handle).not.toBeFocused()
+        expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
       } finally {
         fixture.assertHealthy()
       }

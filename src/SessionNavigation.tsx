@@ -994,8 +994,10 @@ export function SessionNavigation({
   showHidden,
   showHiddenSaving,
   creationError,
+  categoryError,
   loadingError,
   onDismissCreationError,
+  onDismissCategoryError,
   onQueryChange: setQuery,
   onFilterChange: setFilter,
   onShowHiddenChange: setShowHidden,
@@ -1026,8 +1028,11 @@ export function SessionNavigation({
   showHidden: boolean
   showHiddenSaving: boolean
   creationError?: string
+  /** A category change the list's user made and the hub refused, where nothing else shows it. */
+  categoryError?: string
   loadingError?: string
   onDismissCreationError?: () => void
+  onDismissCategoryError?: () => void
   pendingCreations?: PendingSessionCreation[]
   onRefresh?: () => void
   refreshState?: 'fresh' | 'refreshing' | 'stale'
@@ -1282,6 +1287,16 @@ export function SessionNavigation({
               onClick={onDismissCreationError}
               type="button"
             >
+              <X aria-hidden="true" size={16} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {categoryError ? (
+        <div className="error-banner session-list__error" role="alert">
+          <span>{categoryError}</span>
+          {onDismissCategoryError ? (
+            <button aria-label="Dismiss category error" onClick={onDismissCategoryError} type="button">
               <X aria-hidden="true" size={16} />
             </button>
           ) : null}

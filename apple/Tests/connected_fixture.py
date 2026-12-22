@@ -79,6 +79,23 @@ def anchor_messages(step):
     sequences.extend([(fenced, fenced + [original]),
                       (fenced, [original, "```sh\ntrail save\n```", original, fence]),
                       (identical + ["---"], [original, "---", original, "Last note.", "---"])])
+    pair = [original, fence]
+    sequences.extend([(fenced, pair + pair),
+                      (pair + [original, "Last note."], [original, "Last note."] + pair),
+                      (pair + pair, pair),
+                      ([original, original, "---"], [original, "---", original, "---"]),
+                      (pair + shared + ["Fixed end."], shared + ["Fixed end."] + pair),
+                      (pair + [original, "Last note."], pair + [original, "Changed note."]),
+                      ([original, original], [original, original + " More."]),
+                      (pair + pair + ["Last note."], pair + ["Last note."] + pair),
+                      (pair + pair, [original] + pair),
+                      (fenced + ["Last note."], pair + pair + ["Changed note."]),
+                      (identical, [edited, "Unrelated addition.", "Last note."]),
+                      (fenced, [original, original + " More.", fence]),
+                      ([original, original + " More.", "Last note."], [original + " More. Again.", original]),
+                      ([original, original, original + " More."], [original + " More. Again."] * 2),
+                      (identical + [original], identical),
+                      (pair + pair, [original, "Inserted.", fence, original])])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

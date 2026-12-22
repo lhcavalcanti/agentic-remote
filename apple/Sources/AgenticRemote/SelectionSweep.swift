@@ -1462,7 +1462,7 @@ extension ConnectedSweep {
                     await waitFor("missing intermediate \(label)") { firstParagraph() != nil }
                     require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
                 }
-                if !bare && ["replaced identical", "after append", "fence"].contains(scenario) {
+                if !bare && ["replaced identical", "after append", "fence", "moved pair"].contains(scenario) {
                     holdMiddle = true
                     await nextSurvey()
                     shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
@@ -1473,9 +1473,18 @@ extension ConnectedSweep {
                     firstParagraph() != nil && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
                 }
                 require(board.changeCount == revision, "passive copy \(label)")
-                if ["append past fence", "insert distinct fence", "insert divider"].contains(scenario) {
+                if ["append past fence", "insert distinct fence", "insert divider", "duplicate fence",
+                    "duplicate divider", "unrelated tail", "growing duplicate", "remove separator",
+                    "insertion and edit", "growing before fence", "trailing duplicate removed",
+                    "changed separators"].contains(scenario) {
                     guard let current = firstParagraph() else { require(false, "lost \(label)"); return }
+                    if !bare {
+                        require(current.selectedRange() == NSRange(location: 3, length: 3), "lost range: \(label)")
+                        await checkExcerpt(label + " retained", expected: "il ") { saved }
+                    }
                     shiftClick(locate(current, reverse ? 1 : 8))
+                    let range = reverse ? NSRange(location: 1, length: 2) : NSRange(location: 3, length: 5)
+                    require(current.selectedRange() == range, "wrong retained anchor: \(label)")
                     await checkExcerpt(label, expected: reverse ? "ra" : "il no") { saved }
                     return
                 }
@@ -1497,7 +1506,11 @@ extension ConnectedSweep {
             }
             for scenario in ["shared", "identical", "edited", "unrelated", "replaced identical", "replaced edited",
                              "after append", "streamed", "fence", "heading", "divider", "table", "renumbered",
-                             "append past fence", "insert distinct fence", "insert divider"] {
+                             "append past fence", "insert distinct fence", "insert divider", "duplicate fence",
+                             "moved pair", "ambiguous pair", "duplicate divider", "moved past prose", "unrelated tail",
+                             "growing duplicate", "reordered pairs", "remove separator", "insertion and edit",
+                             "edited and inserted", "growing before fence", "transposed edits", "edited pair tie",
+                             "trailing duplicate removed", "changed separators"] {
                 await checkAnchor(scenario, bare: true)
                 await checkAnchor(scenario, bare: false)
             }

@@ -79,8 +79,8 @@ enum TranscriptSource {
         guard before.language == after.language, before.heading == after.heading,
               before.table.isEmpty == after.table.isEmpty else { return false }
         let unchanged = before.text.characters.elementsEqual(after.text.characters)
-        if anchor != nil, before.language == nil {
-            guard Self.keepsParagraph(before, unchanged: unchanged, previous: previous, next: next) else { return false }
+        if let anchor, before.language == nil {
+            guard Self.keepsParagraph(before, at: anchor, unchanged: unchanged, previous: previous, next: next) else { return false }
         }
         if unchanged { return true }
         if let anchor {
@@ -113,9 +113,9 @@ enum TranscriptSource {
         }
     }
 
-    // Count possible owners only up to the first surviving distinct block.
-    // Only peers can own the click, but any block can separate duplicates.
-    private static func keepsParagraph(_ original: ReadingDocument.Block, unchanged: Bool,
+    // Keep the click only when the ordered context after it explains more
+    // of the new reply than shifting a later possible owner into its slot.
+    private static func keepsParagraph(_ original: ReadingDocument.Block, at offset: Int, unchanged: Bool,
                                        previous: ReadingDocument, next: ReadingDocument) -> Bool {
         func peer(_ block: ReadingDocument.Block) -> Bool {
             block.language == nil && block.heading == original.heading &&
@@ -123,32 +123,73 @@ enum TranscriptSource {
                 block.table.isEmpty && !block.divider && block.preview == nil
         }
         guard peer(next.blocks[original.id]) else { return false }
-        func duplicate(_ block: ReadingDocument.Block) -> Bool {
-            peer(block) && block.text.characters.elementsEqual(original.text.characters)
-        }
         func possibleOwner(_ block: ReadingDocument.Block) -> Bool {
-            unchanged ? duplicate(block) : peer(block)
+            peer(block) && (!unchanged || block.text.characters.elementsEqual(original.text.characters))
         }
         let following = previous.blocks.dropFirst(original.id + 1)
-        guard following.contains(where: possibleOwner) else { return true }
+        guard let alternative = following.firstIndex(where: possibleOwner) else { return true }
+        let current = next.blocks.dropFirst(original.id + 1)
+        guard !current.isEmpty else { return false }
+        let oldKeys = following.map(Boundary.init), newKeys = current.map(Boundary.init)
 
-        // Look up boundaries in their original order. A newly inserted copy
-        // of a later block must not take priority over a nearer survivor.
-        var boundaries = [Boundary: Int]()
-        var remaining = 0
-        for block in next.blocks.dropFirst(original.id + 1) {
-            if !duplicate(block) {
-                let key = Boundary(block)
-                if boundaries[key] == nil { boundaries[key] = remaining }
+        // An ordered embedding proves insertion-only changes, even when
+        // separators repeat or a paragraph gains streamed text.
+        var cursor = 0
+        for (key, block) in zip(newKeys, current) {
+            let growing = peer(following[following.startIndex + cursor]) && peer(block) &&
+                key.text.hasPrefix(oldKeys[cursor].text)
+            if key == oldKeys[cursor] || growing {
+                cursor += 1
+                if cursor == oldKeys.count { return true }
             }
-            if possibleOwner(block) { remaining += 1 }
         }
-        var gap = 0
-        for block in following {
-            if !duplicate(block), let distance = boundaries[Boundary(block)] { return distance >= gap }
-            if possibleOwner(block) { gap += 1 }
+
+        // Intern once: skipping many inserted blocks must not repeatedly
+        // hash the same large fence or table on the other side.
+        var symbols = [Boundary: Int]()
+        func symbol(_ key: Boundary) -> Int {
+            if let id = symbols[key] { return id }
+            let id = symbols.count
+            symbols[key] = id
+            return id
         }
-        return remaining >= gap
+        let old = oldKeys.map(symbol)
+        var new = newKeys.map(symbol)
+        if !unchanged {
+            // Coalesced updates can also grow or shorten a neighboring
+            // paragraph. Never credit such an edit if it could own the click.
+            let common = Set(old).intersection(new)
+            let clicked = String(original.text.characters)
+            for i in 0..<min(old.count, new.count) where !common.contains(old[i]) && !common.contains(new[i]) {
+                let index = following.startIndex + i
+                guard peer(previous.blocks[index]), peer(next.blocks[index]) else { continue }
+                let a = oldKeys[i].text, b = newKeys[i].text
+                guard a.hasPrefix(b) || b.hasPrefix(a),
+                      !keepsClick(offset, from: clicked, to: a), !keepsClick(offset, from: clicked, to: b) else { continue }
+                new[i] = old[i]
+            }
+        }
+        return preservesOrder(old, new, through: alternative - following.startIndex)
+    }
+
+    // Match every surviving occurrence on the shorter side, in order. A
+    // shifted owner loses the prefix through that owner. Reject ties: if
+    // the earliest alternative explains as much, we cannot identify the click.
+    private static func preservesOrder(_ old: [Int], _ new: [Int], through alternative: Int) -> Bool {
+        func embeds(_ required: [Int], in available: ArraySlice<Int>) -> Bool {
+            var start = available.startIndex
+            for key in required {
+                guard let match = available[start...].firstIndex(of: key) else { return false }
+                start = match + 1
+            }
+            return true
+        }
+        let common = Set(old).intersection(new)
+        let before = old.filter(common.contains), after = new.filter(common.contains)
+        if before.count <= after.count {
+            return old[...alternative].contains(where: common.contains) && embeds(before, in: new[...])
+        }
+        return embeds(after, in: old[...]) && !embeds(after, in: old[(alternative + 1)...])
     }
 }
 

@@ -1041,9 +1041,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 358,
+  "communities": 356,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46210,
+  "edges": 46267,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1080,7 +1080,7 @@
     "apple/.gitignore": "d29a27e449fc41aed5ee22b7b8b1e7ac8a5d2dd4a15176574321d7ca299699a3",
     "apple/Makefile": "6f4ea09013ce0f9cce1bb53536b3bc4accd25e76ea6399e9733c2f24c65102c7",
     "apple/Package.swift": "dfcbda2beb097eb480fce345b0e95e227b5c68dffd49d1ae16e2e7882791b20e",
-    "apple/README.md": "4e2fbe0d2e86b824489e081e79689666201f3c08d3edbca43acf9f65c1738d94",
+    "apple/README.md": "32b70180487a05c835e9624e692d497e683528d3ffc10950b972e85711c3a525",
     "apple/Resources/App.entitlements": "6f2871a518d83b36b5eff9844280e69d85167e2c597f319da20d2638d7b79d8d",
     "apple/Resources/Info.plist": "7bc20b05981424cf6c0da7b0f04135d75177b04288d19d05543272f9a76525d3",
     "apple/Resources/Login.entitlements": "8655b70658adaf994068289e7b5573e3ee751ef4d1af83557eaec74ccdd3e829",
@@ -1122,7 +1122,7 @@
     "apple/Sources/AgenticKit/LoginVault.swift": "f4f8aac57a5792bc3ca0911ce0c82ef4f9101cbd2578a9ab109b0e4769fe6e21",
     "apple/Sources/AgenticKit/ManagedAccess.swift": "dcbf7b5023e124bb6d23328559d1ecddc78d1a968db156070323668ac4d88c21",
     "apple/Sources/AgenticKit/Models.swift": "4bf5ad310d41353e888f36c6161e37afa91efb1ea0904a261d365ad31453fc14",
-    "apple/Sources/AgenticKit/NativeLogins.swift": "a75845ddf67606351a583f7738d925a43f0fd41553beb589eb8da8ffbe78e520",
+    "apple/Sources/AgenticKit/NativeLogins.swift": "2a562a0c44c408c799d65e4f5710deeed7ec333cf76be2bf2401a21df169c313",
     "apple/Sources/AgenticKit/OracleActions.swift": "e5545a715600c849f9fa277362d643caba231b6db04943b1c6b6b9f5c47ca9e5",
     "apple/Sources/AgenticKit/OracleMode.swift": "be9d17cdfc787444911dd6412c32425d9ab74277e0edb3bf4280ef2a59cc030a",
     "apple/Sources/AgenticKit/Origin.swift": "d7d9d006de3cd367174edce587a24e64ec3370d7c4d17084405411a6168b51aa",
@@ -1251,7 +1251,7 @@
     "apple/Tests/Checks/WorkspaceLayout.swift": "74e4cb0216af3f314834437da13f1b37d7c9dca05f0e11296b9a9916e6c243ee",
     "apple/Tests/LoginChecks/BrowserChecks.swift": "0c3c03790f4395e99cb9a1369b7552c92e2533cebe32b9ea0249070acf972308",
     "apple/Tests/LoginChecks/LoginChecks.swift": "175ae2aae2d442e33e51265409f90b1107092301103cb91d50648921d7f3e086",
-    "apple/Tests/LoginChecks/ManagedChecks.swift": "d51f3642fc157c60def7bc3993b2fa8c7edcd6f2a0e4d210fd910d311e751c29",
+    "apple/Tests/LoginChecks/ManagedChecks.swift": "bce8796b059fe13a8f9cd00014978d5de644f001358b6d658a4251bebc6114d9",
     "apple/Tests/PhoneChecks/FilePreviewChecks.swift": "4ef03345f2115c05062bd80b21fae674f9c3339d7ff059eef15b7e8338e75fc1",
     "apple/Tests/PhoneChecks/PairedLogin.swift": "cb6e9004b1d7b35b5cbe23b9ea2834113b7e8f464215400635fc4e016c8945bb",
     "apple/Tests/PhoneChecks/PhoneChecks.swift": "7754dfede3ba9ad6ec078ebd030d29427b1241633f397f947f26aa52345abb7b",
@@ -2529,7 +2529,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15863,
+  "nodes": 15872,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2973,14 +2973,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2db30661a2c82e2b4f0c8d6745dcc690d9bb65fa9d67359753410d8dbafba256",
-    "communities.json": "e920690b5cd791af86515b1f69cb2d74222283b0b2b0263e0ba4a8a190684ee3",
-    "graph.html": "7ad08222c9f0efee8541a3c2ad63e4f3439d864b544cb4ff9c10ddf230903eb5",
-    "graph.json": "5b40b9c00781f8c294abb6ab6014dd56ef07966eba527e393b4697807d250c05"
+    "GRAPH_REPORT.md": "d793d4a60e7194fa15f708131272f7f35197778cdcb9bc0880424603f24474dd",
+    "communities.json": "fb8cad0aee4c82bca49e7be649b0fb81879b906103bec23e027c9551d4351f96",
+    "graph.html": "2d15fbb5abcd523beaf592062c77697b6d024a399b93737a21e55ca0b6aed49f",
+    "graph.json": "0c84bbee0f4662c906a8e07594818c2c10cda761e801ad7f1346cb945f11c567"
   },
   "schema_version": 1,
-  "source_commit": "dca9db7a171b5e5ffabc615ee2ba3bc07c3cbbf3",
-  "source_fingerprint": "9461b055d7b64c78d3a1c4de7cfe2ab03ab34db2f935bbd49a93fd43390aa07b",
+  "source_commit": "7f3b30914252210c2532885a49edcfae1d34fcad",
+  "source_fingerprint": "09a83f625e318f900108c17afae1e44a4b9544b56225176f731e9dae835fb934",
   "working_tree_changes": [
     "apple/README.md",
     "apple/Sources/AgenticKit/NativeLogins.swift",

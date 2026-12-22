@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import { generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
-import { registerPhoneLogin } from './phone-login.js'
+import { registerPhoneLogin, tracePhoneLoginApprovals } from './phone-login.js'
 
 const origin = 'https://example-4317.usw2.devtunnels.ms'
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -11,16 +11,19 @@ const point = (key: KeyObject) => {
   return Buffer.concat([Buffer.of(4), Buffer.from(x!, 'base64url'), Buffer.from(y!, 'base64url')])
 }
 const keyPair = () => generateKeyPairSync('ec', { namedCurve: 'prime256v1' })
-const app = () => Fastify()
-let server: ReturnType<typeof app>
+let server: ReturnType<typeof Fastify>
 afterEach(async () => { await server.close() })
 
-async function fixture() {
-  server = app()
+async function fixture(lines?: string[]) {
+  server = Fastify({
+    logger: lines ? { level: 'info', stream: { write: (line: string) => lines.push(line) } } : false,
+  })
   let now = 1_000_000
   const issuer = keyPair()
   const device = keyPair()
   const issue = vi.fn(async () => 'synthetic.fixture.only')
+  // As the hub does, ahead of its origin policy.
+  tracePhoneLoginApprovals(server)
   await registerPhoneLogin(server, {
     origin, issuerKey: issuer.privateKey, deviceKey: point(device.publicKey).toString('base64url'), issue,
   }, () => now)
@@ -71,6 +74,10 @@ async function fixture() {
 }
 
 describe('paired phone login', () => {
+  function approvalEvents(lines: string[]) {
+    return lines.map(line => JSON.parse(line)).filter(entry => entry.event === 'phone-login.approval')
+  }
+
   async function abandonStarts(count: number) {
     for (let index = 0; index < count; index += 1) {
       const state = randomBytes(32).toString('base64url')
@@ -111,6 +118,52 @@ describe('paired phone login', () => {
     await expect(f.open(String(result.headers.location), 'complete', 'other')).rejects.toThrow()
   })
 
+  it('records approval progress without exposing login data', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const proof = await f.proof(await f.challenge())
+    const approval = await f.consent(proof)
+    const result = await f.approve(approval)
+    expect(result.statusCode).toBe(303)
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'response', status: 303 },
+    ])
+    const log = lines.join('')
+    for (const secret of [f.state, proof, approval, 'synthetic.fixture.only', 'agenticremote-login:']) {
+      expect(log).not.toContain(secret)
+    }
+  })
+
+  it('keeps a refused approval request out of the log', async () => {
+    const lines: string[] = []
+    await fixture(lines)
+    const refused = await server.inject({
+      method: 'POST', url: '/api/phone-login/approve?trace=synthetic-query-secret',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'approval=synthetic-body-secret',
+    })
+    expect(refused.statusCode).toBe(400)
+    expect(approvalEvents(lines)).toMatchObject([{ stage: 'received' }, { stage: 'response', status: 400 }])
+    const log = lines.join('')
+    expect(log).not.toContain('synthetic-query-secret')
+    expect(log).not.toContain('synthetic-body-secret')
+  })
+
+  it('reports a grant that cannot be sealed as a callback failure', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    f.issue.mockImplementationOnce(async () => Symbol('unsealable') as unknown as string)
+    expect((await f.approve(approval)).statusCode).toBe(503)
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'failed', phase: 'callback' },
+      { stage: 'response', status: 503 },
+    ])
+  })
+
   it('rejects arbitrary targets, unenrolled devices, missing proof and stale attempts before issuance', async () => {
     const f = await fixture()
     const bad = await server.inject({ url: `/api/phone-login/start?state=${f.state}&redirect=elsewhere` })
@@ -126,7 +179,8 @@ describe('paired phone login', () => {
   })
 
   it('expires a confirmed page without issuing and never exposes issuer errors or retries', async () => {
-    const f = await fixture()
+    const lines: string[] = []
+    const f = await fixture(lines)
     const approval = await f.consent(await f.proof(await f.challenge()))
     f.expire()
     expect((await f.approve(approval)).statusCode).toBeGreaterThanOrEqual(400)
@@ -136,6 +190,15 @@ describe('paired phone login', () => {
     const failed = await f.approve(fresh)
     expect(failed.statusCode).toBeGreaterThanOrEqual(400)
     expect(failed.payload).not.toContain('private-issuer-error')
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'response', status: 409 },
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'failed', phase: 'issuer' },
+      { stage: 'response', status: 503 },
+    ])
+    expect(lines.join('')).not.toContain('private-issuer-error')
     expect((await f.approve(fresh)).statusCode).toBeGreaterThanOrEqual(400)
     expect(f.issue).toHaveBeenCalledOnce()
   })

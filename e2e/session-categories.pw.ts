@@ -71,6 +71,18 @@ async function screenshot(page: Page, name: string) {
   }
 }
 
+/**
+ * Moves a row carried by keyboard one stop and lets the list draw it, so the
+ * next check sees where it is. A stop can repeat the last one, which is said
+ * only once, so this doesn't wait for new words.
+ */
+async function carry(page: Page, key: 'ArrowUp' | 'ArrowDown') {
+  await page.keyboard.press(key)
+  await page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+  ))
+}
+
 type Point = { x: number; y: number }
 
 function middle(box: { x: number; y: number; width: number; height: number }): Point {
@@ -142,7 +154,7 @@ for (const device of devices) {
         await handle.focus()
         await page.keyboard.press('Space')
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
-        for (let step = 0; step < 8 && !await dropTarget(); step += 1) await page.keyboard.press('ArrowUp')
+        for (let step = 0; step < 8 && !await dropTarget(); step += 1) await carry(page, 'ArrowUp')
         await expect(category).toHaveClass(/session-category--drop-target/)
         await expect(page.getByRole('status').filter({ hasText: ' is over ' }))
           .toContainText('Plan the knowledge workspace is over the Field work category.')
@@ -178,7 +190,7 @@ for (const device of devices) {
         const overStudio = page.getByRole('status').filter({
           hasText: /Plan the knowledge workspace is over (Studio|Review session recovery|Draft the weekly summary)\./,
         })
-        for (let step = 0; step < 8 && await overStudio.count() === 0; step += 1) await page.keyboard.press('ArrowDown')
+        for (let step = 0; step < 8 && await overStudio.count() === 0; step += 1) await carry(page, 'ArrowDown')
         await expect(overStudio).toHaveCount(1)
         await page.keyboard.press('Space')
         await expect.poll(() => state.sessionCategories.categories[0]?.sessions).toEqual([])
@@ -211,7 +223,7 @@ for (const device of devices) {
         await handle.focus()
         await page.keyboard.press('Space')
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
-        for (let step = 0; step < 10 && await overPlans.count() === 0; step += 1) await page.keyboard.press('ArrowUp')
+        for (let step = 0; step < 10 && await overPlans.count() === 0; step += 1) await carry(page, 'ArrowUp')
         await expect(overPlans).toHaveCount(1)
         await page.keyboard.press('Space')
         await expect.poll(() => state.sessionCategories.categories[1]?.sessions).toEqual([

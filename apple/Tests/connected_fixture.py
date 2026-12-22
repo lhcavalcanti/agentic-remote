@@ -63,6 +63,7 @@ def anchor_messages(step):
     shared = [original, "Trail east.", "Last note."]
     stable = [original, "Fixed end.", "Last note."]
     grown = ["Trail north. More.", "Fixed end.", "Last note."]
+    fence = "```sh\ntrail check\n```"
     # Bare clicks and existing selections see the same revisions.
     sequences = [(shared, shared[1:]), (identical, identical[1:]),
                  (shared, [edited, "Last note."]), (stable, stable[:2]),
@@ -70,6 +71,14 @@ def anchor_messages(step):
                  (shared, [edited, "Last note.", "Added."]),
                  (shared, shared + ["Added."], [edited, "Last note.", "Added."]),
                  (stable, grown, grown[:2])]
+    for boundary in [fence, "## Trail north.", "---", "| Path |\n| --- |\n| Cedar |"]:
+        sequences.append(([original, original, boundary], [original, boundary, original]))
+    sequences.append(([f"1. {original}\n2. {original}\n3. Check gear."],
+                      [f"1. {original}\n2. Check gear.\n3. {original}"]))
+    fenced = [original, original, fence]
+    sequences.extend([(fenced, fenced + [original]),
+                      (fenced, [original, "```sh\ntrail save\n```", original, fence]),
+                      (identical + ["---"], [original, "---", original, "Last note.", "---"])])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

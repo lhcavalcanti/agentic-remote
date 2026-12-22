@@ -89,9 +89,32 @@ enum TranscriptSource {
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
     }
 
-    // An append can mask a deletion in the total block count. Compare the
-    // gap up to the first surviving, distinct paragraph instead. When the
-    // clicked text is unchanged, only a lost duplicate makes it ambiguous.
+    // Neither block indices nor list markers survive renumbering. Distinct
+    // structures can have the same text, or no text at all for a table.
+    private struct Boundary: Hashable {
+        let heading: Int?
+        let language: String?
+        let preview: LocalDocument?
+        let depth: Int
+        let quote, divider, header: Bool
+        let text: String
+        let rows: [[String]]
+
+        init(_ block: ReadingDocument.Block) {
+            heading = block.heading
+            language = block.language
+            preview = block.preview
+            depth = block.depth
+            quote = block.quote
+            divider = block.divider
+            header = block.tableHasHeader
+            text = String(block.text.characters)
+            rows = block.displayedRows
+        }
+    }
+
+    // Count possible owners only up to the first surviving distinct block.
+    // Only peers can own the click, but any block can separate duplicates.
     private static func keepsParagraph(_ original: ReadingDocument.Block, unchanged: Bool,
                                        previous: ReadingDocument, next: ReadingDocument) -> Bool {
         func peer(_ block: ReadingDocument.Block) -> Bool {
@@ -100,23 +123,37 @@ enum TranscriptSource {
                 block.table.isEmpty && !block.divider && block.preview == nil
         }
         guard peer(next.blocks[original.id]) else { return false }
-        let text = String(original.text.characters)
-        var boundaries = [String: Int]()
-        var gap = 0
-        for block in previous.blocks.dropFirst(original.id + 1) where peer(block) {
-            let value = String(block.text.characters)
-            if value != text, boundaries[value] == nil { boundaries[value] = gap }
-            if !unchanged || value == text { gap += 1 }
+        func duplicate(_ block: ReadingDocument.Block) -> Bool {
+            peer(block) && block.text.characters.elementsEqual(original.text.characters)
         }
-        guard gap > 0 else { return true }
+        func possibleOwner(_ block: ReadingDocument.Block) -> Bool {
+            unchanged ? duplicate(block) : peer(block)
+        }
+        let following = previous.blocks.dropFirst(original.id + 1)
+        guard following.contains(where: possibleOwner) else { return true }
+
+        // Look up boundaries in their original order. A newly inserted copy
+        // of a later block must not take priority over a nearer survivor.
+        var boundaries = [Boundary: Int]()
         var remaining = 0
-        for block in next.blocks.dropFirst(original.id + 1) where peer(block) {
-            let value = String(block.text.characters)
-            if let distance = boundaries[value] { return remaining >= distance }
-            if !unchanged || value == text { remaining += 1 }
+        for block in next.blocks.dropFirst(original.id + 1) {
+            if !duplicate(block) {
+                let key = Boundary(block)
+                if boundaries[key] == nil { boundaries[key] = remaining }
+            }
+            if possibleOwner(block) { remaining += 1 }
+        }
+        var gap = 0
+        for block in following {
+            if !duplicate(block), let distance = boundaries[Boundary(block)] { return distance >= gap }
+            if possibleOwner(block) { gap += 1 }
         }
         return remaining >= gap
     }
+}
+
+private extension ReadingDocument.Block {
+    var displayedRows: [[String]] { table.map { row in row.map { String($0.characters) } } }
 }
 
 struct TranscriptSummary: Equatable {
@@ -447,10 +484,7 @@ final class TranscriptSelection: NSView {
             guard case .message(_, let old?) = source, old.blocks.indices.contains(id.block),
                   document.blocks.indices.contains(id.block) else { return nil }
             let before = old.blocks[id.block], after = document.blocks[id.block]
-            func displayedRows(_ block: ReadingDocument.Block) -> [[String]] {
-                block.table.map { row in row.map { String($0.characters) } }
-            }
-            let rows = displayedRows(before), next = displayedRows(after)
+            let rows = before.displayedRows, next = after.displayedRows
             guard !rows.isEmpty, !next.isEmpty, before.tableHasHeader == after.tableHasHeader,
                   !before.tableHasHeader || rows.first == next.first else { return nil }
             let startsHere = first.key.block == id && first.key.isBody

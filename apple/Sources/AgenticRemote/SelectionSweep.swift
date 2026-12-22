@@ -1462,7 +1462,7 @@ extension ConnectedSweep {
                     await waitFor("missing intermediate \(label)") { firstParagraph() != nil }
                     require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
                 }
-                if !bare && (scenario == "replaced identical" || scenario == "after append") {
+                if !bare && ["replaced identical", "after append", "fence"].contains(scenario) {
                     holdMiddle = true
                     await nextSurvey()
                     shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
@@ -1473,6 +1473,12 @@ extension ConnectedSweep {
                     firstParagraph() != nil && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
                 }
                 require(board.changeCount == revision, "passive copy \(label)")
+                if ["append past fence", "insert distinct fence", "insert divider"].contains(scenario) {
+                    guard let current = firstParagraph() else { require(false, "lost \(label)"); return }
+                    shiftClick(locate(current, reverse ? 1 : 8))
+                    await checkExcerpt(label, expected: reverse ? "ra" : "il no") { saved }
+                    return
+                }
                 let valid = scenario == "unrelated" || scenario == "streamed"
                 if !valid {
                     require(firstParagraph()?.selectedRange().length == 0, "successor inherited selection: \(label)")
@@ -1490,7 +1496,8 @@ extension ConnectedSweep {
                 }
             }
             for scenario in ["shared", "identical", "edited", "unrelated", "replaced identical", "replaced edited",
-                             "after append", "streamed"] {
+                             "after append", "streamed", "fence", "heading", "divider", "table", "renumbered",
+                             "append past fence", "insert distinct fence", "insert divider"] {
                 await checkAnchor(scenario, bare: true)
                 await checkAnchor(scenario, bare: false)
             }

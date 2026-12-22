@@ -1028,7 +1028,7 @@ export function SessionNavigation({
   showHidden: boolean
   showHiddenSaving: boolean
   creationError?: string
-  /** A category change the list's user made and the hub refused, where nothing else shows it. */
+  /** A category move made in the list that the hub refused, shown here while the list covers the conversation. */
   categoryError?: string
   loadingError?: string
   onDismissCreationError?: () => void

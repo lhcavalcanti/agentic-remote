@@ -354,8 +354,10 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
-        // A phone's drawer stays open over the report, so the list shows it too.
+        // One report, where the user is: in a phone's drawer, which stays open
+        // over the conversation's, and otherwise in the conversation.
         const listReport = list.getByRole('alert')
+        const reports = page.locator('.error-banner:visible').filter({ hasText: 'Could not move Draft the weekly summary' })
         const drawer = device.viewport.width <= 960
 
         await refuseNextMove()
@@ -372,6 +374,7 @@ for (const device of devices) {
         expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
         if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary to Reviews')
         else await expect(listReport).toHaveCount(0)
+        await expect(reports).toHaveCount(1)
 
         // Moved in, it is kept in sight in the closed category; a refused
         // reorder there leaves it so.
@@ -397,7 +400,15 @@ for (const device of devices) {
           .toHaveText(['Review session recovery', 'Draft the weekly summary'])
         await expect(reviews.getByRole('button', { name: draft })).toBeInViewport()
         await expect(handle).toBeFocused()
+        await expect(reports).toHaveCount(1)
         if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary within Reviews')
+        else await expect(listReport).toHaveCount(0)
+        // Dismissed, it is gone for good, and the focus goes back to the list: to
+        // the category, as the row is counted there again once the focus left it.
+        await page.getByRole('button', { name: 'Dismiss category error' }).focus()
+        await page.keyboard.press('Enter')
+        await expect(reports).toHaveCount(0)
+        await expect(list.locator('[data-category-toggle="reviews"]')).toBeFocused()
         expect(state.sessionCategories.categories[0]?.sessions)
           .toEqual([studio(PENDING_SESSION_ID), studio(IDLE_SESSION_ID)])
       } finally {

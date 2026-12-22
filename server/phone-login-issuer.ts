@@ -28,7 +28,8 @@ export type PhoneLoginIssuer = {
   origin: string
   deviceKey: string
   issuerKey: KeyObject
-  prepare: (trace: PhoneLoginTrace) => PreparedPhoneGrant
+  // `pending` turns false once the attempt can no longer be approved.
+  prepare: (trace: PhoneLoginTrace, pending: () => boolean) => PreparedPhoneGrant
 }
 
 const cliProfile = z.object({
@@ -212,9 +213,9 @@ const accessRechecks: AccessSteps = {
   account: 'recheck-account', tunnel: 'recheck-tunnel', acl: 'recheck-acl', 'port-acl': 'recheck-port-acl',
 }
 
-async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, names = accessSteps) {
+async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, names = accessSteps, ready = () => {}) {
   const { id, port, cluster, qualified } = tunnelFor(profile.origin)
-  const run = (...args: string[]) => query(profile.cliPath, args)
+  const run = (...args: string[]) => { ready(); return query(profile.cliPath, args) }
   await step(trace, names.account, async () => {
     const identity = account.parse(await run('user', 'show'))
     requireValid(identity.provider === profile.provider && identity.username === profile.username)
@@ -249,12 +250,16 @@ async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, 
  * CLI, then account, tunnel and both ACLs. Nothing here can mint, so it may
  * start as soon as the device proof verifies.
  */
-export function precheckPhoneGrant(profile: PhoneGrantProfile, trace?: PhoneLoginTrace): Promise<void> {
+export function precheckPhoneGrant(profile: PhoneGrantProfile, trace?: PhoneLoginTrace,
+  pending?: () => boolean): Promise<void> {
+  // Work for an expired or abandoned attempt stops before its next CLI call,
+  // so it cannot hold the queue ahead of a fresh Continue.
+  const ready = () => requireValid(!pending || pending(), 'deadline')
   return guarded(() => exclusive(async () => {
     const pinned = cliProfile.parse(profile)
     tunnelFor(pinned.origin)
-    await step(trace, 'cli', () => checkCli(pinned))
-    await checkAccess(pinned, trace)
+    await step(trace, 'cli', async () => { ready(); await checkCli(pinned) })
+    await checkAccess(pinned, trace, accessSteps, ready)
   }))
 }
 
@@ -378,10 +383,10 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
     const unchanged = async () => requireValid(await readProfile(path) === original)
     return {
       origin, deviceKey, issuerKey,
-      prepare: (trace) => {
+      prepare: (trace, pending) => {
         const prechecked = guarded(async () => {
           await step(trace, 'profile', unchanged)
-          await precheckPhoneGrant(profile, trace)
+          await precheckPhoneGrant(profile, trace, pending)
         })
         // Awaited by issue; an abandoned attempt must not raise an unhandled rejection.
         prechecked.catch(() => {})

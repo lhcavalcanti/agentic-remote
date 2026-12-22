@@ -157,7 +157,7 @@ check in full before answering. The hub runs one CLI call at a time across
 all attempts. The page allows only its own hash-pinned script: on submit it
 disables the button and shows **Connecting…**, so a second tap cannot cancel
 the first request. Without the script the form still submits once. Keep the
-page open; a closed request stops before the grant and the approval stays
+page open; a closed request never delivers a grant and the approval stays
 spent, so start a fresh Login.
 
 ## Tracing a failed approval
@@ -176,17 +176,21 @@ names, tunnel ids or paths.
 | `failed` | `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
 | `response` | `status` | A response was delivered. |
 
-Steps, in order: `profile`, `cli`, `account`, `tunnel`, `acl`, `port-acl`
-(pre-checks, from the confirm page), then `precheck-wait`, `issue-profile`,
-`issue-cli`, `liveness`, `token`, `recheck-account`, `recheck-tunnel`,
-`recheck-acl`, `recheck-port-acl`, `recheck-cli` and `final-liveness`.
+Pre-check steps start from the confirm page: `profile`, `cli`, `account`,
+`tunnel`, `acl` and `port-acl`. Continue then runs `issue-profile` (which can
+finish while the pre-checks are still running), `precheck-wait`, `issue-cli`,
+`liveness`, `token`, `recheck-account`, `recheck-tunnel`, `recheck-acl`,
+`recheck-port-acl`, `recheck-cli` and `final-liveness`. A pre-check for an
+attempt that expired stops before its next CLI call with `deadline`.
 `outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
 `deadline`, `closed`, `io` or `internal`.
 
 A `connection-closed` line with `responded: false` followed by `failed` with
-`category: "closed"` (step `liveness` or `final-liveness`) means the browser
-abandoned the first request, for example after a second tap. A second `received` that ends
-in `response` `403` is that resubmission: the approval was already spent.
+`category: "closed"` (step `liveness` or `final-liveness`) means the request's
+connection ended before the hub answered. It does not say who closed it: the
+browser, the tunnel relay and the network all look the same. A second
+`received` shortly after, ending in `response` `403`, points to a resubmission
+such as a second tap: the approval was already spent.
 
 ## Revoke / roll back
 

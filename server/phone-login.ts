@@ -15,7 +15,9 @@ const text = new TextEncoder()
 const lifetime = 120_000
 const maxAttempts = 32
 type Failure = { step: PhoneLoginStep | 'unknown'; category: PhoneLoginCategory }
-type Attempt = { nonce: string; deadline: number; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure }
+type Attempt = {
+  nonce: string; deadline: number; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure; claimed?: boolean
+}
 const event = 'phone-login.approval'
 const knownSteps = new Set<string>(phoneLoginSteps)
 const knownCategories = new Set<string>(phoneLoginCategories)
@@ -26,7 +28,7 @@ const continueScript = `document.querySelector('form').addEventListener('submit'
   var button = this.querySelector('button')
   if (button.disabled) { event.preventDefault(); return }
   button.disabled = true
-  document.getElementById('status').hidden = false
+  document.getElementById('status').textContent = 'Connecting… Keep this page open; this can take a few seconds.'
 })`
 const continueScriptHash = createHash('sha256').update(continueScript).digest('base64')
 
@@ -42,9 +44,16 @@ function unavailable(reply: FastifyReply, status: number) {
  * leave only the response in the log. Nothing from the request is logged.
  */
 export function tracePhoneLoginApprovals(app: FastifyInstance) {
-  app.addHook('onRequest', async (request) => {
+  app.addHook('onRequest', async (request, reply) => {
     if (request.method === 'POST' && request.routeOptions.url === `${base}/approve`) {
       app.log.info({ event, stage: 'received' })
+      // Attached before the body is read, so an early disconnect is traced too.
+      // A connection that ends without a complete response gets no response line.
+      reply.raw.once('close', () => {
+        if (!reply.raw.writableFinished) {
+          app.log.info({ event, stage: 'connection-closed', ms: Math.round(reply.elapsedTime), responded: reply.raw.headersSent })
+        }
+      })
     }
   })
 }
@@ -131,14 +140,14 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         }
         app.log.info({ event, stage: 'issuer-step', ...known, ms: Math.round(Number(ms) || 0) })
         if (known.outcome !== 'ok') attempt.failure ??= { step: known.step, category: known.outcome }
-      })
+      }, () => now() < attempt.deadline && (attempts.get(state) === attempt || attempt.claimed === true))
       return reply.type('text/html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1"><title>Agentic Remote</title></head>
 <body><main><h1>Connect your paired iPhone?</h1><p>${origin}</p>
 <p>Continue only if you just started Login on the phone you paired with this hub.</p>
 <form method="post" action="${base}/approve"><input type="hidden" name="approval" value="${attempt.approval}">
 <button type="submit">Continue to Agentic Remote</button></form>
-<p id="status" role="status" hidden>Connecting… Keep this page open; this can take a few seconds.</p>
+<p id="status" role="status"></p>
 <script>${continueScript}</script></main></body></html>`)
     })
 
@@ -152,12 +161,6 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         app.log.info({ event, stage: 'response', status: reply.statusCode })
       },
     }, async (request, reply) => {
-      // A connection that ends without a complete response gets no response line.
-      reply.raw.once('close', () => {
-        if (!reply.raw.writableFinished) {
-          app.log.info({ event, stage: 'connection-closed', ms: Math.round(reply.elapsedTime), responded: reply.raw.headersSent })
-        }
-      })
       if (request.url !== `${base}/approve` || typeof request.body !== 'string' ||
           request.headers['content-type']?.split(';')[0] !== 'application/x-www-form-urlencoded' ||
           !/^approval=[A-Za-z0-9_-]{43}$/.test(request.body)) return unavailable(reply, 400)
@@ -171,6 +174,8 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       const { prepared } = attempt
       attempt.prepared = undefined
       if (now() >= attempt.deadline || issuing || !prepared) return unavailable(reply, 409)
+      // Its pre-checks keep running for this approval only.
+      attempt.claimed = true
       issuing = true
       let phase: 'issuer' | 'callback' = 'issuer'
       try {

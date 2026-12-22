@@ -19,6 +19,8 @@ test('Continue shows progress at once and sends the approval only once', async (
   const issuerKey = keyPair()
   const device = keyPair()
   let approvals = 0
+  let release = () => {}
+  const held = new Promise<void>((resolve) => { release = resolve })
   await registerPhoneLogin(server, {
     origin, issuerKey: issuerKey.privateKey, deviceKey: point(device.publicKey).toString('base64url'),
     prepare: () => ({ issue: async () => 'synthetic.fixture.only' }),
@@ -41,33 +43,63 @@ test('Continue shows progress at once and sends the approval only once', async (
     })
     const proof = Buffer.concat([Buffer.from(sender.enc), Buffer.from(await sender.seal(Buffer.from('connect')))])
 
+    let target = { x: 0, y: 0, width: 0, height: 0 }
+    // Playwright waits for a pending navigation before querying the page, so
+    // the page reports its own state, after the first submit and once more
+    // after a second tap and a submission that bypasses the button.
+    const reports: { disabled: boolean; status: string | null }[] = []
+    let tapped = () => {}
+    const secondTap = new Promise<void>((resolve) => { tapped = resolve })
+    await page.exposeBinding('reportContinue', async (_source, state: typeof reports[number]) => {
+      reports.push(state)
+      if (reports.length === 1) {
+        await expect.poll(() => approvals).toBe(1)
+        await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2)
+        tapped()
+      }
+    })
+    await page.addInitScript(() => {
+      const report = () => (window as unknown as {
+          reportContinue: (state: { disabled: boolean; status: string | null }) => Promise<void>
+      }).reportContinue({
+        disabled: document.querySelector('button')!.disabled,
+        status: document.getElementById('status')!.textContent,
+      })
+      addEventListener('submit', () => {
+        setTimeout(report)
+        setTimeout(() => {
+          document.querySelector('form')!.requestSubmit()
+          void report()
+        }, 1000)
+      }, { once: true })
+    })
+
     const errors: string[] = []
     page.on('console', (message) => { if (message.type() === 'error') errors.push(message.text()) })
     await page.setExtraHTTPHeaders({ 'x-agentic-phone-proof': proof.toString('base64url') })
     const { port } = server.server.address() as AddressInfo
     await page.goto(`http://127.0.0.1:${port}/api/phone-login/confirm?state=${state}`)
 
-    // Count each Continue POST and answer 204, which leaves this page on screen
-    // with nothing pending, so only the page itself can stop a second POST.
+    // Hold each Continue POST, as a slow hub does.
     await page.route('**/api/phone-login/approve', async (route) => {
       approvals += 1
+      await held
       await route.fulfill({ status: 204 })
     })
     const button = page.getByRole('button', { name: 'Continue to Agentic Remote' })
-    const status = page.getByRole('status')
-    await expect(status).toBeHidden()
-    await button.click()
-    await expect(button).toBeDisabled()
-    await expect(status).toHaveText('Connecting… Keep this page open; this can take a few seconds.')
-    await expect.poll(() => approvals).toBe(1)
-
-    // A second tap, and a submission that bypasses the disabled button.
-    await button.click({ force: true })
-    await page.evaluate(() => document.querySelector('form')!.requestSubmit())
-    await page.waitForTimeout(500)
+    await expect(page.getByRole('status')).toHaveText('')
+    target = (await button.boundingBox())!
+    // A locator click waits for the navigation it starts, which stays held.
+    await page.mouse.click(target.x + target.width / 2, target.y + target.height / 2)
+    await secondTap
+    await expect.poll(() => reports.length).toBe(2)
+    const progress = { disabled: true, status: 'Connecting… Keep this page open; this can take a few seconds.' }
+    expect(reports).toEqual([progress, progress])
+    await new Promise((resolve) => setTimeout(resolve, 500))
     expect(approvals).toBe(1)
     expect(errors).toEqual([])
   } finally {
+    release()
     await server.close()
   }
 })

@@ -26,7 +26,7 @@ async function fixture(lines?: string[]) {
   const device = keyPair()
   const issue = vi.fn(async (_current: () => Promise<PhoneLoginLiveness> | PhoneLoginLiveness,
     _trace: PhoneLoginTrace) => 'synthetic.fixture.only')
-  const prepare = vi.fn((trace: PhoneLoginTrace) => ({ issue: (current: () => Promise<PhoneLoginLiveness> | PhoneLoginLiveness) => issue(current, trace) }))
+  const prepare = vi.fn((trace: PhoneLoginTrace, _pending: () => boolean) => ({ issue: (current: () => Promise<PhoneLoginLiveness> | PhoneLoginLiveness) => issue(current, trace) }))
   // As the hub does, ahead of its origin policy.
   tracePhoneLoginApprovals(server)
   await registerPhoneLogin(server, {
@@ -224,6 +224,23 @@ describe('paired phone login', () => {
     expect(f.issue).toHaveBeenCalledOnce()
   })
 
+  it('lets pre-checks run only while their attempt can still be approved', async () => {
+    const f = await fixture()
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    const pending = f.prepare.mock.calls[0]![1]
+    expect(pending()).toBe(true)
+    f.issue.mockImplementationOnce(async () => {
+      expect(pending()).toBe(true)
+      return 'synthetic.fixture.only'
+    })
+    expect((await f.approve(approval)).statusCode).toBe(303)
+    const late = await fixture()
+    await late.consent(await late.proof(await late.challenge()))
+    const stale = late.prepare.mock.calls[0]![1]
+    late.expire()
+    expect(stale()).toBe(false)
+  })
+
   it('tells the issuer when the approval deadline has passed', async () => {
     const f = await fixture()
     const approval = await f.consent(await f.proof(await f.challenge()))
@@ -314,6 +331,28 @@ describe('paired phone login', () => {
     }
   })
 
+  it('traces a connection closed before its approval body arrived', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    await f.consent(await f.proof(await f.challenge()))
+    await server.listen({ port: 0, host: '127.0.0.1' })
+    const { port } = server.server.address() as AddressInfo
+    const partial = request({
+      host: '127.0.0.1', port, method: 'POST', path: '/api/phone-login/approve',
+      headers: { 'content-type': 'application/x-www-form-urlencoded', 'content-length': '52' },
+    })
+    partial.on('error', () => {})
+    partial.write('approval=')
+    await vi.waitFor(() => expect(approvalEvents(lines).map(e => e.stage)).toContain('received'))
+    partial.destroy()
+    await vi.waitFor(() => expect(approvalEvents(lines).map(e => e.stage)).toContain('connection-closed'))
+    expect(approvalEvents(lines)).toEqual([
+      expect.objectContaining({ stage: 'received' }),
+      expect.objectContaining({ stage: 'connection-closed', responded: false, ms: expect.any(Number) }),
+    ])
+    expect(f.issue).not.toHaveBeenCalled()
+  })
+
   it('allows only the served Continue script by hash, and keeps a plain form that works without it', async () => {
     const f = await fixture()
     const page = await f.confirm(await f.proof(await f.challenge()))
@@ -326,6 +365,8 @@ describe('paired phone login', () => {
     expect(policy).toContain("default-src 'none'")
     expect(policy).not.toMatch(/unsafe-|strict-dynamic/)
     expect(page.body).toContain('<form method="post" action="/api/phone-login/approve">')
-    expect(page.body).toMatch(/<p id="status" role="status" hidden>[^<]+<\/p>/)
+    // Mounted and empty, so the script's text is announced when it appears.
+    expect(page.body).toContain('<p id="status" role="status"></p>')
+    expect(scripts[0]).toContain('Connecting…')
   })
 })

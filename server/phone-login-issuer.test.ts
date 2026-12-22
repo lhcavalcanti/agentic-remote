@@ -342,6 +342,28 @@ describe('issuer step tracing and pre-checks', () => {
     expect(fixture.calls).toEqual(checks)
   })
 
+  it('stops a pre-check whose attempt is no longer pending before its next CLI call', async () => {
+    const profile = await fakeCli()
+    const { steps, trace } = recorder()
+    let pending = true
+    const busy = precheckPhoneGrant(profile, undefined, () => {
+      // The queued pre-check's attempt expires while this one still runs.
+      if (fixture.calls.length === 2) pending = false
+      return true
+    })
+    const queued = precheckPhoneGrant(profile, trace, () => pending)
+    await busy
+    await expect(queued).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toEqual(checks)
+    expect(steps).toEqual([['cli', 'deadline']])
+    fixture.calls.length = 0
+    let calls = 0
+    const { steps: partial, trace: partialTrace } = recorder()
+    await expect(precheckPhoneGrant(profile, partialTrace, () => calls++ < 2)).rejects.toThrow()
+    expect(fixture.calls).toEqual(checks.slice(0, 1))
+    expect(partial).toEqual([...ok(prechecks.slice(0, 2)), ['tunnel', 'deadline']])
+  })
+
   it('never runs two CLI commands at once across concurrent attempts', async () => {
     const profile = await fakeCli({
       account: `sleep 0.05; ${reply(user)}`,
@@ -482,11 +504,11 @@ describe('operator profile and host credentials', () => {
     expect(args).toEqual(['--user', '--name=agentic-remote.phone-login', 'decrypt', '-', '-'])
     expect(options.input.toString()).toBe(ciphertext)
     expect(fixture.calls).toHaveLength(0)
-    const prepared = loaded!.prepare(() => {})
+    const prepared = loaded!.prepare(() => {}, () => true)
     await expect(prepared.issue(() => 'ok')).resolves.toBe(marker)
     await expect(prepared.issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
     fixture.json = JSON.stringify({ ...config, deviceKey: point(issuer.publicKey) })
-    await expect(loaded!.prepare(() => {}).issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
+    await expect(loaded!.prepare(() => {}, () => true).issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
     expect(fixture.calls).toEqual([...checks, grant, ...checks])
   })
 

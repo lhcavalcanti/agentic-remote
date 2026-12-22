@@ -15495,7 +15495,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
     return {
-      report: (message) => setRefusedCategoryMove({ message, key, categoryId }),
+      // A lapsed sign-in is for its own notice to say, now and once signed in again.
+      report: (message) => {
+        if (!hubSignInExpired()) setRefusedCategoryMove({ message, key, categoryId })
+      },
       settled: (committed) => {
         if (committed || keyboardMovedKeyRef.current !== key) return
         // Still with the move, the focus is in its row, or on the header a

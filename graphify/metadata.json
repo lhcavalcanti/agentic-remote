@@ -1341,7 +1341,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "c513cf33e303321d293e7fea73899ffa41f3d2d759b5a5e1d82c51dc94da5166",
+    "docs/phone-login.md": "253b34156dc3b959213c3a0e20afbd74628e07307857eab18925083bef5cd059",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -1934,8 +1934,8 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "b06410241c93333db70f66e738f75cca0ad898f2883819202a12a36f1ea94d49",
-    "server/phone-login-issuer.ts": "683c8e8513c552380fc5e3929f6ab095fd61afb3a81928827061a0aca0e514ff",
+    "server/phone-login-issuer.test.ts": "a52e718ebefdbaabdb8f8f9a96cbcc71ea79604e266dad0f7cab4814038dd136",
+    "server/phone-login-issuer.ts": "54e25b6cc50c56e46adc8525bd8f857242dced933a4a047a20ebc9fc00241dea",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
     "server/phone-login.test.ts": "daa1801b2f7e38a8edc278998a8a2d05af7eb2263492c586aad1523218d7d691",
     "server/phone-login.ts": "901fccf3b9a3b069f656eb614e51d10b4941069e93c93b330e45ffb55028cf3f",
@@ -2973,17 +2973,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d6c4fa1c0009d7825e43f121447118306835e1f4610e87af0403e1814ef4cfbe",
+    "GRAPH_REPORT.md": "addd330793e8e0f3d1c12841534d60ad658b0a230d38b64d99e4ad7057959ce3",
     "communities.json": "6ebdaf867bc7cd1320a26a831d88dfc2061f74e80243ff6ab12aabc89d5fdf7d",
-    "graph.html": "60fbf50003d3a59363f1bc29d3c039f078855bf8b39f47df5c67b646e69ee68b",
-    "graph.json": "405d83b94425e60ce9bf81960cb6a821bedf1b8e125a3c8108da85603456ee18"
+    "graph.html": "2d8c9182c16b425b3bcd84c593f045cb677a3c76ec3e9ecb8bf0f13deb5ef384",
+    "graph.json": "1ba1d8d22556dbf9f69670462ca6c4e88d16eed86866dd3893037fae262e63a5"
   },
   "schema_version": 1,
-  "source_commit": "ff58aaee637fe36d0d573159a31f53be351c973d",
-  "source_fingerprint": "b88490a69df5d26ff9a07e7701547caaef221151c46ca6f16a45b0ae4f0f0999",
+  "source_commit": "8d55703e6295e150e368b8e1660bcd903720a289",
+  "source_fingerprint": "10f2cb55be9c0f825c3c4d34af3a7eac4c35b8b60514c4bd2f1a1ae61a393284",
   "working_tree_changes": [
-    "apple/README.md",
-    "apple/Sources/AgenticKit/NativeLogins.swift",
-    "apple/Tests/LoginChecks/ManagedChecks.swift"
+    "docs/phone-login.md",
+    "server/phone-login-issuer.test.ts",
+    "server/phone-login-issuer.ts"
   ]
 }

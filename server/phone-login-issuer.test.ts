@@ -153,6 +153,67 @@ describe('trusted Dev Tunnels CLI', () => {
   })
 
   it.each([
+    ['Linux CLI 1.0.2214 empty array', []],
+    ['deny-only array', [{ type: 'Anonymous', isDeny: true }]],
+    ['empty entries object', { entries: [] }],
+    ['deny-only entries object', { entries: [{ type: 'Anonymous', isDeny: true }] }],
+  ])('accepts %s metadata in preflight and grant checks', async (_label, accessControl) => {
+    const profile = await fakeCli({
+      show: reply({ tunnel: { ...details, accessControl, ports: [{ ...port, accessControl }] } }),
+    })
+    fixture.json = JSON.stringify(profile)
+    await expect(preflightPhoneLogin()).resolves.toBeUndefined()
+    expect(fixture.calls).toEqual(checks)
+    fixture.calls.length = 0
+    await expect(verifiedPhoneGrant(profile)).resolves.toBe(marker)
+    expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  describe.each(['tunnel', 'port'] as const)('%s metadata ACL', (location) => {
+    it.each([
+      ['allow entry', [{ isDeny: false }]],
+      ['mixed deny and allow entries', [{ isDeny: true }, { isDeny: false }]],
+      ['missing deny flag', [{}]],
+      ['nonboolean deny flag', [{ isDeny: 'true' }]],
+      ['null entry', [null]],
+      ['nonobject entry', [true]],
+      ['null ACL', null],
+      ['missing object entries', {}],
+      ['malformed object entries', { entries: null }],
+      ['object allow entry', { entries: [{ isDeny: false }] }],
+    ])('refuses %s without minting', async (_label, accessControl) => {
+      const tunnel = location === 'tunnel'
+        ? { ...details, accessControl }
+        : { ...details, ports: [{ ...port, accessControl }] }
+      const profile = await fakeCli({ show: reply({ tunnel }) })
+      fixture.json = JSON.stringify(profile)
+      await expect(preflightPhoneLogin()).rejects.toThrow(/^Phone login unavailable$/)
+      await expect(verifiedPhoneGrant(profile)).rejects.toThrow(/^Phone login unavailable$/)
+      expect(fixture.calls).toEqual([...checks.slice(0, 2), ...checks.slice(0, 2)])
+    })
+  })
+
+  describe.each(['acl', 'port'] as const)('independent %s check with empty metadata ACLs', (field) => {
+    it.each([
+      ['allow entry', { accessControlEntries: [{ isDeny: false }] }],
+      ['missing mandatory entries', { accessControl: [] }],
+      ['malformed mandatory entries', { accessControlEntries: null }],
+    ])('still refuses %s without minting', async (_label, response) => {
+      const profile = await fakeCli({
+        show: reply({ tunnel: { ...details, accessControl: [], ports: [{ ...port, accessControl: [] }] } }),
+        [field]: reply(response),
+      })
+      fixture.json = JSON.stringify(profile)
+      const attempted = checks.slice(0, field === 'acl' ? 3 : 4)
+      await expect(preflightPhoneLogin()).rejects.toThrow(/^Phone login unavailable$/)
+      expect(fixture.calls).toEqual(attempted)
+      fixture.calls.length = 0
+      await expect(verifiedPhoneGrant(profile)).rejects.toThrow(/^Phone login unavailable$/)
+      expect(fixture.calls).toEqual(attempted)
+    })
+  })
+
+  it.each([
     ['account', reply({ ...user, username: 'other' })],
     ['account', reply({ ...user, provider: 'aad' })],
     ['account', reply({ ...user, status: 'Expired' })],

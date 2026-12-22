@@ -15515,14 +15515,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Whether an element is on screen to take the focus now. */
   function onScreen(element: HTMLElement | null): element is HTMLElement {
-    return Boolean(element?.isConnected && element.getClientRects().length && !element.closest('[inert]') &&
+    return Boolean(element?.isConnected && element.getClientRects().length && !element.matches(':disabled') &&
+      !element.closest('[inert]') &&
       !(drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)')) &&
       getComputedStyle(element).visibility === 'visible')
   }
 
   /**
    * Its Dismiss goes with the notice, so the focus goes to the row, its
-   * category, or else what opens the list, whichever is on screen.
+   * category, the list's filter that hides them, or else what opens the list,
+   * whichever is on screen and takes it.
    */
   function dismissCategoryRefusal() {
     const refused = refusedCategoryMove
@@ -15533,6 +15535,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       refused.categoryId
         ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
         : null,
+      document.querySelector<HTMLElement>('.session-filters [aria-pressed="true"]'),
       phoneSessionsButtonRef.current,
       openSessionsButtonRef.current,
       document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),

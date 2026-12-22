@@ -1595,6 +1595,15 @@ button {
   padding: 8px 9px;
 }
 
+/* A touch target for the list's Dismiss that leaves the banner's size as it is. */
+@media (pointer: coarse) {
+  .session-list__error button {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+    margin: -9px;
+  }
+}
+
 .error-banner .error-banner__retry {
   display: block;
   padding: 4px 7px;
@@ -2208,62 +2217,6 @@ button {
     width: 40px;
     height: 40px;
   }
-}
-
-/* The dialog that moves the open session: every category, then none. */
-.category-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-}
-
-.category-choice {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 12px;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.category-choice:hover {
-  background: var(--panel-raised);
-}
-
-.category-choice:focus-visible {
-  outline: 2px solid var(--accent-foreground);
-  outline-offset: 1px;
-}
-
-.category-choice[aria-current='true'] {
-  border-color: var(--accent-border-strong);
-  background: var(--accent-tint);
-}
-
-.category-choice__name {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.category-choice--none .category-choice__name {
-  color: var(--muted-strong);
-}
-
-.category-choice--new {
-  width: 100%;
-  border-style: dashed;
-  color: var(--muted-strong);
 }
 
 .drag-handle {
@@ -6132,6 +6085,18 @@ button {
   background: var(--panel-soft);
 }
 
+/* A category move the hub refused, over every layout until dismissed. */
+.category-refusal-toast {
+  border-color: rgba(239, 129, 111, 0.55);
+}
+
+@media (pointer: coarse) {
+  .category-refusal-toast .update-toast__dismiss {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .runtime-dialog__hint {
   margin: 14px 0 0;
 }
@@ -7528,27 +7493,6 @@ button {
   .composer-hint__mobile {
     display: inline;
   }
-}
-
-.session-retention {
-  display: grid;
-  gap: 16px;
-}
-
-.session-retention label {
-  display: grid;
-  gap: 8px;
-}
-
-.session-retention .session-retention__pin {
-  display: flex;
-  align-items: center;
-  min-height: 44px;
-}
-
-.session-retention select {
-  min-height: 44px;
-  font-size: 16px;
 }
 
 .dialog-backdrop {

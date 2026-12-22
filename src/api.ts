@@ -1178,18 +1178,6 @@ export async function recoverConversation(
   return response.session
 }
 
-export async function configureRetention(
-  computerId: string,
-  sessionId: string,
-  input: import('../shared/contracts').SessionRetentionPatch,
-): Promise<ManagedSession> {
-  const response = await request<{ session: ManagedSession }>(
-    `${sessionPath(computerId, sessionId)}/retention`,
-    { method: 'PATCH', body: JSON.stringify(input) },
-  )
-  return response.session
-}
-
 export async function restartSession(
   computerId: string,
   sessionId: string,

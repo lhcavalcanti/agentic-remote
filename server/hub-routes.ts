@@ -1163,7 +1163,7 @@ export async function registerHubRoutes(
           () => categoryLifecycle && session.id !== sessionId
             ? categoryLifecycle.replace(computerId, sessionId, session.id)
             : undefined,
-          `${completed}, but its category could not be kept. Use Move to category to put it back.`,
+          `${completed}, but its category could not be kept. Drag it back into the category in Custom order.`,
         ),
       ])
       assertCurrent()

@@ -177,7 +177,6 @@ const slowTests = [
   'src/SessionCategoryDialogs.test.tsx',
   'src/SessionNavigation.test.tsx',
   'src/SessionResources.test.tsx',
-  'src/SessionRetentionSettings.test.tsx',
   'src/api.test.ts',
   'src/features/background-tasks/BackgroundTasksDialog.test.tsx',
   'src/features/prompts/PromptCards.test.tsx',

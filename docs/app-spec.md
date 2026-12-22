@@ -182,10 +182,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   to its own computer's group MUST leave its category and take the place it kept
   there; it never moves between computers. Category headers are not dragged: a
   press on one opens or closes it, and a category moves with **Move up** and
-  **Move down** in its menu. **Move to category…** in the open session's actions
-  MUST list the categories, **No category**, and **New category…**, which
-  creates a category with the session in it in one step, and works in every view
-  and while the computer is offline. **New category** MUST also be offered where
+  **Move down** in its menu. Sessions change category only in the list: Session
+  actions offers no category move. **New category** MUST be offered where
   the categories end (the first row when there are none) rather than in the
   Sessions header, which stays one row on a phone, and not while filtering. Each
   category's own menu MUST offer **New session in** the category, **Mark all as
@@ -193,11 +191,28 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   which asks once and says its sessions stay: deleting a category leaves its
   sessions listed under their computers.
   The menu MUST take the focus when it opens, move it with the arrow keys, Home,
-  and End, and give it back to its button on Escape or after an action; keyboard
-  users reorder inside a category with the row's keyboard handle and move
-  between categories with the menu. Each category change the hub commits MUST be
-  announced politely, even one made from the session's actions while the list is
-  out of sight. Category controls MUST be at least 40 px on touch screens. Names
+  and End, and give it back to its button on Escape or after an action. Keyboard
+  users move a session with the row's keyboard handle, as a drag would: within
+  its category, onto another category's header, empty or not, or back to its own
+  computer's group. Each row and each header is a stop for the arrow keys. Picking a row up,
+  and what it is over while carried, MUST be announced by name, never by id; the
+  row's own place right after the pickup is not announced. After a
+  move the focus MUST stay on the row's handle: a row moved into a closed
+  category stays in sight there, as the open session does, even while it is
+  picked up again, until the focus or a press goes elsewhere. When the category
+  shows only counts, the focus goes to its header. If the hub refuses a keyboard
+  move, the row MUST go back where it was and stay in sight there with the focus
+  on its handle, unless the user has gone elsewhere since, and the list stays
+  open. The refusal is reported once, in a notice over the app that every
+  layout shows, rather than as the conversation's error; a later committed
+  change clears it, and dismissing it gives the focus to the row, its
+  category, the list's Clear filters when a search or filter hides them, its
+  chosen filter when something else does, or else what opens the list,
+  whichever is on screen and takes it. Its Dismiss
+  is at least 40 px on touch screens, and an expired sign-in's own notice
+  replaces it. Each category change the hub commits
+  MUST be announced politely. Category controls MUST be at least 40 px on touch
+  screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.
 - **New session in** a category MUST start a session on the computer and in the
   folder of the most recently active session the category lists, with what the
@@ -435,7 +450,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   completed close, reopen of a closed session, and expiry.
 - Session retention MUST be persisted on the owning computer and broadcast to
   connected devices. A user MAY pin a session for review or opt into elapsed-age
-  archival; default retention MUST be unlimited for records, not live processes.
+  archival through the owning computer's API; Session actions offers no retention
+  control. A pinned row says so: the **For review** tag, or a pin with that title
+  in a v2 compact row. Default retention MUST be unlimited for records, not live
+  processes.
   Retention edits MUST be field-level so concurrent devices changing different
   fields do not overwrite each other.
 - Implicit archival MUST require an absent provider owner, an idle session,
@@ -2916,8 +2934,9 @@ people sharing a hub share its profile. See
   40 px target (§11). Phone layout still applies through 960 px.
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
-  than the row. **Session actions → Background tasks** stays available
-  independently of the status line and composer. Row management actions overlay on hover or focus, or open
+  than the row. The status line's task count and **View background tasks**
+  (`Alt+T`) open them; Session actions lists **Background tasks** only while the
+  status line or its task count is turned off. Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.

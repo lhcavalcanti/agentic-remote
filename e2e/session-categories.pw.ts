@@ -354,11 +354,9 @@ for (const device of devices) {
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
         const overRecovery = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over Review session recovery.' })
-        // One report, where the user is: in a phone's drawer, which stays open
-        // over the conversation's, and otherwise in the conversation.
+        // Reported once, in the list it was made in, which a phone's drawer keeps open.
         const listReport = list.getByRole('alert')
         const reports = page.locator('.error-banner:visible').filter({ hasText: 'Could not move Draft the weekly summary' })
-        const drawer = device.viewport.width <= 960
 
         await refuseNextMove()
         await handle.focus()
@@ -372,8 +370,7 @@ for (const device of devices) {
         await expect(inStudio).toBeInViewport()
         await expect(handle).toBeFocused()
         expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
-        if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary to Reviews')
-        else await expect(listReport).toHaveCount(0)
+        await expect(listReport).toContainText('Could not move Draft the weekly summary to Reviews')
         await expect(reports).toHaveCount(1)
 
         // Moved in, it is kept in sight in the closed category; a refused
@@ -401,11 +398,15 @@ for (const device of devices) {
         await expect(reviews.getByRole('button', { name: draft })).toBeInViewport()
         await expect(handle).toBeFocused()
         await expect(reports).toHaveCount(1)
-        if (drawer) await expect(listReport).toContainText('Could not move Draft the weekly summary within Reviews')
-        else await expect(listReport).toHaveCount(0)
+        await expect(listReport).toContainText('Could not move Draft the weekly summary within Reviews')
         // Dismissed, it is gone for good, and the focus goes back to the list: to
         // the category, as the row is counted there again once the focus left it.
-        await page.getByRole('button', { name: 'Dismiss category error' }).focus()
+        const dismiss = page.getByRole('button', { name: 'Dismiss category error' })
+        if (device.hasTouch) {
+          const box = await bounds(dismiss)
+          expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(device.target)
+        }
+        await dismiss.focus()
         await page.keyboard.press('Enter')
         await expect(reports).toHaveCount(0)
         await expect(list.locator('[data-category-toggle="reviews"]')).toBeFocused()
@@ -416,7 +417,7 @@ for (const device of devices) {
       }
     })
 
-    if (device.hasTouch) for (const ui of ['classic', 'v2'] as const) test(`reports a refused keyboard move in the conversation once the list is put away or widened, in ${ui}`, async ({ page }, testInfo) => {
+    if (device.hasTouch) for (const ui of ['classic', 'v2'] as const) test(`reports a refused keyboard move in its list through a widening, or as any failure once the list is away, in ${ui}`, async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
       state.sessionOrder.unread = []
@@ -425,17 +426,16 @@ for (const device of devices) {
         categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
       }
       const fixture = await open(page, testInfo.project.use.baseURL!, state)
-      await page.route('**/api/session-categories/move', (route) =>
-        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+      const held: Route[] = []
+      await page.route('**/api/session-categories/move', (route) => { held.push(route) })
+      const refuse = () => held.shift()!.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } })
       try {
         const list = await sessionList(page)
-        const reports = page.locator('.error-banner:visible')
+        const listReport = list.getByRole('alert')
+        const conversationReport = page.locator('main.conversation .error-banner')
           .filter({ hasText: 'Could not move Draft the weekly summary to Reviews' })
         const overReviews = page.getByRole('status')
           .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
-        const phoneSessions = page.getByRole('navigation', { name: 'Phone navigation' })
-          .getByRole('button', { name: 'Sessions', exact: true })
-        const opener = ui === 'v2' ? phoneSessions : page.getByRole('button', { name: 'Open sessions', exact: true })
         const moveIntoReviews = async () => {
           await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
           await page.keyboard.press('Space')
@@ -443,27 +443,34 @@ for (const device of devices) {
           for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
           await expect(overReviews).toHaveCount(1)
           await page.keyboard.press('Space')
+          await expect.poll(() => held.length).toBe(1)
         }
 
+        // Put away before the hub answered, the list leaves it to the conversation.
         await moveIntoReviews()
-        await expect(list.getByRole('alert')).toContainText('Could not move Draft the weekly summary to Reviews')
-        // Put away, the list leaves the report to the conversation, whose
-        // Dismiss gives the focus to what brings the list back.
-        if (ui === 'v2') await phoneSessions.click()
-        else await page.locator('.sidebar__close').click()
-        await expect(reports).toHaveCount(1)
-        await page.getByRole('button', { name: 'Dismiss category error' }).focus()
-        await page.keyboard.press('Enter')
-        await expect(reports).toHaveCount(0)
-        await expect(opener).toBeFocused()
+        if (ui === 'v2') {
+          await page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: 'Sessions', exact: true }).click()
+        } else {
+          await page.locator('.sidebar__close').click()
+        }
+        await refuse()
+        await expect(conversationReport).toBeVisible()
+        await expect(listReport).toHaveCount(0)
+        await page.getByRole('button', { name: 'Dismiss error', exact: true }).click()
 
-        // Open, then widened to a desktop's, the list is beside the
-        // conversation, which reports it.
+        // On screen when it came, it stays in the list, its Dismiss keeping the
+        // focus, as a phone is turned or a window widened to a desktop's.
         await sessionList(page)
-        await page.setViewportSize({ width: 1440, height: 900 })
         await moveIntoReviews()
-        await expect(reports).toHaveCount(1)
-        await expect(list.getByRole('alert')).toHaveCount(0)
+        await refuse()
+        await expect(listReport).toContainText('Could not move Draft the weekly summary to Reviews')
+        const dismiss = list.getByRole('button', { name: 'Dismiss category error' })
+        await dismiss.focus()
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await expect(listReport).toBeInViewport()
+        await expect(dismiss).toBeFocused()
+        await expect(conversationReport).toHaveCount(0)
       } finally {
         fixture.assertHealthy()
       }

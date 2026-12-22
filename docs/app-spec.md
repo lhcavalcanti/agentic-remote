@@ -203,9 +203,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   shows only counts, the focus goes to its header. If the hub refuses a keyboard
   move, the row MUST go back where it was and stay in sight there with the focus
   on its handle, unless the user has gone elsewhere since. The refusal is
-  reported once: on a phone the drawer stays open and shows it, and otherwise
-  the conversation does. Dismissing it gives the focus back to the row where
-  the list is in sight, and otherwise to what opens the list. Each category
+  reported once, in the list it was made in, which a phone's drawer keeps
+  open, and it stays there through a layout change; if the list is off screen
+  when it comes, it is reported as other failures are. Dismissing it in the
+  list gives the focus back to the row, or its category. Each category
   change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names

@@ -634,11 +634,18 @@ extension ConnectedSweep {
         await waitFor("filtered group missing") { field("Read 2 files") != nil }
         drag(locate("Read 2 files", 0), locate("Read 2 files", 11))
         require(copy("filtered group") == "Read 2 file", "Find rejected displayed group")
-        drag(locate("Read 2 files", 0), locate("Read 2 files", 4))
+        drag(locate("Read 2 files", reverse ? 4 : 0), locate("Read 2 files", reverse ? 0 : 4))
         await nextSurvey()
         await waitFor("visible group did not grow") { field("Read 3 files") != nil }
         require(copy("live group") == "Read" && field("Read 3 files")?.selectedRange().length == 4,
                 "unchanged visible group excerpt lost on append")
+        let summaryMenu = menu(at: locate("Read 3 files", 2))
+        shiftClick(locate("Read 3 files", 2))
+        await checkExcerpt("narrow live prefix", expected: reverse ? "ad" : "Re") { summaryMenu }
+        shiftClick(locate("Read 3 files", reverse ? 0 : 4))
+        await checkExcerpt("extend live prefix", expected: "Read") { summaryMenu }
+        shiftClick(locate("Read 3 files", 6))
+        await checkExcerpt("changed group count", expected: nil) { summaryMenu }
         await switchTo("selectionFind:")
         holdMiddle = true
         window.setContentSize(.init(width: 1440, height: 1150))
@@ -1289,6 +1296,127 @@ extension ConnectedSweep {
         let reversed = "hor alpha.\n\nTail start. " + String(repeating: "loop ", count: 4000) + "Tail end.\n\nYou\n\(lastStamp())\nLast"
         await checkExcerpt("reversed retired preview", at: locate("Last endpoint.", 2), expected: reversed)
         window.setContentSize(.init(width: 1440, height: 1150))
+        await refreshSurvey()
+        await waitFor("missing original paragraph") { ready("North area.", at: 6) && ready("Fixed end.", at: 5) }
+        drag(locate("North area.", 6), reverse ? nil : locate("North area.", 9))
+        if !reverse { await checkExcerpt("original anchor", at: locate("North area.", 7), expected: "are") }
+        holdMiddle = reverse
+        if holdMiddle {
+            await nextSurvey()
+            shiftClick(locate("First endpoint.", 6))
+            await checkExcerpt("pending equal-count replacement", expected: nil) { responder.contextMenu(for: "pending-middle") }
+            holdMiddle = false
+        } else { await refreshSurvey() }
+        await waitFor("missing equal-count replacement") {
+            ready("North base.", at: 6) && field("North base.")?.textContainer?.maximumNumberOfLines == 0 && ready("Fixed end.", at: 5)
+        }
+        shiftClick(reverse ? locate("First endpoint.", 6) : locate("Fixed end.", 5))
+        await checkExcerpt("same count replacement", expected: nil) { responder.contextMenu(for: "pending-middle") }
+        require(field("North base.")?.selectedRange().length == 0, "replacement inherited anchor")
+        drag(locate("North base.", 6), locate("North base.", 9))
+        require(copy("fresh replacement") == "bas", "fresh replacement was not selectable")
+        for step in 130...137 {
+            holdMiddle = true
+            await nextSurvey()
+            let prior = step.isMultiple(of: 2)
+            let insideSecond = step == 132 || step == 133
+            let left = locate("River path.", insideSecond ? 15 : 2), right = locate("River path.", 18)
+            let expected: String
+            if step < 134 {
+                drag(reverse ? right : left, reverse ? left : right)
+                expected = insideSecond ? "dar" : "ver path.\n\nCedar"
+                if prior { await checkExcerpt("plain preview \(step)", at: locate("River path.", 16), expected: expected) }
+            } else {
+                let head = locate("First endpoint.", 6), tail = locate("Last endpoint.", 4)
+                let start = reverse ? tail : head
+                guard let origin = body.hitTest(body.superview!.convert(start, from: nil)) as? TranscriptTextView else {
+                    require(false, "missing preview drag origin")
+                    return
+                }
+                origin.mouseDown(with: event(.leftMouseDown, start))
+                origin.mouseDragged(with: event(.leftMouseDragged, reverse ? head : tail))
+                await responder.finishBodyCaptures()
+                if prior {
+                    await checkExcerpt("crossed preview \(step)", at: locate("First endpoint.", 8),
+                                       expected: "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nRiver path.\n\nCedar camp \(step).\n\nYou\n\(lastStamp())\nLast")
+                }
+                let end = reverse ? left : right
+                if step < 136 {
+                    origin.mouseDragged(with: event(.leftMouseDragged, end))
+                    origin.mouseUp(with: event(.leftMouseUp, end))
+                } else {
+                    origin.mouseUp(with: event(.leftMouseUp, reverse ? head : tail))
+                    shiftClick(end)
+                }
+                expected = reverse ? "ver path.\n\nCedar camp \(step).\n\nYou\n\(lastStamp())\nLast" :
+                    "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nRiver path.\n\nCedar"
+                await checkExcerpt("narrowed preview \(step)", at: locate("River path.", 4), expected: expected)
+            }
+            holdMiddle = false
+            await waitFor("two paragraphs not mounted") { ready("Cedar camp \(step).", at: 2) && ready("River path.", at: 4) }
+            let from = step >= 134 && !reverse ? 0 : 2
+            let firstRange = field("River path.")?.selectedRange()
+            let firstMatches = insideSecond ? firstRange?.length == 0 : firstRange == NSRange(location: from, length: 11 - from)
+            let secondRange = insideSecond ? NSRange(location: 2, length: 3) :
+                NSRange(location: 0, length: step >= 134 && reverse ? 15 : 5)
+            let highlighted = field("Cedar camp \(step).")?.selectedRange()
+            log("PLAIN \(step) \(String(describing: firstRange)) \(String(describing: highlighted))")
+            require(firstMatches && highlighted == secondRange, "wrong two-paragraph highlights \(step)")
+            await checkExcerpt("rendered paragraphs \(step)", at: locate("Cedar camp \(step).", 3), expected: expected)
+            if step < 134 {
+                shiftClick(locate("Cedar camp \(step).", 10))
+                let extended = reverse ? " camp" : insideSecond ? "dar camp" : "ver path.\n\nCedar camp"
+                await checkExcerpt("mapped anchor \(step)", at: locate("Cedar camp \(step).", 7), expected: extended)
+            }
+        }
+        await refreshSurvey()
+        await waitFor("missing restyle table") { ready("Elm", at: 1) }
+        drag(locate("Elm", reverse ? 2 : 0), locate("Elm", reverse ? 0 : 2))
+        let cellMenu = menu(at: locate("Elm", 1))
+        if !reverse { await checkExcerpt("unformatted cell", expected: "El") { cellMenu } }
+        holdMiddle = true
+        await nextSurvey()
+        if !reverse { await checkExcerpt("restyle parsing", expected: "El") { cellMenu } }
+        holdMiddle = false
+        await waitFor("missing restyled cell") { ready("Elm", at: 1) }
+        require(field("Elm")?.selectedRange() == NSRange(location: 0, length: 2), "cell lost on bold")
+        await checkExcerpt("restyled cell", expected: "El") { cellMenu }
+        await refreshSurvey()
+        await waitFor("missing duplicate") { responder.views.allObjects.count { $0.window === window && $0.string == "Elm" } == 2 }
+        await checkExcerpt("formatted duplicate", expected: nil) { cellMenu }
+        holdMiddle = true
+        await nextSurvey()
+        drag(locate("River path.", reverse ? 18 : 2), locate("River path.", reverse ? 2 : 18))
+        holdMiddle = false
+        await waitFor("long tail not rendered") { field("Distant ") != nil }
+        await moveToTail { field("River path.") == nil && field("Cedar camp 141.") == nil }
+        await checkExcerpt("retired paragraphs", expected: "ver path.\n\nCedar") { responder.contextMenu(for: "pending-middle") }
+        window.setContentSize(.init(width: 1440, height: 1150))
+        body.layoutSubtreeIfNeeded()
+        responder.position?.wrappedValue.scrollTo(id: Transcript.BlockID(message: "pending-middle", block: 0), anchor: .top)
+        await waitFor("paragraphs not remounted") { ready("River path.", at: 4) && ready("Cedar camp 141.", at: 2) }
+        await checkExcerpt("remounted paragraphs", expected: "ver path.\n\nCedar") { responder.contextMenu(for: "pending-middle") }
+        await refreshSurvey()
+        await waitFor("original bare cell") { ready("Canyon", at: 1) && ready("Old note.", at: 1) }
+        drag(locate("Canyon", reverse ? 4 : 1))
+        await refreshSurvey()
+        await waitFor("refreshed bare cell") { ready("Canyon", at: 1) && ready("New note.", at: 1) }
+        shiftClick(locate("Canyon", reverse ? 1 : 4))
+        require(field("Canyon")?.selectedRange() == NSRange(location: 1, length: 3), "unchanged bare cell lost anchor")
+        await checkExcerpt("unchanged bare cell", expected: "any") { responder.contextMenu(for: "pending-middle") }
+        drag(locate("Canyon", 1))
+        holdMiddle = true
+        await nextSurvey()
+        shiftClick(locate("Last endpoint.", 4))
+        require(field("Last endpoint.")?.selectedRange().length == 0, "pending cell owner extended into prose")
+        await checkExcerpt("pending bare cell", expected: nil) { responder.contextMenu(for: "pending-middle") }
+        holdMiddle = false
+        await waitFor("table not replaced") {
+            ready("Ordinary text.", at: 1) && field("Ordinary text.")?.textContainer?.maximumNumberOfLines == 0 && field("Canyon") == nil
+        }
+        shiftClick(locate("Last endpoint.", 4))
+        require(field("Last endpoint.")?.selectedRange().length == 0, "removed bare cell extended into prose")
+        await checkExcerpt("removed bare cell", expected: nil) { responder.contextMenu(for: "pending-middle") }
         await nextSurvey()
         desk.reveal(.session)
         await settle()

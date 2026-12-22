@@ -112,6 +112,8 @@ in the current sidebar order, respecting filters and collapsed groups.
 Drag across text, replies, lists, tables, code or expanded tool output, then
 press **Command-C** or right-click **Copy**. Double-click selects a word.
 You can start or end a drag on the visible lines while Markdown loads.
+Plain paragraphs keep their selection as they render, and restyling a
+table cell leaves its selected text intact.
 If a refresh removes the anchor or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
 Hold the pointer near the edge of a long diff or tool result to scroll it

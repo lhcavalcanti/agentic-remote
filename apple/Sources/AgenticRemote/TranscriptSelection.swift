@@ -63,6 +63,13 @@ enum TranscriptSource {
         return false
     }
 
+    // The clicked character can sit just outside a reverse selection.
+    static func keepsClick(_ offset: Int, from original: String, to current: String) -> Bool {
+        guard let click = Range(NSRange(location: offset, length: 0), in: original)?.lowerBound else { return false }
+        let end = click == original.endIndex ? click : original.index(after: click)
+        return current.utf8.starts(with: original[..<end].utf8)
+    }
+
     // A removed paragraph can leave its old prefix at the same offset in
     // its successor. Validate the block before validating the selected bytes.
     func retains(_ index: Int, in next: ReadingDocument?, anchor: Int? = nil) -> Bool {
@@ -72,12 +79,9 @@ enum TranscriptSource {
         guard before.language == after.language, before.heading == after.heading,
               before.table.isEmpty == after.table.isEmpty else { return false }
         if before.text.characters.elementsEqual(after.text.characters) { return true }
-        if next.blocks.count < previous.blocks.count {
-            // A later fence can disappear during a drag. An explicit
-            // extension still needs the original text through the click.
-            guard let anchor, String(before.text.characters).utf16.prefix(anchor + 1)
-                .elementsEqual(String(after.text.characters).utf16.prefix(anchor + 1)) else { return false }
-        }
+        if let anchor {
+            guard Self.keepsClick(anchor, from: String(before.text.characters), to: String(after.text.characters)) else { return false }
+        } else if next.blocks.count < previous.blocks.count { return false }
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
     }
 }
@@ -357,6 +361,11 @@ final class TranscriptSelection: NSView {
     private struct Endpoint {
         let key: TranscriptKey
         let offset: Int
+
+        func retained(by source: TranscriptSource, in document: ReadingDocument, message: String) -> Bool {
+            key.block.message != message || !key.isBody || key.path.count != 1 ||
+                source.retains(key.block.block, in: document, anchor: offset)
+        }
     }
     private struct Span {
         let first, last: Endpoint
@@ -405,7 +414,10 @@ final class TranscriptSelection: NSView {
             guard case .message(_, let old?) = source, old.blocks.indices.contains(id.block),
                   document.blocks.indices.contains(id.block) else { return nil }
             let before = old.blocks[id.block], after = document.blocks[id.block]
-            let rows = before.table, next = after.table
+            func displayedRows(_ block: ReadingDocument.Block) -> [[String]] {
+                block.table.map { row in row.map { String($0.characters) } }
+            }
+            let rows = displayedRows(before), next = displayedRows(after)
             guard !rows.isEmpty, !next.isEmpty, before.tableHasHeader == after.tableHasHeader,
                   !before.tableHasHeader || rows.first == next.first else { return nil }
             let startsHere = first.key.block == id && first.key.isBody
@@ -474,6 +486,9 @@ final class TranscriptSelection: NSView {
         // An explicit extension can include edits to the anchored paragraph,
         // but cannot start over in a different paragraph at its old index.
         @MainActor func ownsAnchor(in view: TranscriptTextView, at offset: Int) -> Bool {
+            if case .summary(let old) = source, case .summary(let new) = view.source, old != new {
+                return TranscriptSource.keepsClick(offset, from: old.label, to: new.label) && stillSelected(in: view)
+            }
             if case .message(_, _?) = source, case .message(_, let document?) = view.source,
                view.key.isBody, view.key.path.count == 1 {
                 return source.retains(view.key.block.block, in: document, anchor: offset)
@@ -656,43 +671,81 @@ final class TranscriptSelection: NSView {
         if !matchesActivities(activities, in: Self.rowsByID(next)) { clear() }
     }
 
+    // A preview has one text field; the renderer gives each paragraph its
+    // own field. Map only the prefix through the selection, including the
+    // actual separators. A range crossing the reply must reach its real end.
+    private func adoptPreview(_ saved: Slice, key: TranscriptKey, source: String, document: ReadingDocument) -> Bool {
+        guard let anchor else { return false }
+        let limit = span == nil ? min(saved.range.length, anchor.point.offset + 1) : NSMaxRange(saved.range)
+        let owner = TranscriptSource.message(source, document)
+        var fields = [(key: TranscriptKey, start: Int, field: Slice)]()
+        var prefix = [UInt16]()
+        for block in document.blocks {
+            guard block.language == nil, block.table.isEmpty, block.preview == nil, !block.divider else { return false }
+            let separator = document.transcriptSeparator(for: block)
+            if !fields.isEmpty { prefix.append(contentsOf: separator.utf16) }
+            guard prefix.count <= limit else { return false }
+            let text = String(block.text.characters)
+            let id = Transcript.BlockID(message: key.block.message, block: block.id)
+            let field = Slice(text: text, separator: separator, patch: nil, source: owner,
+                              range: NSRange(location: 0, length: text.utf16.count))
+            fields.append((TranscriptKey(block: id, path: [0]), prefix.count, field))
+            prefix.append(contentsOf: text.utf16.prefix(limit - prefix.count))
+            if prefix.count == limit { break }
+        }
+        guard prefix.count == limit, prefix.elementsEqual(source.utf16.prefix(limit)),
+              saved.matches(source), let tail = fields.last else { return false }
+        if let span, span.last.key != key,
+           fields.count != document.blocks.count || tail.start + tail.field.range.length != limit { return false }
+
+        func mapped(_ point: Endpoint) -> Endpoint? {
+            guard point.key == key else { return point }
+            guard let part = fields.last(where: { $0.start <= point.offset }),
+                  point.offset - part.start <= part.field.range.length else { return nil }
+            return Endpoint(key: part.key, offset: point.offset - part.start)
+        }
+        if anchor.point.key == key {
+            guard let point = mapped(anchor.point), let part = fields.first(where: { $0.key == point.key }) else { return false }
+            self.anchor = (point, part.field)
+        }
+        guard let span else { return true }
+        guard let first = mapped(span.first), let last = mapped(span.last) else { return false }
+        let updated = Span(first: first, last: last, rows: span.rows)
+        self.span = updated
+        slices.removeValue(forKey: key)
+        for part in fields where !before(part.key, first.key) && !before(last.key, part.key) {
+            let range = updated.range(for: part.key, length: part.field.range.length)
+            guard let selected = Range(range, in: part.field.text) else { return false }
+            slices[part.key] = Slice(text: String(part.field.text[selected]), separator: part.field.separator,
+                                     patch: nil, source: owner, range: range)
+        }
+        return true
+    }
+
     func refreshBody(_ message: Message, document: ReadingDocument) {
         guard let anchor, message.role == "assistant" else { return }
         let key = anchor.point.key
-        if key.block.message == message.id, key.isBody, anchor.field.patch == nil,
-           !anchor.field.source.retains(key.block.block, in: document, anchor: anchor.point.offset) { clear(); return }
-        // A parsing endpoint owns only the text that fit in its preview.
-        // Never reinterpret raw Markdown offsets as rendered block offsets.
+        guard anchor.point.retained(by: anchor.field.source, in: document, message: message.id) else { clear(); return }
         let prefix = TranscriptKey(block: .init(message: message.id, block: 0), path: [0])
         if let saved = slices[prefix] ?? (key == prefix ? anchor.field : nil), case .parsing(let source) = saved.source {
-            guard source == message.content, let block = document.blocks.first, block.language == nil,
-                  block.table.isEmpty, block.preview == nil, !block.divider else { clear(); return }
-            let text = String(block.text.characters)
-            guard saved.matches(text), span?.last.key == prefix ||
-                    (document.blocks.count == 1 && NSMaxRange(saved.range) == text.utf16.count) else { clear(); return }
-            let owner = TranscriptSource.message(source, document)
-            let separator = document.transcriptSeparator(for: block)
-            if slices[prefix] != nil {
-                slices[prefix] = Slice(text: saved.text, separator: separator, patch: nil, source: owner, range: saved.range)
-            }
-            if key == prefix {
-                // A reversal may need the whole anchor before its lazy
-                // view mounts, not the rest of the raw Markdown preview.
-                self.anchor?.field = Slice(text: text, separator: separator, patch: nil, source: owner,
-                                           range: NSRange(location: 0, length: text.utf16.count))
-            }
+            guard source == message.content, adoptPreview(saved, key: prefix, source: source, document: document)
+            else { clear(); return }
             return
         }
-        guard let span else { return }
         // Move all selected cells and endpoints before SwiftUI reuses their
         // positional views. Moving one at a time could overwrite an adjacent row.
-        let cells = slices.filter { key, slice in
+        var cells = slices.filter { key, slice in
             key.block.message == message.id && key.path.count == 2 && slice.patch == nil
         }
+        // A click without a drag has a row owner but no selected bytes.
+        if span == nil, key.block.message == message.id, key.path.count == 2, anchor.field.patch == nil {
+            cells[key] = anchor.field
+        }
         guard !cells.isEmpty else { return }
+        let interval = span ?? Span(first: anchor.point, last: anchor.point, rows: [message.id])
         var offsets = [Transcript.BlockID: Int]()
         for (key, slice) in cells where offsets[key.block] == nil {
-            guard let offset = span.tableOffset(key.block, from: slice.source, to: document) else { clear(); return }
+            guard let offset = interval.tableOffset(key.block, from: slice.source, to: document) else { clear(); return }
             offsets[key.block] = offset
         }
         func moved(_ point: Endpoint) -> Endpoint {
@@ -700,15 +753,16 @@ final class TranscriptSelection: NSView {
             return Endpoint(key: point.key.shiftedRow(by: offset), offset: point.offset)
         }
         let owner = TranscriptSource.message(message.content, document)
+        if cells[anchor.point.key] != nil {
+            self.anchor?.point = moved(anchor.point)
+            self.anchor?.field.source = owner
+        }
+        guard let span else { return }
         for key in cells.keys { slices.removeValue(forKey: key) }
         for (key, var slice) in cells {
             guard let offset = offsets[key.block] else { clear(); return }
             slice.source = owner
             slices[key.shiftedRow(by: offset)] = slice
-        }
-        if cells[anchor.point.key] != nil {
-            self.anchor?.point = moved(anchor.point)
-            self.anchor?.field.source = owner
         }
         self.span = Span(first: moved(span.first), last: moved(span.last), rows: span.rows)
     }
@@ -912,6 +966,10 @@ final class TranscriptSelection: NSView {
 
     private func extend(to endpoint: TranscriptTextView, offset: Int) {
         guard let (anchor, field) = anchor else { return }
+        // A table index is not usable until refreshBody has reconciled it.
+        if anchor.key.path.count == 2, field.patch == nil, case .message(let source, _) = field.source {
+            guard let index = messagePosition(anchor.key.block.message), messages[index].content == source else { return }
+        }
         let end = Endpoint(key: endpoint.key, offset: offset)
         let forward = anchor.key == end.key ? anchor.offset <= end.offset : before(anchor.key, end.key)
         let (first, last) = forward ? (anchor, end) : (end, anchor)
@@ -937,14 +995,18 @@ final class TranscriptSelection: NSView {
         let span = Span(first: first, last: last, rows: rows)
         self.span = span
         slices = slices.filter { key, slice in
+            // Narrowing into a preview replaces the entire provisional body,
+            // including later blocks captured while it was an interior reply.
+            if case .parsing = endpoint.source, key.isBody, key.block.message == end.key.block.message { return false }
             if case .parsing = slice.source { return key == first.key || key == last.key }
             return includes(key)
         }
         // Recompute the anchor from the original field on every extension,
         // including a reversal over a previously selected partial line.
         let range = span.range(for: anchor.key, length: field.range.length)
-        slices[anchor.key] = Slice(text: (field.text as NSString).substring(with: range),
-                                   separator: field.separator, patch: field.patch, source: field.source, range: range)
+        let anchored = Slice(text: (field.text as NSString).substring(with: range),
+                             separator: field.separator, patch: field.patch, source: field.source, range: range)
+        slices[anchor.key] = anchored
         // A deliberate extension can reach a line appended since the click.
         // Only the anchored part must come from the earlier revision.
         let anchorStart = Endpoint(key: anchor.key, offset: range.location)
@@ -968,7 +1030,7 @@ final class TranscriptSelection: NSView {
                     continue
                 }
             }
-            if view.key == anchor.key, field.patch == nil, !field.ownsAnchor(in: view, at: anchor.offset) {
+            if view.key == anchor.key, field.patch == nil, !anchored.ownsAnchor(in: view, at: anchor.offset) {
                 clear()
                 return
             }
@@ -1035,9 +1097,13 @@ final class TranscriptSelection: NSView {
               keys.allSatisfy({ messageIndex($0) != nil }) else { return }
         let bodyBlocks = Set(keys.filter(\.isBody).map(\.block))
         let selectedKeys = Set(keys)
+        let origin = anchor
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.
         func covered(_ document: ReadingDocument, id: String) -> Bool {
+            // On a reverse extension the clicked character is just beyond
+            // the selected bytes. Verify it even before the new views mount.
+            if let origin, !origin.point.retained(by: origin.field.source, in: document, message: id) { return false }
             guard let selected = span.blocks(in: document, message: id) else { return false }
             return selected.allSatisfy { block in
                 let blockID = Transcript.BlockID(message: id, block: block.id)
@@ -1191,6 +1257,10 @@ final class TranscriptSelection: NSView {
     }
 
     #if DEBUG
+    func finishBodyCaptures() async {
+        for task in pendingBodies.values { await task.value }
+    }
+
     func finishCopy() async {
         while let task = export {
             await task.value

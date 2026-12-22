@@ -469,6 +469,24 @@ class Connected(Handler):
                              dict(turns[0], id="last-endpoint", content="Last endpoint.")]
                     if s.step == 120:
                         turns.insert(2, dict(turns[0], id="inserted", content="Inserted message."))
+                if 128 <= s.step <= 144:
+                    if s.step <= 129:
+                        content = ("North area." if s.step == 128 else "North base.") + "\n\nFixed end."
+                    elif s.step >= 142:
+                        table = "| Path | Miles |\n| --- | --- |\n| Canyon | 4 |"
+                        content = (table if s.step < 144 else "Ordinary text.") + ("\n\nOld note." if s.step == 142 else "\n\nNew note.")
+                    elif 138 <= s.step <= 140:
+                        lines = ["Elm | 5", "Pine | 8"] if s.step == 138 else ["**Elm** | 5", "Pine | 8"]
+                        if s.step == 140:
+                            lines.insert(0, "Elm | 5")
+                        content = "| Path | Miles |\n| --- | --- |\n" + "\n".join(f"| {line} |" for line in lines)
+                    else:
+                        content = f"River path.\n\nCedar camp {s.step}."
+                        if s.step == 141:
+                            content += "\n\n" + "Distant " * 2400 + "end."
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
                 offset = 3 if s.step else 0
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
                                                     messagesStart=offset, messagesTotal=offset + len(turns))))

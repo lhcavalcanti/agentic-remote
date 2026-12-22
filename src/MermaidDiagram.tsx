@@ -6,10 +6,11 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import type { CSSProperties, KeyboardEvent as ReactKeyboardEvent, Ref, RefObject } from 'react'
+import type { CSSProperties, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, Copy, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
+import { copyText } from './copy-text'
 
 /**
  * How long a source has to stop changing before it is worth drawing.
@@ -134,6 +135,49 @@ function drawDiagram(
  * is the ordinary case, not an error worth interrupting the page for.
  */
 export function MermaidDiagram({ source }: { source: string }) {
+  const { current, failed, host } = useMermaidDrawing(source)
+  const [expanded, setExpanded] = useState(false)
+  const expandButton = useRef<HTMLButtonElement>(null)
+  const wasExpanded = useRef(false)
+
+  // The dialog hands the focus back to whatever had it, which a browser that
+  // does not focus a clicked button never gave to Expand.
+  useEffect(() => {
+    if (wasExpanded.current && !expanded) expandButton.current?.focus()
+    wasExpanded.current = expanded
+  }, [expanded])
+
+  return (
+    <>
+      <MermaidPanel
+        expandRef={expandButton}
+        failed={failed}
+        hostRef={host}
+        onExpand={() => setExpanded(true)}
+        source={source}
+        svg={current?.svg}
+      />
+      {expanded ? (
+        <ExpandedMermaid
+          // Shown until the copy has a drawing of its own, under ids of its
+          // own: Mermaid's styles, markers and links refer to the diagram by
+          // id, and two of each in one document would have the copy reaching
+          // into the inline drawing.
+          placeholder={current?.svg.split(current.id).join(`${current.id}-expanded`)}
+          failed={failed}
+          onClose={() => setExpanded(false)}
+          source={source}
+        />
+      ) : null}
+    </>
+  )
+}
+
+/**
+ * Draws a source once it has stopped changing, and
+ * attaches the interactions the drawing declared once it is in the document.
+ */
+function useMermaidDrawing(source: string) {
   // The source is kept with the drawing it produced. Without it, a diagram
   // that has already been drawn stays on screen while a newer source is still
   // parsing, showing one revision of a streaming diagram under another's text.
@@ -150,10 +194,7 @@ export function MermaidDiagram({ source }: { source: string }) {
   // Whether the last attempt failed. Held until one succeeds, so the note does
   // not flicker while a diagram that does not parse yet is still streaming.
   const [failed, setFailed] = useState(false)
-  const [expanded, setExpanded] = useState(false)
   const host = useRef<HTMLDivElement>(null)
-  const expandButton = useRef<HTMLButtonElement>(null)
-  const wasExpanded = useRef(false)
   const base = useId().replace(/[^a-zA-Z0-9]/g, '')
   const attempt = useRef(0)
   const theme = useSyncExternalStore(subscribeAppearance, mermaidTheme, () => 'dark' as const)
@@ -214,71 +255,55 @@ export function MermaidDiagram({ source }: { source: string }) {
     drawn.bound?.()
   }, [drawn, source])
 
-  // The dialog hands the focus back to whatever had it, which a browser that
-  // does not focus a clicked button never gave to Expand.
-  useEffect(() => {
-    if (wasExpanded.current && !expanded) expandButton.current?.focus()
-    wasExpanded.current = expanded
-  }, [expanded])
-
   // Shown only for the source that produced it, so a diagram never appears
   // under text it does not belong to.
   const current = drawn?.source === source ? drawn : undefined
-
-  return (
-    <>
-      <MermaidPanel
-        expandRef={expandButton}
-        failed={failed}
-        hostRef={host}
-        onExpand={() => setExpanded(true)}
-        source={source}
-        svg={current?.svg}
-      />
-      {expanded ? (
-        <ExpandedMermaid
-          // The copy is drawn under ids of its own. Mermaid's styles, markers
-          // and links refer to the diagram by id, and two of each in one
-          // document would have the copy reaching into the inline drawing.
-          // Its interactions are not bound again: Mermaid binds a diagram
-          // from state the next diagram it draws has already replaced.
-          svg={current?.svg.split(current.id).join(`${current.id}-expanded`)}
-          failed={failed}
-          onClose={() => setExpanded(false)}
-          source={source}
-        />
-      ) : null}
-    </>
-  )
+  return { current, failed, host }
 }
 
 function ExpandedMermaid({
   source,
-  svg,
+  placeholder,
   failed,
   onClose,
 }: {
   source: string
-  svg?: string
+  placeholder?: string
   failed: boolean
   onClose: () => void
 }) {
-  // Answered here, so the app's own Escape does not put away whatever this
-  // dialog was opened over as well.
-  const onKeyDown = (event: ReactKeyboardEvent) => {
-    if (event.key !== 'Escape' || event.nativeEvent.isComposing) return
-    event.preventDefault()
-    event.stopPropagation()
-    onClose()
-  }
+  // Drawn again rather than only copied: Mermaid attaches a drawing's tooltips
+  // and links from state the next drawing replaces, so the copy needs its own.
+  const own = useMermaidDrawing(source)
+  const svg = own.current?.svg ?? placeholder
+
+  // Answered on the document, wherever the focus is -- a zoom button that
+  // disables itself drops it to the body -- and before the app's own Escape,
+  // so that does not put away whatever this dialog was opened over as well.
+  useEffect(() => {
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented || event.isComposing) return
+      const top = [...document.querySelectorAll('.dialog[aria-modal="true"]')].at(-1)
+      if (!top?.classList.contains('mermaid-expanded')) return
+      event.preventDefault()
+      onClose()
+    }
+    document.addEventListener('keydown', onKeyDown)
+    return () => document.removeEventListener('keydown', onKeyDown)
+  }, [onClose])
+
   // Out of the document's flow, which can sit in a part drawn with
   // `content-visibility` and would clip a dialog drawn inside it.
   return createPortal(
-    <div onKeyDown={onKeyDown} style={{ display: 'contents' }}>
-      <DialogFrame className="mermaid-expanded" onClose={onClose} title="Mermaid diagram">
-        <MermaidPanel expanded failed={failed} source={source} svg={svg} />
-      </DialogFrame>
-    </div>,
+    <DialogFrame className="mermaid-expanded" onClose={onClose} title="Mermaid diagram">
+      <MermaidPanel
+        expanded
+        failed={failed || (own.failed && !svg)}
+        hostRef={own.host}
+        source={source}
+        svg={svg}
+      />
+    </DialogFrame>,
     document.querySelector('.app-shell') ?? document.body,
   )
 }
@@ -317,6 +342,8 @@ function MermaidPanel({
   const [copyStatus, setCopyStatus] = useState<'Copied' | 'Copy failed'>()
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const mounted = useRef(false)
+  const zoomInButton = useRef<HTMLButtonElement>(null)
+  const zoomOutButton = useRef<HTMLButtonElement>(null)
   const viewId = useId()
 
   useEffect(() => {
@@ -328,19 +355,19 @@ function MermaidPanel({
   }, [])
 
   function changeZoom(next: number) {
-    setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)))
+    const level = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
+    setZoom(level)
+    // A button that disables itself drops the focus to the body; the other
+    // zoom button keeps it where the reader was working.
+    const active = document.activeElement
+    if (level >= ZOOM_MAX && active === zoomInButton.current) zoomOutButton.current?.focus()
+    if (level <= ZOOM_MIN && active === zoomOutButton.current) zoomInButton.current?.focus()
   }
 
   async function copy() {
     clearTimeout(copyTimer.current)
     setCopyStatus(undefined)
-    let status: 'Copied' | 'Copy failed' = 'Copied'
-    try {
-      if (!navigator.clipboard?.writeText) throw new Error('Clipboard unavailable')
-      await navigator.clipboard.writeText(source)
-    } catch {
-      status = 'Copy failed'
-    }
+    const status = (await copyText(source)) ? 'Copied' : 'Copy failed'
     if (!mounted.current) return
     setCopyStatus(status)
     copyTimer.current = setTimeout(() => setCopyStatus(undefined), COPY_STATUS_MS)
@@ -388,6 +415,7 @@ function MermaidPanel({
                 className="mermaid-viewer__tool"
                 disabled={!zoomable || zoom <= ZOOM_MIN}
                 onClick={() => changeZoom(zoom - ZOOM_STEP)}
+                ref={zoomOutButton}
                 title="Zoom out"
                 type="button"
               >
@@ -401,6 +429,7 @@ function MermaidPanel({
                 className="mermaid-viewer__tool"
                 disabled={!zoomable || zoom >= ZOOM_MAX}
                 onClick={() => changeZoom(zoom + ZOOM_STEP)}
+                ref={zoomInButton}
                 title="Zoom in"
                 type="button"
               >
@@ -437,8 +466,13 @@ function MermaidPanel({
         </div>
       </div>
       <div
+        aria-label="Scrollable diagram"
         className="mermaid-viewer__canvas"
         id={viewId}
+        role="group"
+        // Reachable by keyboard, so a zoomed drawing can be scrolled without a
+        // pointer, inside the expanded dialog as much as inline.
+        tabIndex={0}
       >
         {svg ? (
           <div

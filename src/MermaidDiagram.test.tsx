@@ -331,6 +331,75 @@ describe('Mermaid viewer', () => {
     expect(expand).toHaveFocus()
   })
 
+  it('closes the expanded viewer on Escape when the focus has left it', async () => {
+    // A zoom button that disables itself at its bound drops the focus to the
+    // body; Escape from there must still close this dialog, not what is under it.
+    await drawn()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    act(() => {
+      document.body.dispatchEvent(escape)
+    })
+    expect(escape.defaultPrevented).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('keeps the focus on the zoom controls when one reaches its bound', async () => {
+    await drawn()
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' })
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
+    zoomIn.focus()
+    for (let step = 0; step < 8; step += 1) fireEvent.click(zoomIn)
+    expect(zoomIn).toBeDisabled()
+    expect(zoomOut).toHaveFocus()
+    for (let step = 0; step < 10; step += 1) fireEvent.click(zoomOut)
+    expect(zoomOut).toBeDisabled()
+    expect(zoomIn).toHaveFocus()
+  })
+
+  it('lets the keyboard reach the drawing to scroll it', async () => {
+    await drawn()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    const canvas = within(dialog).getByRole('group', { name: 'Scrollable diagram' })
+    expect(canvas).toHaveAttribute('tabindex', '0')
+    expect(canvas.querySelector('.mermaid-diagram svg')).not.toBeNull()
+  })
+
+  it('copies without the Clipboard API, as over plain HTTP', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    try {
+      await drawn()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy source' }))
+      expect(await screen.findByText('Copied')).toBeVisible()
+      expect(execCommand).toHaveBeenCalledWith('copy')
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
+  it('binds the interactions of the expanded copy as well', async () => {
+    // Tooltips and links are attached by Mermaid per drawing; the expanded
+    // copy is drawn under ids of its own and needs its own.
+    const bound: Element[] = []
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}"><title>Flow</title></svg>`,
+      bindFunctions: (element: Element) => bound.push(element),
+    }))
+    await drawn()
+    await waitFor(() => expect(bound).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    await waitFor(() => expect(bound.some((element) => dialog.contains(element))).toBe(true))
+    const svg = dialog.querySelector('.mermaid-diagram svg')!
+    expect(document.querySelectorAll(`[id="${svg.id}"]`)).toHaveLength(1)
+  })
+
   it('returns focus to Expand when the dialog is closed', async () => {
     await drawn()
     const expand = screen.getByRole('button', { name: 'Expand diagram' })

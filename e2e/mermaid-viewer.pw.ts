@@ -16,6 +16,13 @@ const DIAGRAM = [
   '  Train --> Deploy[Development rollout]',
 ].join('\n')
 const UNFINISHED = 'graph TD; Draft--'
+const ARCHITECTURE = [
+  'architecture-beta',
+  '  group api(cloud)[API]',
+  '  service db(database)[Database] in api',
+  '  service server(server)[Server] in api',
+  '  db:L -- R:server',
+].join('\n')
 
 test.use(uiContextOptions)
 
@@ -131,6 +138,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
           await expect(dialog.locator('.mermaid-diagram svg')).toBeVisible()
           await expect(dialog.getByRole('status', { name: 'Zoom level' })).toHaveText('100%')
+          if (hasTouch) await expectTarget(dialog.getByRole('button', { name: 'Close' }), 44)
           const dialogBox = (await dialog.boundingBox())!
           expect(dialogBox.width).toBeGreaterThan(viewport.width * 0.9)
           expect(dialogBox.height).toBeGreaterThan(viewport.height * 0.85)
@@ -153,6 +161,15 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           await expect(unfinished.getByText('Preview unavailable. Showing the source.')).toBeVisible({ timeout: 15_000 })
           await expect(unfinished.locator('.mermaid-source')).toHaveText(UNFINISHED)
           await expect(unfinished.getByRole('button', { name: 'Zoom in' })).toBeDisabled()
+
+          // In a frame as narrow as a phone's message bubble, the tools wrap
+          // rather than being cut off at its edge.
+          await unfinished.evaluate((element) => { element.style.width = '180px' })
+          const narrow = (await unfinished.boundingBox())!
+          for (const tool of ['Zoom out', 'Zoom in', 'Copy source', 'Expand diagram']) {
+            const box = (await unfinished.getByRole('button', { name: tool }).boundingBox())!
+            expect(box.x + box.width).toBeLessThanOrEqual(narrow.x + narrow.width)
+          }
         } finally {
           fixture.assertHealthy()
         }
@@ -169,7 +186,7 @@ test.describe('Mermaid viewer in a Knowledge document', () => {
     await page.route('**/api/knowledge/roots/*/file*', (route) => {
       const path = new URL(route.request().url()).searchParams.get('path') ?? ''
       if (path !== KNOWLEDGE_FILE_PATH) return route.fallback()
-      const content = `# Release flow\n\n\`\`\`mermaid\n${DIAGRAM}\n\`\`\`\n`
+      const content = `# Release flow\n\n\`\`\`mermaid\n${DIAGRAM}\n\`\`\`\n\n\`\`\`mermaid\n${ARCHITECTURE}\n\`\`\`\n`
       return route.fulfill({ json: {
         name: 'agent-workspace.md', path, kind: 'markdown', mimeType: 'text/markdown', size: content.length, content,
       } })
@@ -177,8 +194,19 @@ test.describe('Mermaid viewer in a Knowledge document', () => {
     try {
       await page.goto('/')
       const reader = page.locator('.workspace-preview__content.markdown-body')
-      const viewer = reader.getByRole('group', { name: 'Mermaid diagram' })
+      const viewer = reader.getByRole('group', { name: 'Mermaid diagram' }).first()
       await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+
+      // An architecture diagram's icons are SVGs inside the drawing, sized by
+      // their own attributes. Only the drawing itself is sized to the frame:
+      // WebKit and Gecko apply a CSS width to a nested SVG, and an icon given
+      // the drawing's 100% fills its row.
+      const architecture = reader.getByRole('group', { name: 'Mermaid diagram' }).nth(1)
+      const icons = architecture.locator('.mermaid-diagram > svg svg')
+      await expect(icons.first()).toBeAttached({ timeout: 30_000 })
+      expect(await icons.evaluateAll((elements) => elements.map((icon) => getComputedStyle(icon).width)))
+        .not.toContain('100%')
+
       const expand = viewer.getByRole('button', { name: 'Expand diagram' })
       await expand.focus()
       await page.keyboard.press('Enter')

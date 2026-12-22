@@ -3119,6 +3119,7 @@ button {
 
 .mermaid-viewer__tools {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 2px;
 }
@@ -3176,6 +3177,11 @@ button {
   -webkit-overflow-scrolling: touch;
 }
 
+.mermaid-viewer__canvas:focus-visible {
+  outline: 2px solid var(--accent-foreground);
+  outline-offset: -2px;
+}
+
 /* 100% fits the frame, never past the size Mermaid drew it at; each step
    scales that width, and the SVG stays vector-sharp at every size. */
 .mermaid-diagram {
@@ -3184,7 +3190,9 @@ button {
   margin-inline: auto;
 }
 
-.mermaid-diagram svg {
+/* Only the drawing itself: icons inside it are SVGs sized by their own
+   attributes, and WebKit and Gecko would stretch them to this width too. */
+.mermaid-diagram > svg {
   display: block;
   width: 100%;
   max-width: none !important;
@@ -3222,6 +3230,13 @@ button {
 
 .dialog.mermaid-expanded .dialog__header {
   margin-bottom: 12px;
+}
+
+@media (pointer: coarse) {
+  .dialog.mermaid-expanded .dialog__header > .icon-button {
+    width: max(44px, var(--target-min, 44px));
+    height: max(44px, var(--target-min, 44px));
+  }
 }
 
 .mermaid-viewer--expanded {

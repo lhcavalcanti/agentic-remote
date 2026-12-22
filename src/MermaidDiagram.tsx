@@ -261,6 +261,16 @@ function useMermaidDrawing(source: string) {
   return { current, failed, host }
 }
 
+// Undoes ExpandedMermaid's hiding before Mermaid's own mouseover shows a
+// tooltip again; one shared listener however often a dialog closes.
+function revealMermaidTooltips(event: MouseEvent) {
+  if (!(event.target instanceof Element) || !event.target.closest('g.node')) return
+  document.removeEventListener('mouseover', revealMermaidTooltips, true)
+  for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
+    tooltip.style.removeProperty('visibility')
+  }
+}
+
 function ExpandedMermaid({
   source,
   placeholder,
@@ -281,7 +291,8 @@ function ExpandedMermaid({
   // dialog closed under the pointer never sends, so it is sent here. Only to a
   // node Mermaid marked .hover: it marks one once its d3 fade has started, and
   // where the bundle has dropped d3's transitions any mouseout would throw.
-  // Setting the opacity covers that bundle.
+  // That fade-out starts a tick later, while the fade-in can still raise the
+  // opacity, so the tooltip is also hidden outright until a node is hovered.
   const drawing = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
     drawing.current = own.host.current
@@ -291,8 +302,9 @@ function ExpandedMermaid({
       node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     }
     for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
-      tooltip.style.opacity = '0'
+      tooltip.style.visibility = 'hidden'
     }
+    document.addEventListener('mouseover', revealMermaidTooltips, true)
   }, [])
 
   // Answered on the document, wherever the focus is -- a zoom button that

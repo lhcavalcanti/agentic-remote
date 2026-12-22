@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 346,
+  "communities": 347,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45409,
+  "edges": 45414,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2212,8 +2212,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "5b89eec7762ab9479766163ef1c570f41c6c1d8f3630b5683afe475d367eb84a",
-    "src/MermaidDiagram.tsx": "234424aa9c0711f81ccbd0d1bc6b28fd490620ad0d4a1e8075dc26a8a14a10b0",
+    "src/MermaidDiagram.test.tsx": "4ef61e143d96a32756293509ac0669185fbf9750bc178c037bf794e6bbd594c5",
+    "src/MermaidDiagram.tsx": "30e704cb1600a7feceb90478f7d4af11222129672157f27fcf982ea08926abd2",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2523,7 +2523,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15709,
+  "nodes": 15713,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2967,14 +2967,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1f8eb7f9bd8429f497a73ccedbb9d68ee7fc54be46351461e7651dcc202b5824",
-    "communities.json": "70a1fb7db0ba4825ee9009f4c4daf060789ae640d6b9bf318ce9d127db9cf345",
-    "graph.html": "8bb54944a3de621a2472647d287247c3b4f5f86b3219b96d12ee0b617691c498",
-    "graph.json": "7cf9f213d17b02fa8095a718702b60f8af7759fc7b738bea6e7dac2dd7e2c9f0"
+    "GRAPH_REPORT.md": "85920b68e4c49128303636c9a388497752a496d7dd470f20062b1a550258f9a6",
+    "communities.json": "8bd7284b8db2de12df8ff2fced72039c0e847d4e07a6aa30eb0554c1bbe73006",
+    "graph.html": "21842802d1e76c3ebfabbb9b73dd4e4e1e6082ca4e16f6ddf97927933e52b539",
+    "graph.json": "8a10e12d9e22be4e64615653455fe5c0f3fab31c613741f4e1f32524dbceeb4f"
   },
   "schema_version": 1,
-  "source_commit": "dc98043fda4ebf3a2049921467201ed38c90581c",
-  "source_fingerprint": "01d4e8554069589bd087db8500960cd089b98dc3c1cbb270c5a4569e86402ebd",
+  "source_commit": "76d8d963137fffde1cdeef4b2e43286cb0495a25",
+  "source_fingerprint": "a20e1ae7c66baac7c7e747314c5e8ebc4248415df25843bac41903512cf77b47",
   "working_tree_changes": [
     "src/MermaidDiagram.test.tsx",
     "src/MermaidDiagram.tsx"

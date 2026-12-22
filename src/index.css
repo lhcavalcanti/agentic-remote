@@ -6076,6 +6076,18 @@ button {
   background: var(--panel-soft);
 }
 
+/* A category move the hub refused, over every layout until dismissed. */
+.category-refusal-toast {
+  border-color: rgba(239, 129, 111, 0.55);
+}
+
+@media (pointer: coarse) {
+  .category-refusal-toast .update-toast__dismiss {
+    width: 40px;
+    height: 40px;
+  }
+}
+
 .runtime-dialog__hint {
   margin: 14px 0 0;
 }

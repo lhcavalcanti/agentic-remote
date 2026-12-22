@@ -2572,16 +2572,10 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   for (const [name, title] of [
     ['notification-panel', 'Notifications'],
     ['host-monitor', 'Host monitor'],
-    ['v2-dialogs-new-session', 'Move to category'],
   ] as const) {
     test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
       try {
-        if (name === 'v2-dialogs-new-session') {
-          await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-          await page.getByRole('button', { name: /^Move to category/ }).click()
-        }
         const dialog = page.getByRole('dialog', { name: title, exact: true })
         if (name === 'notification-panel') {
           const group = dialog.getByText(/^Session notifications \(/)

@@ -10,9 +10,10 @@ const kind = (container: { id: string | number }) => String(container.id).split(
  * computer only ever trades places with computers. A category takes a session
  * only while the pointer is over it: onto the session under the pointer, the
  * nearest of its sessions below its header, or the header itself. So a row
- * carried close to a category, but not onto it, never ends up inside, and a
- * keyboard move, which has no pointer, reaches categories only through their
- * sessions.
+ * carried close to a category, but not onto it, never ends up inside. A
+ * keyboard move has no pointer: it carries the row's top edge onto its
+ * target's, so it lands in a category whose header that edge reaches, empty
+ * or not, and otherwise trades places by the nearest centre.
  */
 export const sessionListCollisions: CollisionDetection = (args) => {
   if (kind(args.active) === 'computer') {
@@ -22,13 +23,33 @@ export const sessionListCollisions: CollisionDetection = (args) => {
     })
   }
   const sections = args.droppableContainers.filter((container) => kind(container) === 'category')
-  const others = args.droppableContainers.filter((container) => kind(container) !== 'category')
+  // A category header is only a keyboard stop; it lands as its category.
+  const headers = args.droppableContainers.filter((container) => kind(container) === 'category-header')
+  const others = args.droppableContainers.filter((container) => !['category', 'category-header'].includes(kind(container)))
   const inside = (container: DroppableContainer, section: DroppableContainer) => {
     const rect = args.droppableRects.get(container.id)
     const outer = args.droppableRects.get(section.id)
     return Boolean(rect && outer && rect.top >= outer.top && rect.bottom <= outer.bottom)
   }
-  if (!args.pointerCoordinates) return closestCenter({ ...args, droppableContainers: others })
+  const rowsIn = (section: DroppableContainer) =>
+    others.filter((container) => kind(container) === 'session' && inside(container, section))
+  if (!args.pointerCoordinates) {
+    const edge = args.collisionRect.top + 1
+    const reaches = (id: DroppableContainer['id']) => {
+      const rect = args.droppableRects.get(id)
+      return Boolean(rect && edge >= rect.top && edge <= rect.bottom)
+    }
+    const stop = headers.find((header) => reaches(header.id))
+    const category = stop
+      ? sections.find((section) => String(section.id) === `category:${String(stop.id).slice('category-header:'.length)}`)
+      : sections.find((section) => {
+        if (!reaches(section.id)) return false
+        const rows = rowsIn(section)
+        return rows.length === 0 || edge < Math.min(...rows.map((row) => args.droppableRects.get(row.id)!.top))
+      })
+    if (category) return [{ id: category.id, data: { droppableContainer: category, value: 0 } }]
+    return closestCenter({ ...args, droppableContainers: others })
+  }
   const [over] = pointerWithin({ ...args, droppableContainers: sections })
   const section = over && sections.find((container) => container.id === over.id)
   if (!section) {
@@ -37,7 +58,7 @@ export const sessionListCollisions: CollisionDetection = (args) => {
       droppableContainers: others.filter((container) => !sections.some((outer) => inside(container, outer))),
     })
   }
-  const members = others.filter((container) => kind(container) === 'session' && inside(container, section))
+  const members = rowsIn(section)
   const [row] = pointerWithin({ ...args, droppableContainers: members })
   if (row) return [row, over]
   const firstRow = Math.min(...members.map((member) => args.droppableRects.get(member.id)!.top))

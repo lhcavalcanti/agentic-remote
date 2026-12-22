@@ -312,6 +312,11 @@
   gap: var(--space-1);
 }
 
+:root[data-ui="v2"] .session-item__pinned {
+  display: inline-flex;
+  color: var(--muted-strong);
+}
+
 :root[data-ui="v2"] .session-item__text--compact > .session-state {
   grid-area: 1 / -2;
   margin: 0;

@@ -142,7 +142,6 @@ import {
   FolderOpen,
   FileText,
   GitFork,
-  History,
   LoaderCircle,
   Maximize2,
   Menu,

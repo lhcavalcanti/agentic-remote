@@ -117,8 +117,9 @@ Before replacing a legacy sign-in, the app protects the existing record in
 the new format. If it can't do that, unlock the device and choose Connect
 again. The previous sign-in stays intact and no replacement has started.
 Disconnecting or replacing the saved login there prevents this build from
-silently reopening the old account. If the records disagree, including a
-new login after a previous disconnect, verify the account and choose
+silently reopening the old account. When a previous Disconnect still has
+cleanup to finish, it targets the original credential, not a newer sign-in
+saved by the older app. If the records disagree, verify the account and choose
 **Connect** again. An experimental index without an ownership marker also
 requires a fresh Connect. If a migrated record stays unreadable after
 unlocking the device, choose **Disconnect**, then **Connect**.

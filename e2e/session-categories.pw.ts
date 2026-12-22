@@ -280,6 +280,43 @@ for (const device of devices) {
       }
     })
 
+    test('lets a row the keyboard kept in sight go once a pointer moves it on', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [
+          { id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] },
+          { id: 'archive', name: 'Archive', collapsed: true, sessions: [build(PERMISSION_SESSION_ID)] },
+        ],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      try {
+        const list = await sessionList(page)
+        const draft = /^Draft the weekly summary,/
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+        await page.keyboard.press('Space')
+        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await page.keyboard.press('Space')
+        const row = list.getByRole('region', { name: 'Category Reviews' }).locator('.session-item').filter({
+          has: page.getByRole('button', { name: draft }),
+        })
+        await expect(row).toBeVisible()
+
+        const archive = list.getByRole('region', { name: 'Category Archive' })
+        const release = await drag(page, device, row, archive.getByRole('button', { name: /^Archive,/ }))
+        await release()
+        await expect.poll(() => state.sessionCategories.categories[1]?.sessions)
+          .toEqual([build(PERMISSION_SESSION_ID), studio(IDLE_SESSION_ID)])
+        // A pointer drop counts it, as it always has.
+        await expect(list.getByRole('button', { name: draft })).toHaveCount(0)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('moves a session dragged onto a closed category, which sums up what is in it', async ({ page }, testInfo) => {
       const state = categorizedState()
       const fixture = await open(page, testInfo.project.use.baseURL!, state)

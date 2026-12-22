@@ -16151,6 +16151,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               }}
               onDragEnd={(event) => {
                 sortableDragActiveRef.current = false
+                // A pointer drop counts a row as it always has; only the keyboard keeps one in sight.
+                if (!(event.activatorEvent instanceof KeyboardEvent)) setKeyboardMovedKey(undefined)
                 handleDragEnd(event)
               }}
               onDragStart={({ active }) => {

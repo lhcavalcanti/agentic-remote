@@ -662,7 +662,13 @@ private struct RollbackSlot {
 
     private func retryCleanup(_ profile: UUID) throws {
         let logout = blocked.contains(profile)
-        let index = try readIndex(profile)
+        let index: LoginControl?
+        do { index = try readIndex(profile) }
+        catch is OwnershipLost where logout {
+            // Retry the failed tombstone using only the original logout targets.
+            // A storage read failure must still defer the write.
+            index = nil
+        }
         var state = index ?? LoginControl()
         var slots = Set(state.cleanup ?? [])
         if logout {
@@ -758,6 +764,13 @@ private struct RollbackSlot {
                 }
                 observePrior(prior, slot: displaced, lease: lease)
                 lease.rollback = RollbackSlot(id: displaced, original: SHA256.hash(data: prior))
+            }
+        } catch is OwnershipLost where blocked.contains(profile.id) {
+            // Repeating logout here could capture a rollback client's newer pointer.
+            if pointer(profile.id) != nil {
+                warning = "Finish removing the previous sign-in, then choose Connect again."
+                client.close()
+                return false
             }
         } catch is OwnershipLost {
             requireReconnect(profile.id)

@@ -586,9 +586,10 @@ import SwiftUI
     var failPublication = false
     var controls = [UUID: Data]()
     var rejectControl = false
+    var rejectIndexRead = false
     var rejectIndexWrite = false
     func loadControl(_ profile: UUID) throws -> Data? {
-        guard !rejectControl else { throw HubError.offline }
+        guard !rejectControl, !rejectIndexRead else { throw HubError.offline }
         return controls[profile]
     }
     func saveControl(_ data: Data, profile: UUID) throws {
@@ -769,7 +770,8 @@ import SwiftUI
     var failures = [String]()
     for scenario in ["refusal", "legacy", "restart", "foreign", "locked-index", "reconnect", "prior-index",
                      "rollback-blocked", "rollback-indexed", "rollback-index-only", "rollback-reused", "rollback-current",
-                     "rollback-old-block", "rollback-active-queue", "rollback-replace"] {
+                     "rollback-old-block", "rollback-active-queue", "rollback-replace", "rollback-malformed",
+                     "rollback-malformed-connect", "malformed", "malformed-restart", "malformed-reconnect"] {
         let suite = "local.synthetic.disconnect.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -813,8 +815,15 @@ import SwiftUI
             // Legacy slots have no index; the preference alone cannot prove ownership.
             try vault.makeLegacy(slot, profile: work)
             if scenario == "foreign" { defaults.set(otherSlot.uuidString, forKey: key) }
+            let malformed = scenario.contains("malformed")
+            if malformed {
+                vault.controls[work] = Data("not an index".utf8)
+                let passive = NativeLogins(defaults: defaults, vault: vault)
+                passive.retryStorage()
+                precondition(vault.controls[work] == Data("not an index".utf8) && vault.records.count == 2)
+            }
             vault.locked = true
-            vault.rejectIndexWrite = ["locked-index", "rollback-blocked", "rollback-current"].contains(scenario)
+            vault.rejectIndexWrite = malformed || ["locked-index", "rollback-blocked", "rollback-current"].contains(scenario)
             let locked = NativeLogins(defaults: defaults, vault: vault)
             locked.forget(work)
             locked.retryStorage()
@@ -864,6 +873,16 @@ import SwiftUI
                 }
                 let replacement = vault.records[newer]!
                 AccessFixture.run.withLock { $0 = .init() }
+                if scenario == "rollback-malformed-connect" {
+                    vault.rejectIndexWrite = true
+                    let pending = NativeLogins(defaults: defaults, vault: vault)
+                    let client = Hub(profiles.items[0].origin!, policy: .phone, transport: AccessFixture.self)
+                    pending.remember(client, profile: profiles.items[0])
+                    client.close()
+                    if vault.records[newer] != replacement || defaults.string(forKey: key) != newer.uuidString {
+                        failures.append("Connect during logout erased a newer rollback login")
+                    }
+                }
                 for stage in ["locked", "index-failure", "unlock", "repeat"] {
                     vault.locked = stage == "locked"
                     vault.rejectIndexWrite = stage == "index-failure"
@@ -912,11 +931,33 @@ import SwiftUI
                 try profiles.pick(personal)
                 try profiles.save(to: defaults)
             }
-            let retry = scenario == "legacy" ? locked : NativeLogins(defaults: defaults, vault: vault)
+            let retry = ["legacy", "malformed"].contains(scenario) ? locked : NativeLogins(defaults: defaults, vault: vault)
             vault.rejectControl = scenario == "prior-index"
+            if malformed {
+                vault.rejectIndexRead = true
+                vault.rejectIndexWrite = false
+            }
             retry.retryStorage()
+            vault.rejectIndexRead = false
             vault.rejectControl = false
             vault.locked = false
+            if malformed {
+                guard vault.controls[work] == Data("not an index".utf8), vault.records.count == 2,
+                      defaults.stringArray(forKey: "pendingNativeLogout.v1")?.contains(work.uuidString) == true
+                else { throw HubError.stale }
+                vault.rejectIndexWrite = true
+                if scenario == "malformed-reconnect" {
+                    let replacement = PhoneModel(store: defaults, transport: AccessFixture.self, logins: retry)
+                    replacement.space.inspector = .none
+                    replacement.managedBrowser = approve
+                    AccessFixture.run.withLock { $0 = .init(clientID: "public-b") }
+                    replacement.connect(hubURL)
+                    await replacement.refreshConnection()
+                    precondition(replacement.space.ready && !retry.hasLogin(work))
+                }
+                retry.retryStorage()
+                precondition(!retry.hasLogin(work))
+            }
             vault.rejectIndexWrite = false
             if scenario == "reconnect" {
                 vault.unreadable = slot
@@ -935,6 +976,20 @@ import SwiftUI
             }
             retry.retryStorage()
             retry.retryStorage()
+            if malformed {
+                let replacement = scenario == "malformed-reconnect"
+                if defaults.stringArray(forKey: "pendingNativeLogout.v1")?.contains(work.uuidString) != false ||
+                    vault.controls[work] == Data("not an index".utf8) || retry.hasLogin(work) != replacement ||
+                    vault.records[slot] != nil || vault.records[otherSlot] != other[otherSlot] {
+                    failures.append("\(scenario): logout did not recover after writes resumed")
+                }
+                if replacement {
+                    if AccessFixture.run.withLock({ $0.grants != 1 || $0.refreshes != 0 || $0.writes != 0 }) {
+                        failures.append("deferred login repeated a request")
+                    }
+                    retry.forget(work)
+                }
+            }
             if scenario == "prior-index" {
                 var profiles = try Profiles.load(from: defaults)
                 try profiles.pick(work)

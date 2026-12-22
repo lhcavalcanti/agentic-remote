@@ -162,7 +162,7 @@ describe('useSessionCategories', () => {
     act(() => {
       hook.result.current.change({ type: 'create', id: 'x', name: 'HOMELAB' }, 'Could not create HOMELAB', report)
     })
-    expect(report).toHaveBeenCalledWith('Could not create HOMELAB: A category named HOMELAB already exists')
+    expect(report).toHaveBeenCalledWith('Could not create HOMELAB: A category named HOMELAB already exists', expect.any(Error))
     // Another device moved the hub on.
     hub = { revision: 5, categories: [lab] }
     act(() => {
@@ -171,7 +171,10 @@ describe('useSessionCategories', () => {
       )
     })
     await act(async () => { expect(await refused).toBe(false) })
-    expect(report).toHaveBeenLastCalledWith('Could not collapse Homelab: Categories changed on another device')
+    // With what caused it, for the change to tell one refusal from another.
+    expect(report).toHaveBeenLastCalledWith(
+      'Could not collapse Homelab: Categories changed on another device', expect.any(SubmissionError),
+    )
     expect(onError).not.toHaveBeenCalled()
   })
 

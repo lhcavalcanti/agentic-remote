@@ -476,7 +476,9 @@ for (const device of devices) {
       }
     })
 
-    test('leaves a sign-in that lapsed during a keyboard move to its own notice', async ({ page }, testInfo) => {
+    for (const refusal of ['sign-in', 'hub'] as const) test(refusal === 'sign-in'
+      ? 'says a keyboard move refused by a lapsed sign-in only through the sign-in notice'
+      : 'says a keyboard move the hub refused while the sign-in lapsed once signed in again', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []
       state.sessionCategories = {
@@ -485,36 +487,59 @@ for (const device of devices) {
       }
       await open(page, testInfo.project.use.baseURL!, state)
       const list = await sessionList(page)
+      const draft = /^Draft the weekly summary,/
+      const inReviews = list.getByRole('region', { name: 'Category Reviews' }).getByRole('button', { name: draft })
+      const inStudio = list.getByRole('region', { name: 'Studio', exact: true }).getByRole('button', { name: draft })
+      const signInNotice = page.locator('.sign-in-notice')
+      const notice = page.locator('.category-refusal-toast')
       const overReviews = page.getByRole('status')
         .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
       await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
       await page.keyboard.press('Space')
       for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
       await expect(overReviews).toHaveCount(1)
-      // Cloudflare Access's answer to every request once its session has lapsed.
-      let movesRefused = 0
+      // Cloudflare Access's answer to every request once its session has lapsed;
+      // the move's own answer waits until the move is shown.
+      const lapsed = {
+        status: 401,
+        headers: {
+          'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"',
+        },
+      }
+      let signedIn = false
+      let move: Route | undefined
       await page.route('**/api/**', (route) => {
-        if (new URL(route.request().url()).pathname === '/api/session-categories/move') movesRefused += 1
-        return route.fulfill({
-          status: 401,
-          headers: {
-            'www-authenticate': 'Cloudflare-Access resource_metadata="https://hub.example/.well-known/cloudflare-access-protected-resource/api"',
-          },
-        })
+        if (new URL(route.request().url()).pathname === '/api/session-categories/move') {
+          move = route
+          return
+        }
+        return signedIn ? route.fallback() : route.fulfill(lapsed)
       })
       await page.keyboard.press('Space')
-      await expect.poll(() => movesRefused).toBe(1)
-      // Put back under its computer once the move's refusal is in.
-      await expect(list.getByRole('region', { name: 'Studio', exact: true })
-        .getByRole('button', { name: /^Draft the weekly summary,/ })).toBeVisible()
-      await expect(page.locator('.sign-in-notice')).toBeVisible()
-      await expect(page.locator('.category-refusal-toast')).toHaveCount(0)
-      // Signed in again, as in another tab, the refusal stays unsaid.
-      await page.unroute('**/api/**')
+      await expect.poll(() => move).toBeDefined()
+      await expect(inReviews).toBeVisible()
+      if (refusal === 'sign-in') {
+        await move!.fulfill(lapsed)
+      } else {
+        // A newer request finds the sign-in lapsed before the hub refuses the move.
+        await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
+        await expect(signInNotice).toBeVisible()
+        await move!.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } })
+      }
+      // Put back under its computer once the move's own answer is in.
+      await expect(inStudio).toBeVisible()
+      await expect(signInNotice).toBeVisible()
+      await expect(notice).toHaveCount(0)
+      // Signed in again, as in another tab.
+      signedIn = true
       await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')))
-      await expect(page.locator('.sign-in-notice')).toHaveCount(0)
-      await nextFrames(page)
-      await expect(page.locator('.category-refusal-toast')).toHaveCount(0)
+      await expect(signInNotice).toHaveCount(0)
+      if (refusal === 'sign-in') {
+        await nextFrames(page)
+        await expect(notice).toHaveCount(0)
+      } else {
+        await expect(notice).toContainText('Could not move Draft the weekly summary to Reviews')
+      }
     })
 
     test('gives the focus back after a refused keyboard move only while the user stays with the row', async ({ page }, testInfo) => {

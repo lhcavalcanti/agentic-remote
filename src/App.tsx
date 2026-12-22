@@ -213,7 +213,7 @@ import {
   CategoryNameDialog,
   DeleteCategoryDialog,
 } from './SessionCategoryDialogs'
-import { useSessionCategories } from './use-session-categories'
+import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
 import { sessionListAnnouncements } from './session-list-announcements'
@@ -379,6 +379,7 @@ import {
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
+  HubSignInExpiredError,
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
@@ -669,7 +670,7 @@ const retiredPairingMessage = 'The computer pairing changed. Start a new session
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
 /** Where a category move made with the keyboard reports a refusal, and what follows its end. */
-type KeyboardMoveSettlement = { report: (message: string) => void; settled: (committed: boolean) => void }
+type KeyboardMoveSettlement = { report: FailureReport; settled: (committed: boolean) => void }
 /** A category move the hub refused: what it said, and the row and category it left the session in. */
 type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 
@@ -15495,9 +15496,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
     return {
-      // A lapsed sign-in is for its own notice to say, now and once signed in again.
-      report: (message) => {
-        if (!hubSignInExpired()) setRefusedCategoryMove({ message, key, categoryId })
+      // The move's own lapsed sign-in is for its notice to say, now and once
+      // signed in again; the hub's own refusal is said whenever it comes.
+      report: (message, cause) => {
+        if (!(cause instanceof HubSignInExpiredError)) setRefusedCategoryMove({ message, key, categoryId })
       },
       settled: (committed) => {
         if (committed || keyboardMovedKeyRef.current !== key) return

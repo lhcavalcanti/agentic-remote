@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 374,
+  "communities": 365,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45357,
+  "edges": 45356,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1929,8 +1929,8 @@
     "server/phone-login-issuer.test.ts": "a52e718ebefdbaabdb8f8f9a96cbcc71ea79604e266dad0f7cab4814038dd136",
     "server/phone-login-issuer.ts": "54e25b6cc50c56e46adc8525bd8f857242dced933a4a047a20ebc9fc00241dea",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
-    "server/phone-login.test.ts": "daa1801b2f7e38a8edc278998a8a2d05af7eb2263492c586aad1523218d7d691",
-    "server/phone-login.ts": "901fccf3b9a3b069f656eb614e51d10b4941069e93c93b330e45ffb55028cf3f",
+    "server/phone-login.test.ts": "60f7fb6361bce5e7cd5d2a076007d5495eeee6974b02b3387767c2d998ceb372",
+    "server/phone-login.ts": "522933cd700af07e2b700bdca5eb7ed765a67754ffeb1d7c311434d2d24e05c5",
     "server/plan-approval.ts": "38cbb1ea0361fb449961a43395c9632b56f15868226c1476fcd3e7905996ca40",
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
@@ -2965,13 +2965,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "185920fcca0bf945963a22f69dfa1167ec31f051b19c81f8585c0ca9c5ec1c48",
-    "communities.json": "5f16305d84adc8c3085e63c544957dbef529fe3b74a308236121398a8bc1fba8",
-    "graph.html": "3a93fab070e5ea0a2bd28215a531560d67b35a4105c1174ce878510dd5a2fb47",
-    "graph.json": "8a5a9f9f2ec0affb969551d7560489d6ab1a79fac52154baa48a75d157290eb3"
+    "GRAPH_REPORT.md": "a276a05cfb5f61cba3d8182882a92b6271da4f477e3b7d2eb2dec3d5fd9887fd",
+    "communities.json": "3a5c5ac4f2071118d6847dcc1d40723adbe962b72fea723509cd25194895d8fa",
+    "graph.html": "f30fe8aa79a990fe35f820c0ca07fc30dad7f8192e03cf4998309c2a6f942fe1",
+    "graph.json": "16a050327e814bb122cced983a6b041455f060788064697f1ec8d5941a6747aa"
   },
   "schema_version": 1,
-  "source_commit": "f265ad0f1a997ebb963a4a3bffb43b33a45f9376",
-  "source_fingerprint": "b1b1ea926dc833b821a7a6f5179b9b9b726583dcd7e70414a12085479cc9f0f0",
+  "source_commit": "fe898d70e864ec37c8af689d39e3d871311d0e90",
+  "source_fingerprint": "8cf1b0984c126bbc598badd915a2e4ef118abcfeb75b4bdb2775adc022b17d32",
   "working_tree_changes": []
 }

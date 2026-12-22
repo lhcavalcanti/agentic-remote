@@ -197,9 +197,15 @@ test.describe('on a desktop with Knowledge beside the conversation', () => {
   })
 })
 
-async function openWorkspace(page: Page, baseUrl: string, ui: 'classic' | 'v2') {
+async function openWorkspace(
+  page: Page,
+  baseUrl: string,
+  ui: 'classic' | 'v2',
+  prepare?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void,
+) {
   const state = createWorkspaceFixtureState()
   if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+  prepare?.(state)
   const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden', state })
   await page.goto(fixture.url)
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
@@ -248,6 +254,44 @@ for (const ui of ['classic', 'v2'] as const) {
           await showUpdate(page)
           await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
           expect(await distanceFromEnd()).toBeLessThanOrEqual(1)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Following the transcript must not scroll the focus out of it.
+      if (device.name === 'phone') test(`keeps a focused control in the transcript in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        // A link in every paragraph puts one near the top of any screenful.
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (state) => {
+          const reply = state.sessions[0].messages.at(-1)!
+          for (let part = 1; part <= 16; part += 1) {
+            reply.content += `\n\nSee [part ${part}](https://example.com/field-guide/${part}) of the field guide.`
+          }
+        })
+        try {
+          const timeline = page.locator('.timeline')
+          expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+          await expect.poll(() => timeline.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
+          // The topmost control wholly in sight, the one a pin would push out.
+          const focused = await timeline.evaluate((element) => {
+            const sight = element.getBoundingClientRect()
+            const controls = [...element.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]')]
+              .filter((control) => {
+                const box = control.getBoundingClientRect()
+                return box.height > 0 && box.top >= sight.top && box.bottom <= sight.bottom
+              })
+            controls[0]?.setAttribute('data-probe-focus', '')
+            controls[0]?.focus({ preventScroll: true })
+            return controls.length
+          })
+          expect(focused, 'a control in sight in the transcript').toBeGreaterThan(0)
+          const control = page.locator('[data-probe-focus]')
+          await expect(control).toBeFocused()
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, 'the focused control in the transcript')
         } finally {
           fixture.assertHealthy()
         }

@@ -9487,7 +9487,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2, bottomNoticeHeight])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
+  // A bottom notice shortens the transcript, so a reader following it stays at
+  // its end -- unless that would scroll the focus out of sight above.
+  useLayoutEffect(() => {
+    const timeline = timelineRef.current
+    const focused = document.activeElement
+    if (timeline && focused && focused !== timeline && timeline.contains(focused)) {
+      const shift = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop
+      const top = timeline.getBoundingClientRect().top + timeline.clientTop
+      if (focused.getBoundingClientRect().top - shift < top) return
+    }
+    pinTimelineIfFollowing()
+  }, [bottomNoticeHeight, pinTimelineIfFollowing])
 
   function timelineScrolled() {
     const timeline = timelineRef.current

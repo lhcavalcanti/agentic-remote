@@ -416,6 +416,59 @@ for (const device of devices) {
       }
     })
 
+    if (device.hasTouch) for (const ui of ['classic', 'v2'] as const) test(`reports a refused keyboard move in the conversation once the list is put away or widened, in ${ui}`, async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      await page.route('**/api/session-categories/move', (route) =>
+        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+      try {
+        const list = await sessionList(page)
+        const reports = page.locator('.error-banner:visible')
+          .filter({ hasText: 'Could not move Draft the weekly summary to Reviews' })
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        const phoneSessions = page.getByRole('navigation', { name: 'Phone navigation' })
+          .getByRole('button', { name: 'Sessions', exact: true })
+        const opener = ui === 'v2' ? phoneSessions : page.getByRole('button', { name: 'Open sessions', exact: true })
+        const moveIntoReviews = async () => {
+          await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+          await page.keyboard.press('Space')
+          await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+          for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+          await expect(overReviews).toHaveCount(1)
+          await page.keyboard.press('Space')
+        }
+
+        await moveIntoReviews()
+        await expect(list.getByRole('alert')).toContainText('Could not move Draft the weekly summary to Reviews')
+        // Put away, the list leaves the report to the conversation, whose
+        // Dismiss gives the focus to what brings the list back.
+        if (ui === 'v2') await phoneSessions.click()
+        else await page.locator('.sidebar__close').click()
+        await expect(reports).toHaveCount(1)
+        await page.getByRole('button', { name: 'Dismiss category error' }).focus()
+        await page.keyboard.press('Enter')
+        await expect(reports).toHaveCount(0)
+        await expect(opener).toBeFocused()
+
+        // Open, then widened to a desktop's, the list is beside the
+        // conversation, which reports it.
+        await sessionList(page)
+        await page.setViewportSize({ width: 1440, height: 900 })
+        await moveIntoReviews()
+        await expect(reports).toHaveCount(1)
+        await expect(list.getByRole('alert')).toHaveCount(0)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('gives the focus back after a refused keyboard move only while the user stays with the row', async ({ page }, testInfo) => {
       const state = createWorkspaceFixtureState()
       state.sessionOrder.unread = []

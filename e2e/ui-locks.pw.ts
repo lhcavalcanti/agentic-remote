@@ -5662,6 +5662,18 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
           const dot = list.locator('.computer-session-group__state--online .status-dot').first()
           expect(await dot.evaluate(paintedContrast, 'backgroundColor' as const), accent).toBeGreaterThanOrEqual(3)
         }
+        // A selected session that failed keeps its Error label readable on the selected tint.
+        const selectedIndex = fixture.state.sessions.findIndex((entry) => entry.id === SELECTED_SESSION_ID)
+        const selected = fixture.state.sessions[selectedIndex]!
+        const failedSelected = { ...selected, status: 'error' as const, revision: (selected.revision ?? 0) + 1 }
+        fixture.state.sessions[selectedIndex] = failedSelected
+        fixture.emit({ type: 'session.upserted', session: failedSelected })
+        const selectedError = activeRow.getByText('Error', { exact: true })
+        await expect(selectedError).toBeVisible()
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          expect(await selectedError.evaluate(paintedContrast), `${name} ${accent}: selected Error`).toBeGreaterThanOrEqual(4.5)
+        }
         const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
         const actions = activeRow.locator('.session-item__controls')
         await expect(actions).toHaveCSS('opacity', '0')

@@ -23,7 +23,9 @@ export const sessionListCollisions: CollisionDetection = (args) => {
     })
   }
   const sections = args.droppableContainers.filter((container) => kind(container) === 'category')
-  const others = args.droppableContainers.filter((container) => kind(container) !== 'category')
+  // A category header is only a keyboard stop; it lands as its category.
+  const headers = args.droppableContainers.filter((container) => kind(container) === 'category-header')
+  const others = args.droppableContainers.filter((container) => !['category', 'category-header'].includes(kind(container)))
   const inside = (container: DroppableContainer, section: DroppableContainer) => {
     const rect = args.droppableRects.get(container.id)
     const outer = args.droppableRects.get(section.id)
@@ -33,13 +35,19 @@ export const sessionListCollisions: CollisionDetection = (args) => {
     others.filter((container) => kind(container) === 'session' && inside(container, section))
   if (!args.pointerCoordinates) {
     const edge = args.collisionRect.top + 1
-    const header = sections.find((section) => {
-      const outer = args.droppableRects.get(section.id)
-      if (!outer || edge < outer.top || edge > outer.bottom) return false
-      const rows = rowsIn(section)
-      return rows.length === 0 || edge < Math.min(...rows.map((row) => args.droppableRects.get(row.id)!.top))
-    })
-    if (header) return [{ id: header.id, data: { droppableContainer: header, value: 0 } }]
+    const reaches = (id: DroppableContainer['id']) => {
+      const rect = args.droppableRects.get(id)
+      return Boolean(rect && edge >= rect.top && edge <= rect.bottom)
+    }
+    const stop = headers.find((header) => reaches(header.id))
+    const category = stop
+      ? sections.find((section) => String(section.id) === `category:${String(stop.id).slice('category-header:'.length)}`)
+      : sections.find((section) => {
+        if (!reaches(section.id)) return false
+        const rows = rowsIn(section)
+        return rows.length === 0 || edge < Math.min(...rows.map((row) => args.droppableRects.get(row.id)!.top))
+      })
+    if (category) return [{ id: category.id, data: { droppableContainer: category, value: 0 } }]
     return closestCenter({ ...args, droppableContainers: others })
   }
   const [over] = pointerWithin({ ...args, droppableContainers: sections })

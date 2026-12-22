@@ -144,11 +144,15 @@ for (const device of devices) {
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
         for (let step = 0; step < 8 && !await dropTarget(); step += 1) await page.keyboard.press('ArrowUp')
         await expect(category).toHaveClass(/session-category--drop-target/)
+        await expect(page.getByRole('status').filter({ hasText: ' is over ' }))
+          .toContainText('Plan the knowledge workspace is over the Field work category.')
         await page.keyboard.press('Space')
         await expect.poll(() => state.sessionCategories.categories.map(({ name, sessions }) => [name, sessions]))
           .toEqual([['Field work', [studio(SELECTED_SESSION_ID)]]])
         await expect(page.getByRole('status').filter({ hasText: 'Moved Plan the knowledge workspace to Field work' }))
           .toHaveCount(1)
+        // The row is drawn anew in its category, and the keyboard stays on it.
+        await expect(handle).toBeFocused()
         await expect(category.getByRole('button', { name: /^Plan the knowledge workspace,/ })).toBeVisible()
         await expect(list.getByRole('region', { name: 'Studio', exact: true })
           .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toHaveCount(0)
@@ -170,19 +174,50 @@ for (const device of devices) {
 
         // Back out the same way, onto its own computer, and it is under it again.
         // The first step down can land on the row's own place, which moves nothing.
-        await handle.focus()
         await page.keyboard.press('Space')
-        const overStudio = page.getByRole('status').filter({ hasText: new RegExp(
-          `was moved over droppable area (computer:fixture-studio\\b|session:fixture-studio:(?!${SELECTED_SESSION_ID}\\b))`,
-        ) })
+        const overStudio = page.getByRole('status').filter({
+          hasText: /Plan the knowledge workspace is over (Studio|Review session recovery|Draft the weekly summary)\./,
+        })
         for (let step = 0; step < 8 && await overStudio.count() === 0; step += 1) await page.keyboard.press('ArrowDown')
         await expect(overStudio).toHaveCount(1)
         await page.keyboard.press('Space')
         await expect.poll(() => state.sessionCategories.categories[0]?.sessions).toEqual([])
         await expect(page.getByRole('status').filter({ hasText: 'Moved Plan the knowledge workspace out of Field work' }))
           .toHaveCount(1)
+        await expect(handle).toBeFocused()
         await expect(list.getByRole('region', { name: 'Studio', exact: true })
           .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toBeVisible()
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test('carries a session with the keyboard onto the header of a category with sessions in it', async ({ page }, testInfo) => {
+      const state = categorizedState()
+      // Plans is tall and sits below Reviews, whose row is nearer than Plans' far corners.
+      state.sessionCategories.categories = [
+        { id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] },
+        {
+          id: 'plans', name: 'Plans', collapsed: false,
+          sessions: [studio(SELECTED_SESSION_ID), build(BACKGROUND_SESSION_ID), build(PERMISSION_SESSION_ID)],
+        },
+      ]
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const overPlans = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Plans category.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        for (let step = 0; step < 10 && await overPlans.count() === 0; step += 1) await page.keyboard.press('ArrowUp')
+        await expect(overPlans).toHaveCount(1)
+        await page.keyboard.press('Space')
+        await expect.poll(() => state.sessionCategories.categories[1]?.sessions).toEqual([
+          studio(SELECTED_SESSION_ID), build(BACKGROUND_SESSION_ID), build(PERMISSION_SESSION_ID), studio(IDLE_SESSION_ID),
+        ])
+        await expect(handle).toBeFocused()
       } finally {
         fixture.assertHealthy()
       }

@@ -23594,8 +23594,13 @@ describe('App', () => {
     ).toHaveTextContent('Review the implementation')
   })
 
-  it.each([true, false])('keeps Background tasks and retention out of Session actions, and Alt+T opens tasks while asking aside (UI v2 %s)', async (uiV2) => {
-    seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: false, backgroundTasks: false } })
+  it.each([
+    [true, true], [true, false], [false, true], [false, false],
+  ])('lists Background tasks in Session actions only while the status line hides its count, never retention (UI v2 %s, status line %s)', async (uiV2, statuslineShown) => {
+    seedHubSettings({
+      previewFeatures: { uiV2 },
+      statusline: { enabled: statuslineShown, backgroundTasks: statuslineShown },
+    })
     vi.mocked(listComputers).mockResolvedValue([{
       ...taskComputer,
       providers: taskComputer.providers?.map((provider) =>
@@ -23609,19 +23614,38 @@ describe('App', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
     const question = await screen.findByRole('textbox', { name: 'Side question' })
     fireEvent.change(question, { target: { value: 'Keep this question' } })
-    expect(screen.queryByTestId('web-statusline')).not.toBeInTheDocument()
     const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
     const toggle = header.getByRole('button', { name: 'Session actions' })
     fireEvent.click(toggle)
     const actions = within(header.getByRole('group', { name: 'Session actions' }))
     expect(actions.getByRole('button', { name: 'Rename session' })).toBeVisible()
-    expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
     expect(actions.queryByRole('button', { name: /retention|Kept for review/i })).not.toBeInTheDocument()
-    fireEvent.click(toggle)
-
-    fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    if (statuslineShown) {
+      expect(actions.queryByRole('button', { name: 'Background tasks' })).not.toBeInTheDocument()
+      fireEvent.click(toggle)
+      fireEvent.keyDown(window, { code: 'KeyT', altKey: true })
+    } else {
+      fireEvent.click(actions.getByRole('button', { name: 'Background tasks' }))
+    }
     expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
     expect(question).toHaveValue('Keep this question')
+  })
+
+  it('marks a pinned session in its v2 row, now that Session actions no longer says so', async () => {
+    seedHubSettings({ previewFeatures: { uiV2: true } })
+    const pinned = { ...session, retention: { pinned: true } }
+    const other = { ...session, id: 'other-work', title: 'Other work', messages: [] }
+    vi.mocked(listSessions).mockResolvedValue([pinned, other])
+    vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === other.id ? other : pinned))
+    render(<App />)
+    await screen.findAllByText('Project chat')
+
+    const row = (name: RegExp) => screen.getByRole('button', { name }).closest<HTMLElement>('.session-item')!
+    const pinnedRow = row(/^Project chat,/)
+    expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAccessibleName(/kept for review/)
+    expect(pinnedRow.querySelector('.session-item__pinned'))
+      .toHaveAttribute('title', 'Kept for review: protected from automatic archival')
+    expect(row(/^Other work,/).querySelector('.session-item__pinned')).toBeNull()
   })
 
   it('shows the running tasks first in the panel, then the newest finished', async () => {

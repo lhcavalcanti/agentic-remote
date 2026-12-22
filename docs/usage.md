@@ -20,7 +20,8 @@ every behavior.
   and an answer keeps coming while you work in another session.
 - **Runtime**: configure supported model, effort, context, and mode options.
 - **Background tasks**: inspect live task progress, output, errors, timestamps,
-  and cancel supported tasks from the status line's task count or `Alt+T`.
+  and cancel supported tasks from the status line's task count or `Alt+T`;
+  with that count turned off, **Session actions** lists **Background tasks**.
 - **Skills / MCP servers**: use **Session actions** or `/skill`, `/skills`, and
   `/mcp` to inspect resource metadata without sending a prompt or changing
   configuration. Optional text after the command filters the list.

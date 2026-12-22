@@ -194,8 +194,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   and End, and give it back to its button on Escape or after an action. Keyboard
   users move a session with the row's keyboard handle, as a drag would: within
   its category, onto another category's header, empty or not, or back to its own
-  computer's group. Each category change the hub commits MUST be announced
-  politely. Category controls MUST be at least 40 px on touch screens. Names
+  computer's group. Each header is a stop for the arrow keys. While a row is
+  carried, what it is over MUST be announced by name, never by id, and after a
+  move the focus MUST stay on the row's handle, or on the category's header
+  when the category shows only counts. Each category change the hub commits
+  MUST be announced politely. Category controls MUST be at least 40 px on touch
+  screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.
 - **New session in** a category MUST start a session on the computer and in the
   folder of the most recently active session the category lists, with what the
@@ -434,7 +438,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Session retention MUST be persisted on the owning computer and broadcast to
   connected devices. A user MAY pin a session for review or opt into elapsed-age
   archival through the owning computer's API; Session actions offers no retention
-  control. Default retention MUST be unlimited for records, not live processes.
+  control. A pinned row says so: the **For review** tag, or a pin with that title
+  in a v2 compact row. Default retention MUST be unlimited for records, not live
+  processes.
   Retention edits MUST be field-level so concurrent devices changing different
   fields do not overwrite each other.
 - Implicit archival MUST require an absent provider owner, an idle session,
@@ -2915,8 +2921,9 @@ people sharing a hub share its profile. See
   40 px target (§11). Phone layout still applies through 960 px.
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
-  than the row. Session actions does not list Background tasks: the status
-  line's task count and **View background tasks** (`Alt+T`) open them. Row management actions overlay on hover or focus, or open
+  than the row. The status line's task count and **View background tasks**
+  (`Alt+T`) open them; Session actions lists **Background tasks** only while the
+  status line or its task count is turned off. Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.

@@ -10,12 +10,14 @@ function rect(top: number, height: number, left = 0, width = 300): ClientRect {
 
 /**
  * Two categories above one computer:
- *   category:reviews 0-100, with session:hub:a 30-60 and session:hub:b 60-90
+ *   category:reviews 0-100, header 0-30, with session:hub:a 30-60 and session:hub:b 60-90
  *   category:plans   110-140, closed, header only
  *   computer:hub     150-260, with session:hub:c 180-210 and session:hub:d 220-250
  */
 const layout: Record<string, ClientRect> = {
   'category:reviews': rect(0, 100),
+  'category-header:reviews': rect(0, 30),
+  'category-header:plans': rect(110, 30),
   'session:hub:a': rect(30, 30),
   'session:hub:b': rect(60, 30),
   'category:plans': rect(110, 30),
@@ -76,6 +78,16 @@ describe('session list collisions', () => {
     expect(ids(sessionListCollisions(args('session:hub:a', null, rect(220, 30))))[0]).toBe('session:hub:d')
     // Between a category and the computer below it, the row stays out of the category.
     expect(ids(sessionListCollisions(args('session:hub:d', null, rect(142, 30))))).not.toContain('category:plans')
+  })
+
+  it('lands a keyboard stop on a header as its category, and never offers the header itself', () => {
+    expect(ids(sessionListCollisions(args('session:hub:d', null, rect(0, 30))))).toEqual(['category:reviews'])
+    expect(ids(sessionListCollisions(args('session:hub:d', null, rect(110, 30))))).toEqual(['category:plans'])
+    for (const top of [45, 95, 150, 230]) {
+      expect(ids(sessionListCollisions(args('session:hub:d', null, rect(top, 30)))).join())
+        .not.toMatch(/category-header:/)
+    }
+    expect(ids(sessionListCollisions(args('session:hub:c', { x: 100, y: 10 }, rect(0, 30))))).toEqual(['category:reviews'])
   })
 
   it('lets computers trade places only with computers', () => {

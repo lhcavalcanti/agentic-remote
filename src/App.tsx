@@ -142,6 +142,7 @@ import {
   FolderOpen,
   FileText,
   GitFork,
+  ListTodo,
   LoaderCircle,
   Maximize2,
   Menu,
@@ -215,6 +216,7 @@ import {
 import { useSessionCategories } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
+import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
   newSessionCategoryId,
@@ -7803,6 +7805,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const sessionListSensors = useSessionListSensors()
+  // Spoken while a row is carried through the list: names, never ids.
+  const sessionListAccessibility = useMemo(() => ({
+    announcements: sessionListAnnouncements((id) => {
+      const [kind, ...rest] = id.split(':')
+      const key = rest.join(':')
+      if (kind === 'session') return sessions.find((session) => sessionKey(session) === key)?.title
+      if (kind === 'computer') return computers.find((computer) => computer.id === key)?.name
+      const category = sessionCategories.categories.find((entry) => entry.id === key)
+      return category ? `the ${category.name} category` : undefined
+    }),
+  }), [sessions, computers, sessionCategories.categories])
   const dialogCategory = categoryDialog && 'categoryId' in categoryDialog
     ? sessionCategories.categories.find((category) => category.id === categoryDialog.categoryId)
     : undefined
@@ -15379,6 +15392,28 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * it kept there. Answers whether the drop was about categories at all: an
    * ordinary reorder under a computer is not.
    */
+  /**
+   * A row moved by keyboard between a category and its computer is drawn
+   * anew there, and the focus falls to the page. Give it back to the row's
+   * handle, or to the category's header when the category shows only counts.
+   */
+  function keepKeyboardOnMovedRow(key: string, categoryId?: string) {
+    let frames = 0
+    const check = () => {
+      const focused = document.activeElement
+      if (focused && focused !== document.body && focused.isConnected) {
+        if (++frames < 30) requestAnimationFrame(check)
+        return
+      }
+      const handle = document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(key)}"]`)
+      const header = categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(categoryId)}"]`)
+        : null
+      ;(handle ?? header)?.focus()
+    }
+    requestAnimationFrame(check)
+  }
+
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
@@ -15408,6 +15443,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         `Could not move ${dragged.title} to ${target.name}`,
         from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
       )
+      if (event.activatorEvent instanceof KeyboardEvent) keepKeyboardOnMovedRow(draggedKey, target.id)
       return true
     }
     if (!from) return false
@@ -15420,6 +15456,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         `Could not take ${dragged.title} out of ${from.name}`,
         `Moved ${dragged.title} out of ${from.name}`,
       )
+      if (event.activatorEvent instanceof KeyboardEvent) keepKeyboardOnMovedRow(draggedKey)
     }
     return true
   }
@@ -16085,6 +16122,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
         <div className="sidebar__body" inert={v2Desktop && settingsOpen}>
             <DndContext
+              accessibility={sessionListAccessibility}
               collisionDetection={sessionListCollisions}
               onDragCancel={() => {
                 sortableDragActiveRef.current = false
@@ -16689,6 +16727,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   type="button">
                   <GitFork aria-hidden="true" size={17} />
                   <span>Fork session…</span>
+                </button>
+              ) : null}
+              {/* The status line's task count opens them; while it's hidden, this does. */}
+              {selectedSupportsBackgroundTasks && !(statusline.enabled && statusline.backgroundTasks) ? (
+                <button className="session-action" onClick={openBackgroundTasks} type="button">
+                  <ListTodo aria-hidden="true" size={17} />
+                  <span>Background tasks</span>
                 </button>
               ) : null}
               <button

@@ -22,6 +22,7 @@ import {
   Monitor,
   MonitorCog,
   LayersPlus,
+  Pin,
   Plus,
   RefreshCw,
   Search,
@@ -119,7 +120,7 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
   title: string
   unread?: boolean
   state: ReactNode
-  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'forkedFrom'>
+  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'forkedFrom' | 'retention'>
   details: ReactNode
   time?: ReactNode
 }) {
@@ -129,9 +130,15 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
     <span className="session-item__text session-item__text--compact">
       {unread ? <span aria-hidden="true" className="session-item__unread-dot" /> : null}
       <strong>{title}</strong>
-      {origin || session.forkedFrom ? (
+      {origin || session.forkedFrom || session.retention?.pinned ? (
         <span className="session-item__provenance">
           {session.forkedFrom ? <GitFork aria-hidden="true" className="session-fork-row-icon" size={14} /> : null}
+          {/* The row's accessible name says it too; this is the visible mark. */}
+          {session.retention?.pinned ? (
+            <span className="session-item__pinned" title="Kept for review: protected from automatic archival">
+              <Pin aria-hidden="true" size={14} />
+            </span>
+          ) : null}
           <SessionOriginBadge compact provenance={origin} />
         </span>
       ) : null}
@@ -369,6 +376,7 @@ function SortableSessionItem({
       <span
         aria-label={`Reorder ${session.title}`}
         className="drag-handle"
+        data-session-handle={sessionKey(session)}
         ref={setActivatorNodeRef}
         {...attributes}
         {...keys}
@@ -839,6 +847,9 @@ function SessionCategorySectionView({
   const start = categoryNewSession(section.latest, computers)
   // A session dropped anywhere on the category, header included, goes into it.
   const { setNodeRef } = useDroppable({ id: `category:${category.id}` })
+  // The header is a stop of its own for the arrow keys, so a keyboard drag
+  // reaches it rather than ranking the whole section against single rows.
+  const { setNodeRef: setHeaderRef } = useDroppable({ id: `category-header:${category.id}` })
   const { active, over } = useDndContext()
   const forkRows = groupSessionForks(section.sessions)
   const rowIds = sessionForkDisplayOrder(forkRows).map((session) => `session:${sessionKey(session)}`)
@@ -852,12 +863,13 @@ function SessionCategorySectionView({
         dropping ? ' session-category--drop-target' : ''}`}
       ref={setNodeRef}
     >
-      <header className="session-category__header">
+      <header className="session-category__header" ref={setHeaderRef}>
         <button
           aria-controls={listId}
           aria-expanded={!section.collapsed}
           aria-label={categoryHeaderLabel(section, filtering)}
           className="session-category__toggle"
+          data-category-toggle={category.id}
           disabled={filtering}
           onClick={() => categoryActions.onToggleCategory(category.id, !section.collapsed)}
           title={filtering ? 'Clear the search and filters to close it' : undefined}

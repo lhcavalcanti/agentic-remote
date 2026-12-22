@@ -2210,62 +2210,6 @@ button {
   }
 }
 
-/* The dialog that moves the open session: every category, then none. */
-.category-choices {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-bottom: 10px;
-}
-
-.category-choice {
-  display: flex;
-  min-height: 40px;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 0 12px;
-  color: var(--text);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-small);
-  background: transparent;
-  font: inherit;
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-
-.category-choice:hover {
-  background: var(--panel-raised);
-}
-
-.category-choice:focus-visible {
-  outline: 2px solid var(--accent-foreground);
-  outline-offset: 1px;
-}
-
-.category-choice[aria-current='true'] {
-  border-color: var(--accent-border-strong);
-  background: var(--accent-tint);
-}
-
-.category-choice__name {
-  overflow: hidden;
-  min-width: 0;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.category-choice--none .category-choice__name {
-  color: var(--muted-strong);
-}
-
-.category-choice--new {
-  width: 100%;
-  border-style: dashed;
-  color: var(--muted-strong);
-}
-
 .drag-handle {
   display: grid;
   flex: 0 0 auto;

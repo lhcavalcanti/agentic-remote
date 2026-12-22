@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "d3be688339f6822a17de982dcd52bf6a11746a19",
+  "built_at_commit": "305d6d3b0f978bc09e10f1cbd5954acc55a7b3d6",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -321530,7 +321530,7 @@
       "relation": "contains",
       "source": "server_phone_login_issuer_test",
       "source_file": "server/phone-login-issuer.test.ts",
-      "source_location": "L218",
+      "source_location": "L279",
       "target": "server_phone_login_issuer_test_configure",
       "weight": 1.0
     },
@@ -321665,7 +321665,7 @@
       "relation": "calls",
       "source": "server_phone_login_issuer_test_configure",
       "source_file": "server/phone-login-issuer.test.ts",
-      "source_location": "L219",
+      "source_location": "L280",
       "target": "server_phone_login_issuer_test_fakecli",
       "weight": 1.0
     },
@@ -321677,7 +321677,7 @@
       "relation": "calls",
       "source": "server_phone_login_issuer_test_configure",
       "source_file": "server/phone-login-issuer.test.ts",
-      "source_location": "L219",
+      "source_location": "L280",
       "target": "server_phone_login_issuer_test_point",
       "weight": 1.0
     },
@@ -644591,7 +644591,7 @@
       "label": "configure()",
       "norm_label": "configure()",
       "source_file": "server/phone-login-issuer.test.ts",
-      "source_location": "L218"
+      "source_location": "L279"
     },
     {
       "_callable": true,

@@ -153,7 +153,7 @@ async function checkAccess(profile: PhoneGrantProfile) {
     tunnelId: z.enum([id, qualified]).optional(),
     isPublic: z.literal(false).optional(),
     allowAnonymous: z.literal(false).optional(),
-    accessControl: z.object({ entries: denyOnly }).optional(),
+    accessControl: z.union([denyOnly, z.object({ entries: denyOnly })]).optional(),
     accessControlEntries: denyOnly.optional(),
   }
   const singlePort = z.object({

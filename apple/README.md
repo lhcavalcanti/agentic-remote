@@ -118,8 +118,11 @@ A denied route or temporary firewall block does not, by itself, revoke a
 saved login. If the previously protected hub now returns its roster without
 sign-in, the app stops instead of automatically switching to direct access.
 Verify the access policy with the operator before choosing Connect again.
-Before renewal, the app marks the saved token as in use in secure storage.
-Discovery failures and failure to establish a connection can be retried.
+Before renewing an active login, the app checks the verified issuer's public
+metadata without sending credentials. If that check fails, the app keeps the
+login and tries again when polling resumes. Only then does it mark the saved
+token as in use and submit the refresh. A failure to establish a connection
+can be retried.
 A gateway error, interrupted exchange or incomplete reply may hide a
 successful rotation. The app will not replay a possibly spent token.
 Connect again in that case, after revocation, or

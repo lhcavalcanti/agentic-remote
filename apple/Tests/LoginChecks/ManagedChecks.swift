@@ -21,6 +21,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var tunnelFirewall = false
         var denyTunnelList = false
         var tunnelReads = [String]()
+        var metadata = 0
         var registrations = 0, grants = 0, refreshes = 0, writes = 0
         var accessLists = 0, tunnelLists = 0
         var holdRead = false
@@ -196,12 +197,21 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
             let resource = scenario == "resource" ? "https://other.example" : hubURL
             reply(#"{"resource":"\#(resource)","authorization_servers":["\#(issuer)"]}"#)
         case issuerBase + "/.well-known/oauth-authorization-server":
+            precondition(request.httpMethod == "GET" && request.httpBody == nil && request.httpBodyStream == nil)
+            Self.run.withLock { $0.metadata += 1 }
             if scenario == "offline" {
                 client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
                 return
             }
+            if scenario == "metadata-portal" { return reply("offline", 200, ["Content-Type": "text/html"]) }
+            if scenario == "metadata-busy" { return reply("", 503) }
             let token = scenario == "endpoint" ? "https://other.example" : issuerBase
-            reply(#"{"issuer":"\#(issuerBase)","authorization_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#)
+            let metadata = #"{"issuer":"\#(issuerBase)","authorization_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/authorization","registration_endpoint":"\#(issuerBase)/cdn-cgi/access/oauth/registration","token_endpoint":"\#(token)/cdn-cgi/access/oauth/token","response_types_supported":["code"],"grant_types_supported":["authorization_code","refresh_token"],"code_challenge_methods_supported":["S256"],"token_endpoint_auth_methods_supported":["none"]}"#
+            if scenario == "held-metadata" {
+                Self.run.withLock { $0.held = { reply(metadata) } }
+                return
+            }
+            reply(metadata)
         case issuerBase + "/cdn-cgi/access/oauth/registration":
             let json = try! JSONSerialization.jsonObject(with: body) as! [String: Any]
             precondition(json["redirect_uris"] as? [String] == [callback] && json["token_endpoint_auth_method"] as? String == "none")
@@ -218,6 +228,10 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 precondition(fields["refresh_token"] == (rotated ? "renew2" : renewal),
                              "refresh credential did not belong to the expected registration")
                 Self.run.withLock { $0.refreshes += 1 }
+                if scenario == "offline" || scenario == "post-offline" {
+                    client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet))
+                    return
+                }
                 if scenario == "held-renewal" || scenario == "held-rotated" {
                     Self.heldRenewal.withLock { held in
                         precondition(held == nil)
@@ -285,7 +299,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 precondition(run.challenge == hash)
                 run.grants += 1
             }
-            let lifetime = scenario == "expiry" ? 1 : 900
+            let lifetime = scenario == "expiry" ? 1 : scenario == "short-grant" ? 20 : 900
             if scenario == "no-refresh" || scenario == "different-issuer-session" {
                 return reply(#"{"access_token":"oauth:first","token_type":"bearer","expires_in":900}"#)
             }
@@ -342,6 +356,7 @@ private struct LockedIndex: LockedRecords {
     let interrupted = step.hasSuffix("-interrupt")
     let blocked = step.hasSuffix("-blocked")
     let rollbackCheck = step.hasSuffix("-denied")
+    let outage = step.hasSuffix("-offline-poll") || step.hasSuffix("-offline-events")
     let priorPointer = store.string(forKey: "nativeLogin.v1.\(try Profiles.load(from: store).active.id)")
     AccessFixture.run.withLock {
         if replacing || committing || step.hasSuffix("-switch") || step.hasSuffix("-reopen") || interrupted { $0.clientID = "public-b" }
@@ -349,6 +364,7 @@ private struct LockedIndex: LockedRecords {
         if switchIssuer { $0.scenario = "different-issuer" }
         if accessOnly || step.hasSuffix("-locked-session") { $0 = .init(scenario: "no-refresh", clientID: "public-c") }
         if interrupted { $0.scenario = "held-rotated" }
+        if outage { $0.scenario = "short-grant" }
     }
     let vault: (any LoginVault)? = returning || legacy ? LockedIndex() : replacing ? LockedVault() : nil
     let logins = NativeLogins(defaults: store, vault: vault)
@@ -473,6 +489,24 @@ private struct LockedIndex: LockedRecords {
     for _ in 0..<300 where space.origin != nil && (!space.ready || space.refreshing) {
         try await Task.sleep(for: .milliseconds(10))
     }
+    if outage {
+        let profile = try Profiles.load(from: store).active
+        guard space.ready, logins.hasLogin(profile.id) else { throw HubError.stale }
+        AccessFixture.run.withLock { $0.scenario = "offline" }
+        try await Task.sleep(for: .seconds(6))
+        if step.hasSuffix("-offline-events") {
+            do { _ = try await space.eventRequest(); throw HubError.stale }
+            catch HubError.offline {}
+        } else {
+            await space.refresh(automatic: true)
+            guard !space.ready else { throw HubError.stale }
+        }
+        let calls = AccessFixture.run.withLock { $0 }
+        guard logins.hasLogin(profile.id), calls.grants == 1, calls.metadata == 2, calls.refreshes == 0,
+              calls.writes == 0, space.origin == profile.origin else { throw HubError.stale }
+        print("PASS \(step) login retained, no refresh submitted")
+        return
+    }
     let runs = AccessFixture.run.withLock { $0 }
     let configured = try Profiles.load(from: store).active
     if legacy {
@@ -502,7 +536,7 @@ private struct LockedIndex: LockedRecords {
     FileHandle.standardOutput.write(Data((evidence + "\n").utf8))
     guard (logins.warning != nil) == (replacing || accessOnly), space.ready,
           space.data.sessions.map(\.title) == ["North loop"], !space.isSample,
-          runs.refreshes == (restoring ? 1 : 0), runs.writes == 0,
+          runs.refreshes == (restoring ? 1 : 0), runs.writes == 0, runs.metadata == 1,
           runs.grants == (restoring ? 0 : 1) else { throw HubError.stale }
 }
 
@@ -692,11 +726,70 @@ import SwiftUI
     return failures
 }
 
+@MainActor private func offlineRenewalChecks() async throws -> [String] {
+    let suite = "local.synthetic.offline.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    var failures = [String]()
+    var item = Profiles().active
+    let origin = try Origin(hubURL)
+    item.origin = origin
+    for scenario in ["offline", "metadata-portal", "metadata-busy", "endpoint", "post-offline", "held-metadata"] {
+        let vault = FixtureVault()
+        let logins = NativeLogins(defaults: defaults, vault: vault)
+        let hub = Hub(origin, policy: .phone, transport: AccessFixture.self)
+        defer { hub.close(); logins.forget(item.id) }
+        logins.remember(hub, profile: item)
+        AccessFixture.run.withLock { $0 = .init() }
+        hub.enableLogin(current: { true }, open: approve)
+        _ = try await hub.snapshot()
+        let saved = vault.records
+        vault.changes = []
+        AccessFixture.run.withLock { $0.scenario = scenario }
+        let renewal = Task { try await hub.eventRequest(replacing: "Bearer oauth:first") }
+        if scenario == "held-metadata" {
+            for _ in 0..<300 where AccessFixture.run.withLock({ $0.held == nil && $0.refreshes == 0 }) {
+                try await Task.sleep(for: .milliseconds(5))
+            }
+            logins.forget(item.id)
+            let release = AccessFixture.run.withLock { run in defer { run.held = nil }; return run.held }
+            release?()
+        }
+        do { _ = try await renewal.value; failures.append("\(scenario) unexpectedly authorized events") }
+        catch HubError.offline where scenario != "post-offline" {}
+        catch HubError.stale where scenario == "held-metadata" {}
+        catch HubError.managedRefused where scenario == "post-offline" {}
+        catch { failures.append("\(scenario) incorrect error") }
+        let calls = AccessFixture.run.withLock { $0 }
+        if calls.metadata != 2 || calls.refreshes != (scenario == "post-offline" ? 1 : 0) ||
+            calls.registrations != 1 || calls.grants != 1 || calls.writes != 0 {
+            failures.append("\(scenario) metadata=\(calls.metadata) refreshes=\(calls.refreshes)")
+        }
+        if scenario == "post-offline" || scenario == "held-metadata" {
+            logins.retryStorage()
+            if logins.hasLogin(item.id) || !vault.records.isEmpty { failures.append("\(scenario) revived login") }
+            continue
+        }
+        guard vault.records == saved, vault.changes.isEmpty, logins.hasLogin(item.id) else {
+            failures.append("\(scenario) changed secure storage")
+            continue
+        }
+        AccessFixture.run.withLock { $0.scenario = "" }
+        let snapshot = try await hub.snapshot(automatic: true)
+        let events = try await hub.eventRequest()
+        guard snapshot.sessions.count == 1, events.value(forHTTPHeaderField: "Authorization") == "Bearer oauth:next",
+              AccessFixture.run.withLock({ $0.metadata == 3 && $0.refreshes == 1 && $0.grants == 1 && $0.writes == 0 })
+        else { failures.append("\(scenario) failed silent recovery"); continue }
+    }
+    return failures
+}
+
 @MainActor private func transitionChecks() async throws -> [String] {
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     var failures = try await indexedRetryChecks()
+    failures += try await offlineRenewalChecks()
     let vault = FixtureVault()
     func launch(_ logins: NativeLogins) -> PhoneModel {
         let phone = PhoneModel(store: defaults, transport: AccessFixture.self, logins: logins)
@@ -1670,7 +1763,7 @@ import SwiftUI
             do { try await client.ask("Synthetic"); preconditionFailure("write accepted") }
             catch HubError.managedRefused {}
             AccessFixture.run.withLock {
-                precondition($0.registrations == 1 && $0.grants == 1 && $0.refreshes == 1 && $0.writes == 1)
+                precondition($0.registrations == 1 && $0.grants == 1 && $0.metadata == 2 && $0.refreshes == 1 && $0.writes == 1)
             }
         }
     }

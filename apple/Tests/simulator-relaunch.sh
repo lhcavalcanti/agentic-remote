@@ -103,6 +103,9 @@ for step in phone-login phone-uncertain phone-blocked phone-clean phone-login ph
     run "$step"
 done
 settings
+for step in offline-poll restore clean offline-events restore clean; do
+    run "phone-$step"
+done
 if [[ "${3:-}" == rollback ]]; then
     # Reuse only the driver; link the old libraries without changing them.
     cp -R "$app" "$root/Current.app"

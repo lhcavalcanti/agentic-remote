@@ -222,6 +222,10 @@ private struct Token: Decodable {
               pathIssuer == nil || pathIssuer == issuer,
               issuer.wholeMatch(of: /https:\/\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.cloudflareaccess\.com/) != nil
         else { throw HubError.managedSetup }
+        return try await authorizationServer(issuer)
+    }
+
+    private func authorizationServer(_ issuer: String) async throws -> Server {
         let server: Server = try await fetch(issuer + "/.well-known/oauth-authorization-server")
         let base = issuer + "/cdn-cgi/access/oauth/"
         guard server.issuer == issuer, server.authorization_endpoint == base + "authorization",
@@ -305,7 +309,16 @@ private struct Token: Decodable {
                 flight = nil
                 if closed { network.finishTasksAndInvalidate() }
             }
-            guard lease?.current != false else { throw HubError.stale }
+            // Restore just checked the issuer. For an active grant, check it
+            // without credentials before marking the refresh token in use.
+            if grant != nil {
+                let metadata: Server
+                do { metadata = try await authorizationServer(server.issuer) }
+                catch { throw HubError.offline }
+                guard metadata.token_endpoint == server.token_endpoint,
+                      metadata.grant_types_supported?.contains("refresh_token") != false else { throw HubError.offline }
+            }
+            guard !closed, !Task.isCancelled, lease?.current != false else { throw HubError.stale }
             try lease?.beginRotation(saved)
             do {
                 let next = try await exchange(server, client: saved.client, parameters: [

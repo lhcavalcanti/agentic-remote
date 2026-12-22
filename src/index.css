@@ -2911,7 +2911,7 @@ button {
   max-height: calc(
     var(--visual-viewport-height, 100dvh) -
     var(--app-content-safe-area-top) -
-    max(16px, env(safe-area-inset-bottom)) - 80px
+    max(16px, env(safe-area-inset-bottom), var(--bottom-notices-band, 0px)) - 80px
   );
   padding: 6px;
   overflow-y: auto;
@@ -6041,9 +6041,10 @@ button {
   }
 }
 
-/* The update or settings notice, with a refused move above it. */
+/* The update or settings notice, with a refused move above it. Placed in the
+   shell, which on a phone ends at the keyboard. */
 .bottom-notices {
-  position: fixed;
+  position: absolute;
   z-index: 40;
   right: max(16px, env(safe-area-inset-right));
   bottom: var(--bottom-notices-offset);
@@ -9887,13 +9888,23 @@ button {
     align-items: stretch;
   }
 
-  /* Each layer of a phone ends above the notices; the list and Oracle keep
-     their surface under them. */
+  /* Each layer of a phone ends above the notices, keeping its surface under
+     them. The list scrolls, so a border, outside its scrollport, does that. */
   .app-shell--bottom-notices > .workspace {
     height: calc(100% - var(--bottom-notices-band));
   }
 
-  .app-shell--bottom-notices > :is(.sidebar, .manager-panel) {
+  /* Too short for the conversation, as on a phone on its side, it scrolls
+     rather than clip the message box. */
+  .app-shell--bottom-notices > .workspace .conversation {
+    overflow-y: auto;
+  }
+
+  .app-shell--bottom-notices > .sidebar {
+    border-bottom: var(--bottom-notices-band) solid transparent;
+  }
+
+  .app-shell--bottom-notices > .manager-panel {
     padding-bottom: var(--bottom-notices-band);
   }
 }
@@ -9952,7 +9963,7 @@ button {
     }
   }
 
-  .app-shell--fills-screen > :is(.manager-panel, .bottom-notices) {
+  .app-shell--fills-screen > .manager-panel {
     position: absolute;
   }
 }

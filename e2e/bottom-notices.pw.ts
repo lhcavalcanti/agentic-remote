@@ -11,6 +11,8 @@ import {
 // on one hidden there (WCAG 2.4.11).
 const devices = [
   { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true },
+  // A phone on its side leaves the panes little height to give up.
+  { name: 'short phone', viewport: { width: 667, height: 375 }, hasTouch: true },
   { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false },
 ]
 
@@ -28,9 +30,26 @@ function overlap(a: Box, b: Box) {
   return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 }
 
-/** Fails when any part of the control is under a bottom notice or off screen. */
-async function expectClearOfNotices(page: Page, control: Locator, name: string) {
-  await expect(control, name).toBeInViewport({ ratio: 1 })
+/**
+ * Fails when any part of the control is under a bottom notice or off screen.
+ * With `reveal`, the control is first scrolled into view, as a reader would.
+ */
+async function expectClearOfNotices(page: Page, control: Locator, name: string, reveal = false) {
+  if (reveal) {
+    await control.scrollIntoViewIfNeeded()
+    // A script can scroll a clipping box that a reader cannot.
+    const clipped = await control.evaluate((element) => {
+      const moved: string[] = []
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        const { overflowY } = getComputedStyle(node)
+        if (node.scrollTop > 0 && overflowY !== 'auto' && overflowY !== 'scroll') moved.push(node.className || node.tagName)
+      }
+      return moved
+    })
+    expect(clipped, `${name} is reachable only by scrolling a clipping box`).toEqual([])
+  }
+  // Whole-pixel scroll offsets may leave a fraction of a pixel out of sight.
+  await expect(control, name).toBeInViewport({ ratio: 1 - 1 / (await bounds(control)).height })
   const box = await bounds(control)
   const notices = page.locator('.update-toast')
   expect(await notices.count()).toBeGreaterThan(0)
@@ -98,8 +117,10 @@ for (const device of devices) {
           await expect(list.locator('.session-item').first()).toBeVisible()
 
           // A refused move stacks its notice above the update's.
+          // Hovered long enough, the category opens onto its session; either
+          // drop moves the session into it.
           const overReviews = page.getByRole('status')
-            .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+            .filter({ hasText: /^Draft the weekly summary is over (the Reviews category|Review session recovery)\.$/ })
           await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
           await page.keyboard.press('Space')
           for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) {
@@ -134,14 +155,14 @@ for (const device of devices) {
           }
           await message.fill('A synthetic message for the notice check.')
           const send = page.getByRole('button', { name: 'Send message', exact: true })
-          await expectClearOfNotices(page, send, 'Send')
+          await expectClearOfNotices(page, send, 'Send', true)
           for (const action of await page.locator('.composer-actions').getByRole('button').all()) {
-            if (await action.isVisible()) await expectClearOfNotices(page, action, await action.getAttribute('aria-label') ?? 'an action')
+            if (await action.isVisible()) await expectClearOfNotices(page, action, await action.getAttribute('aria-label') ?? 'an action', true)
           }
           await screenshot(page, `${device.name}-${ui}-${appearance}-composer`)
 
           // And tabbing onto Send from the message box keeps it in sight.
-          await message.focus()
+          await message.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
           await tabTo(page, send, 20)
           await expectClearOfNotices(page, send, 'the focused Send')
         } finally {
@@ -170,6 +191,103 @@ test.describe('on a desktop with Knowledge beside the conversation', () => {
         if (await control.isVisible()) await expectClearOfNotices(page, control, 'Ask agent about file')
       }
       await screenshot(page, `desktop-${ui}-knowledge`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+async function openWorkspace(page: Page, baseUrl: string, ui: 'classic' | 'v2') {
+  const state = createWorkspaceFixtureState()
+  if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+  const fixture = await setupWorkspaceFixture(page, { baseUrl, knowledgeMode: 'hidden', state })
+  await page.goto(fixture.url)
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+  return fixture
+}
+
+async function showUpdate(page: Page) {
+  await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+  await expect(page.locator('.update-toast')).toBeVisible()
+}
+
+for (const ui of ['classic', 'v2'] as const) {
+  for (const device of devices) {
+    test.describe(`on a ${device.name}`, () => {
+      test.use({ hasTouch: device.hasTouch, viewport: device.viewport })
+
+      test(`keeps the focused last row in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          const opener = ui === 'v2'
+            ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+            : page.getByRole('button', { name: 'Open sessions', exact: true })
+          if (await opener.isVisible()) await opener.click()
+          const list = page.getByRole('navigation', { name: 'Sessions' })
+          const lastOpen = list.locator('.session-item').last().locator('.session-item__open')
+          await scrollList(list, 'end')
+          await lastOpen.focus()
+          await expect(lastOpen).toBeInViewport({ ratio: 1 })
+          await showUpdate(page)
+          await expect(lastOpen).toBeFocused()
+          await expectClearOfNotices(page, lastOpen, 'the focused last row')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Only the short phone's fixture transcript overflows.
+      if (device.name === 'short phone') test(`keeps following the latest message when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          const timeline = page.locator('.timeline')
+          const distanceFromEnd = () => timeline.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)
+          expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+          await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          expect(await distanceFromEnd()).toBeLessThanOrEqual(1)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      if (device.hasTouch) test(`keeps the session's last action clear of a notice, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          await showUpdate(page)
+          await page.locator('.conversation-header').getByRole('button', { name: 'Session actions', exact: true }).click()
+          const actions = page.locator('.conversation-header .session-actions__panel').getByRole('button')
+          await expect(actions.first()).toBeVisible()
+          const last = actions.last()
+          await expectClearOfNotices(page, last, `${await last.innerText()}`, true)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    })
+  }
+}
+
+test.describe('on a v2 phone with the Settings page open', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('keeps the page and the phone navigation clear of the notices', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2')
+    try {
+      const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+      await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('main', { name: 'App settings' })).toBeVisible()
+      await showUpdate(page)
+      for (const button of await nav.getByRole('button').all()) {
+        await expectClearOfNotices(page, button, `${await button.getAttribute('aria-label') ?? await button.innerText()} in the navigation`)
+      }
+      const surface = await bounds(page.locator('.v2-settings-surface'))
+      for (const notice of await page.locator('.update-toast').all()) {
+        expect(surface.y + surface.height, 'the Settings page ends above the notices').toBeLessThanOrEqual((await bounds(notice)).y)
+      }
+      await screenshot(page, 'phone-v2-settings')
     } finally {
       fixture.assertHealthy()
     }

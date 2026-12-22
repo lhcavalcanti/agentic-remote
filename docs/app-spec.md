@@ -3157,7 +3157,9 @@ Priority order:
 - The update prompt, a settings notice, and a refused category move's notice
   stack at the bottom of the app. While one shows, every pane MUST end above
   them, so they cover none of its controls and the keyboard focus is never
-  hidden under them.
+  hidden under them. They MUST stay above the on-screen keyboard and the v2
+  phone navigation, and a control focused when they appear MUST be scrolled
+  back into sight.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

@@ -4,11 +4,6 @@
     :not(.v2-settings-surface, .dialog-backdrop, .bottom-notices) {
     visibility: hidden;
   }
-
-  /* The page covers the navigation bar, so the notices go to the bottom. */
-  :root[data-ui="v2"] .app-shell[data-settings-page] {
-    --bottom-notices-offset: max(var(--app-safe-area-bottom), var(--space-2));
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -301,7 +296,7 @@
   }
 
   :root[data-ui="v2"] .app-shell:has(> .v2-phone-nav[data-settings-active]) > .v2-settings-surface {
-    inset-block-end: var(--v2-phone-nav-inset, 0px);
+    inset-block-end: max(var(--v2-phone-nav-inset, 0px), var(--bottom-notices-band, 0px));
   }
 
   :root[data-ui="v2"] .v2-settings-page {

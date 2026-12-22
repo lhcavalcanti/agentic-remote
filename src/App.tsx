@@ -554,6 +554,22 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   return node
 }
 
+/**
+ * Scrolls each box that a reader can scroll, innermost first, just enough to
+ * bring the element's bottom into its sight. Unlike `scrollIntoView`, it never
+ * moves a box that clips without scrolling, such as the app shell.
+ */
+function revealInScrollers(element: Element | null): void {
+  if (!element || element === document.body) return
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY } = getComputedStyle(node)
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue
+    const fold = node.getBoundingClientRect().top + node.clientTop + node.clientHeight
+    const below = Math.ceil(element.getBoundingClientRect().bottom - fold)
+    if (below > 0) node.scrollTop += below
+  }
+}
+
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -5257,6 +5273,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     observer.observe(stack)
     return () => observer.disconnect()
   }, [bottomNotices])
+  // A pane that gives up height can leave the focus below its fold; scroll it
+  // back into the panes' sight before the browser paints.
+  useLayoutEffect(() => {
+    if (bottomNoticeHeight) revealInScrollers(document.activeElement)
+  }, [bottomNoticeHeight])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -9466,7 +9487,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2, bottomNoticeHeight])
 
   function timelineScrolled() {
     const timeline = timelineRef.current

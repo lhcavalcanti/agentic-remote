@@ -19,6 +19,19 @@ function unavailable(reply: FastifyReply, status: number) {
     : 'Native login could not be confirmed. Close this page and start a new login from the paired phone.')
 }
 
+/**
+ * Records that a phone approval arrived, before anything can refuse it. The
+ * hub registers this ahead of its origin policy, whose refusal would otherwise
+ * leave only the response in the log. Nothing from the request is logged.
+ */
+export function tracePhoneLoginApprovals(app: FastifyInstance) {
+  app.addHook('onRequest', async (request) => {
+    if (request.method === 'POST' && request.routeOptions.url === `${base}/approve`) {
+      app.log.info({ event: 'phone-login.approval', stage: 'received' })
+    }
+  })
+}
+
 // Only the operator supplies the parties and origin. The browser is an
 // untrusted courier; it receives neither a plaintext grant nor a private key.
 export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLoginIssuer, now = () => performance.now()) {
@@ -106,9 +119,6 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       bodyLimit: 128,
       logLevel: 'silent',
       // Use the app logger without turning on request logging for this route.
-      onRequest: async () => {
-        app.log.info({ event: 'phone-login.approval', stage: 'received' })
-      },
       onResponse: async (_request, reply) => {
         app.log.info({ event: 'phone-login.approval', stage: 'response', status: reply.statusCode })
       },

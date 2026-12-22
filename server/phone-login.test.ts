@@ -2,7 +2,7 @@ import Fastify from 'fastify'
 import { generateKeyPairSync, randomBytes, type KeyObject } from 'node:crypto'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Aes256Gcm, CipherSuite, DhkemP256HkdfSha256, HkdfSha256 } from '@hpke/core'
-import { registerPhoneLogin } from './phone-login.js'
+import { registerPhoneLogin, tracePhoneLoginApprovals } from './phone-login.js'
 
 const origin = 'https://example-4317.usw2.devtunnels.ms'
 const suite = new CipherSuite({ kem: new DhkemP256HkdfSha256(), kdf: new HkdfSha256(), aead: new Aes256Gcm() })
@@ -22,6 +22,8 @@ async function fixture(lines?: string[]) {
   const issuer = keyPair()
   const device = keyPair()
   const issue = vi.fn(async () => 'synthetic.fixture.only')
+  // As the hub does, ahead of its origin policy.
+  tracePhoneLoginApprovals(server)
   await registerPhoneLogin(server, {
     origin, issuerKey: issuer.privateKey, deviceKey: point(device.publicKey).toString('base64url'), issue,
   }, () => now)
@@ -132,6 +134,34 @@ describe('paired phone login', () => {
     for (const secret of [f.state, proof, approval, 'synthetic.fixture.only', 'agenticremote-login:']) {
       expect(log).not.toContain(secret)
     }
+  })
+
+  it('keeps a refused approval request out of the log', async () => {
+    const lines: string[] = []
+    await fixture(lines)
+    const refused = await server.inject({
+      method: 'POST', url: '/api/phone-login/approve?trace=synthetic-query-secret',
+      headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'approval=synthetic-body-secret',
+    })
+    expect(refused.statusCode).toBe(400)
+    expect(approvalEvents(lines)).toMatchObject([{ stage: 'received' }, { stage: 'response', status: 400 }])
+    const log = lines.join('')
+    expect(log).not.toContain('synthetic-query-secret')
+    expect(log).not.toContain('synthetic-body-secret')
+  })
+
+  it('reports a grant that cannot be sealed as a callback failure', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    f.issue.mockImplementationOnce(async () => Symbol('unsealable') as unknown as string)
+    expect((await f.approve(approval)).statusCode).toBe(503)
+    expect(approvalEvents(lines)).toMatchObject([
+      { stage: 'received' },
+      { stage: 'issuer-started' },
+      { stage: 'failed', phase: 'callback' },
+      { stage: 'response', status: 503 },
+    ])
   })
 
   it('rejects arbitrary targets, unenrolled devices, missing proof and stale attempts before issuance', async () => {

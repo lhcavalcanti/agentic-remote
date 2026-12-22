@@ -78,6 +78,11 @@ async function screenshot(page: Page, name: string) {
  */
 async function carry(page: Page, key: 'ArrowUp' | 'ArrowDown') {
   await page.keyboard.press(key)
+  await nextFrames(page)
+}
+
+/** Waits two frames, which is also enough for a row just picked up to hear keys. */
+async function nextFrames(page: Page) {
   await page.evaluate(() => new Promise<void>((resolve) =>
     requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
   ))
@@ -266,6 +271,7 @@ for (const device of devices) {
         // Picked up again and put back with Escape, it is still there and focused.
         await page.keyboard.press('Space')
         await expect(list.locator('.sortable-dragging')).toHaveCount(1)
+        await nextFrames(page)
         await page.keyboard.press('Escape')
         await expect(list.locator('.sortable-dragging')).toHaveCount(0)
         await expect(reviews.getByRole('button', { name: draft })).toBeVisible()
@@ -304,6 +310,11 @@ for (const device of devices) {
           has: page.getByRole('button', { name: draft }),
         })
         await expect(row).toBeVisible()
+        // Put down where it already is, nothing moved, and it stays in sight.
+        const stay = await drag(page, device, row, row)
+        await stay()
+        await expect(list.locator('.sortable-dragging')).toHaveCount(0)
+        await expect(row).toBeVisible()
 
         const archive = list.getByRole('region', { name: 'Category Archive' })
         const release = await drag(page, device, row, archive.getByRole('button', { name: /^Archive,/ }))
@@ -312,6 +323,35 @@ for (const device of devices) {
           .toEqual([build(PERMISSION_SESSION_ID), studio(IDLE_SESSION_ID)])
         // A pointer drop counts it, as it always has.
         await expect(list.getByRole('button', { name: draft })).toHaveCount(0)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test('keeps the keyboard on a row the hub would not move, back where it was', async ({ page }, testInfo) => {
+      const state = createWorkspaceFixtureState()
+      state.sessionOrder.unread = []
+      state.sessionCategories = {
+        revision: 1,
+        categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+      }
+      const fixture = await open(page, testInfo.project.use.baseURL!, state)
+      await page.route('**/api/session-categories/move', (route) =>
+        route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }), { times: 1 })
+      try {
+        const list = await sessionList(page)
+        const handle = list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true })
+        const overReviews = page.getByRole('status')
+          .filter({ hasText: 'Draft the weekly summary is over the Reviews category.' })
+        await handle.focus()
+        await page.keyboard.press('Space')
+        for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) await carry(page, 'ArrowUp')
+        await page.keyboard.press('Space')
+        // Refused, it is back under its computer, and so is the focus.
+        await expect(list.getByRole('region', { name: 'Studio', exact: true })
+          .getByRole('button', { name: /^Draft the weekly summary,/ })).toBeVisible()
+        await expect(handle).toBeFocused()
+        expect(state.sessionCategories.categories[0]?.sessions).toEqual([studio(PENDING_SESSION_ID)])
       } finally {
         fixture.assertHealthy()
       }

@@ -15308,9 +15308,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /** Shows a category change at once and sends it; `done` is announced once the hub commits it. */
-  function changeCategories(change: SessionCategoryChange, failure: string, done: string) {
+  function changeCategories(
+    change: SessionCategoryChange,
+    failure: string,
+    done: string,
+    settled?: (committed: boolean) => void,
+  ) {
     void sessionCategories.change(change, failure).then((committed) => {
       if (committed) announceCategory(done)
+      settled?.(committed)
     })
   }
 
@@ -15457,12 +15463,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const over = event.over?.rect
         index = dropped && over && dropped.top + dropped.height / 2 > over.top + over.height / 2 ? at + 1 : at
       }
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      // A pointer moving the row to another category counts it there, as it always has.
+      if (!keyboard && from?.id !== target.id) setKeyboardMovedKey(undefined)
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: target.id, ...(index === undefined ? {} : { index }) },
         `Could not move ${dragged.title} to ${target.name}`,
         from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
+        keyboard ? (committed) => {
+          // Refused, the row goes back where it was; the keyboard goes with it.
+          if (committed) return
+          setKeyboardMovedKey(undefined)
+          keepKeyboardOnMovedRow(draggedKey)
+        } : undefined,
       )
-      if (event.activatorEvent instanceof KeyboardEvent) {
+      if (keyboard) {
         setKeyboardMovedKey(draggedKey)
         keepKeyboardOnMovedRow(draggedKey, target.id)
       }
@@ -15473,12 +15488,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? overId.slice('computer:'.length)
       : sessions.find((session) => sessionKey(session) === overKey)?.computerId
     if (overComputer === dragged.computerId) {
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      if (!keyboard) setKeyboardMovedKey(undefined)
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: null },
         `Could not take ${dragged.title} out of ${from.name}`,
         `Moved ${dragged.title} out of ${from.name}`,
+        keyboard ? (committed) => {
+          if (!committed) keepKeyboardOnMovedRow(draggedKey)
+        } : undefined,
       )
-      if (event.activatorEvent instanceof KeyboardEvent) keepKeyboardOnMovedRow(draggedKey)
+      if (keyboard) keepKeyboardOnMovedRow(draggedKey)
     }
     return true
   }
@@ -16151,8 +16171,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               }}
               onDragEnd={(event) => {
                 sortableDragActiveRef.current = false
-                // A pointer drop counts a row as it always has; only the keyboard keeps one in sight.
-                if (!(event.activatorEvent instanceof KeyboardEvent)) setKeyboardMovedKey(undefined)
                 handleDragEnd(event)
               }}
               onDragStart={({ active }) => {

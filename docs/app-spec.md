@@ -197,8 +197,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   computer's group. Each header is a stop for the arrow keys. Picking a row up,
   and what it is over while carried, MUST be announced by name, never by id; the
   row's own place right after the pickup is not announced. After a
-  move the focus MUST stay on the row's handle, or on the category's header
-  when the category shows only counts. Each category change the hub commits
+  move the focus MUST stay on the row's handle: a row moved into a closed
+  category stays in sight there, as the open session does, until the focus
+  leaves it. When the category shows only counts, the focus goes to its header. Each category change the hub commits
   MUST be announced politely. Category controls MUST be at least 40 px on touch
   screens. Names
   are 1 to 60 characters and unique on the hub, ignoring case.

@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test'
-import { createWorkspaceFixtureState, FIXTURE_NOW, IDLE_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import {
+  createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, IDLE_SESSION_ID, OFFLINE_SESSION_ID, SELECTED_SESSION_ID, setupWorkspaceFixture,
+} from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
@@ -36,6 +38,47 @@ test.describe('a touch screen at desktop width', () => {
         expect(box.x, `${name} left`).toBeGreaterThanOrEqual(bounds.x)
         expect(box.x + box.width, `${name} right`).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5)
       }
+    } finally { fixture.assertHealthy() }
+  })
+
+  test('wraps a disabled Fork\'s reason in a 220px list, however long the computer\'s name', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+    })
+    const offline = state.sessions.find(({ id }) => id === OFFLINE_SESSION_ID)!
+    const name = 'Travellaptopwithaverylongunbrokenname'
+    // This replaces the fixture's own answer, so it keeps fork support too.
+    await page.route('**/api/computers', (route) => route.fulfill({
+      json: { computers: fixtureComputers.map((computer) => ({
+        ...computer,
+        ...(computer.id === offline.computerId ? { name } : {}),
+        providers: computer.providers?.map((provider) =>
+          provider.id === 'copilot' ? { ...provider, supportsSessionFork: true } : provider),
+      })) },
+    }))
+    try {
+      await page.goto(fixture.url)
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+      await page.addStyleTag({
+        content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+      })
+      const row = list.locator('.session-item').filter({
+        has: page.getByRole('button', { name: new RegExp(`^${offline.title},`) }),
+      })
+      await row.getByRole('button', { name: `Session actions for ${offline.title}`, exact: true }).tap()
+      const reason = row.getByText(`Reconnect ${name} to fork this session`, { exact: true })
+      await expect(reason).toBeVisible()
+      await expect(row.getByRole('button', { name: `Fork ${offline.title}`, exact: true })).toBeDisabled()
+      const bounds = (await row.boundingBox())!
+      const box = (await reason.boundingBox())!
+      expect(box.x).toBeGreaterThanOrEqual(bounds.x)
+      expect(box.x + box.width).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5)
+      expect(await reason.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
     } finally { fixture.assertHealthy() }
   })
 })

@@ -6,7 +6,7 @@ import UIKit
 #endif
 
 enum OrganizationAnchor: Hashable {
-    case session(Key), categoryHeader(String), category(String), computer(String)
+    case session(Key), categoryHeader(String), category(String), computer(String), control(OrganizationItem)
 }
 
 @Observable @MainActor
@@ -19,6 +19,10 @@ final class OrganizationDrag {
         let title: String
         let frame: CGRect
         let start: CGPoint
+        var guidance: String {
+            if case .category = item { return "Drag before or after a category" }
+            return "Drag to a category or your computer"
+        }
     }
     struct Hover: Equatable {
         let edit: OrganizationEdit
@@ -32,20 +36,33 @@ final class OrganizationDrag {
     private(set) var indicator: CGRect?
     private(set) var point = CGPoint.zero
     var issue: String?
+    private var explainedActionError: String?
+    private var saving = false
     var scroll = ScrollPosition()
     @ObservationIgnored var viewport = CGRect.zero
     @ObservationIgnored var geometry: ScrollGeometry?
     @ObservationIgnored private var frames = [OrganizationAnchor: CGRect]()
+    @ObservationIgnored private var frameOwners = [OrganizationAnchor: UUID]()
     @ObservationIgnored private var suppressUntil = Date.distantPast
 
     var suppressTap: Bool { lift != nil || Date() < suppressUntil }
 
-    func measure(_ anchor: OrganizationAnchor, _ frame: CGRect?) {
+    func explainsFailure(_ actionError: String?) -> Bool {
+        issue != nil || (actionError != nil && (saving || actionError == explainedActionError))
+    }
+
+    func measure(_ anchor: OrganizationAnchor, _ frame: CGRect?, owner: UUID? = nil) {
+        guard frame != nil || frameOwners[anchor] == owner else { return }
         frames[anchor] = frame
+        frameOwners[anchor] = frame == nil ? nil : owner
         if lift != nil { retarget() }
     }
 
     func source(at point: CGPoint) -> OrganizationItem? {
+        guard !frames.contains(where: {
+            if case .control = $0.key { return $0.value.contains(point) }
+            return false
+        }) else { return nil }
         for (anchor, frame) in frames where frame.contains(point) {
             if case .session(let key) = anchor { return .session(key) }
             if case .categoryHeader(let id) = anchor { return .category(id) }
@@ -67,6 +84,7 @@ final class OrganizationDrag {
         }
         guard let frame = frames[anchor] else { return }
         issue = nil
+        explainedActionError = nil
         lift = Lift(item: item, capture: OrganizationCapture(snapshot, epoch: epoch),
                     visible: visible, title: title, frame: frame, start: point)
         self.point = point
@@ -101,6 +119,8 @@ final class OrganizationDrag {
 
     func save(_ edit: OrganizationEdit, capture: OrganizationCapture, space: Workspace,
               saved: @escaping @MainActor () -> Void) {
+        issue = nil
+        explainedActionError = nil
         Task {
             guard capture.matches(space.data, epoch: space.epoch),
                   space.ready, !space.busy, !space.actionUncertain else {
@@ -109,16 +129,19 @@ final class OrganizationDrag {
                 }
                 return
             }
+            saving = true
+            defer { saving = false }
             let committed = await space.organize(edit, epoch: capture.epoch,
                                                   revision: capture.snapshot.categoryRevision)
             guard capture.epoch == space.epoch else { return }
             if committed {
                 saved()
-                #if os(iOS)
-                AccessibilityNotification.Announcement("Organization saved").post()
-                #endif
+                announce("Organization saved")
+            } else if let error = space.actionError {
+                explainedActionError = error
+                announce(error)
             } else {
-                issue = space.actionError ?? "The move was not confirmed. Review the latest organization."
+                issue = "The move was not confirmed. Review the latest organization."
             }
         }
     }
@@ -213,12 +236,17 @@ final class OrganizationDrag {
         UISelectionFeedbackGenerator().selectionChanged()
         #endif
     }
+
+    private func announce(_ text: String) {
+        #if os(iOS)
+        AccessibilityNotification.Announcement(text).post()
+        #endif
+    }
 }
 
 extension View {
     func organizationAnchor(_ anchor: OrganizationAnchor, drag: OrganizationDrag) -> some View {
-        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { drag.measure(anchor, $0) }
-            .onDisappear { drag.measure(anchor, nil) }
+        modifier(OrganizationAnchorModifier(anchor: anchor, drag: drag))
             .opacity(isLifted(anchor, drag: drag) ? 0.3 : 1)
     }
 
@@ -242,6 +270,20 @@ extension View {
                              saved: @escaping @MainActor () -> Void = {}) -> some View {
         modifier(OrganizationActions(item: item, drag: drag, space: space, snapshot: snapshot,
                                      enabled: enabled, visible: visible, saved: saved))
+    }
+}
+
+private struct OrganizationAnchorModifier: ViewModifier {
+    let anchor: OrganizationAnchor
+    let drag: OrganizationDrag
+    @State private var owner = UUID()
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: {
+                drag.measure(anchor, $0, owner: owner)
+            }
+            .onDisappear { drag.measure(anchor, nil, owner: owner) }
     }
 }
 
@@ -358,7 +400,7 @@ private struct OrganizationDragOverlay: View {
                 let x = drag.point.x - origin.x + lift.frame.midX - lift.start.x
                 VStack(alignment: .leading, spacing: 5) {
                     Label(lift.title, systemImage: "line.3.horizontal").font(.callout.weight(.semibold)).lineLimit(2)
-                    Text(drag.hover?.label ?? "Drag to a category or your computer")
+                    Text(drag.hover?.label ?? lift.guidance)
                         .font(.caption).foregroundStyle(theme.muted).lineLimit(2)
                 }
                 .padding(12).frame(width: width, alignment: .leading)

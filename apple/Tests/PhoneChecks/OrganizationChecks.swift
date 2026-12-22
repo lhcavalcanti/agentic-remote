@@ -86,8 +86,22 @@ extension PhoneChecks {
         changed.order.hidden = [a.orderID]
         precondition(!capture.matches(changed, epoch: epoch))
         let drag = OrganizationDrag()
+        precondition(!drag.explainsFailure("Reading-position save failed"),
+                     "an unrelated delivery error must not hide why organization editing is stale")
+        let outgoing = UUID(), replacement = UUID()
+        drag.measure(.session(a), CGRect(x: 0, y: 0, width: 400, height: 60), owner: outgoing)
+        drag.measure(.session(a), CGRect(x: 0, y: 80, width: 400, height: 60), owner: replacement)
+        drag.measure(.session(a), nil, owner: outgoing)
+        precondition(drag.source(at: CGPoint(x: 100, y: 110)) == .session(a),
+                     "outgoing row cleanup must not erase the replacement row's anchor")
+        drag.measure(.session(a), nil, owner: replacement)
+        precondition(drag.source(at: CGPoint(x: 100, y: 110)) == nil,
+                     "the current owner still removes its disappeared row")
         drag.viewport = CGRect(x: 0, y: 0, width: 400, height: 600)
         drag.measure(.session(a), CGRect(x: 0, y: 0, width: 400, height: 60))
+        drag.measure(.control(.session(a)), CGRect(x: 350, y: 0, width: 50, height: 60))
+        precondition(drag.source(at: CGPoint(x: 375, y: 30)) == nil,
+                     "a trailing menu control must not become a session drag source")
         drag.measure(.computer("forge"), CGRect(x: 0, y: 0, width: 400, height: 250))
         drag.measure(.category("empty"), CGRect(x: 0, y: 300, width: 400, height: 80))
         drag.begin(at: CGPoint(x: 100, y: 30), snapshot: snapshot, epoch: epoch, visible: visible)
@@ -116,6 +130,14 @@ extension PhoneChecks {
         drag.update(CGPoint(x: 100, y: 330))
         drag.finish(space: phone.space) { preconditionFailure("a stale drop must not save") }
         precondition(drag.lift == nil && drag.issue != nil)
+        drag.measure(.categoryHeader("empty"), CGRect(x: 0, y: 300, width: 400, height: 60))
+        drag.measure(.control(.category("empty")), CGRect(x: 350, y: 300, width: 50, height: 60))
+        precondition(drag.source(at: CGPoint(x: 375, y: 330)) == nil,
+                     "a category menu must not become a header drag source")
+        drag.begin(at: CGPoint(x: 100, y: 330), snapshot: snapshot, epoch: epoch, visible: visible)
+        precondition(drag.lift?.guidance.contains("computer") == false,
+                     "category guidance must not offer an invalid computer destination")
+        drag.cancel()
         phone.space.disconnect()
     }
 

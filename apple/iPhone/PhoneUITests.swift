@@ -481,6 +481,18 @@ final class PhoneUITests: XCTestCase {
 
     #if targetEnvironment(simulator)
     func testDragSessionOrganization() throws {
+        try checkDragSessionOrganization()
+    }
+
+    func testGuardedImmediateOrganizationReturn() throws {
+        try checkDragSessionOrganization(guarded: true, immediate: true)
+    }
+
+    func testLegacyImmediateOrganizationReturn() throws {
+        try checkDragSessionOrganization(guarded: false, immediate: true)
+    }
+
+    private func checkDragSessionOrganization(guarded: Bool = true, immediate: Bool = false) throws {
         continueAfterFailure = false
         struct Category: Sendable {
             let id, name: String
@@ -489,7 +501,7 @@ final class PhoneUITests: XCTestCase {
             var json: [String: Any] { ["id": id, "name": name, "collapsed": collapsed, "sessions": sessions] }
         }
         struct Saved: Sendable {
-            var revision = 1, orderRevision = 1, writes = 0, reads = 0
+            var revision = 1, orderRevision = 1, writes = 0, reads = 0, laneWrites = 0
             var conflict = false, longList = false
             var categories = [
                 Category(id: "field", name: "Fieldwork", sessions: ["forge:two", "forge:unknown", "forge:one"]),
@@ -500,6 +512,14 @@ final class PhoneUITests: XCTestCase {
             var errors: [String] = []
         }
         let state = OSAllocatedUnfairLock(initialState: Saved())
+        if immediate {
+            state.withLock {
+                $0.categories = [
+                    Category(id: "field", name: "Fieldwork", sessions: ["forge:unknown"]),
+                    Category(id: "later", name: "Later", sessions: ["forge:one"]),
+                ]
+            }
+        }
         let parameters = NWParameters.tcp
         parameters.requiredLocalEndpoint = .hostPort(host: .ipv4(.loopback), port: .any)
         let listener = try NWListener(using: parameters)
@@ -530,6 +550,7 @@ final class PhoneUITests: XCTestCase {
                     let organization = path.hasPrefix("/api/session-categories") || path.hasPrefix("/api/session-order")
                     if organization && method != "GET" {
                         saved.writes += 1
+                        if path == "/api/session-order/forge" { saved.laneWrites += 1 }
                         if saved.conflict {
                             saved.conflict = false
                             saved.revision += 1
@@ -580,11 +601,13 @@ final class PhoneUITests: XCTestCase {
                         saved.reads += 1
                         var rows = [row("one", "Plan the route"), row("two", "Review trail maps"),
                                     row("spare", "Pack the bags"), row("third", "Book the train")]
+                        if immediate { rows.removeAll { $0["id"] as? String == "two" } }
                         if saved.longList { rows += (0..<30).map { row("bulk-\($0)", "Trail stop \($0)") } }
                         json = ["sessions": rows, "answeredComputerIds": ["forge"], "pairingGenerations": ["forge": "g"]]
                     case "/api/session-order", "/api/session-order/forge":
                         json = ["supportsGuardedReorder": true, "sessionOrder": ["revision": saved.orderRevision,
                             "order": ["forge": saved.order]]]
+                        if !guarded { json.removeValue(forKey: "supportsGuardedReorder") }
                     case let path where path.hasPrefix("/api/session-categories"): json = groups
                     case "/api/computers/forge/sessions/one": json = ["session": row("one", "Plan the route")]
                     default: status = 404
@@ -622,6 +645,38 @@ final class PhoneUITests: XCTestCase {
         let pack = button("Pack the bags"), train = button("Book the train")
         let field = button("Fieldwork"), later = button("Later")
         XCTAssertTrue(plan.waitForExistence(timeout: 8))
+        if immediate {
+            let lane = state.withLock { $0.order }
+            drag(plan, field)
+            waitFor { members("field") == ["forge:unknown", "forge:one"] && members("later").isEmpty }
+            XCTAssertEqual(state.withLock { $0.writes }, 1)
+            drag(plan, pack)
+            waitFor { members("field") == ["forge:unknown"] }
+            XCTAssertEqual(state.withLock { $0.writes }, 2)
+            drag(plan, later)
+            waitFor { members("later") == ["forge:one"] }
+            XCTAssertEqual(state.withLock { $0.writes }, 3)
+            app.buttons["Organize sessions"].firstMatch.tap()
+            XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
+            let one = app.buttons["Organize Plan the route"]
+            let spare = app.buttons["Organize Pack the bags"]
+            drag(one, app.buttons["Edit Fieldwork"], editor: true)
+            waitFor { members("field") == ["forge:unknown", "forge:one"] && members("later").isEmpty }
+            XCTAssertEqual(state.withLock { $0.writes }, 4)
+            drag(one, spare, editor: true)
+            waitFor { members("field") == ["forge:unknown"] }
+            XCTAssertEqual(state.withLock { $0.writes }, 5)
+            if !guarded {
+                drag(app.buttons["Organize Book the train"], spare, editor: true)
+                RunLoop.current.run(until: Date().addingTimeInterval(1))
+            }
+            XCTAssertEqual(state.withLock { $0.writes }, 5)
+            XCTAssertEqual(state.withLock { $0.laneWrites }, 0)
+            XCTAssertEqual(state.withLock { $0.order }, lane)
+            XCTAssertEqual(state.withLock { $0.errors }, [])
+            capture(app, guarded ? "Guarded immediate return without reopening" : "Legacy immediate return without lane writes")
+            return
+        }
         XCTAssertFalse(app.textViews["session-composer"].exists)
         capture(app, "Before session hold")
         plan.press(forDuration: 0.6)
@@ -655,6 +710,8 @@ final class PhoneUITests: XCTestCase {
         waitFor { members("later") == ["forge:spare"] }
         XCTAssertTrue(state.withLock { $0.categories[1].collapsed }, "A drop must not expand the shared category")
         XCTAssertFalse(pack.exists)
+        // Wait for release-tap suppression before starting a separate deliberate tap.
+        RunLoop.current.run(until: Date().addingTimeInterval(0.35))
         later.tap()
         XCTAssertTrue(pack.waitForExistence(timeout: 5))
         drag(pack, review)
@@ -670,8 +727,31 @@ final class PhoneUITests: XCTestCase {
         waitFor { state.withLock { $0.categories.map(\.id) } == ["later", "field", "archive"] }
         XCTAssertFalse(state.withLock { $0.categories.first { $0.id == "field" }!.collapsed })
         capture(app, "Sessions categories and guarded computer order")
+        let refusal = "The hub rejected an out-of-date change. Refreshing the latest state."
+        let sessionWrites = state.withLock { $0.conflict = true; return $0.writes }
+        drag(plan, pack)
+        waitFor { state.withLock { $0.writes } == sessionWrites + 1 }
+        XCTAssertTrue(app.staticTexts[refusal].firstMatch.waitForExistence(timeout: 5))
+        XCTAssertEqual(app.staticTexts.matching(identifier: refusal).count, 1,
+                       "A rejected Sessions move must have one explanation")
+        XCTAssertEqual(members("field"), ["forge:one", "forge:spare", "forge:unknown"])
+        capture(app, "One Sessions refusal without replay")
         app.buttons["Organize sessions"].firstMatch.tap()
         XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
+        let organizeScroll = app.scrollViews.element(boundBy: app.scrollViews.count - 1)
+        app.buttons["Review latest organization"].tap()
+        waitFor { !app.buttons["Review latest organization"].exists }
+        let menuWrites = state.withLock { $0.writes }
+        app.buttons["Organize Pack the bags"].press(forDuration: 0.65)
+        XCTAssertTrue(app.buttons["No category"].waitForExistence(timeout: 3),
+                      "Holding an explicit menu must not start a row drag")
+        XCTAssertEqual(state.withLock { $0.writes }, menuWrites)
+        app.navigationBars["Organize sessions"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
+        app.buttons["Edit Archive"].press(forDuration: 0.65)
+        XCTAssertTrue(app.buttons["Rename"].waitForExistence(timeout: 3),
+                      "Holding a category menu must not start a header drag")
+        XCTAssertEqual(state.withLock { $0.writes }, menuWrites)
+        app.navigationBars["Organize sessions"].coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.5)).tap()
         drag(app.buttons["Edit Archive"], app.buttons["Edit Later"], editor: true)
         waitFor { state.withLock { $0.categories.map(\.id) } == ["archive", "later", "field"] }
         drag(app.buttons["Organize Pack the bags"], app.buttons["Organize Plan the route"], editor: true)
@@ -680,8 +760,15 @@ final class PhoneUITests: XCTestCase {
         let writes = state.withLock { $0.conflict = true; return $0.writes }
         drag(app.buttons["Organize Plan the route"], app.buttons["Organize Pack the bags"], editor: true)
         XCTAssertTrue(app.buttons["Review latest organization"].waitForExistence(timeout: 5))
+        XCTAssertEqual(organizeScroll.staticTexts.matching(identifier: refusal).count, 1,
+                       "Organize must show one explanation for the rejected move")
+        for _ in 0..<5 {
+            XCTAssertFalse(organizeScroll.staticTexts["Organization changed elsewhere. Review the latest list before editing."].exists)
+            RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        }
         XCTAssertEqual(state.withLock { $0.writes }, writes + 1, "A concurrent edit must not be replayed")
         XCTAssertEqual(members("field"), ["forge:spare", "forge:one", "forge:unknown"])
+        capture(app, "One actionable Organize refusal")
         app.buttons["Review latest organization"].tap()
         waitFor { !app.buttons["Review latest organization"].exists }
         app.buttons["Organize Pack the bags"].tap()
@@ -726,12 +813,18 @@ final class PhoneUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Organize sessions"].waitForExistence(timeout: 5))
         let editorScroll = app.scrollViews.element(boundBy: app.scrollViews.count - 1)
         let editorPack = app.buttons["Organize Pack the bags"]
-        for _ in 0..<3 where !editorPack.isHittable { editorScroll.swipeUp() }
+        let editorEdge = editorScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.94))
+        for _ in 0..<3 where !editorPack.isHittable ||
+            editorPack.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5)).screenPoint.y >= editorEdge.screenPoint.y - 44 {
+            editorScroll.swipeUp()
+        }
         XCTAssertTrue(editorPack.isHittable)
+        XCTAssertLessThan(editorPack.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5)).screenPoint.y,
+                          editorEdge.screenPoint.y - 44, "Start within the content viewport, not the home indicator")
         let editorBefore = state.withLock { $0.order }
         // The sheet's accessibility frame includes its bottom safe area; stay inside the content viewport.
         editorPack.coordinate(withNormalizedOffset: CGVector(dx: -2, dy: 0.5))
-            .press(forDuration: 0.6, thenDragTo: editorScroll.coordinate(withNormalizedOffset: CGVector(dx: 0.45, dy: 0.94)),
+            .press(forDuration: 0.6, thenDragTo: editorEdge,
                    withVelocity: .slow, thenHoldForDuration: 2)
         waitFor { state.withLock { $0.order.firstIndex(of: "forge:spare")! } > 10 }
         let editorAfter = state.withLock { $0.order }

@@ -226,7 +226,8 @@ cannot be loaded, its saved draft or unconfirmed send remains readable
 without enabling editing or sending.
 Press and hold a session row or category header, then drag it on either
 **Sessions** or **Organize**. A lifted card and insertion marker show the
-destination; hold near an edge to scroll a long list. Drop sessions into
+destination; hold near an edge to scroll a long list. The trailing menu
+buttons retain their normal tap-and-hold behavior. Drop sessions into
 empty or collapsed categories, among their rows, or back onto their own
 computer. Returning to a computer keeps the session's saved slot there;
 it never moves between computers. Hovering, cancelling and dropping in the

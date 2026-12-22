@@ -40,7 +40,9 @@ struct OrganizationSheet: View {
                         Label("Hold and drag sessions or category headers to move them.", systemImage: "hand.draw")
                         if let error = space.actionError { Text(error).foregroundStyle(theme.amber) }
                         if let issue = drag.issue { Text(issue).foregroundStyle(theme.amber) }
-                        if stale { Text("Organization changed elsewhere. Review the latest list before editing.").foregroundStyle(theme.amber) }
+                        if stale && !drag.explainsFailure(space.actionError) {
+                            Text("Organization changed elsewhere. Review the latest list before editing.").foregroundStyle(theme.amber)
+                        }
                         if stale || space.actionError != nil || !space.ready {
                             Button("Review latest organization") {
                                 Task {
@@ -80,6 +82,7 @@ struct OrganizationSheet: View {
                                 } label: { Image(systemName: "ellipsis").frame(minWidth: 44, minHeight: 44) }
                                 .accessibilityLabel("Edit \(group.category.name)")
                                 .disabled(disabled)
+                                .organizationAnchor(.control(.category(group.id)), drag: drag)
                             }
                             .organizationAnchor(.categoryHeader(group.id), drag: drag)
                             ForEach(group.members, id: \.key) { row in
@@ -167,6 +170,7 @@ struct OrganizationSheet: View {
             } label: { Image(systemName: "ellipsis.circle").frame(minWidth: 44, minHeight: 44) }
             .accessibilityLabel("Organize \(row.title)")
             .disabled(disabled)
+            .organizationAnchor(.control(.session(row.key)), drag: drag)
         }.frame(minHeight: 44)
             .padding(10).background(theme.panel, in: RoundedRectangle(cornerRadius: 12))
             .organizationAnchor(.session(row.key), drag: drag)

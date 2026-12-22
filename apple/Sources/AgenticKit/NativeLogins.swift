@@ -550,12 +550,15 @@ private struct RollbackSlot {
 
     private func rollbackState(_ slot: RollbackSlot, for lease: LoginLease) throws -> (LoginControl, SHA256.Digest) {
         let profile = lease.scope.profile
-        guard candidates[profile] === lease, !blocked.contains(profile), pointer(profile) == slot.id,
+        guard candidates[profile] === lease, pointer(profile) == slot.id,
               !(defaults.stringArray(forKey: retired) ?? []).contains(slot.id.uuidString),
               !hasLegacyMarkers(slot.id),
               let state = try readIndex(profile), let data = try vault.load(slot.id) else { throw OwnershipLost() }
         let digest = SHA256.hash(data: data)
         guard digest == slot.original || digest == slot.attempted else { throw OwnershipLost() }
+        // An earlier logout can still be waiting for its index write. Keep this
+        // verified candidate in memory, but recheck ownership on every retry.
+        guard !blocked.contains(profile) else { throw HubError.offline }
         return (state, digest)
     }
 

@@ -963,9 +963,13 @@ import SwiftUI
 @MainActor private func rollbackReplacementChecks(_ profile: Profile, slot: UUID, other: UUID,
                                                   original: FixtureVault) async throws -> [String] {
     var failures = [String]()
-    for step in ["saved", "failed", "retry", "late", "locked", "unpublished", "publish-retry", "session",
-                 "cancel", "logout", "new-pointer", "reused", "foreign", "rejected", "superseded",
-                 "missing-at-start", "foreign-at-start", "renewing", "replacement", "replacement.v2"] {
+    for scenario in ["saved", "failed", "retry", "late", "locked", "unpublished", "publish-retry", "session",
+                     "cancel", "logout", "new-pointer", "reused", "foreign", "rejected", "superseded",
+                     "missing-at-start", "foreign-at-start", "renewing", "replacement", "replacement.v2",
+                     "blocked-saved", "blocked-cancel", "blocked-logout", "blocked-superseded", "blocked-reused",
+                     "blocked-new-pointer", "blocked-changed-back", "blocked-terminated"] {
+        let blocked = scenario.hasPrefix("blocked-")
+        let step = blocked ? String(scenario.dropFirst("blocked-".count)) : scenario
         let suite = "local.synthetic.swap.\(UUID())"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
@@ -974,6 +978,10 @@ import SwiftUI
         vault.controls = original.controls
         let key = "nativeLogin.v1.\(profile.id)"
         defaults.set(slot.uuidString, forKey: key)
+        if blocked {
+            defaults.set([profile.id.uuidString], forKey: "pendingNativeLogout.v1")
+            vault.rejectIndexWrite = true
+        }
         let owner = NativeLogins(defaults: defaults, vault: vault)
         let client = Hub(profile.origin!, policy: .phone, transport: AccessFixture.self)
         defer { client.close() }
@@ -1002,12 +1010,23 @@ import SwiftUI
         client.enableLogin(current: { true }, open: approve)
         let mode = step == "session" ? "no-refresh" : step == "cancel" ? "cancel" : ""
         AccessFixture.run.withLock { $0 = .init(scenario: mode, clientID: "public-b") }
-        vault.rejectSave = !["saved", "late", "locked", "unpublished", "publish-retry"].contains(step)
+        vault.rejectSave = !blocked && !["saved", "late", "locked", "unpublished", "publish-retry"].contains(step)
         vault.throwAfterSave = step == "late"
         vault.lockAfterSave = step == "locked"
         vault.failPublication = step == "unpublished" || step == "publish-retry"
         do { _ = try await client.snapshot() }
         catch HubError.managedCancelled where step == "cancel" {}
+        if blocked {
+            for _ in 0..<3 { owner.retryStorage() }
+            if vault.records != original.records || !vault.changes.isEmpty || owner.hasLogin(profile.id) {
+                failures.append("\(scenario): saved or authorized before the logout index was durable")
+            }
+            if step == "changed-back" {
+                defaults.set(other.uuidString, forKey: key)
+                owner.retryStorage()
+                defaults.set(slot.uuidString, forKey: key)
+            }
+        }
         if step == "rejected" {
             AccessFixture.run.withLock { $0.scenario = "reject-candidate" }
             do { _ = try await client.computers(); failures.append("rejected candidate succeeded") }
@@ -1033,8 +1052,14 @@ import SwiftUI
         vault.throwAfterSave = false
         vault.rejectSave = step == "failed"
         if step != "unpublished" { vault.rejectIndexWrite = false; vault.failPublication = false }
-        owner.retryStorage()
-        owner.retryStorage()
+        if step != "terminated" {
+            owner.retryStorage()
+            owner.retryStorage()
+        }
+        if blocked, AccessFixture.run.withLock({ $0.grants != (step == "cancel" ? 0 : 1) ||
+            $0.refreshes != 0 || $0.writes != 0 || $0.registrations != 1 }) {
+            failures.append("\(scenario): storage retry repeated a provider request")
+        }
         let committed = ["saved", "retry", "late", "locked", "publish-retry"].contains(step)
         let restart = NativeLogins(defaults: defaults, vault: vault)
         vault.rejectIndexWrite = false
@@ -1043,12 +1068,12 @@ import SwiftUI
         if committed {
             if vault.records.count != 2 || vault.records[slot] == original.records[slot] ||
                 actual != slot.uuidString || vault.changes != ["saved"] {
-                failures.append("\(step): did not replace exactly one credential")
+                failures.append("\(scenario): did not replace exactly one credential")
             }
         } else if actual != pointer || vault.records != expected ||
                     (["failed", "session", "cancel", "rejected"].contains(step) &&
                      (vault.records != original.records || actual != slot.uuidString)) {
-            failures.append("\(step): lost or changed the preserved registration")
+            failures.append("\(scenario): lost or changed the preserved registration")
         }
         if step == "unpublished", vault.records[slot] == original.records[slot] {
             failures.append("publication interruption did not follow the secure write")
@@ -1060,7 +1085,7 @@ import SwiftUI
         reopened?.close()
         if (reopened != nil) != committed || vault.records[other] != original.records[other] ||
             AccessFixture.run.withLock({ $0.refreshes != (committed ? 1 : 0) || $0.grants != 0 || $0.writes != 0 }) {
-            failures.append("\(step): incorrect automatic access")
+            failures.append("\(scenario): incorrect automatic access")
         }
         if !["foreign", "reused"].contains(step) {
             restart.forget(profile.id)

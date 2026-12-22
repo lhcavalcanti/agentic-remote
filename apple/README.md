@@ -122,6 +122,9 @@ cleanup to finish, it targets the original credential, not a newer sign-in
 saved by the older app. If the records disagree, verify the account and choose
 **Connect** again. The older app's login stays suspended in its existing
 secure slot until a verified replacement can be written there atomically.
+If a previous logout is still waiting for its index write, the app keeps the
+verified replacement in memory and retries storage without another sign-in.
+Quitting before that retry discards the pending replacement.
 If the app quits between that write and saving the index, the replacement
 stays suspended too. Choose **Connect** again, or **Disconnect** to remove it.
 An experimental index without an ownership marker also

@@ -277,11 +277,19 @@ function ExpandedMermaid({
   const own = useMermaidDrawing(source)
   const svg = own.current?.svg ?? placeholder
 
-  // A node's tooltip lives outside the dialog and Mermaid hides it on the
-  // node's mouseout, which a dialog closed under the pointer never sends.
-  // Hidden here directly: Mermaid's handler fades it with a d3 transition the
-  // production bundle tree-shakes away, so sending mouseout would only throw.
+  // Mermaid hides a node's page-level tooltip on the node's mouseout, which a
+  // dialog closed under the pointer never sends, so it is sent here. Only to a
+  // node Mermaid marked .hover: it marks one once its d3 fade has started, and
+  // where the bundle has dropped d3's transitions any mouseout would throw.
+  // Setting the opacity covers that bundle.
+  const drawing = useRef<HTMLDivElement | null>(null)
+  useLayoutEffect(() => {
+    drawing.current = own.host.current
+  })
   useLayoutEffect(() => () => {
+    for (const node of drawing.current?.querySelectorAll('g.node.hover') ?? []) {
+      node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
+    }
     for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
       tooltip.style.opacity = '0'
     }

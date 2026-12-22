@@ -440,6 +440,54 @@ describe('Mermaid viewer', () => {
     }
   })
 
+  it('cancels a tooltip still fading in when the expanded copy closes', async () => {
+    // Like Mermaid: the hover fade finishes after the pointer event, and only
+    // the node's own mouseout interrupts it.
+    let fading: ReturnType<typeof setTimeout> | undefined
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}"><g class="node"><text>A</text></g></svg>`,
+      bindFunctions: (element: Element) => {
+        let tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
+        if (!tooltip) {
+          tooltip = document.createElement('div')
+          tooltip.className = 'mermaidTooltip'
+          tooltip.style.opacity = '0'
+          document.body.append(tooltip)
+        }
+        const shown = tooltip
+        for (const node of element.querySelectorAll('g.node')) {
+          node.addEventListener('mouseover', () => {
+            fading = setTimeout(() => { shown.style.opacity = '0.9' }, 30)
+            node.classList.add('hover')
+          })
+          node.addEventListener('mouseout', () => {
+            clearTimeout(fading)
+            shown.style.opacity = '0'
+            node.classList.remove('hover')
+          })
+        }
+      },
+    }))
+    try {
+      await drawn()
+      fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+      const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+      await waitFor(() => {
+        const node = dialog.querySelector('g.node')!
+        fireEvent.mouseOver(node)
+        expect(node.classList.contains('hover')).toBe(true)
+      })
+
+      fireEvent.keyDown(document.body, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+      await new Promise((resolve) => setTimeout(resolve, 60))
+      expect(document.querySelector<HTMLElement>('.mermaidTooltip')!.style.opacity).toBe('0')
+    } finally {
+      clearTimeout(fading)
+      document.querySelector('.mermaidTooltip')?.remove()
+    }
+  })
+
   it('returns focus to Expand when the dialog is closed', async () => {
     await drawn()
     const expand = screen.getByRole('button', { name: 'Expand diagram' })

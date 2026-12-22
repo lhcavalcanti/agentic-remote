@@ -1334,7 +1334,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "e0cb27a3bd34b742696f8a8e2c74de7c57628f0ef6f8433b7a00468ea536f5de",
+    "docs/phone-login.md": "d89d071ac973851efecace17dcaa888c71288d5537583586a801991bb22654aa",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -2967,20 +2967,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "361a7faa67f71c9867fe96c6f13609a05dd05453345317a36346b4216dade85e",
+    "GRAPH_REPORT.md": "8a38f4507992509a0ebb6e4df6711040d7ce1ac79cca42775a04ac666603b405",
     "communities.json": "49e4f2c714a50490e14964025ddbf05e000ed5d839a12798be5f7abc82e27e39",
-    "graph.html": "8745ba622cbbb8fa407ae8d4213e4184405328f31b2fa43c17355856a267530a",
-    "graph.json": "d9186fb58f07f77901974f0b9c60d9393dd95f53d297018d05a5bf55200b356c"
+    "graph.html": "80680d1953b0c049f4be4e6a902dbcf9f53876f9013f6fcc2d3fc056e88faa19",
+    "graph.json": "96a5ec1216f70d7996ab29ff258e5344a9e5584df3616069578e4bc2546a1818"
   },
   "schema_version": 1,
-  "source_commit": "dfe5d02f027629fdabe90ba24eab9366394ffbba",
-  "source_fingerprint": "1576e81364431b33ceb8e6415f063d73fab46592e5f6a34852f99592f7fad66f",
+  "source_commit": "fa6178fe5d326baed380e259bd7de1b9460921d0",
+  "source_fingerprint": "ffd6241883ce38505fcb48ed4d4124d24b10d67900fcc8476ebdc7a2da754d2e",
   "working_tree_changes": [
-    "docs/phone-login.md",
-    "e2e/phone-login-continue.pw.ts",
-    "server/phone-login-issuer.test.ts",
-    "server/phone-login-issuer.ts",
-    "server/phone-login.test.ts",
-    "server/phone-login.ts"
+    "docs/phone-login.md"
   ]
 }

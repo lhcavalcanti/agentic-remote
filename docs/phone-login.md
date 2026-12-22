@@ -172,7 +172,7 @@ names, tunnel ids or paths.
 | `received` | | A Continue POST arrived. |
 | `issuer-step` | `step`, `ms`, `outcome` | One issuer step finished. |
 | `issuer-started` | | The approval was spent and the grant began. |
-| `connection-closed` | `ms`, `responded` | The browser closed the request before a complete response; `ms` counts from `received`. |
+| `connection-closed` | `ms`, `responded` | The request's connection ended before a complete response (browser, relay or network); `ms` counts from `received`. |
 | `failed` | `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
 | `response` | `status` | A response was delivered. |
 

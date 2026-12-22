@@ -1037,9 +1037,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 365,
+  "communities": 369,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45356,
+  "edges": 45366,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1739,11 +1739,11 @@
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
     "server/agent-service.test.ts": "24b55606c7675d5b59dbc35c9b0df14ee57b8e9afc9dc8edb0b59ccc9d82d9b4",
     "server/agent-service.ts": "b817e8e33be4d77ac9c190baabc041e7faa1d676930c3f17a578fa019cb3cbf1",
-    "server/api-origin.test.ts": "f21cd763d0017ec057b4ac754430b93db14396a97d3fbd3a8d6a802637db9fcc",
+    "server/api-origin.test.ts": "35bc85f0f479e592165ca85eba7417eeb7e5a040e0d3bb302fdaf33cc00f8b9f",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
     "server/app-provenance.test.ts": "be5008e2b4d9baa2ceafea294a22c4ab023c290907227c921ce23490147ce1c7",
-    "server/app.ts": "2ba8c3e45dd45c383b491c6eb39770c0eb64a0da5237d888608eec9ba8b24207",
+    "server/app.ts": "3e971758f9fa0d0ded7a78767d320e8aea4bc209b90d4ad0e67d04f33d150848",
     "server/audio-owners.test.ts": "ff158507d51a8f972511b8046a3ca20ea9d33c683345a3848bd4ffca1a1fdde8",
     "server/audio-owners.ts": "9a16bfb851ad6aa85c071fab7fb72cd63874be4925ca740defcb318986b296b2",
     "server/background-task-adapter.test.ts": "fbde847eb45823cd722c6b413f4937d4ca091bc6733d22f7bad6c9ce5cbf51e9",
@@ -1929,8 +1929,8 @@
     "server/phone-login-issuer.test.ts": "a52e718ebefdbaabdb8f8f9a96cbcc71ea79604e266dad0f7cab4814038dd136",
     "server/phone-login-issuer.ts": "54e25b6cc50c56e46adc8525bd8f857242dced933a4a047a20ebc9fc00241dea",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
-    "server/phone-login.test.ts": "60f7fb6361bce5e7cd5d2a076007d5495eeee6974b02b3387767c2d998ceb372",
-    "server/phone-login.ts": "522933cd700af07e2b700bdca5eb7ed765a67754ffeb1d7c311434d2d24e05c5",
+    "server/phone-login.test.ts": "1c02262520ccea6194e58bd29d8a46a57b3016afd6a4f10475a554711ef18f31",
+    "server/phone-login.ts": "31d7439e1831ef09bbaa9f6dde2a156f93929ad93ea7ecc3d2879dc41be9f469",
     "server/plan-approval.ts": "38cbb1ea0361fb449961a43395c9632b56f15868226c1476fcd3e7905996ca40",
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
@@ -2521,7 +2521,7 @@
     "vite.config.ts": "bba36e632c6c82935ba152134c1cc76893782dbd1a1ec90967e76b7266b6b446"
   },
   "mode": "local-ast-only",
-  "nodes": 15681,
+  "nodes": 15683,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2965,13 +2965,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a276a05cfb5f61cba3d8182882a92b6271da4f477e3b7d2eb2dec3d5fd9887fd",
-    "communities.json": "3a5c5ac4f2071118d6847dcc1d40723adbe962b72fea723509cd25194895d8fa",
-    "graph.html": "f30fe8aa79a990fe35f820c0ca07fc30dad7f8192e03cf4998309c2a6f942fe1",
-    "graph.json": "16a050327e814bb122cced983a6b041455f060788064697f1ec8d5941a6747aa"
+    "GRAPH_REPORT.md": "66addb492d3432a2953c65f25b62bde855975cef5e6216faf5547ba39d3d0d4d",
+    "communities.json": "aaa48b1b7e3c35f193d32d081a686852d6718a6f7a40965ee83c92f3d74124b6",
+    "graph.html": "882fe48bcccb447b1b88ef03253e5efd1b44778122c618d1664a06087f510f5a",
+    "graph.json": "a43b4e6bf1872e0ebda4cabe75d57e162d6d18f43aca3f78db92cda58985275f"
   },
   "schema_version": 1,
-  "source_commit": "fe898d70e864ec37c8af689d39e3d871311d0e90",
-  "source_fingerprint": "8cf1b0984c126bbc598badd915a2e4ef118abcfeb75b4bdb2775adc022b17d32",
+  "source_commit": "03192048e981f4feadc9c814f65fe0fab5f4e360",
+  "source_fingerprint": "042ac7723e67f7fbc33078cdbbf93413468d548def8b8ee96b72e325d87ec0ba",
   "working_tree_changes": []
 }

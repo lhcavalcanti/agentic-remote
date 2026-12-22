@@ -615,7 +615,7 @@
   /* The overlay holds three targets beside the labels at the default 300px
      sidebar; a fourth would cover the folder and the row's centre. Fork stays
      in the header's Session actions here and in the row's disclosure on touch. */
-  :root[data-ui="v2"] .session-item__fork {
+  :root[data-ui="v2"] :is(.session-item__fork, .session-item__fork-reason) {
     display: none;
   }
 
@@ -883,7 +883,20 @@
     display: flex;
     grid-area: 2 / 1 / auto / -1;
     flex-direction: row;
+    flex-wrap: wrap;
     justify-content: flex-end;
+  }
+
+  /* Four targets wrap rather than clip in a narrow list. */
+  :root[data-ui="v2"] .session-item__controls > button {
+    flex: 0 0 auto;
+  }
+
+  :root[data-ui="v2"] .session-item__fork-reason {
+    flex: 1 1 100%;
+    color: var(--muted-strong);
+    font-size: var(--font-size-xs);
+    text-align: end;
   }
 
   :root[data-ui="v2"] .session-item[data-actions-open]:has(.session-origin-run-link) {

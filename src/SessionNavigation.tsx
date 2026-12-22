@@ -304,6 +304,16 @@ function SortableSessionItem({
   // As the header's Fork session: only an open, uninterrupted session on a
   // connected computer can be forked.
   const forkUnavailable = closeUnavailable || !session.isOpen || Boolean(session.archivedAt || session.interruption)
+  const forkReason = !online
+    ? `Reconnect ${computerName} to fork this session`
+    : closing
+      ? 'Can’t fork while this session closes'
+      : session.interruption
+        ? 'Reopen this session to fork it'
+        : forkUnavailable
+          ? 'Only an open session can be forked'
+          : undefined
+  const forkReasonId = useId()
   // The hub keeps this, not the owning computer, so it works offline too.
   const hidden = hiddenSessions.has(sessionKey(session))
   const hiding = hidingSessions.has(sessionKey(session))
@@ -512,26 +522,26 @@ function SortableSessionItem({
           {unread ? <MailOpen aria-hidden="true" size={13} /> : <Mail aria-hidden="true" size={13} />}
         </button>
         {uiV2 && forkable && onForkSession ? (
-          <button
-            aria-label={`Fork ${session.title}`}
-            className="session-item__fork"
-            disabled={forkUnavailable}
-            onClick={() => onForkSession(session)}
-            title={
-              !online
-                ? `Reconnect ${computerName} to fork this session`
-                : closing
-                  ? 'Closing this session'
-                  : session.interruption
-                    ? 'Reopen this session to fork it'
-                    : forkUnavailable
-                      ? 'Only an open session can be forked'
-                      : 'Fork into a new session'
-            }
-            type="button"
-          >
-            <GitFork aria-hidden="true" size={13} />
-          </button>
+          <>
+            <button
+              aria-describedby={forkReason ? forkReasonId : undefined}
+              aria-label={`Fork ${session.title}`}
+              className="session-item__fork"
+              disabled={forkUnavailable}
+              onClick={(event) => {
+                // A tap in Safari doesn't focus a button; the dialog returns
+                // the focus to what had it.
+                event.currentTarget.focus()
+                onForkSession(session)
+              }}
+              title={forkReason ?? 'Fork into a new session'}
+              type="button"
+            >
+              <GitFork aria-hidden="true" size={13} />
+            </button>
+            {/* A touch screen shows no tooltip, so the disclosure says why. */}
+            {forkReason ? <span className="session-item__fork-reason" id={forkReasonId}>{forkReason}</span> : null}
+          </>
         ) : null}
       </div>
     </div>

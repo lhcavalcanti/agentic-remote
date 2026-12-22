@@ -817,7 +817,12 @@ describe('session navigation', () => {
       const fork = controls('Build docs').getByRole('button', { name: 'Fork Build docs' })
       expect(fork).toBeEnabled()
       expect(fork).toHaveAttribute('title', 'Fork into a new session')
+      expect(fork).not.toHaveAttribute('aria-describedby')
+      // A click that doesn't focus the button, as a tap in Safari, still leaves
+      // the focus on it for the dialog to give back.
+      expect(fork).not.toHaveFocus()
       fireEvent.click(fork)
+      expect(fork).toHaveFocus()
       expect(actions.onForkSession).toHaveBeenCalledOnce()
       expect(actions.onForkSession).toHaveBeenCalledWith(expect.objectContaining({ computerId: 'worker', id: 'build' }))
       expect(actions.onSelectSession).not.toHaveBeenCalled()
@@ -845,13 +850,16 @@ describe('session navigation', () => {
 
       for (const [title, reason] of [
         ['Last known work', 'Reconnect Travel laptop to fork this session'],
-        ['Review the release', 'Closing this session'],
+        ['Review the release', 'Can’t fork while this session closes'],
         ['Build docs', 'Reopen this session to fork it'],
         ['Not open yet', 'Only an open session can be forked'],
       ]) {
         const fork = controls(title).getByRole('button', { name: `Fork ${title}` })
         expect(fork).toBeDisabled()
         expect(fork).toHaveAttribute('title', reason)
+        // A touch screen shows no tooltip: the reason is written beside it too.
+        expect(fork).toHaveAccessibleDescription(reason)
+        expect(controls(title).getByText(reason)).toHaveClass('session-item__fork-reason')
       }
     })
 

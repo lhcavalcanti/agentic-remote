@@ -6,6 +6,40 @@ test.use(uiContextOptions)
 
 const parentTitle = 'Plan the knowledge workspace'
 
+test.describe('a touch screen at desktop width', () => {
+  test.use({ viewport: { width: 1280, height: 800 }, isMobile: true, hasTouch: true })
+
+  test('wraps a row\'s four actions in a 220px list instead of clipping them', async ({ page, baseURL }) => {
+    const state = createWorkspaceFixtureState()
+    state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, {
+      baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+    })
+    try {
+      await page.goto(fixture.url)
+      await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+      const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+      const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+      for (let step = 0; step < 3; step++) await resizer.press('Shift+ArrowLeft')
+      await expect(resizer).toHaveAttribute('aria-valuenow', '220')
+      // A classic scrollbar takes its width from the list.
+      await page.addStyleTag({
+        content: '.session-list__scroll { transition-property: none; border-inline-end: 17px solid transparent; }',
+      })
+      const title = 'Draft the weekly summary'
+      const row = list.locator('.session-item').filter({ has: page.getByRole('button', { name: new RegExp(`^${title},`) }) })
+      await row.getByRole('button', { name: `Session actions for ${title}`, exact: true }).tap()
+      const bounds = (await row.boundingBox())!
+      for (const name of [`Close ${title}`, `Hide ${title} from the list`, `Mark ${title} as unread`, `Fork ${title}`]) {
+        const box = (await row.getByRole('button', { name, exact: true }).boundingBox())!
+        expect(Math.min(box.width, box.height), name).toBeGreaterThanOrEqual(44)
+        expect(box.x, `${name} left`).toBeGreaterThanOrEqual(bounds.x)
+        expect(box.x + box.width, `${name} right`).toBeLessThanOrEqual(bounds.x + bounds.width + 0.5)
+      }
+    } finally { fixture.assertHealthy() }
+  })
+})
+
 for (const viewport of [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
   { name: 'phone', viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true },

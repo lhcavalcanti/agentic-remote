@@ -402,8 +402,12 @@ describe('Mermaid viewer', () => {
 
   // Mermaid's tooltip: one page-level element that a node's mouseover fades in
   // and its mouseout fades out. As with d3, each fade lands after its event and
-  // only then cancels the fades started before it.
-  function fadingTooltips() {
+  // only then cancels the fades started before it. Only a node with a title
+  // has a tooltip; one without is passed over.
+  function fadingTooltips({
+    nodes = '<g class="node" title="A tip"><text>A</text></g><g class="node"><text>B</text></g>',
+    selector = 'g.node',
+  } = {}) {
     const pending = new Set<ReturnType<typeof setTimeout>>()
     const fade = (tooltip: HTMLElement, opacity: string, ms: number) => {
       const earlier = [...pending]
@@ -418,7 +422,7 @@ describe('Mermaid viewer', () => {
       pending.add(timer)
     }
     render_.mockImplementation(async (id: string) => ({
-      svg: `<svg id="${id}"><g class="node"><text>A</text></g></svg>`,
+      svg: `<svg id="${id}">${nodes}</svg>`,
       bindFunctions: (element: Element) => {
         let tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
         if (!tooltip) {
@@ -428,8 +432,9 @@ describe('Mermaid viewer', () => {
           document.body.append(tooltip)
         }
         const shared = tooltip
-        for (const node of element.querySelectorAll('g.node')) {
+        for (const node of element.querySelectorAll(selector)) {
           node.addEventListener('mouseover', () => {
+            if (!node.hasAttribute('title')) return
             fade(shared, '0.9', 30)
             node.classList.add('hover')
           })
@@ -456,7 +461,7 @@ describe('Mermaid viewer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
     const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
     await waitFor(() => {
-      const node = dialog.querySelector('g.node')!
+      const node = dialog.querySelector('g[title]')!
       fireEvent.mouseOver(node)
       expect(node).toHaveClass('hover')
     })
@@ -505,7 +510,40 @@ describe('Mermaid viewer', () => {
       await closeExpanded()
       await pause(150)
 
-      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g.node')!)
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g[title]')!)
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps a put-away tooltip hidden while the pointer crosses a node without one', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g:not([title])')!)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('shows a hand-drawn diagram\'s tooltips again after the expanded copy closes', async () => {
+    const restore = fadingTooltips({
+      nodes: '<g class="rough-node" title="A tip"><text>A</text></g>',
+      selector: 'g.node, g.rough-node',
+    })
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+      await pause(150)
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g[title]')!)
       await waitFor(() => expect(tooltipShown()).toBe(true))
     } finally {
       restore()

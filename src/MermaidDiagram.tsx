@@ -261,10 +261,15 @@ function useMermaidDrawing(source: string) {
   return { current, failed, host }
 }
 
+// Mermaid shows a tooltip only for an element with a title -- a flowchart or
+// state node, hand-drawn ones included, or any class-diagram group -- and
+// marks it .hover once the tooltip's fade has started.
+const TOOLTIP_OWNER = 'g[title]'
+
 // Undoes ExpandedMermaid's hiding before Mermaid's own mouseover shows a
 // tooltip again; one shared listener however often a dialog closes.
 function revealMermaidTooltips(event: MouseEvent) {
-  if (!(event.target instanceof Element) || !event.target.closest('g.node')) return
+  if (!(event.target instanceof Element) || !event.target.closest(TOOLTIP_OWNER)) return
   document.removeEventListener('mouseover', revealMermaidTooltips, true)
   for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
     tooltip.style.removeProperty('visibility')
@@ -289,16 +294,16 @@ function ExpandedMermaid({
 
   // Mermaid hides a node's page-level tooltip on the node's mouseout, which a
   // dialog closed under the pointer never sends, so it is sent here. Only to a
-  // node Mermaid marked .hover: it marks one once its d3 fade has started, and
-  // where the bundle has dropped d3's transitions any mouseout would throw.
-  // That fade-out starts a tick later, while the fade-in can still raise the
-  // opacity, so the tooltip is also hidden outright until a node is hovered.
+  // node Mermaid marked .hover: where the bundle has dropped d3's transitions
+  // any mouseout would throw. That fade-out starts a tick later, while the
+  // fade-in can still raise the opacity, so the tooltip is also hidden outright
+  // until a node with a tooltip is hovered.
   const drawing = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
     drawing.current = own.host.current
   })
   useLayoutEffect(() => () => {
-    for (const node of drawing.current?.querySelectorAll('g.node.hover') ?? []) {
+    for (const node of drawing.current?.querySelectorAll(`${TOOLTIP_OWNER}.hover`) ?? []) {
       node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     }
     for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {

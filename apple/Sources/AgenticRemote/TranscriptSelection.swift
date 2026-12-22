@@ -72,19 +72,20 @@ enum TranscriptSource {
 
     // A removed paragraph can leave its old prefix at the same offset in
     // its successor. Validate the block before validating the selected bytes.
-    func retains(_ index: Int, in next: ReadingDocument?, anchor: Int? = nil) -> Bool {
-        guard case .message(_, let previous?) = self, let next else { return true }
+    func retains(_ index: Int, in next: ReadingDocument?, anchor: (offset: Int, source: String)? = nil) -> Bool {
+        guard case .message(let source, let previous?) = self, let next else { return true }
         guard previous.blocks.indices.contains(index), next.blocks.indices.contains(index) else { return false }
         let before = previous.blocks[index], after = next.blocks[index]
         guard before.language == after.language, before.heading == after.heading,
               before.table.isEmpty == after.table.isEmpty else { return false }
         let unchanged = before.text.characters.elementsEqual(after.text.characters)
         if let anchor, before.language == nil {
-            guard Self.keepsParagraph(before, at: anchor, unchanged: unchanged, previous: previous, next: next) else { return false }
+            guard Self.keepsParagraph(before, at: anchor.offset, unchanged: unchanged, previous: previous, next: next,
+                                      appended: anchor.source.utf8.starts(with: source.utf8)) else { return false }
         }
         if unchanged { return true }
         if let anchor {
-            guard Self.keepsClick(anchor, from: String(before.text.characters), to: String(after.text.characters)) else { return false }
+            guard Self.keepsClick(anchor.offset, from: String(before.text.characters), to: String(after.text.characters)) else { return false }
         } else if next.blocks.count < previous.blocks.count { return false }
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
     }
@@ -116,7 +117,7 @@ enum TranscriptSource {
     // Keep the click only when the ordered context after it explains more
     // of the new reply than shifting a later possible owner into its slot.
     private static func keepsParagraph(_ original: ReadingDocument.Block, at offset: Int, unchanged: Bool,
-                                       previous: ReadingDocument, next: ReadingDocument) -> Bool {
+                                       previous: ReadingDocument, next: ReadingDocument, appended: @autoclosure () -> Bool) -> Bool {
         func peer(_ block: ReadingDocument.Block) -> Bool {
             block.language == nil && block.heading == original.heading &&
                 block.depth == original.depth && block.quote == original.quote &&
@@ -130,6 +131,14 @@ enum TranscriptSource {
         guard let alternative = following.firstIndex(where: possibleOwner) else { return true }
         let current = next.blocks.dropFirst(original.id + 1)
         guard !current.isEmpty else { return false }
+        // An append can finish formatting a later paragraph without
+        // moving any displayed text. A rewrite has no such source proof.
+        if unchanged, previous.blocks.count <= next.blocks.count, appended(),
+           zip(previous.blocks, next.blocks).allSatisfy({
+               $0.text.characters.elementsEqual($1.text.characters) && $0.displayedRows == $1.displayedRows
+           }) {
+            return true
+        }
         let oldKeys = following.map(Boundary.init), newKeys = current.map(Boundary.init)
 
         // An ordered embedding proves insertion-only changes, even when
@@ -172,24 +181,41 @@ enum TranscriptSource {
         return preservesOrder(old, new, through: alternative - following.startIndex)
     }
 
-    // Match every surviving occurrence on the shorter side, in order. A
-    // shifted owner loses the prefix through that owner. Reject ties: if
-    // the earliest alternative explains as much, we cannot identify the click.
+    // The original must explain strictly more ordered context than a
+    // shifted owner. Every later candidate has an even shorter suffix.
     private static func preservesOrder(_ old: [Int], _ new: [Int], through alternative: Int) -> Bool {
-        func embeds(_ required: [Int], in available: ArraySlice<Int>) -> Bool {
+        func support(_ candidate: ArraySlice<Int>) -> (ordered: Bool, limit: Int) {
+            var left = candidate, right = new[...]
+            // Consume occurrences, not just symbols. Replacing a final B
+            // with C must not spend a B or C from the unchanged context.
+            while let key = left.first, key == right.first {
+                left = left.dropFirst()
+                right = right.dropFirst()
+            }
+            while let key = left.last, key == right.last {
+                left = left.dropLast()
+                right = right.dropLast()
+            }
+            let fixed = candidate.count - left.count
+            guard !left.isEmpty, !right.isEmpty else { return (true, fixed) }
+
+            // Only shared symbols can match in the middle. Embedding the
+            // shorter side reaches the upper bound; otherwise it is at
+            // least one too high. Don't compute an edit matrix to break ties.
+            let common = Set(left).intersection(right)
+            let a = left.filter(common.contains), b = right.filter(common.contains)
+            let (required, available) = a.count <= b.count ? (a, b) : (b, a)
+            let maximum = fixed + required.count
             var start = available.startIndex
             for key in required {
-                guard let match = available[start...].firstIndex(of: key) else { return false }
+                guard let match = available[start...].firstIndex(of: key) else { return (false, maximum - 1) }
                 start = match + 1
             }
-            return true
+            return (true, maximum)
         }
-        let common = Set(old).intersection(new)
-        let before = old.filter(common.contains), after = new.filter(common.contains)
-        if before.count <= after.count {
-            return old[...alternative].contains(where: common.contains) && embeds(before, in: new[...])
-        }
-        return embeds(after, in: old[...]) && !embeds(after, in: old[(alternative + 1)...])
+        // Matching ends alone cannot prove ownership across a reordered middle.
+        let retained = support(old[...])
+        return retained.ordered && retained.limit > support(old[(alternative + 1)...]).limit
     }
 }
 
@@ -473,9 +499,9 @@ final class TranscriptSelection: NSView {
         let key: TranscriptKey
         let offset: Int
 
-        func retained(by source: TranscriptSource, in document: ReadingDocument, message: String) -> Bool {
+        func retained(by source: TranscriptSource, in document: ReadingDocument, message: String, content: String) -> Bool {
             key.block.message != message || !key.isBody || key.path.count != 1 ||
-                source.retains(key.block.block, in: document, anchor: offset)
+                source.retains(key.block.block, in: document, anchor: (offset, content))
         }
     }
     private struct Span {
@@ -599,7 +625,7 @@ final class TranscriptSelection: NSView {
             }
             if case .message(let old, _?) = source, case .message(let current, let document?) = view.source,
                view.key.isBody, view.key.path.count == 1 {
-                return old == current || source.retains(view.key.block.block, in: document, anchor: offset)
+                return old == current || source.retains(view.key.block.block, in: document, anchor: (offset, current))
             }
             return stillSelected(in: view)
         }
@@ -833,7 +859,8 @@ final class TranscriptSelection: NSView {
     func refreshBody(_ message: Message, document: ReadingDocument) {
         guard let anchor, message.role == "assistant" else { return }
         let key = anchor.point.key
-        guard anchor.point.retained(by: anchor.field.source, in: document, message: message.id) else { clear(); return }
+        guard anchor.point.retained(by: anchor.field.source, in: document, message: message.id, content: message.content)
+        else { clear(); return }
         if key.block.message == message.id, key.isBody, key.path.count == 1, case .message(_, _?) = anchor.field.source,
            document.blocks[key.block.block].language == nil {
             // Compare the next refresh against the verified revision, not
@@ -1221,7 +1248,7 @@ final class TranscriptSelection: NSView {
             // On a reverse extension the clicked character is just beyond
             // the selected bytes. Verify it even before the new views mount.
             if let origin, case .message(let original, _) = origin.field.source, original != source,
-               !origin.point.retained(by: origin.field.source, in: document, message: id) { return false }
+               !origin.point.retained(by: origin.field.source, in: document, message: id, content: source) { return false }
             guard let selected = span.blocks(in: document, message: id) else { return false }
             return selected.allSatisfy { block in
                 let blockID = Transcript.BlockID(message: id, block: block.id)

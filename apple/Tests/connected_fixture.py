@@ -96,6 +96,18 @@ def anchor_messages(step):
                       ([original, original, original + " More."], [original + " More. Again."] * 2),
                       (identical + [original], identical),
                       (pair + pair, [original, "Inserted.", fence, original])])
+    b, c = "Camp B.", "Camp C."
+    context = pair + [original, b, c]
+    sequences.extend([(context + [b], context + [c]),
+                      (context + [c], context + [b]),
+                      (context + [b, c], context + [c, c]),
+                      (context + [b, b, c], context + [b, c, c]),
+                      ([original, original, b, c, b], [original, original, b, c, c]),
+                      ([original, original, original], [original, original, c]),
+                      ([original, original], [original, original + "\n==="]),
+                      ([original, original], [original, "## " + original]),
+                      (pair + [b, fence] + pair, pair + pair + [b, fence]),
+                      (pair + pair + [b, fence], pair + [b, fence] + pair)])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

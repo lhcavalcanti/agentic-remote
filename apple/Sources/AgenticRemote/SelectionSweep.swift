@@ -1473,10 +1473,17 @@ extension ConnectedSweep {
                     firstParagraph() != nil && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
                 }
                 require(board.changeCount == revision, "passive copy \(label)")
+                if scenario == "formatting append" || scenario == "ambiguous heading" {
+                    if let paragraph = firstParagraph(), case .message(_, let document?) = paragraph.source {
+                        require(document.blocks.count == 2 && document.blocks.last?.heading != nil,
+                                "second paragraph did not become a heading")
+                    } else { require(false, "missing parsed heading reply") }
+                }
                 if ["append past fence", "insert distinct fence", "insert divider", "duplicate fence",
                     "duplicate divider", "unrelated tail", "growing duplicate", "remove separator",
                     "insertion and edit", "growing before fence", "trailing duplicate removed",
-                    "changed separators"].contains(scenario) {
+                    "changed separators", "repeated suffix", "inverse suffix", "inner suffix edit",
+                    "repeated run", "plain suffix", "formatting append"].contains(scenario) {
                     guard let current = firstParagraph() else { require(false, "lost \(label)"); return }
                     if !bare {
                         require(current.selectedRange() == NSRange(location: 3, length: 3), "lost range: \(label)")
@@ -1510,7 +1517,9 @@ extension ConnectedSweep {
                              "moved pair", "ambiguous pair", "duplicate divider", "moved past prose", "unrelated tail",
                              "growing duplicate", "reordered pairs", "remove separator", "insertion and edit",
                              "edited and inserted", "growing before fence", "transposed edits", "edited pair tie",
-                             "trailing duplicate removed", "changed separators"] {
+                             "trailing duplicate removed", "changed separators", "repeated suffix", "inverse suffix",
+                             "inner suffix edit", "repeated run", "plain suffix", "tied suffix",
+                             "formatting append", "ambiguous heading", "inverse pair swap", "pair swap"] {
                 await checkAnchor(scenario, bare: true)
                 await checkAnchor(scenario, bare: false)
             }

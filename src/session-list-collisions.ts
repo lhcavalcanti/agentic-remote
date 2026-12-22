@@ -1,7 +1,24 @@
 import { closestCenter, pointerWithin } from '@dnd-kit/core'
-import type { CollisionDetection, DroppableContainer } from '@dnd-kit/core'
+import type { CollisionDetection, DroppableContainer, KeyboardCoordinateGetter } from '@dnd-kit/core'
+import { sortableKeyboardCoordinates } from '@dnd-kit/sortable'
 
 const kind = (container: { id: string | number }) => String(container.id).split(':', 1)[0]
+
+/**
+ * Where a key carries a row in the Sessions list: to the next row, computer
+ * or category header. A category's own place spans its rows and dnd-kit ranks
+ * places by their corners, so it would stand in for the row above the last of
+ * two, and that row could not pass it.
+ */
+export const sessionListKeyboardCoordinates: KeyboardCoordinateGetter = (event, args) => {
+  const { droppableContainers } = args.context
+  // The map's own class, which keeps its lookups.
+  const Stops = droppableContainers.constructor as new (
+    entries: Iterable<[DroppableContainer['id'], DroppableContainer]>,
+  ) => typeof droppableContainers
+  const stops = new Stops([...droppableContainers].filter(([, container]) => kind(container) !== 'category'))
+  return sortableKeyboardCoordinates(event, { ...args, context: { ...args.context, droppableContainers: stops } })
+}
 
 /**
  * Where a drag in the Sessions list lands.

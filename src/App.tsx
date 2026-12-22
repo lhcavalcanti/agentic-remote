@@ -5205,11 +5205,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         ? current : undefined
     })
   }, [])
+  // Moves made with the keyboard that the hub has yet to settle.
+  const keyboardCategoryMovesRef = useRef(0)
   const sessionCategories = useSessionCategories({
     onCategoriesChange: applyCategoryProjection,
     onError: (message) => {
-      // The report is in the conversation, which a phone's drawer covers.
-      setSidebarOpen(false)
+      // The report is in the conversation, which a phone's drawer covers. A
+      // keyboard move keeps the drawer open for the focus, and the list says it.
+      if (keyboardCategoryMovesRef.current === 0) setSidebarOpen(false)
       setError(message)
     },
   })
@@ -15439,6 +15442,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     requestAnimationFrame(check)
   }
 
+  /**
+   * Settles a session moved with the keyboard. Refused, the row goes back where
+   * it was and stays in sight there with the focus, unless the focus has moved
+   * on. A phone's drawer stays open over the report, so the list says it.
+   */
+  function settleKeyboardMove(key: string, failure: string, categoryId: string | undefined) {
+    keyboardCategoryMovesRef.current += 1
+    return (committed: boolean) => {
+      keyboardCategoryMovesRef.current -= 1
+      if (committed) return
+      if (!desktopLayout) announceCategory(failure)
+      const focused = document.activeElement
+      if (focused && focused !== document.body && !focused.closest(`[data-session-row="${CSS.escape(key)}"]`)) return
+      setKeyboardMovedKey(key)
+      keepKeyboardOnMovedRow(key, categoryId)
+    }
+  }
+
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
@@ -15466,16 +15487,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const keyboard = event.activatorEvent instanceof KeyboardEvent
       // A pointer moving the row to another category counts it there, as it always has.
       if (!keyboard && from?.id !== target.id) setKeyboardMovedKey(undefined)
+      const failure = `Could not move ${dragged.title} to ${target.name}`
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: target.id, ...(index === undefined ? {} : { index }) },
-        `Could not move ${dragged.title} to ${target.name}`,
+        failure,
         from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
-        keyboard ? (committed) => {
-          // Refused, the row goes back where it was; the keyboard goes with it.
-          if (committed) return
-          setKeyboardMovedKey(undefined)
-          keepKeyboardOnMovedRow(draggedKey)
-        } : undefined,
+        keyboard ? settleKeyboardMove(draggedKey, failure, from?.id) : undefined,
       )
       if (keyboard) {
         setKeyboardMovedKey(draggedKey)
@@ -15490,13 +15507,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (overComputer === dragged.computerId) {
       const keyboard = event.activatorEvent instanceof KeyboardEvent
       if (!keyboard) setKeyboardMovedKey(undefined)
+      const failure = `Could not take ${dragged.title} out of ${from.name}`
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: null },
-        `Could not take ${dragged.title} out of ${from.name}`,
+        failure,
         `Moved ${dragged.title} out of ${from.name}`,
-        keyboard ? (committed) => {
-          if (!committed) keepKeyboardOnMovedRow(draggedKey)
-        } : undefined,
+        keyboard ? settleKeyboardMove(draggedKey, failure, from.id) : undefined,
       )
       if (keyboard) keepKeyboardOnMovedRow(draggedKey)
     }

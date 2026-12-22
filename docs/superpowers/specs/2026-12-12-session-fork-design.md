@@ -6,9 +6,11 @@ current turn, and does not interrupt the parent.
 
 ## Interaction
 
-- **Fork session…** lives in the session header's actions. Show it for
-  Copilot sessions on a computer that advertises fork support. An unavailable
-  computer cannot accept a fork.
+- **Fork session…** lives in the session header's actions. In UI v2, a
+  session row's disclosure (touch screens and the phone layout) also offers
+  **Fork** for that row's session; the hover overlay a mouse reaches keeps its
+  three list actions. Show both for Copilot sessions on a computer that
+  advertises fork support. An unavailable computer cannot accept a fork.
 - Default the name to `<parent> (fork)` and the model and effort to the
   parent's. Offer **Same folder** and **New worktree**, with one line
   explaining that a worktree keeps file edits separate. Choosing a worktree

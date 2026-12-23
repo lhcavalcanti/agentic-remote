@@ -120,6 +120,18 @@ def anchor_messages(step):
                       (pair + pair, pair + pair + [c]),
                       ([original, "Map.", original, "> Note"], [original, "> Note more", original, "> Note"]),
                       (pair + [original, "```sh\ntrail check"], [original, longer_fence] + pair)])
+    before, east = "Before.", "Trail east."
+    sequences.extend([([original, b], [grown[0], c]),
+                      ([original, east], [grown[0], c]),
+                      ([original, b], [grown[0], original]),
+                      ([original, east, fence], [east + " More.", fence, east, fence]),
+                      ([before, original, original, fence], [original, original, fence, original, fence]),
+                      ([before, original, original, fence], [before, original, fence, original, fence]),
+                      ([before, original, b], ["Updated before.", grown[0], c]),
+                      ([before, original, b], [original, grown[0], c]),
+                      ([original, "Tra"], [grown[0], c]),
+                      ([original, b], [grown[0], "Tra"]),
+                      ([original, east], [grown[0], c])])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

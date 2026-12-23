@@ -117,8 +117,9 @@ table cell leaves its selected text intact.
 If a refresh removes the anchor or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
 If a duplicate and the text following it could have moved into the clicked
-position, Shift-click clears the ambiguous selection. Appends and insertions
-that preserve the original text in order keep the anchor.
+position, Shift-click clears the ambiguous selection. An insertion that
+preserves the clicked paragraph and its surrounding text in order keeps
+the anchor, even if deleting and repeating text could look identical.
 Hold the pointer near the edge of a long diff or tool result to scroll it
 while selecting. Scrolling away keeps the excerpt; collapsing the selected
 output or replacing its tool call prevents copying the hidden text.

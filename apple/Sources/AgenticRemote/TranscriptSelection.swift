@@ -130,13 +130,35 @@ enum TranscriptSource {
                 block.depth == original.depth && block.quote == original.quote &&
                 block.table.isEmpty && !block.divider && block.preview == nil
         }
-        guard peer(next.blocks[original.id]) else { return false }
+        let replacement = next.blocks[original.id]
+        guard peer(replacement) else { return false }
+        func sameText(_ block: ReadingDocument.Block) -> Bool {
+            block.text.characters.elementsEqual(original.text.characters)
+        }
         func possibleOwner(_ block: ReadingDocument.Block) -> Bool {
-            peer(block) && (!unchanged || block.text.characters.elementsEqual(original.text.characters))
+            peer(block) && (!unchanged || sameText(block))
         }
         let following = previous.blocks.dropFirst(original.id + 1)
         guard let alternative = following.firstIndex(where: possibleOwner) else { return true }
         let current = next.blocks.dropFirst(original.id + 1)
+        let clicked = String(original.text.characters)
+        let rendered = String(replacement.text.characters)
+        func earlierCopies(_ document: ReadingDocument) -> Int {
+            document.blocks.prefix(original.id).count { peer($0) && sameText($0) }
+        }
+        let samePosition = earlierCopies(previous) == earlierCopies(next)
+        let continuesClick = samePosition && rendered.utf8.starts(with: clicked.utf8)
+        func sharesClick(_ block: ReadingDocument.Block) -> Bool {
+            guard peer(block) else { return false }
+            let text = String(block.text.characters)
+            // A competing insertion point may be exactly at the end of a field.
+            return keepsClick(offset, from: clicked, to: text) || keepsClick(offset, from: text, to: rendered)
+        }
+        // A growing paragraph is unambiguous when neither revision has
+        // another field that could supply the original insertion point.
+        if !unchanged, continuesClick, !following.contains(where: sharesClick), !current.contains(where: sharesClick) {
+            return true
+        }
         guard !current.isEmpty else { return false }
         // An append can finish formatting a later paragraph without
         // moving any displayed text. A rewrite has no such source proof.
@@ -149,15 +171,17 @@ enum TranscriptSource {
         }
         let oldKeys = following.map(Boundary.init), newKeys = current.map(Boundary.init)
 
-        // An ordered embedding proves insertion-only changes, even when
-        // separators repeat or a paragraph gains streamed text.
-        var cursor = 0
-        for (key, block) in zip(newKeys, current) {
-            let growing = peer(following[following.startIndex + cursor]) && peer(block) &&
-                key.text.hasPrefix(oldKeys[cursor].text)
-            if key == oldKeys[cursor] || growing {
-                cursor += 1
-                if cursor == oldKeys.count { return true }
+        // A repeated suffix alone is not evidence of insertion. Require
+        // the whole clicked text and its position among earlier copies.
+        if continuesClick {
+            var cursor = 0
+            for (key, block) in zip(newKeys, current) {
+                let growing = peer(following[following.startIndex + cursor]) && peer(block) &&
+                    key.text.hasPrefix(oldKeys[cursor].text)
+                if key == oldKeys[cursor] || growing {
+                    cursor += 1
+                    if cursor == oldKeys.count { return true }
+                }
             }
         }
 
@@ -176,11 +200,10 @@ enum TranscriptSource {
         // and appending after its surviving context. A source append
         // or a proven ordered insertion takes precedence.
         if !sourceGrew, let tail = oldKeys.last {
-            let replacement = String(next.blocks[original.id].text.characters)
             let shifted = hasShiftedOwner(old, new, ownsClick: { i in
                 let block = following[following.startIndex + i]
                 if unchanged { return possibleOwner(block) }
-                return peer(block) && keepsClick(offset, from: oldKeys[i].text, to: replacement)
+                return peer(block) && keepsClick(offset, from: oldKeys[i].text, to: rendered)
             }, extendsTail: { i in
                 newKeys[i].continues(tail)
             })
@@ -190,7 +213,6 @@ enum TranscriptSource {
             // Coalesced updates can also grow or shorten a neighboring
             // paragraph. Never credit such an edit if it could own the click.
             let common = Set(old).intersection(new)
-            let clicked = String(original.text.characters)
             for i in 0..<min(old.count, new.count) where !common.contains(old[i]) && !common.contains(new[i]) {
                 let index = following.startIndex + i
                 guard peer(previous.blocks[index]), peer(next.blocks[index]) else { continue }

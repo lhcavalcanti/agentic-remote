@@ -10,7 +10,8 @@ import Fastify from 'fastify'
 import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  checkPhoneCredentials, loadPhoneLoginIssuer, preflightPhoneLogin, provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile,
+  checkPhoneCredentials, loadPhoneLoginIssuer, precheckPhoneGrant, preflightPhoneLogin, provisionPhoneLoginKey, verifiedPhoneGrant,
+  type PhoneGrantProfile, type PhoneLoginTrace,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -21,6 +22,8 @@ const fixture = vi.hoisted(() => ({
   json: '',
   platform: 'linux',
   calls: [] as string[][],
+  running: 0,
+  overlapped: false,
   permissions: new Map<string, { mode?: number; uid?: number; link?: boolean }>(),
   credential: vi.fn(),
 }))
@@ -66,8 +69,12 @@ vi.mock('node:child_process', async (load) => {
       expect.soft(options.env?.PATH).toBe('/usr/bin:/bin')
       const minted = fixture.calls.some(([command]) => command === 'token')
       fixture.calls.push(args)
+      if (fixture.running++) fixture.overlapped = true
       const env = { ...options.env, TEST_MINTED: String(minted) }
-      return Reflect.apply(real.execFile, real, [file, args, { ...options, env }, callback])
+      return Reflect.apply(real.execFile, real, [file, args, { ...options, env }, (...result: unknown[]) => {
+        fixture.running -= 1
+        callback(...result)
+      }])
     },
     spawnSync: () => { throw new Error('Do not include key material in process launch options') },
   }
@@ -123,6 +130,8 @@ esac
 beforeEach(() => {
   fixture.platform = 'linux'
   fixture.calls.length = 0
+  fixture.running = 0
+  fixture.overlapped = false
   fixture.permissions.clear()
   fixture.credential.mockReset().mockImplementation(() => { throw new Error('Unexpected credential helper') })
   vi.stubEnv('AGENTIC_REMOTE_PHONE_LOGIN_CONFIG', fixture.config)
@@ -148,7 +157,7 @@ describe('trusted Dev Tunnels CLI', () => {
 
   it('does not mint when approval expires during the preflight checks', async () => {
     const profile = await fakeCli()
-    await expect(verifiedPhoneGrant(profile, async () => fixture.calls.length === 0)).rejects.toThrow()
+    await expect(verifiedPhoneGrant(profile, async () => fixture.calls.length === 0 ? 'ok' : 'deadline')).rejects.toThrow()
     expect(fixture.calls).toEqual(checks)
   })
 
@@ -269,6 +278,128 @@ describe('trusted Dev Tunnels CLI', () => {
       await expect(verifiedPhoneGrant(profile)).rejects.toThrow()
     }
     expect(fixture.calls).toHaveLength(0)
+  })
+})
+
+describe('issuer step tracing and pre-checks', () => {
+  function recorder() {
+    const steps: [string, string][] = []
+    const trace: PhoneLoginTrace = (step, ms, outcome) => {
+      expect(ms).toBeGreaterThanOrEqual(0)
+      steps.push([step, outcome])
+    }
+    return { steps, trace }
+  }
+  const ok = (names: string[]) => names.map(name => [name, 'ok'])
+  const prechecks = ['cli', 'account', 'tunnel', 'acl', 'port-acl']
+  const rechecks = ['recheck-account', 'recheck-tunnel', 'recheck-acl', 'recheck-port-acl', 'recheck-cli']
+
+  it('traces every step of an unprepared grant with its outcome', async () => {
+    const { steps, trace } = recorder()
+    await expect(verifiedPhoneGrant(await fakeCli(), () => 'ok', { trace })).resolves.toBe(marker)
+    expect(steps).toEqual(ok([...prechecks, 'liveness', 'token', ...rechecks]))
+  })
+
+  it('after a passed pre-check runs only token and the full re-checks, re-pinning the CLI first', async () => {
+    const profile = await fakeCli()
+    const { steps, trace } = recorder()
+    const prechecked = precheckPhoneGrant(profile, trace)
+    await prechecked
+    expect(fixture.calls).toEqual(checks)
+    fixture.calls.length = 0
+    await expect(verifiedPhoneGrant(profile, () => 'ok', { trace, prechecked })).resolves.toBe(marker)
+    expect(fixture.calls).toEqual([grant, ...checks])
+    expect(steps).toEqual(ok([...prechecks, 'precheck-wait', 'issue-cli', 'liveness', 'token', ...rechecks]))
+  })
+
+  it('waits for a pre-check still running and never mints when it fails', async () => {
+    const profile = await fakeCli({ port: 'echo sensitive-diagnostic >&2; exit 2' })
+    const { steps, trace } = recorder()
+    const prechecked = precheckPhoneGrant(profile, trace)
+    prechecked.catch(() => {})
+    await expect(verifiedPhoneGrant(profile, () => 'ok', { trace, prechecked })).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toEqual(checks)
+    expect(steps).toEqual([...ok(prechecks.slice(0, 4)), ['port-acl', 'exit'], ['precheck-wait', 'exit']])
+  })
+
+  it.each([
+    ['account', reply({ ...user, username: 'other' }), 'mismatch'],
+    ['tunnel', reply({ tunnel: { ...details, isPublic: true } }), 'mismatch'],
+    ['acl', 'echo malformed', 'output'],
+    ['port-acl', 'exit 3', 'exit'],
+    ['port-acl', 'kill -TERM $$', 'exit'],
+  ] as const)('reports a failed %s check with a fixed category (%#)', async (step, body, category) => {
+    const field = { account: 'account', tunnel: 'show', acl: 'acl', 'port-acl': 'port' }[step]
+    const { steps, trace } = recorder()
+    await expect(verifiedPhoneGrant(await fakeCli({ [field]: body }), () => 'ok', { trace })).rejects.toThrow()
+    expect(steps.at(-1)).toEqual([step, category])
+    expect(fixture.calls).not.toContainEqual(grant)
+  })
+
+  it.each(['deadline', 'closed'] as const)('stops before the token when the approval is %s', async (state) => {
+    const { steps, trace } = recorder()
+    await expect(verifiedPhoneGrant(await fakeCli(), () => state, { trace })).rejects.toThrow()
+    expect(steps.at(-1)).toEqual(['liveness', state])
+    expect(fixture.calls).toEqual(checks)
+  })
+
+  it('stops a pre-check whose attempt is no longer pending before its next CLI call', async () => {
+    const profile = await fakeCli()
+    const { steps, trace } = recorder()
+    let pending = true
+    const busy = precheckPhoneGrant(profile, undefined, () => {
+      // The queued pre-check's attempt expires while this one still runs.
+      if (fixture.calls.length === 2) pending = false
+      return true
+    })
+    const queued = precheckPhoneGrant(profile, trace, () => pending)
+    await busy
+    await expect(queued).rejects.toThrow(/^Phone login unavailable$/)
+    expect(fixture.calls).toEqual(checks)
+    expect(steps).toEqual([['cli', 'deadline']])
+    fixture.calls.length = 0
+    let calls = 0
+    const { steps: partial, trace: partialTrace } = recorder()
+    await expect(precheckPhoneGrant(profile, partialTrace, () => calls++ < 2)).rejects.toThrow()
+    expect(fixture.calls).toEqual(checks.slice(0, 1))
+    expect(partial).toEqual([...ok(prechecks.slice(0, 2)), ['tunnel', 'deadline']])
+  })
+
+  it('runs a submitted approval ahead of the pre-checks of a dismissed confirmation', async () => {
+    const profile = await fakeCli()
+    const order: string[] = []
+    const label = (name: string): PhoneLoginTrace => (step, _ms, outcome) => { order.push(`${name}:${step}:${outcome}`) }
+    // A confirmation the user dismissed: still unexpired, never approved.
+    const dismissed = precheckPhoneGrant(profile, label('dismissed'), () => true, () => false)
+    let claimed = false
+    const prechecked = precheckPhoneGrant(profile, label('retry'), () => true, () => claimed)
+    claimed = true
+    await expect(verifiedPhoneGrant(profile, () => 'ok', { trace: label('retry'), prechecked })).resolves.toBe(marker)
+    await dismissed
+    const named = (name: string, steps: string[]) => steps.map(step => `${name}:${step}:ok`)
+    expect(order).toEqual([
+      ...named('dismissed', ['cli']),
+      ...named('retry', [...prechecks, 'precheck-wait', 'issue-cli', 'liveness', 'token', ...rechecks]),
+      ...named('dismissed', prechecks.slice(1)),
+    ])
+    expect(fixture.calls).toEqual([...checks, grant, ...checks, ...checks])
+    expect(fixture.overlapped).toBe(false)
+  })
+
+  it('never runs two CLI commands at once across concurrent attempts', async () => {
+    const profile = await fakeCli({
+      account: `sleep 0.05; ${reply(user)}`,
+      token: `sleep 0.05; printf '{"token":"%s.%s","scope":"connect"}' synthetic fixture.only`,
+    })
+    const prechecked = precheckPhoneGrant(profile)
+    const results = await Promise.all([
+      verifiedPhoneGrant(profile, () => 'ok', { prechecked }),
+      precheckPhoneGrant(profile),
+      verifiedPhoneGrant(profile, () => 'ok'),
+    ])
+    expect(results).toEqual([marker, undefined, marker])
+    expect(fixture.calls).toHaveLength(4 + 5 + 4 + 9)
+    expect(fixture.overlapped).toBe(false)
   })
 })
 
@@ -395,10 +526,25 @@ describe('operator profile and host credentials', () => {
     expect(args).toEqual(['--user', '--name=agentic-remote.phone-login', 'decrypt', '-', '-'])
     expect(options.input.toString()).toBe(ciphertext)
     expect(fixture.calls).toHaveLength(0)
-    await expect(loaded!.issue(() => true)).resolves.toBe(marker)
+    const prepared = loaded!.prepare(() => {}, () => true)
+    await expect(prepared.issue(() => 'ok')).resolves.toBe(marker)
+    await expect(prepared.issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
     fixture.json = JSON.stringify({ ...config, deviceKey: point(issuer.publicKey) })
-    await expect(loaded!.issue(() => true)).rejects.toThrow(/^Phone login unavailable$/)
+    await expect(loaded!.prepare(() => {}, () => true).issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
     expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('gives a submitted approval priority over the pre-checks of an earlier, dismissed confirmation', async () => {
+    await configure()
+    const loaded = await loadPhoneLoginIssuer()
+    const order: string[] = []
+    const label = (name: string): PhoneLoginTrace => (step) => { order.push(`${name}:${step}`) }
+    loaded!.prepare(label('dismissed'), () => true)
+    const retry = loaded!.prepare(label('retry'), () => true)
+    await expect(retry.issue(() => 'ok')).resolves.toBe(marker)
+    await vi.waitFor(() => expect(order).toContain('dismissed:port-acl'))
+    expect(order.indexOf('retry:recheck-cli')).toBeLessThan(order.indexOf('dismissed:account'))
+    expect(fixture.overlapped).toBe(false)
   })
 
   it('rejects wrong issuer keys, untrusted credential outputs and utility diagnostics', async () => {
@@ -445,7 +591,11 @@ it.runIf(process.env.APPLE_PHONE_CHECKS === '1')('returns from the paired CLI fl
       if (!enrolled) {
         expect(line).toMatch(/^B[A-Za-z0-9_-]{86}$/)
         await registerPhoneLogin(app, {
-          origin, deviceKey: line, issuerKey: issuer.privateKey, issue: current => verifiedPhoneGrant(profile, async () => current()),
+          origin, deviceKey: line, issuerKey: issuer.privateKey, prepare: (trace) => {
+            const prechecked = precheckPhoneGrant(profile, trace)
+            prechecked.catch(() => {})
+            return { issue: current => verifiedPhoneGrant(profile, current, { trace, prechecked }) }
+          },
         })
         enrolled = true
         continue

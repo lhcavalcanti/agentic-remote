@@ -2221,7 +2221,7 @@ export class TmuxTerminalSessionController
       }
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
       const overlay = hasDismissibleTerminalOverlay(controls)
-      const working = terminalControlsShowWork(controls.rows)
+      const working = terminalControlsOfferInterrupt(controls.rows)
       const form = parseTerminalFormPrompt(pane)
       const formFooter = terminalFormFooterStart(controls.rows)
       const boxedFormFooter = formFooter !== undefined && (controls.framed ||
@@ -3979,6 +3979,8 @@ interface CopilotBusyRow {
   kind: 'working' | 'background'
   /** The status after the spinner as drawn, cut to fit; none without a spinner. */
   status?: string
+  /** Copilot draws no interrupt key on its wait for background shells. */
+  keyless?: true
 }
 
 /**
@@ -3990,7 +3992,8 @@ interface CopilotBusyRow {
  * key while the prompt holds text, then the model hint. To fit, Copilot
  * shrinks the status to its spinner or to nothing, wraps the word and the
  * queue key away or cuts them mid-word, and drops the hints. Ctrl+C clearing
- * the prompt or leaving shell mode is not this row.
+ * the prompt or leaving shell mode is not this row. From Copilot 1.0.123 the
+ * wait for background shells draws it without Ctrl+C.
  */
 function copilotBusyRow(line: string): 'working' | 'background' | undefined {
   return parseCopilotBusyRow(line)?.kind
@@ -4000,7 +4003,7 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
   const row = line.trim().replace(/\s+/gu, ' ')
   if (!row || row.length > 240) return undefined
   const key = [...row.matchAll(/(?:^|\s)ctrl\+c(?=\s|$)/gu)].at(-1)
-  if (!key) return undefined
+  if (!key) return parseBackgroundShellsWaitRow(row)
   const head = row.slice(0, key.index).trim()
   const spinner = head.search(/[●○◉◎]/u)
   const hints = spinner < 0 ? head : head.slice(0, spinner).trim()
@@ -4027,11 +4030,48 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
 // busy row and interrupt key, with this status cut to fit like any other: to a
 // prefix ending in `…`, to its spinner, or to nothing, beside cells for the
 // time it has waited and the output so far. Cut that far, the row cannot tell
-// the wait from other work, so the event log has to.
+// the wait from other work, so the event log has to. Copilot 1.0.123 and later
+// drop the interrupt key from this wait's row; see
+// parseBackgroundShellsWaitRow.
 const BACKGROUND_SHELLS_STATUS = 'Waiting for background shells'
 // A cell after a busy row's status: the time spent, the output size, or a
-// count, such as `1m 06s`, `136 B` or `8`.
-const BUSY_ROW_DETAIL = /^\d+(?:\.\d+)?(?: ?(?:[hms]|[KMG]?B))?(?: \d+ ?[hms])*$/u
+// count, such as `1m 06s`, `136 B`, `1.8 KiB` or `8`.
+const BUSY_ROW_DETAIL = /^\d+(?:\.\d+)?(?: ?(?:[hms]|(?:[KMG]i?)?B))?(?: \d+ ?[hms])*$/u
+
+/**
+ * Copilot 1.0.123 and later draw the wait for background shells without the
+ * interrupt key: the hints, a spinner and the status with its cells, the queue
+ * key while the prompt holds text, then the model hint. Without the key, only
+ * the status marks it, so a row naming anything else, or cut to its spinner,
+ * is not read as one. It reads as the keyed row did, as work the event log has
+ * to tell apart from the wait.
+ */
+function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
+  const spinner = row.search(/[●○◉◎]/u)
+  if (spinner < 0) return undefined
+  const hints = row.slice(0, spinner).trim()
+  if (hints && !(hints.endsWith('·') && isFooterHintSequence(hints.slice(0, -1), true))) {
+    return undefined
+  }
+  const after = row.slice(spinner + 1)
+  if (FOOTER_QUESTION.test(after)) return undefined
+  const words = after.split(' ').filter(Boolean)
+  for (let at = words.length; at >= 0; at -= 1) {
+    const model = words.slice(at).join(' ')
+    if (model && !isFooterModelHint(model) && !isFooterReasoningModel(model)) continue
+    let status = words.slice(0, at).join(' ')
+    const queueAt = status.search(/(?:^|\s)ctrl\+/u)
+    if (queueAt >= 0) {
+      const queue = status.slice(queueAt).trim()
+      if (!FOOTER_QUEUE_KEYS.some((hint) => hint.startsWith(queue))) continue
+      status = status.slice(0, queueAt).trim().replace(/\s*·$/u, '')
+    }
+    const wait = { kind: 'working' as const, status, keyless: true as const }
+    const shown = busyRowStatus(wait)
+    if (shown && BACKGROUND_SHELLS_STATUS.startsWith(shown)) return wait
+  }
+  return undefined
+}
 
 /**
  * What a busy row says is going on, without the cells after it or the `…`
@@ -4625,6 +4665,18 @@ function terminalControlsShowWork(rows: readonly string[]): boolean {
   const controls = rows.slice(-6)
   return /esc\s+(?:interrupt|edit\s+prompt)/i.test(controls.join(' ')) ||
     controls.some((line) => copilotBusyRow(line) === 'working')
+}
+
+// Work Copilot offers its interrupt key for. Its keyless wait for background
+// shells is left to the event log: at a prompt no turn holds, Ctrl+C clears a
+// draft or starts quitting.
+function terminalControlsOfferInterrupt(rows: readonly string[]): boolean {
+  const controls = rows.slice(-6)
+  return /esc\s+(?:interrupt|edit\s+prompt)/i.test(controls.join(' ')) ||
+    controls.some((line) => {
+      const row = parseCopilotBusyRow(line)
+      return row?.kind === 'working' && !row.keyless
+    })
 }
 
 /**

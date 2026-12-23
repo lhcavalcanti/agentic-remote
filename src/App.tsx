@@ -12626,9 +12626,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (forkedFrom) {
       announceCategory(`${session.title} is ready`)
       const parentKey = sessionKey({ computerId: session.computerId, id: forkedFrom.sessionId })
-      setForkCategoryHolds((current) => new Map(current).set(key, parentKey))
-      if (entry?.inFlight) entry.settledKey = key
-      else releaseForkCategoryHold(key)
+      // Already placed by the hub, it is where the hub keeps it from now on.
+      if (!sessionCategoryListRef.current.some((category) => category.sessions.includes(key))) {
+        setForkCategoryHolds((current) => new Map(current).set(key, parentKey))
+        if (entry?.inFlight) entry.settledKey = key
+        else releaseForkCategoryHold(key)
+      }
     }
     sessionStartRequests.current.delete(id)
     setPendingSessionCreations((current) => {

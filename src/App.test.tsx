@@ -16591,6 +16591,35 @@ describe('App', () => {
       expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
     })
 
+    it('holds no fork its parent’s category already had before it was listed', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 3, categories: [{ ...hubCategories.categories[0], sessions: [parentKey, `${computer.id}:${child.id}`] }] },
+      })
+      emit({ type: 'session.upserted', session: child })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+
+      // Another tab moves it out while this one's answer hangs.
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 4, categories: [{ ...hubCategories.categories[0], sessions: [parentKey] }] },
+      })
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+      await pending.finish(child)
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+    })
+
     it('sends no launch identity or context size to a computer that does not take them', async () => {
       vi.mocked(listComputers).mockResolvedValue([{
         ...computer,

@@ -445,6 +445,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const run = this.commits.then(async () => {
       const previous = this.state
       const retired = new Map(this.retired)
+      const placedForks = new Map(this.placedForks)
       const staged: CategoryState = { ...previous, closed: { ...previous.closed } }
       // Expired first, so nothing can reclaim a place that has already lapsed.
       const expired = this.expire(staged)
@@ -457,6 +458,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       // Past this, revisions would stop telling one snapshot from the next.
       if (!Number.isSafeInteger(previous.revision + 1)) {
         this.retired = retired
+        this.placedForks = placedForks
         throw refused('Categories have reached the last revision this release can count; they cannot change', 503)
       }
       this.state = { ...staged, revision: previous.revision + 1 }
@@ -465,6 +467,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       } catch (error) {
         this.state = previous
         this.retired = retired
+        this.placedForks = placedForks
         throw error
       }
       this.emit('changed', this.snapshot())

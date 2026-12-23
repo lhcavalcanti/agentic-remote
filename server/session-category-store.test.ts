@@ -145,6 +145,20 @@ describe('SessionCategoryStore', () => {
     expect(early.categories[0].sessions).toEqual(['hub:parent'])
   })
 
+  it('copies a parent\'s category into a fork again after a write of the copy failed', async () => {
+    const { store: categories, directory } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+
+    await rm(directory, { recursive: true, force: true })
+    await writeFile(directory, 'blocked')
+    await expect(categories.inheritForkCategory('hub', 'parent', 'fork', everyone)).rejects.toThrow()
+    await rm(directory, { force: true })
+    await mkdir(directory)
+
+    const inherited = await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(inherited.categories[0].sessions).toEqual(['hub:parent', 'hub:fork'])
+  })
+
   it('never places a session it discovers', async () => {
     const { store: categories } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:a'] }, everyone)

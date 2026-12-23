@@ -2212,8 +2212,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "21a0fc4cce83d566517a1a31fbba1ea019824756a383fb4e9f5b67f5e2b0486c",
-    "src/MermaidDiagram.tsx": "7fa69aa6df5dd93f6c2de7819a65843ddbdf1f9c3271fd0d59914c2b4b5608df",
+    "src/MermaidDiagram.test.tsx": "0f98cd9b33d9126df927dde63c65ac9ac7e95343001dc2efd2d3ba3b0356d987",
+    "src/MermaidDiagram.tsx": "2657bae80c0e78ff6fae6ea4da1cb26031d12569bf9f5cce7d1dc34c0d4a4bbe",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2967,16 +2967,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0997cae63cf085fa3f2aad1cc675fbf4e851cb24496ce96da361eebbe5bf9a28",
+    "GRAPH_REPORT.md": "15c04186da8e880b9101964b3c506bfd30f18fa90b2398503b9a9c3e9558e8cf",
     "communities.json": "1933a137e0059b10a9662794c9557142331cbaded3b0b847341e36a91f4adb8f",
-    "graph.html": "3e2aa9155e03798c2e816ff019516d5fc28ae48af5e1f20be57f568956c540a7",
-    "graph.json": "998eaee36ed9f502cea5e107068df036a8bc2bdcece3350c4689a557477c88dd"
+    "graph.html": "f784c2113c08ae2c514d33c213ba51c3124a450243bb4425f4f734ffac0b3603",
+    "graph.json": "556e035cf845c8b870a15689921640bc57e3ef4087d1bfe1ff9598dbd337f73a"
   },
   "schema_version": 1,
-  "source_commit": "f4eae1d40f9f0c9868146b734814527148e5afba",
-  "source_fingerprint": "f46896e1cc889f6e48f3a433856d65130aad1b6928563ff849405068c720a1b9",
+  "source_commit": "6a5e576adac30ccd68b3daeba40aa79a53c9f64d",
+  "source_fingerprint": "75d39d1dc862993a754bc4d1e69c5a00ce6410a5b0ced313361ad7b25e34576a",
   "working_tree_changes": [
-    "e2e/document-render.pw.ts",
     "src/MermaidDiagram.test.tsx",
     "src/MermaidDiagram.tsx"
   ]

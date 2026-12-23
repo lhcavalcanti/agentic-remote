@@ -260,6 +260,21 @@ describe('MermaidDiagram', () => {
     expect(document.getElementById(node.getAttribute('aria-describedby') ?? '')?.textContent).toBe('R&D plan')
   })
 
+  it('names an annotated class by its name rather than its stereotype', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g id="classId-A" class="node" title="Notes">'
+        + '<g class="annotation-group text"><g class="label"><text>«interface»</text></g></g>'
+        + '<g class="label-group text"><g class="label"><text>Animal</text></g></g>'
+        + '<g class="members-group text"><g class="label"><text>+name</text></g></g></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'classDiagram\n class A'} />)
+    await waitFor(() => expect(container.querySelector('g.node[aria-labelledby]')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    expect(document.getElementById(node.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Animal')
+  })
+
   it('describes any tooltip group by the text its tooltip shows', async () => {
     // Class diagrams put the tooltip on a group of their own, and Mermaid
     // shows a title as markup, entities and all.

@@ -73,7 +73,8 @@ function describeTooltipNodes(element: Element) {
     descriptions.append(description)
     const link = node.closest('a')
     ;(link ?? node).setAttribute('aria-describedby', description.id)
-    const label = link ? null : node.querySelector('.label, text')
+    // A class puts its stereotype's label before its name's.
+    const label = link ? null : node.querySelector('.label-group .label') ?? node.querySelector('.label, text')
     if (label) {
       // Otherwise the group is named by its raw title markup.
       label.id ||= `${description.id}-label`

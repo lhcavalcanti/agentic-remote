@@ -27716,6 +27716,48 @@ describe('App', () => {
         expect(within(screen.getByRole('main')).queryByText(/Could not put Started in Homelab/)).toBeNull()
       })
 
+      it('says a started session is not placed when a later read of the hub\'s order still leaves it out', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // Every read after the answer fails...
+        const reads = vi.mocked(fetchSessionOrder).mock.calls.length
+        vi.mocked(fetchSessionOrder).mockRejectedValue(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(vi.mocked(fetchSessionOrder).mock.calls.length).toBeGreaterThan(reads))
+
+        // ...until a reconnect reads an order that still leaves it out.
+        vi.mocked(fetchSessionOrder).mockResolvedValueOnce(structuredClone(hubSessionOrder))
+        await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+          {}, { timeout: 500 },
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
       it('reads the hub\'s order again after a failed read, to say why a session it could not order is not placed', async () => {
         vi.mocked(listComputers).mockResolvedValue([{
           ...computer,

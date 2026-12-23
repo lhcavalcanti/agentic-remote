@@ -5193,6 +5193,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Work that needs the hub to list a session, such as placing it in a
   // category, waiting for the order that does.
   const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: () => void }>>())
+  // Of those, the ones the hub has answered for: it has seated them or given
+  // up, so an order read from it since that leaves one out settles it.
+  const answeredOrderKeysRef = useRef(new Set<string>())
+  /** Settles what waits on answered sessions against the hub's latest order, after a read of it. */
+  const settleAnsweredOrderWaiters = useCallback(() => {
+    for (const key of answeredOrderKeysRef.current) {
+      answeredOrderKeysRef.current.delete(key)
+      const waiters = sessionOrderWaitersRef.current.get(key)
+      sessionOrderWaitersRef.current.delete(key)
+      const listed = hubOrderLists(acknowledgedSessionOrderRef.current, key)
+      for (const waiter of waiters ?? []) {
+        if (listed) waiter.apply()
+        else waiter.refused()
+      }
+    }
+  }, [])
   const applySessionOrderSnapshot = useCallback(
     (snapshot: SessionOrderSnapshot) => {
       // An older revision is a late delivery, not a correction.
@@ -5202,6 +5218,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       for (const [key, waiters] of sessionOrderWaitersRef.current) {
         if (!hubOrderLists(snapshot.order, key)) continue
         sessionOrderWaitersRef.current.delete(key)
+        answeredOrderKeysRef.current.delete(key)
         for (const waiter of waiters) waiter.apply()
       }
       setSessionOrderRevision(snapshot.revision)
@@ -7994,11 +8011,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       applySessionOrderSnapshot(snapshot)
+      settleAnsweredOrderWaiters()
     } catch {
       // Rendering falls back to the order this browser already held. The next
       // committed change or reconnect replaces it.
     }
-  }, [applySessionOrderSnapshot])
+  }, [applySessionOrderSnapshot, settleAnsweredOrderWaiters])
   const syncSessionOrderRef = useRef(syncSessionOrder)
   syncSessionOrderRef.current = syncSessionOrder
 
@@ -15667,22 +15685,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   /**
    * Settles what waits for `key` from the hub's own order, once the hub has
    * answered for it. An order that cannot be read rules nothing out: what
-   * waits keeps waiting for the hub's next update, and the order is read
-   * again a few times.
+   * waits keeps waiting for the hub's next update or the next read of its
+   * order, such as a reconnect's, and the order is read again a few times.
    */
   function confirmHubOrder(key: string, attempt = 0) {
     if (!sessionOrderWaitersRef.current.has(key)) return
-    const settle = (run: (waiter: { apply: () => void; refused: () => void }) => void) => {
-      const waiters = sessionOrderWaitersRef.current.get(key)
-      sessionOrderWaitersRef.current.delete(key)
-      for (const waiter of waiters ?? []) run(waiter)
-    }
+    // Any read from now on settles it, this one or a later one if these fail.
+    answeredOrderKeysRef.current.add(key)
     fetchSessionOrder().then((snapshot) => {
       applySessionOrderSnapshot(snapshot)
       // Against the latest order the hub has acknowledged: a late read of an
       // older one may list a session a newer update has since taken out.
-      if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) settle((waiter) => waiter.apply())
-      else settle((waiter) => waiter.refused())
+      settleAnsweredOrderWaiters()
     }, () => {
       if (attempt < HUB_ORDER_READ_RETRIES) {
         window.setTimeout(() => confirmHubOrder(key, attempt + 1), 1_000 * 2 ** attempt)

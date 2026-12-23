@@ -562,9 +562,10 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
 function revealInScrollers(element: Element | null): void {
   if (!element || element === document.body) return
   for (let node = element.parentElement; node; node = node.parentElement) {
-    const { overflowY } = getComputedStyle(node)
+    const { overflowY, scrollPaddingBottom } = getComputedStyle(node)
     if (overflowY !== 'auto' && overflowY !== 'scroll') continue
     const fold = node.getBoundingClientRect().top + node.clientTop + node.clientHeight
+      - (Number.parseFloat(scrollPaddingBottom) || 0)
     const below = Math.ceil(element.getBoundingClientRect().bottom - fold)
     if (below > 0) node.scrollTop += below
   }
@@ -704,6 +705,12 @@ const SIDEBAR_WIDTH_KEY = 'agentic-remote:sidebar-width'
 const SIDEBAR_WIDTH_DEFAULT = 320
 const SIDEBAR_WIDTH_MIN = 220
 const SIDEBAR_WIDTH_MAX = 560
+// The shell's panes a bottom notice can reach over, by the class each is named for.
+const BOTTOM_NOTICE_PANES = {
+  sidebar: '.sidebar',
+  workspace: '.workspace',
+  oracle: '.manager-panel--docked',
+} as const
 const SESSION_NAVIGATION_STORAGE_KEY = 'agentic-remote:session-navigation-v1'
 const LAST_OPENED_STORAGE_KEY = 'agentic-remote:last-opened-session'
 // How long a page started without a session in its address waits for the hub
@@ -5260,27 +5267,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : settingsNotice(settingsProfile) ? 'settings' : undefined
   const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
-  // On a desktop the notices keep to the window's right edge; the list gives
-  // up its height only when it is wide enough to reach under them.
-  const [bottomNoticesOverSidebar, setBottomNoticesOverSidebar] = useState(false)
+  // On a desktop the notices keep to the window's right edge; only the panes
+  // they reach over give up their height.
+  const [bottomNoticePanes, setBottomNoticePanes] = useState('')
   useLayoutEffect(() => {
     const stack = bottomNotices ? bottomNoticesRef.current : null
     if (!stack) {
       setBottomNoticeHeight(0)
-      setBottomNoticesOverSidebar(false)
+      setBottomNoticePanes('')
       return
     }
+    const shell = stack.parentElement
     const measure = () => {
       const box = stack.getBoundingClientRect()
-      const sidebar = sidebarRef.current?.getBoundingClientRect()
       setBottomNoticeHeight(Math.ceil(box.height))
-      setBottomNoticesOverSidebar(Boolean(sidebar && sidebar.width > 0 && box.left < sidebar.right))
+      setBottomNoticePanes(Object.entries(BOTTOM_NOTICE_PANES)
+        .filter(([, selector]) => {
+          const pane = shell?.querySelector(`:scope > ${selector}`)?.getBoundingClientRect()
+          return pane && pane.width > 0 && box.left < pane.right && pane.left < box.right
+        })
+        .map(([name]) => name)
+        .join(' '))
     }
     measure()
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
     observer?.observe(stack)
-    if (sidebarRef.current) observer?.observe(sidebarRef.current)
+    // A pane that changes width can move under the notices or out from them.
+    for (const selector of Object.values(BOTTOM_NOTICE_PANES)) {
+      const pane = shell?.querySelector(`:scope > ${selector}`)
+      if (pane) observer?.observe(pane)
+    }
     return () => {
       observer?.disconnect()
       window.removeEventListener('resize', measure)
@@ -5290,7 +5307,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // back into the panes' sight before the browser paints.
   useLayoutEffect(() => {
     if (bottomNoticeHeight) revealInScrollers(document.activeElement)
-  }, [bottomNoticeHeight])
+  }, [bottomNoticeHeight, bottomNoticePanes])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -16607,7 +16624,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         bottomNoticeHeight ? 'app-shell--bottom-notices' : ''
       } ${
-        bottomNoticeHeight && bottomNoticesOverSidebar ? 'app-shell--bottom-notices-over-sidebar' : ''
+        bottomNoticeHeight
+          ? bottomNoticePanes.split(' ').filter(Boolean).map((pane) => `app-shell--notices-over-${pane}`).join(' ')
+          : ''
       } ${
         !v2Desktop &&
         oracleOpen &&

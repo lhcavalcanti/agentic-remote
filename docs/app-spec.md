@@ -3157,10 +3157,14 @@ Priority order:
 - The update prompt, a settings notice, and a refused category move's notice
   stack at the bottom of the app. While one shows, every pane they reach over
   MUST end above them, so they cover none of its controls and the keyboard
-  focus is never hidden under them; on a desktop, a pane they do not reach
-  over, such as the rail or a narrow session list, keeps its full height.
+  focus is never hidden under them; a pane too short for its controls
+  above them, such as Oracle in a short window, MUST scroll to them. On a
+  desktop, a pane they do not reach over, such as a narrow session list or
+  the conversation beside docked Oracle, keeps its full height, and the rail
+  keeps its full height even inside a list they reach over.
   They MUST stay above the on-screen keyboard and the v2 phone navigation,
-  and a control focused when they appear MUST be scrolled back into sight.
+  and a control focused when they appear, or when a pane comes to sit under
+  them, MUST be scrolled back into sight.
   While a dialog is open, in either UI, they MUST be hidden and out of
   reach, and they MUST return when it closes.
 - A deployed UI change required to expose a newly available provider MUST

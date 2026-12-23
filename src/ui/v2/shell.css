@@ -317,13 +317,9 @@
     height: calc(100% - var(--bottom-notices-band));
   }
 
-  :root[data-ui="v2"] .app-shell--bottom-notices > .sidebar {
+  :root[data-ui="v2"] .app-shell--bottom-notices > :is(.sidebar, .manager-panel) {
     padding-bottom: 0;
     border-bottom: var(--bottom-notices-band) solid transparent;
-  }
-
-  :root[data-ui="v2"] .app-shell--bottom-notices > .manager-panel {
-    padding-bottom: var(--bottom-notices-band);
   }
 
   :root[data-ui="v2"] .sidebar-settings > .shell-rail--inline .shell-rail__entry {

@@ -6071,14 +6071,31 @@ button {
   visibility: hidden;
 }
 
+/* Oracle over the app ends above the notices and, when too short for its
+   composer, scrolls to it. A border, outside its scrollport, keeps its
+   surface under them. */
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) {
+  overflow-y: auto;
+  border-bottom: var(--bottom-notices-band) solid transparent;
+}
+
+/* Its transcript keeps a few lines rather than fold away beneath what it
+   holds, which would then run into the message box. */
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-transcript-frame {
+  min-height: 96px;
+}
+
 @media (min-width: 961px) {
-  .app-shell--bottom-notices > :is(.workspace, .manager-panel--docked),
-  .app-shell--bottom-notices-over-sidebar > .sidebar {
+  .app-shell--notices-over-workspace > .workspace,
+  .app-shell--notices-over-oracle > .manager-panel--docked {
     height: calc(100% - var(--bottom-notices-band));
   }
 
-  .app-shell--bottom-notices .manager-panel:not(.manager-panel--docked) {
+  /* The list keeps its height, so the rail inside it still reaches the
+     window's bottom; its content ends above the notices instead. */
+  .app-shell--notices-over-sidebar > .sidebar {
     padding-bottom: var(--bottom-notices-band);
+    scroll-padding-bottom: var(--bottom-notices-band);
   }
 }
 
@@ -9901,17 +9918,15 @@ button {
   }
 
   /* Too short for the conversation, as on a phone on its side, it scrolls
-     rather than clip the message box. */
+     rather than clip the message box. Its timeline keeps room for the dock
+     of Oracle's bubble, which would otherwise ride up under the header. */
   .app-shell--bottom-notices > .workspace .conversation {
+    grid-template-rows: auto auto minmax(64px, 1fr) auto minmax(0, auto);
     overflow-y: auto;
   }
 
   .app-shell--bottom-notices > .sidebar {
     border-bottom: var(--bottom-notices-band) solid transparent;
-  }
-
-  .app-shell--bottom-notices > .manager-panel {
-    padding-bottom: var(--bottom-notices-band);
   }
 }
 

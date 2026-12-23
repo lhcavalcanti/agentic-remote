@@ -3069,6 +3069,21 @@ button {
   height: auto;
 }
 
+/* A node's hover text, which Mermaid appends to the page with a fixed pale
+   fill of its own and no text colour, so the text inherited the dark theme's
+   light one. Its left edge is placed at the node's centre: centred on it
+   rather than squeezed against the edge of the page, which MermaidDiagram
+   then keeps it inside. */
+.mermaidTooltip {
+  width: max-content;
+  max-width: 200px;
+  translate: -50% 0;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--panel-soft) !important;
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
+}
+
 /* A diagram that will not parse yet — half-written, or still streaming — is
    shown as what it was written as rather than as an error. */
 .mermaid-source {

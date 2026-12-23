@@ -167,6 +167,53 @@ describe('MermaidDiagram', () => {
     )
   })
 
+  it("hides Mermaid's node tooltip from assistive technology", async () => {
+    // Mermaid appends it to the end of the page while binding, and it only
+    // repeats the hover text of the node under the pointer.
+    render_.mockResolvedValue({
+      svg: '<svg></svg>',
+      bindFunctions: () => {
+        const tooltip = document.createElement('div')
+        tooltip.className = 'mermaidTooltip'
+        document.body.append(tooltip)
+      },
+    })
+
+    render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+
+    await waitFor(() =>
+      expect(document.querySelector('.mermaidTooltip')).not.toBeNull(),
+    )
+    const tooltip = document.querySelector('.mermaidTooltip')!
+    tooltip.remove()
+    expect(tooltip.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('moves a node tooltip that would run past the side of the page back inside it', async () => {
+    // Mermaid centres the tooltip under the node, so a node near the side of
+    // the page puts half of it past that side.
+    const tooltip = document.createElement('div')
+    tooltip.className = 'mermaidTooltip'
+    render_.mockResolvedValue({
+      svg: '<svg><g class="node"></g></svg>',
+      bindFunctions: () => {
+        document.body.append(tooltip)
+      },
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(tooltip.isConnected).toBe(true))
+    try {
+      tooltip.style.left = '40px'
+      tooltip.getBoundingClientRect = () => ({ left: -60, right: 140 }) as DOMRect
+
+      container.querySelector('g.node')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+
+      expect(tooltip.style.left).toBe('108px')
+    } finally {
+      tooltip.remove()
+    }
+  })
+
 
   it('does not start the next diagram before this one is bound', async () => {
     // Mermaid keeps some interaction state in module scope and the next render

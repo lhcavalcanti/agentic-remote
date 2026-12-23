@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { KNOWLEDGE_FILE_PATH, setupWorkspaceFixture } from './workspace-fixtures'
+import { KNOWLEDGE_FILE_PATH, createWorkspaceFixtureState, setupWorkspaceFixture } from './workspace-fixtures'
 
 /** About `bytes` of varied Markdown, `## Section 1` onward, ending with `## {last}`. */
 function longDocument(title: string, bytes: number, last: string, preface = '') {
@@ -264,34 +264,95 @@ for (const viewport of [
   }
 })
 
-test('a diagram node shows its tooltip on hover without a page error', async ({ page }, testInfo) => {
+function contrastRatio(foreground: string, background: string) {
+  const luminance = (color: string) => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.slice(0, 3).map((value) => {
+      const channel = Number(value) / 255
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [lighter, darker] = [luminance(foreground), luminance(background)].sort((a, b) => b - a)
+  return (lighter + 0.05) / (darker + 0.05)
+}
+
+for (const appearance of ['graphite', 'light'] as const) {
+  test(`a diagram node shows a readable tooltip on hover without a page error in ${appearance}`, async ({ page }, testInfo) => {
+    test.setTimeout(60_000)
+    await page.setViewportSize({ width: 1440, height: 900 })
+    const content = [
+      '# Review flow',
+      '',
+      '```mermaid',
+      'graph TD',
+      '  Draft-->Review',
+      '  click Review "https://example.com/review" "Open the review notes"',
+      '```',
+      '',
+    ].join('\n')
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', appearance })
+    await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
+    try {
+      await page.goto('/')
+      const reader = page.locator('.workspace-preview__content.markdown-body')
+      const node = reader.locator('.mermaid-diagram g.node[title]')
+      await expect(node).toBeVisible({ timeout: 30_000 })
+
+      await node.hover()
+      const tooltip = page.locator('.mermaidTooltip')
+      await expect(tooltip).toHaveText('Open the review notes')
+      await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
+      // Mermaid paints its own pale fill and leaves the text to inherit the
+      // page's, which on the dark theme is light too.
+      const colors = await tooltip.evaluate((element) => {
+        const style = getComputedStyle(element)
+        return { text: style.color, fill: style.backgroundColor }
+      })
+      expect(contrastRatio(colors.text, colors.fill)).toBeGreaterThanOrEqual(4.5)
+      // It repeats the node's hover text, and stays at the end of the page.
+      await expect(tooltip).toHaveAttribute('aria-hidden', 'true')
+
+      await page.mouse.move(0, 0)
+      await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+}
+
+test('a tooltip by the right edge keeps its width inside the viewport', async ({ page }, testInfo) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 1440, height: 900 })
   const content = [
-    '# Review flow',
+    '# Release flow',
     '',
     '```mermaid',
-    'graph TD',
-    '  Draft-->Review',
-    '  click Review "https://example.com/review" "Open the review notes"',
+    'graph LR',
+    '  Draft-->Review-->Ship',
+    '  click Ship "https://example.com/ship" "Open the release checklist for the final step"',
     '```',
     '',
   ].join('\n')
-  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked' })
+  const state = createWorkspaceFixtureState()
+  state.settings.values.previewFeatures = { uiV2: true }
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
   await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
   try {
     await page.goto('/')
+    await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
     const reader = page.locator('.workspace-preview__content.markdown-body')
     const node = reader.locator('.mermaid-diagram g.node[title]')
     await expect(node).toBeVisible({ timeout: 30_000 })
 
     await node.hover()
     const tooltip = page.locator('.mermaidTooltip')
-    await expect(tooltip).toHaveText('Open the review notes')
+    await expect(tooltip).toHaveText('Open the release checklist for the final step')
     await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
-
-    await page.mouse.move(0, 0)
-    await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0)
+    const box = (await tooltip.boundingBox())!
+    // Mermaid caps it at 200 px; squeezed against the edge it was half that.
+    expect(box.width).toBeGreaterThan(180)
+    expect(box.x).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width).toBeLessThanOrEqual(1440)
   } finally {
     fixture.assertHealthy()
   }

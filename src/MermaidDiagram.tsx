@@ -32,6 +32,26 @@ let drawing: Promise<unknown> = Promise.resolve()
  */
 const BIND_TIMEOUT_MS = 2_000
 
+const TOOLTIP_MARGIN = 8
+
+/**
+ * Mermaid centres a node's tooltip under the node, so a node near the side of
+ * the page would put part of it past that side.
+ */
+function keepTooltipInView() {
+  const tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
+  if (!tooltip) {
+    return
+  }
+  const { left, right } = tooltip.getBoundingClientRect()
+  const edge = document.documentElement.clientWidth - TOOLTIP_MARGIN
+  const shift =
+    left < TOOLTIP_MARGIN ? TOOLTIP_MARGIN - left : right > edge ? edge - right : 0
+  if (shift) {
+    tooltip.style.left = `${Number.parseFloat(tooltip.style.left) + shift}px`
+  }
+}
+
 function drawDiagram(
   id: string,
   source: string,
@@ -143,11 +163,21 @@ export function MermaidDiagram({ source }: { source: string }) {
     if (drawn?.source !== source) {
       return
     }
-    if (host.current && drawn.bind) {
-      drawn.bind(host.current)
+    const element = host.current
+    if (element && drawn.bind) {
+      drawn.bind(element)
+      // Binding appends Mermaid's node tooltip to the end of the page, where
+      // it repeats the hover text of the last node under the pointer.
+      document.querySelector('.mermaidTooltip')?.setAttribute('aria-hidden', 'true')
     }
     // Lets the next diagram start, now that this one has what it needs.
     drawn.bound?.()
+    if (!element || !drawn.bind) {
+      return
+    }
+    // Mermaid places the tooltip in the node's own listener, which runs first.
+    element.addEventListener('mouseover', keepTooltipInView)
+    return () => element.removeEventListener('mouseover', keepTooltipInView)
   }, [drawn, source])
 
   // Shown only for the source that produced it, so a diagram never appears

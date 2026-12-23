@@ -255,6 +255,35 @@ describe('AgentService managed forks', () => {
     expect((vi.mocked(main.resumeSession).mock.calls[0] as unknown[])[1]).not.toHaveProperty('reasoningEffort')
   })
 
+  it('chooses only a context size for a parent whose recorded effort its model no longer offers', async () => {
+    const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'xhigh', contextTier: 'default', allowAllPermissions: false }
+    })
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
+
+    expect(child.runtime).toMatchObject({ model: 'gpt-5.4', contextTier: 'long_context' })
+    expect(child.runtime?.reasoningEffort).toBeUndefined()
+    expect((vi.mocked(main.resumeSession).mock.calls[0] as unknown[])[1]).not.toHaveProperty('reasoningEffort')
+  })
+
+  it('still refuses an effort the model does not offer when one is chosen with a context size', async () => {
+    const { client, main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'high', allowAllPermissions: false }
+    })
+
+    await expect(service.forkManagedSession('source', {
+      workspace: 'same-folder', reasoningEffort: 'xhigh', contextTier: 'long_context',
+    })).rejects.toMatchObject({ statusCode: 400 })
+    expect(client.forkRequests).toEqual([])
+  })
+
   it('reads the model catalog once to check a chosen context size', async () => {
     const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
     vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)

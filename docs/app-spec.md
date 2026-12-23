@@ -695,7 +695,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   A size and model kept as the parent's MUST be left for the computer to carry
   over rather than sent. A size the model lacks MUST be refused with what to
   choose instead, and choosing only a size MUST NOT also choose an effort the
-  parent did not have. The hub MUST refuse a context size for a computer that
+  parent did not have, nor be refused for a parent effort the model no longer
+  offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
   does not advertise the capability, asking for that computer to be updated.
 
 ### 3.3 Rename, restart, recover, clear, and delete

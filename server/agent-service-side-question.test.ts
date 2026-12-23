@@ -282,6 +282,16 @@ describe('AgentService managed forks', () => {
     expect(store.reconcileLaunch('fork-launch-1')?.sessionId).toBe('fork-1')
   })
 
+  it('refuses a launch identity reused to fork another session', async () => {
+    const { client, service, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+    await expect(service.forkManagedSession('fork-1', { workspace: 'same-folder', launchId: 'fork-launch-1' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('another session') })
+    expect(client.forkRequests).toHaveLength(1)
+  })
+
   it('trims a new unfinished turn from the copy and retires only the provisional identity', async () => {
     const { client, service, store, directory } = await fixture(completed, {}, new Map([
       ['fork-1', [...completed, unfinished]], ['fork-2', completed],

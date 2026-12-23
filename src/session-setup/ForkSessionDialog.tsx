@@ -57,7 +57,8 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
       ...(model !== parentModel && model ? { model } : {}),
       ...((model !== parentModel || effort !== parentEffort) && knownEfforts.has(effort)
         ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
-      ...(tiers.length ? { contextTier: tier } : {}),
+      // Kept as the parent's, the size is left to the computer to carry over.
+      ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
     })
   }
 

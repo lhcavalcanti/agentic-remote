@@ -2787,8 +2787,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async forkManagedSession(id: string, input: ForkSessionInput): Promise<SessionDetail> {
     const options = forkSessionSchema.parse(input)
-    return this.publicSession(await this.launchCreations.run(this.store, options.launchId, () =>
-      this.runSessionCreation(() => this.serializeLifecycle(id, () => this.forkManagedSerialized(id, options)))))
+    const session = await this.launchCreations.run(this.store, options.launchId, () =>
+      this.runSessionCreation(() => this.serializeLifecycle(id, () => this.forkManagedSerialized(id, options))))
+    // A launch identity names one fork; reused for another parent, it is not that one's.
+    if (session.forkedFrom?.sessionId !== id) {
+      throw new SideQuestionError('This launch identity started another session; fork again.', 409)
+    }
+    return this.publicSession(session)
   }
 
   private async forkManagedSerialized(id: string, options: ForkSessionInput): Promise<SessionDetail> {

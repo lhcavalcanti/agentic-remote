@@ -92,6 +92,13 @@ it('starts at the standard size when the parent’s size is not one its model of
   expect(await loadedSize(dialog)).toHaveValue('default')
 })
 
+it('leaves the parent’s context size implicit while it and the model are kept', async () => {
+  const { dialog, onSubmit } = show()
+  expect(await loadedSize(dialog)).toHaveValue('long_context')
+  fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+  expect(onSubmit).toHaveBeenCalledWith({ title: 'Plan the release (fork)', workspace: 'same-folder' })
+})
+
 it('sends the chosen context size', async () => {
   const { dialog, onSubmit } = show()
   fireEvent.change(await loadedSize(dialog), { target: { value: 'default' } })

@@ -222,8 +222,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   where the session will start, open it at once through the same starting view,
   pending row, and selection as a session the sheet starts, and put the session
   in the category once it exists and the hub's session order lists it,
-  including when the session is listed before its response and after Try
-  again. It MUST be
+  however long that takes, including when the session is listed before its
+  response and after Try again. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it
@@ -682,7 +682,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   of what is then shown, never be lost to the page. Every
   attempt for one start MUST carry the same launch identity where the computer
   keeps them, so an attempt whose answer was lost yields the session it made
-  rather than a second one.
+  rather than a second one. A start found in the session list before its
+  response MUST let the next start on that computer go without waiting for
+  that response.
   Nothing held is ever sent for a session that did not start. A failure while
   the reader is elsewhere or in the New session sheet MUST also be reported
   there. Several sessions MAY start at once, each with its own view, draft, and
@@ -699,7 +701,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   response arrives first; a fork listed before its response, or whose
   response is lost, MUST be taken as made rather than reported as failed. A
   fork listed before the hub copies its parent's category MUST stay under its
-  parent in that category meanwhile. Where the computer keeps no launch
+  parent in that category meanwhile, and an open starting fork keeps its
+  parent in sight in a closed category, so its row stays there. Where the computer keeps no launch
   identity, the fork is the parent's fork that was not there when it was
   sent, looked for only while it is being sent or after a failure that does
   not say whether it was made; after such a failure **Try again** MUST only
@@ -708,7 +711,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   a parent from another, so while such a fork may still be starting, another
   fork of the same parent MUST NOT be sent: it fails, saying to wait for the
   first to appear or discard it, and **Try again** sends it once nothing is
-  uncertain. Readiness and
+  uncertain. A fork discarded while it may still be starting MUST keep its
+  child, once listed, from being taken as a later fork's: until it appears,
+  another fork of that parent there fails, saying to wait for it. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, marked **Failed** while its name says it could
   not fork, which opens the starting view with **Try again** and **Discard**.
@@ -721,7 +726,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   computer takes a fork's context size, keeping the field's place while the
   models load so the dialog does not grow. A size the model lacks MUST be refused
   with what to choose instead; choosing only a size MUST NOT also choose an
-  effort the parent did not have.
+  effort the parent did not have. A size and model kept as the parent's MUST
+  be left for the computer to carry over rather than sent. A launch identity
+  reused for another parent's fork MUST be refused rather than answered with
+  that other fork.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

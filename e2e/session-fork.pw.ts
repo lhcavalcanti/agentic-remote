@@ -153,8 +153,9 @@ for (const viewport of [
           await expect(dialog).toBeHidden()
           await expect(actions).toBeFocused()
           const body = (await request).postDataJSON()
+          // The parent's size, kept, is the computer's to carry over.
           expect(body).toEqual({
-            title: 'Prototype the search panel', workspace: 'worktree', contextTier: 'long_context',
+            title: 'Prototype the search panel', workspace: 'worktree',
             launchId: expect.stringMatching(/^[A-Za-z0-9]/),
           })
           await expect(page.locator('.conversation-header')).toContainText(parentTitle)

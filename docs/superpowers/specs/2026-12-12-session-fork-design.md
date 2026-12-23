@@ -14,7 +14,9 @@ current turn, and does not interrupt the parent.
   at the parent's while its model is kept and at the model's standard size
   otherwise; it is shown only for a computer advertising
   `supportsForkContextTier`, and holds its place, disabled, while the models
-  load. Offer **Same folder** and **New worktree**, with one line
+  load. A size and model kept as the parent's are not sent; the node carries
+  them over, so a parent whose recorded effort has left the catalog still
+  forks unchanged. Offer **Same folder** and **New worktree**, with one line
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
@@ -39,7 +41,13 @@ current turn, and does not interrupt the parent.
   whose request is out is matched before one still waiting its turn. While a
   fork may still be starting there, another fork of the same parent is not
   sent: it fails, asking to wait for the first or discard it, so a late child
-  can never be taken as the wrong fork's. A starting or failed row's accessible
+  can never be taken as the wrong fork's. A fork discarded while it may still
+  be starting leaves a claim on its child: once listed, the child is its own
+  row and no later fork's, and until then another fork of that parent there
+  fails, asking to wait for it. A start found in the list releases its turn
+  in the creation queue at once, so a hung response holds up nothing behind
+  it. An open starting fork keeps its parent in sight in a closed category,
+  so its row stays with its parent. A starting or failed row's accessible
   name is "Forking/Could not fork <parent> as <fork name> on <computer>", so
   forks of one parent are told apart. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
@@ -83,7 +91,9 @@ continue pending work; tmux resumes use a new window. The new session does
 not copy the parent's queues, pending approvals, launch identity, or tool
 grants; the child carries the launch identity of its own request, so the
 browser recognizes it when its session arrives before the response, and a
-retried request yields the fork already made rather than a second one. This phase uses the ordinary prompt-for-approval policy regardless
+retried request yields the fork already made rather than a second one. A
+launch identity reused for another parent's fork is refused with 409 rather
+than answered with that fork. This phase uses the ordinary prompt-for-approval policy regardless
 of the parent's allow-all setting, including when that setting is unknown.
 
 `forkedFrom` is optional session metadata: parent ID, display title at fork

@@ -16242,8 +16242,9 @@ describe('App', () => {
       expect(within(screen.getByRole('main')).queryByRole('status', { name: 'Starting session' })).toBeNull()
       const [[computerId, parentId, input, generation]] = vi.mocked(forkSession).mock.calls
       expect([computerId, parentId, generation]).toEqual([computer.id, parent.id, forkComputer.lifecycleGeneration])
+      // The parent's size, kept, is left for the computer to carry over.
       expect(input).toEqual({
-        title: 'Project chat (fork)', workspace: 'same-folder', contextTier: 'long_context',
+        title: 'Project chat (fork)', workspace: 'same-folder',
         launchId: expect.stringMatching(/^[A-Za-z0-9]/),
       })
 
@@ -16282,6 +16283,42 @@ describe('App', () => {
       expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
       expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
       expect(parentRow()).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('sends the next fork once the first is listed, though the first one’s answer hangs', async () => {
+      const first = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+      emit({ type: 'session.upserted', session: fork({ launchId: firstInput.launchId }) })
+
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork 2\),/ })).toBeVisible())
+      await first.finish(fork({ launchId: firstInput.launchId }))
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(forks().queryByRole('status')).toBeNull()
+    })
+
+    it('keeps an opened starting fork under its parent in a closed category', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: true, sessions: [parentKey] }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+
+      fireEvent.click(within(lab().getByRole('status', { name: /^Forking/ })).getByRole('button'))
+      expect(lab().getByRole('status', { name: /^Forking/ })).toBeVisible()
+      expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible()
     })
 
     it('keeps a fork that failed with its reason, to try again or discard', async () => {
@@ -16528,6 +16565,44 @@ describe('App', () => {
         await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
           .toHaveAttribute('aria-current', 'page'))
         expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+      })
+
+      it('never gives a discarded fork’s late child to the next fork of the parent', async () => {
+        const lost = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        await lost.fail('The connection was lost.')
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+        expect(screen.queryByRole('group', { name: 'Forks of Project chat' })).toBeNull()
+
+        const second = slowFork()
+        await forkFromHeader('Second fork')
+        await waitFor(() => expect(forks().getByRole('status', { name: /^Could not fork Project chat as Second fork/ })).toBeVisible())
+        expect(forkSession).toHaveBeenCalledOnce()
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        const main = within(screen.getByRole('main'))
+        expect(main.getByText(
+          'Another fork of Project chat may still be starting on development. Wait for it to appear, then try again.',
+        )).toBeVisible()
+        fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'For the second fork' } })
+
+        // The discarded fork's child arrives late; it is listed as itself.
+        emit({ type: 'session.upserted', session: fork() })
+        expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).not.toHaveAttribute('aria-current')
+        expect(forks().getByRole('status', { name: /^Could not fork Project chat as Second fork/ })).toBeVisible()
+        expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+
+        pressFocused(main.getByRole('button', { name: 'Try again' }))
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        const secondChild = fork({ id: 'fork-2', title: 'Second fork' })
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          id === parent.id ? parent : id === secondChild.id ? secondChild : fork({ id }))
+        await second.finish(secondChild)
+        await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
+          .toHaveAttribute('aria-current', 'page'))
       })
     })
 
@@ -27444,11 +27519,16 @@ describe('App', () => {
         await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
         const { launchId } = vi.mocked(createSession).mock.calls[0][1]
 
-        // The socket lists it before the hub has seated it in its order.
-        emit({ type: 'session.upserted', session: { ...started, launchId } })
-        await act(async () => {
-          await new Promise((resolve) => setTimeout(resolve, 50))
-        })
+        // The socket lists it before the hub has seated it in its order, and
+        // the hub is slow to.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          emit({ type: 'session.upserted', session: { ...started, launchId } })
+          await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
         seat(started)
 
         await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))

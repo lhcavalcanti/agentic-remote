@@ -697,6 +697,20 @@ type OracleLayoutFocus = {
   | { kind: 'control'; label: string }
 )
 
+/**
+ * Keeps a resized transcript at its end, unless that would scroll the focus
+ * within it out of sight above, as when a bottom notice shortens it.
+ */
+function pinKeepingFocus(list: HTMLElement) {
+  const focused = document.activeElement
+  if (focused && focused !== list && list.contains(focused)) {
+    const shift = list.scrollHeight - list.clientHeight - list.scrollTop
+    const top = list.getBoundingClientRect().top + list.clientTop
+    if (focused.getBoundingClientRect().top - shift < top) return
+  }
+  list.scrollTop = list.scrollHeight
+}
+
 function controlLabel(control: HTMLElement) {
   return control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
 }
@@ -951,6 +965,8 @@ export function ManagerAssistant({
   // is not the reader moving, and may arrive after the pane rewrapped again.
   const anchoredAtRef = useRef<number | undefined>(undefined)
   const transcriptResize = useRef<ResizeObserver | undefined>(undefined)
+  // The transcript's size as its observer last reported it.
+  const transcriptSize = useRef({ width: 0, height: 0 })
   // The classic UI keeps its own resizing behavior.
   const previewRef = useRef(preview)
   useEffect(() => { previewRef.current = preview }, [preview])
@@ -997,12 +1013,16 @@ export function ManagerAssistant({
     else if (!restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
     if (typeof ResizeObserver === 'undefined') return
     // In v2 the pane can settle at its width after it moves, and the shared
-    // panel is resized under it: a paused reader stays where they were.
-    let width = list.clientWidth
+    // panel is resized under it: a paused reader stays where they were. A
+    // following reader stays at the end, as when a bottom notice shortens it.
+    transcriptSize.current = { width: list.clientWidth, height: list.clientHeight }
     const observer = new ResizeObserver(() => {
-      const previous = width
-      width = list.clientWidth
-      if (previewRef.current && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
+      const previous = transcriptSize.current
+      const { clientWidth: width, clientHeight: height } = list
+      transcriptSize.current = { width, height }
+      if (width === previous.width && height === previous.height) return
+      if (followingRef.current) pinKeepingFocus(list)
+      else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
     })
     observer.observe(list)
     transcriptResize.current = observer
@@ -1439,6 +1459,14 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
+    // The browser can scroll a resized transcript before its observer hears
+    // of the resize; that is layout, not a reader leaving the end.
+    const size = transcriptSize.current
+    if (transcriptResize.current && followingRef.current
+      && (list.clientWidth !== size.width || list.clientHeight !== size.height)) {
+      pinKeepingFocus(list)
+      return
+    }
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
     anchoredAtRef.current = undefined
@@ -1678,552 +1706,555 @@ export function ManagerAssistant({
       style={embedded ? undefined : { '--oracle-width': `${panelWidth.width}px` } as CSSProperties}
     >
       {!embedded && <div className="oracle-resizer" {...panelWidth.separator} />}
-      <header className="manager-panel__header">
-        {preview ? <Avatar variant="oracle" size={48} state={faceState} /> : <span aria-hidden="true" className={`manager-panel__mark${working ? ' manager-panel__mark--working' : ''}`}>
-          <OracleIcon size={18} strokeWidth={1.8} />
-        </span>}
-        <div className="manager-panel__title">
-          <h2>Oracle</h2>
-          <p className={`manager-panel__status manager-panel__status--${snapshot.status}`} role="status">
-            {statusLine(snapshot, openSessions)}
-          </p>
-        </div>
-        <button
-          aria-label="Start a new conversation"
-          className="icon-button"
-          disabled={!snapshot.messages.length}
-          onClick={() => setConfirmReset(true)}
-          title="Start a new conversation (memory is kept)"
-          type="button"
-        >
-          <RotateCcw aria-hidden="true" size={17} />
-        </button>
-        {onPlacementChange ? (
+      {/* Scrolls on its own, when it must, so the resize handle stays whole. */}
+      <div className="manager-panel__body">
+        <header className="manager-panel__header">
+          {preview ? <Avatar variant="oracle" size={48} state={faceState} /> : <span aria-hidden="true" className={`manager-panel__mark${working ? ' manager-panel__mark--working' : ''}`}>
+            <OracleIcon size={18} strokeWidth={1.8} />
+          </span>}
+          <div className="manager-panel__title">
+            <h2>Oracle</h2>
+            <p className={`manager-panel__status manager-panel__status--${snapshot.status}`} role="status">
+              {statusLine(snapshot, openSessions)}
+            </p>
+          </div>
           <button
-            aria-label={
-              preferredPlacement === 'docked' ? 'Undock Oracle' : 'Dock Oracle'
-            }
+            aria-label="Start a new conversation"
             className="icon-button"
-            onClick={() =>
-              onPlacementChange(
-                preferredPlacement === 'docked' ? 'overlay' : 'docked',
-              )
-            }
-            title={`${preferredPlacement === 'docked' ? 'Undock' : 'Dock'} Oracle${
-              placementShortcutLabel ? ` (${placementShortcutLabel})` : ''
-            }`}
+            disabled={!snapshot.messages.length}
+            onClick={() => setConfirmReset(true)}
+            title="Start a new conversation (memory is kept)"
             type="button"
           >
-            {preferredPlacement === 'docked' ? (
-              <PanelRightOpen aria-hidden="true" size={18} />
-            ) : (
-              <PanelRightClose aria-hidden="true" size={18} />
-            )}
+            <RotateCcw aria-hidden="true" size={17} />
           </button>
-        ) : null}
-        {!embedded && <button aria-label="Close Oracle" className="icon-button" onClick={close} title="Close (Esc)" type="button">
-          <X aria-hidden="true" size={19} />
-        </button>}
-      </header>
-      {refreshing && snapshot ? (
-        <p aria-label="Oracle freshness" className="manager-panel__freshness" role="status">
-          Refreshing Oracle…
-        </p>
-      ) : snapshotStale && loadError ? (
-        <p aria-label="Oracle freshness" className="manager-panel__freshness form-error" role="alert">
-          <span>{loadError}. Showing the last loaded state.</span>
-          <button
-            className="secondary-button"
-            onClick={() => setRefreshAttempt((current) => current + 1)}
-            type="button"
-          >
-            Retry Oracle refresh
-          </button>
-        </p>
-      ) : null}
-      <ScheduleProposalCards active={visible} refreshKey={scheduleProposalEpoch} />
-      {confirmReset ? (
-        <div className="manager-panel__confirm" role="alertdialog" aria-label="Start a new conversation">
-          <p>Start a new conversation? Oracle keeps its notes and memory.</p>
-          <button className="primary-button" onClick={() => void startOver()} type="button">Start over</button>
-          <button className="secondary-button" onClick={() => setConfirmReset(false)} type="button">Keep this one</button>
-        </div>
-      ) : null}
-      {showTranscript || preview ? (
-        <div className="manager-transcript-frame">
-          {showTranscript ? <ol
-            aria-label="Oracle conversation"
-            className="manager-transcript"
-            onScroll={transcriptScrolled}
-            ref={transcriptRef}
-          >
-            {transcript.map((message) => {
-              if (isAutomaticTurn(message)) {
-                return (
-                  <AutomaticTurn
-                    key={message.id}
-                    message={message}
-                    onOpenSession={openSession}
-                    onRetry={retryMessage}
-                    retrying={busyMessage === message.id}
-                  />
-                )
-              }
-              if (message.role === 'user') {
-                return (
-                  <UserMessage
-                    key={message.id}
-                    message={message}
-                    onRetry={retryMessage}
-                    retrying={busyMessage === message.id}
-                  />
-                )
-              }
-              if (message.role === 'activity' && message.confirmation) {
-                return (
-                  <ConfirmationCard
-                    answering={busyMessage === message.id}
-                    key={message.id}
-                    message={message}
-                    onAnswer={answerConfirmation}
-                    onOpenSession={openSession}
-                  />
-                )
-              }
-              if (message.role === 'activity') {
-                return <ActivityRow key={message.id} message={message} onOpenSession={openSession} />
-              }
-              return <MarkdownMessage key={message.id} markdown={markdown} message={message} preview={preview} />
-            })}
-            {streaming ? (
-              <StreamingReply messageId={streaming.messageId} content={streaming.content} markdown={markdown} preview={preview} />
-            ) : working ? (
-              <li className="manager-message manager-message--thinking">
-                <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={14} />
-                {snapshot.status === 'recovering' ? 'Reconnecting…' : 'Thinking…'}
-              </li>
-            ) : null}
-          </ol> : emptyConversation}
-          {showTranscript && !followingLatest ? (
+          {onPlacementChange ? (
             <button
-              aria-label="Scroll to latest"
-              className="timeline-follow__button manager-transcript__follow"
-              onClick={followLatest}
-              title="Scroll to latest"
+              aria-label={
+                preferredPlacement === 'docked' ? 'Undock Oracle' : 'Dock Oracle'
+              }
+              className="icon-button"
+              onClick={() =>
+                onPlacementChange(
+                  preferredPlacement === 'docked' ? 'overlay' : 'docked',
+                )
+              }
+              title={`${preferredPlacement === 'docked' ? 'Undock' : 'Dock'} Oracle${
+                placementShortcutLabel ? ` (${placementShortcutLabel})` : ''
+              }`}
               type="button"
             >
-              <ChevronDown size={18} />
+              {preferredPlacement === 'docked' ? (
+                <PanelRightOpen aria-hidden="true" size={18} />
+              ) : (
+                <PanelRightClose aria-hidden="true" size={18} />
+              )}
             </button>
           ) : null}
-        </div>
-      ) : emptyConversation}
-      {queue.length ? (
-        <section aria-label="Queued for Oracle" className="oracle-queue">
-          <p className="oracle-queue__title">
-            {queue.length} waiting · answered in this order
+          {!embedded && <button aria-label="Close Oracle" className="icon-button" onClick={close} title="Close (Esc)" type="button">
+            <X aria-hidden="true" size={19} />
+          </button>}
+        </header>
+        {refreshing && snapshot ? (
+          <p aria-label="Oracle freshness" className="manager-panel__freshness" role="status">
+            Refreshing Oracle…
           </p>
-          <ol className="oracle-queue__list">
-            {queue.map((message, index) => {
-              const rewriting = editing?.id === message.id ? editing : undefined
-              const editTooLong = (rewriting?.text.length ?? 0) > MANAGER_MESSAGE_MAX_LENGTH
-              const editUnchanged = rewriting?.text.trim() === message.content.trim()
-              // Oracle's own turns are shown by what prompted them; the hub
-              // refuses to edit them, and a task's turn belongs to its task.
-              const automatic = automaticTurnSummary(message)
-              const shown = automatic ? automaticTurnText(automatic) : message.content
-              return (
-                <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} data-oracle-message={message.id} key={message.id}>
-                  <span aria-hidden="true" className="oracle-queue__position">{index + 1}</span>
-                  {rewriting ? (
-                    <div className="oracle-queue__editor">
-                      <textarea
-                        aria-describedby={`oracle-edit-hint-${message.id}`}
-                        aria-label={`Edit queued message ${index + 1}`}
-                        disabled={savingEdit}
-                        onChange={(event) => {
-                          const text = event.target.value
-                          setRecoveredEdit(false)
-                          setEditing((current) => current?.id === message.id ? { ...current, text } : current)
-                        }}
-                        onKeyDown={onEditKeyDown}
-                        ref={editInputRef}
-                        rows={3}
-                        value={rewriting.text}
-                      />
-                      <OracleMessageAttachments files={message.attachments} />
-                      {recoveredEdit ? (
-                        <p className="manager-composer__status" role="status">Recovered saved edit</p>
-                      ) : null}
-                      {editTooLong ? (
-                        <p className="form-error" role="alert">
-                          Messages are limited to {MANAGER_MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters.
-                        </p>
-                      ) : null}
-                      {editError ? <p className="form-error" role="alert">{editError}</p> : null}
-                      <div className="oracle-queue__editor-actions">
-                        <MessageTime value={message.createdAt} />
-                        <span className="oracle-queue__editor-hint" id={`oracle-edit-hint-${message.id}`}>
-                          Keeps its place
-                          <span className="oracle-queue__editor-keys"> · Ctrl+Enter saves · Esc cancels</span>
-                        </span>
-                        <button aria-label="Cancel edit" className="secondary-button" disabled={savingEdit} onClick={cancelEdit} type="button">
-                          Cancel
-                        </button>
-                        <button
-                          aria-label="Save edit"
-                          className="primary-button"
-                          disabled={savingEdit || Boolean(draftStorageError) || !rewriting.text.trim() || editTooLong || editUnchanged}
-                          onClick={() => void saveEdit()}
-                          type="button"
-                        >
-                          {savingEdit ? 'Saving…' : 'Save'}
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="oracle-queue__text">
-                        <span className="visually-hidden">{`Number ${index + 1}: `}</span>
-                        {shown}
-                        <OracleMessageAttachments files={message.attachments} />
-                      </div>
-                      <MessageTime value={message.createdAt} />
-                      {message.answerOnly && !automatic ? <span className="oracle-queue__tag">Ask</span> : null}
-                      {automatic ? null : (
-                        <button
-                          aria-label={`Edit queued message: ${message.content.slice(0, 60)}`}
-                          className="icon-button oracle-queue__edit"
-                          disabled={Boolean(editing) || busyMessage === message.id}
-                          onClick={() => startEdit(message)}
-                          ref={(element) => {
-                            if (element) editButtons.current.set(message.id, element)
-                            else editButtons.current.delete(message.id)
-                          }}
-                          title="Edit; it keeps its place in the queue"
-                          type="button"
-                        >
-                          <Pencil aria-hidden="true" size={14} />
-                        </button>
-                      )}
-                      {message.source === 'task' ? null : (
-                        <button
-                          aria-label={`Remove from the queue: ${shown.slice(0, 60)}`}
-                          className="icon-button oracle-queue__remove"
-                          disabled={busyMessage === message.id}
-                          onClick={() => void act(message, () => removeQueuedManagerMessage(message.id))}
-                          title="Remove from the queue"
-                          type="button"
-                        >
-                          <X aria-hidden="true" size={15} />
-                        </button>
-                      )}
-                    </>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-        </section>
-      ) : null}
-      <form
-        className="manager-composer"
-        onDragOver={(event) => {
-          if (Array.from(event.dataTransfer.types).includes('Files')) event.preventDefault()
-        }}
-        onDrop={(event) => {
-          if (!event.dataTransfer.files.length) return
-          event.preventDefault()
-          if (!sending) attachments.intake(Array.from(event.dataTransfer.files))
-        }}
-        onSubmit={(event) => {
-          event.preventDefault()
-          void send()
-        }}
-      >
-        {sendError ? <p className="form-error manager-composer__error" role="alert">{sendError}</p> : null}
-        {draftStorageError ? <p className="form-error manager-composer__error" role="alert">{draftStorageError}</p> : null}
-        {conversation.error ? (
-          <p className="form-error manager-composer__error" role="alert">
-            {conversation.error}
-          </p>
-        ) : null}
-        {tooLong ? (
-          <p className="form-error manager-composer__error" role="alert">
-            Messages are limited to {MANAGER_MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters.
-          </p>
-        ) : null}
-        {working ? (
-          <p className="manager-composer__status">
-            Oracle is answering; anything you send now waits its turn.
-          </p>
-        ) : null}
-        {dictation.status !== 'idle' ? (
-          <p className="manager-composer__dictation">
-            <DictationStatus seconds={dictation.seconds} status={dictation.status}
-              bars={preview ? dictation.listeningLevel : undefined} />
-          </p>
-        ) : null}
-        {voice.recording ? (
-          <div className="recording-panel manager-composer__recording" role="status">
-            <button className="recording-panel__cancel" onClick={() => voice.stop(true)} type="button">
-              Cancel
+        ) : snapshotStale && loadError ? (
+          <p aria-label="Oracle freshness" className="manager-panel__freshness form-error" role="alert">
+            <span>{loadError}. Showing the last loaded state.</span>
+            <button
+              className="secondary-button"
+              onClick={() => setRefreshAttempt((current) => current + 1)}
+              type="button"
+            >
+              Retry Oracle refresh
             </button>
-            <span className="recording-panel__status">
-              <i />
-              Recording {recordingDuration(voice.seconds)}
-            </span>
-            <button className="recording-panel__stop" onClick={() => voice.stop()} type="button">
-              <Square fill="currentColor" size={12} />
-              Stop & transcribe
-            </button>
+          </p>
+        ) : null}
+        <ScheduleProposalCards active={visible} refreshKey={scheduleProposalEpoch} />
+        {confirmReset ? (
+          <div className="manager-panel__confirm" role="alertdialog" aria-label="Start a new conversation">
+            <p>Start a new conversation? Oracle keeps its notes and memory.</p>
+            <button className="primary-button" onClick={() => void startOver()} type="button">Start over</button>
+            <button className="secondary-button" onClick={() => setConfirmReset(false)} type="button">Keep this one</button>
           </div>
-        ) : conversationActive ? (
-          <div
-            aria-label="Conversation status"
-            className={`manager-conversation-status manager-conversation-status--${conversation.state}`}
-            role="group"
-          >
-            {conversation.state === 'error' ? null : (
-              <LoaderCircle
-                aria-hidden="true"
-                className="activity-message__spinner manager-conversation-status__activity"
-                size={17}
-              />
-            )}
-            <div className="manager-conversation-status__content">
-              <strong>{conversationStateLabel(conversation.state)}</strong>
-              {conversation.partial ? (
-                <p aria-label="Live transcript" className="manager-conversation-status__partial">
-                  {conversation.partial}
-                </p>
+        ) : null}
+        {showTranscript || preview ? (
+          <div className="manager-transcript-frame">
+            {showTranscript ? <ol
+              aria-label="Oracle conversation"
+              className="manager-transcript"
+              onScroll={transcriptScrolled}
+              ref={transcriptRef}
+            >
+              {transcript.map((message) => {
+                if (isAutomaticTurn(message)) {
+                  return (
+                    <AutomaticTurn
+                      key={message.id}
+                      message={message}
+                      onOpenSession={openSession}
+                      onRetry={retryMessage}
+                      retrying={busyMessage === message.id}
+                    />
+                  )
+                }
+                if (message.role === 'user') {
+                  return (
+                    <UserMessage
+                      key={message.id}
+                      message={message}
+                      onRetry={retryMessage}
+                      retrying={busyMessage === message.id}
+                    />
+                  )
+                }
+                if (message.role === 'activity' && message.confirmation) {
+                  return (
+                    <ConfirmationCard
+                      answering={busyMessage === message.id}
+                      key={message.id}
+                      message={message}
+                      onAnswer={answerConfirmation}
+                      onOpenSession={openSession}
+                    />
+                  )
+                }
+                if (message.role === 'activity') {
+                  return <ActivityRow key={message.id} message={message} onOpenSession={openSession} />
+                }
+                return <MarkdownMessage key={message.id} markdown={markdown} message={message} preview={preview} />
+              })}
+              {streaming ? (
+                <StreamingReply messageId={streaming.messageId} content={streaming.content} markdown={markdown} preview={preview} />
+              ) : working ? (
+                <li className="manager-message manager-message--thinking">
+                  <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={14} />
+                  {snapshot.status === 'recovering' ? 'Reconnecting…' : 'Thinking…'}
+                </li>
               ) : null}
-              <p className="manager-conversation-status__privacy">
-                Speech processing stays on your selected computer; Oracle uses remote Copilot. Final messages stay in Oracle history.
-              </p>
-              <p className="manager-conversation-security">
-                Speaker identity is not verified. Nearby or replayed audio may be submitted. Conversation is Ask-only and can read session information. Finalized text is sent to remote Copilot.
-              </p>
-            </div>
-            {conversation.ownsResources ? (
+            </ol> : emptyConversation}
+            {showTranscript && !followingLatest ? (
               <button
-                aria-label="Stop conversation"
-                className="manager-conversation-stop"
-                disabled={conversation.state === 'stopping'}
-                onClick={conversation.stop}
+                aria-label="Scroll to latest"
+                className="timeline-follow__button manager-transcript__follow"
+                onClick={followLatest}
+                title="Scroll to latest"
                 type="button"
               >
-                <Square aria-hidden="true" fill="currentColor" size={11} />
-                {conversation.state === 'stopping' ? 'Stopping' : 'Stop'}
+                <ChevronDown size={18} />
               </button>
             ) : null}
           </div>
-        ) : null}
-        {conversationAvailable && !conversationActive ? (
-          <div
-            aria-label="Conversation security notice"
-            className="manager-conversation-policy"
-            role="note"
-          >
-            <p>
-              Speaker identity is not verified. Nearby or replayed audio may be submitted. Ask can read session information. Finalized text is sent to remote Copilot.
+        ) : emptyConversation}
+        {queue.length ? (
+          <section aria-label="Queued for Oracle" className="oracle-queue">
+            <p className="oracle-queue__title">
+              {queue.length} waiting · answered in this order
             </p>
-            <p>
-              Conversation voice is Ask-only and cannot delegate. The mode switch still controls typed messages.
-            </p>
-          </div>
-        ) : null}
-        {(() => {
-          const modeHint = conversationActive
-            ? `Conversation voice is Ask-only; typed messages use ${answerOnly ? 'Ask' : 'Delegate'}`
-            : answerOnly ? 'Running work is left alone' : 'Can start and steer sessions'
-          const showVoiceMode = preview && conversationActive
-          const options = (
-            <>
-              <div className="oracle-mode-field">
-                <div aria-describedby="oracle-mode-hint" aria-label="Oracle mode" className="oracle-mode"
-                  role="group" title={preview ? modeHint : undefined}>
-                  <button
-                    aria-pressed={answerOnly}
-                    onClick={() => changeAnswerOnly(true)}
-                    title="Oracle answers from the current state of your sessions and never starts, messages, stops, or changes one"
-                    type="button"
-                  >
-                    Ask
-                  </button>
-                  <button
-                    aria-pressed={!answerOnly}
-                    onClick={() => changeAnswerOnly(false)}
-                    title="Oracle can also start sessions for work you hand it, and message, rename, stop, or close them"
-                    type="button"
-                  >
-                    Delegate
-                  </button>
-                </div>
-                {!showVoiceMode && (
-                  <span className={preview ? 'visually-hidden' : 'oracle-mode__hint'} id="oracle-mode-hint">
-                    {modeHint}
-                  </span>
-                )}
-              </div>
-              <button
-                aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
-                className="oracle-runtime"
-                onClick={() => onOpenSettings(() => modelButtonRef.current)}
-                ref={modelButtonRef}
-                title={preview ? `${runtimeLabel}. Change Oracle's model in App settings` : "Change Oracle's model in App settings"}
-                type="button"
-              >
-                {!preview && <SlidersHorizontal aria-hidden="true" size={13} />}
-                {preview ? (
-                  <>
-                    <span className="oracle-runtime__label">{runtimeLabel}</span>
-                    <span className="oracle-runtime__compact">{model ?? 'Copilot'}</span>
-                    <span className="oracle-runtime__fallback">Model</span>
-                  </>
-                ) : <span>{runtimeLabel}</span>}
-              </button>
-            </>
-          )
-          return (
-            <>
-              {showVoiceMode && (
-                <p aria-label="Conversation mode" className="manager-composer__status" role="note">
-                  <span id="oracle-mode-hint">{modeHint}</span>
-                </p>
-              )}
-              <OracleAttachmentChips attachments={attachments} disabled={sending} />
-              <div className={`manager-composer__row${answerOnly ? ' manager-composer__row--only' : ''}${
-                !preview && conversationAvailable ? ' manager-composer__row--conversation' : ''
-              }`}>
-                <input aria-label="Oracle attachments" hidden multiple onChange={(event) => {
-                  if (!sending) attachments.intake(Array.from(event.target.files ?? []))
-                  event.target.value = ''
-                }} ref={attachmentInputRef} type="file" />
-                <textarea
-                  aria-label="Message Oracle"
-                  enterKeyHint={phoneEnterCreatesNewline() ? 'enter' : 'send'}
-                  onChange={(event) => {
-                    if (dictation.draft !== undefined) {
-                      dictation.onUserEdit(dictation.draft, event.target.value)
-                      return
-                    }
-                    setRecoveredDraft(false)
-                    setDraft(event.target.value)
-                  }}
-                  onKeyDown={onKeyDown}
-                  onPaste={(event) => {
-                    const files = Array.from(event.clipboardData.items).filter((item) => item.kind === 'file').flatMap((item) => {
-                      const file = item.getAsFile()
-                      return file ? [file] : []
-                    })
-                    if (!files.length) return
-                    event.preventDefault()
-                    if (!sending) attachments.intake(files)
-                  }}
-                  placeholder="Ask me anything"
-                  ref={inputRef}
-                  rows={2}
-                  value={dictation.draft ?? draft}
-                />
-                <div className={preview ? 'manager-composer__toolbar'
-                  : `manager-composer__actions${conversationAvailable ? ' manager-composer__actions--conversation' : ''}`}>
-                  {preview && options}
-                  <button aria-label="Attach files to Oracle" className="icon-button manager-composer__attach" disabled={sending} onClick={() => attachmentInputRef.current?.click()} title="Attach files (text up to 1 MiB; PDF and images up to 25 MiB)" type="button">
-                    <Paperclip aria-hidden="true" size={17} />
-                  </button>
-                  {conversationAvailable && !conversation.ownsResources ? (
-                    <button
-                      aria-label="Start conversation"
-                      className="manager-conversation-toggle"
-                      disabled={voice.transcribing || voice.recording || voice.starting || dictating}
-                      onClick={() => void startConversation()}
-                      title="Start a hands-free conversation with Oracle"
-                      type="button"
-                    >
-                      <MessageCircle aria-hidden="true" size={16} />
-                      <span>Start conversation</span>
-                    </button>
-                  ) : null}
-                  <button
-                    aria-disabled={dictation.status === 'finishing' || undefined}
-                    aria-label={dictating ? 'Stop dictation' : voice.transcribing ? 'Transcribing audio' : 'Dictate to Oracle'}
-                    className={`icon-button manager-composer__mic${dictating ? ' manager-composer__mic--dictating' : ''}`}
-                    disabled={!dictating && (
-                      conversationOwnsMicrophone
-                      || voice.transcribing
-                      || voice.recording
-                      || voice.starting
+            <ol className="oracle-queue__list">
+              {queue.map((message, index) => {
+                const rewriting = editing?.id === message.id ? editing : undefined
+                const editTooLong = (rewriting?.text.length ?? 0) > MANAGER_MESSAGE_MAX_LENGTH
+                const editUnchanged = rewriting?.text.trim() === message.content.trim()
+                // Oracle's own turns are shown by what prompted them; the hub
+                // refuses to edit them, and a task's turn belongs to its task.
+                const automatic = automaticTurnSummary(message)
+                const shown = automatic ? automaticTurnText(automatic) : message.content
+                return (
+                  <li className={`oracle-queue__item${rewriting ? ' oracle-queue__item--editing' : ''}`} data-oracle-message={message.id} key={message.id}>
+                    <span aria-hidden="true" className="oracle-queue__position">{index + 1}</span>
+                    {rewriting ? (
+                      <div className="oracle-queue__editor">
+                        <textarea
+                          aria-describedby={`oracle-edit-hint-${message.id}`}
+                          aria-label={`Edit queued message ${index + 1}`}
+                          disabled={savingEdit}
+                          onChange={(event) => {
+                            const text = event.target.value
+                            setRecoveredEdit(false)
+                            setEditing((current) => current?.id === message.id ? { ...current, text } : current)
+                          }}
+                          onKeyDown={onEditKeyDown}
+                          ref={editInputRef}
+                          rows={3}
+                          value={rewriting.text}
+                        />
+                        <OracleMessageAttachments files={message.attachments} />
+                        {recoveredEdit ? (
+                          <p className="manager-composer__status" role="status">Recovered saved edit</p>
+                        ) : null}
+                        {editTooLong ? (
+                          <p className="form-error" role="alert">
+                            Messages are limited to {MANAGER_MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters.
+                          </p>
+                        ) : null}
+                        {editError ? <p className="form-error" role="alert">{editError}</p> : null}
+                        <div className="oracle-queue__editor-actions">
+                          <MessageTime value={message.createdAt} />
+                          <span className="oracle-queue__editor-hint" id={`oracle-edit-hint-${message.id}`}>
+                            Keeps its place
+                            <span className="oracle-queue__editor-keys"> · Ctrl+Enter saves · Esc cancels</span>
+                          </span>
+                          <button aria-label="Cancel edit" className="secondary-button" disabled={savingEdit} onClick={cancelEdit} type="button">
+                            Cancel
+                          </button>
+                          <button
+                            aria-label="Save edit"
+                            className="primary-button"
+                            disabled={savingEdit || Boolean(draftStorageError) || !rewriting.text.trim() || editTooLong || editUnchanged}
+                            onClick={() => void saveEdit()}
+                            type="button"
+                          >
+                            {savingEdit ? 'Saving…' : 'Save'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="oracle-queue__text">
+                          <span className="visually-hidden">{`Number ${index + 1}: `}</span>
+                          {shown}
+                          <OracleMessageAttachments files={message.attachments} />
+                        </div>
+                        <MessageTime value={message.createdAt} />
+                        {message.answerOnly && !automatic ? <span className="oracle-queue__tag">Ask</span> : null}
+                        {automatic ? null : (
+                          <button
+                            aria-label={`Edit queued message: ${message.content.slice(0, 60)}`}
+                            className="icon-button oracle-queue__edit"
+                            disabled={Boolean(editing) || busyMessage === message.id}
+                            onClick={() => startEdit(message)}
+                            ref={(element) => {
+                              if (element) editButtons.current.set(message.id, element)
+                              else editButtons.current.delete(message.id)
+                            }}
+                            title="Edit; it keeps its place in the queue"
+                            type="button"
+                          >
+                            <Pencil aria-hidden="true" size={14} />
+                          </button>
+                        )}
+                        {message.source === 'task' ? null : (
+                          <button
+                            aria-label={`Remove from the queue: ${shown.slice(0, 60)}`}
+                            className="icon-button oracle-queue__remove"
+                            disabled={busyMessage === message.id}
+                            onClick={() => void act(message, () => removeQueuedManagerMessage(message.id))}
+                            title="Remove from the queue"
+                            type="button"
+                          >
+                            <X aria-hidden="true" size={15} />
+                          </button>
+                        )}
+                      </>
                     )}
-                    onClick={(event) => {
-                      if (!dictating) {
-                        // A failure from the last attempt no longer applies.
-                        setSendError(undefined)
-                        dictationKeyboard.starting(event)
-                        void dictation.start()
-                      } else if (dictation.status !== 'finishing') dictation.stop()
-                    }}
-                    onMouseDown={dictationKeyboard.onMouseDown}
-                    ref={microphoneRef}
-                    title={dictating
-                      ? 'Stop dictation and keep the text'
-                      : conversationOwnsMicrophone
-                        ? 'Stop Conversation before using dictation'
-                        : 'Record and transcribe'}
-                    type="button"
-                  >
-                    {dictating
-                      ? <Square aria-hidden="true" fill="currentColor" size={13} />
-                      : voice.transcribing
-                        ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
-                        : <Mic aria-hidden="true" size={17} />}
-                  </button>
-                  {dictating ? (
-                    <button
-                      aria-label="Cancel dictation"
-                      className="icon-button manager-composer__dictation-cancel"
-                      onClick={() => {
-                        dictation.cancel()
-                        microphoneRef.current?.focus()
-                      }}
-                      title="Remove the dictated text"
-                      type="button"
-                    >
-                      <X aria-hidden="true" size={17} />
-                    </button>
-                  ) : null}
-                  {working ? (
-                    <button aria-label="Stop Oracle's reply" className="icon-button manager-composer__stop" onClick={() => void cancelManager()} title="Stop" type="button">
-                      <CircleStop aria-hidden="true" size={18} />
-                    </button>
-                  ) : null}
-                  <button
-                    aria-label={working ? 'Queue message' : 'Send message'}
-                    className="manager-composer__send"
-                    disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
-                      attachments.blocked || dictation.status === 'finishing'}
-                    title={dictation.status === 'finishing' ? 'Finishing dictation'
-                      : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
-                    type="submit"
-                  >
-                    {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}
-                  </button>
-                </div>
-                {!draftStorageError && draft && recoveredDraft ? (
-                  <p className="manager-composer__status" role="status">
-                    Recovered saved draft
+                  </li>
+                )
+              })}
+            </ol>
+          </section>
+        ) : null}
+        <form
+          className="manager-composer"
+          onDragOver={(event) => {
+            if (Array.from(event.dataTransfer.types).includes('Files')) event.preventDefault()
+          }}
+          onDrop={(event) => {
+            if (!event.dataTransfer.files.length) return
+            event.preventDefault()
+            if (!sending) attachments.intake(Array.from(event.dataTransfer.files))
+          }}
+          onSubmit={(event) => {
+            event.preventDefault()
+            void send()
+          }}
+        >
+          {sendError ? <p className="form-error manager-composer__error" role="alert">{sendError}</p> : null}
+          {draftStorageError ? <p className="form-error manager-composer__error" role="alert">{draftStorageError}</p> : null}
+          {conversation.error ? (
+            <p className="form-error manager-composer__error" role="alert">
+              {conversation.error}
+            </p>
+          ) : null}
+          {tooLong ? (
+            <p className="form-error manager-composer__error" role="alert">
+              Messages are limited to {MANAGER_MESSAGE_MAX_LENGTH.toLocaleString('en-US')} characters.
+            </p>
+          ) : null}
+          {working ? (
+            <p className="manager-composer__status">
+              Oracle is answering; anything you send now waits its turn.
+            </p>
+          ) : null}
+          {dictation.status !== 'idle' ? (
+            <p className="manager-composer__dictation">
+              <DictationStatus seconds={dictation.seconds} status={dictation.status}
+                bars={preview ? dictation.listeningLevel : undefined} />
+            </p>
+          ) : null}
+          {voice.recording ? (
+            <div className="recording-panel manager-composer__recording" role="status">
+              <button className="recording-panel__cancel" onClick={() => voice.stop(true)} type="button">
+                Cancel
+              </button>
+              <span className="recording-panel__status">
+                <i />
+                Recording {recordingDuration(voice.seconds)}
+              </span>
+              <button className="recording-panel__stop" onClick={() => voice.stop()} type="button">
+                <Square fill="currentColor" size={12} />
+                Stop & transcribe
+              </button>
+            </div>
+          ) : conversationActive ? (
+            <div
+              aria-label="Conversation status"
+              className={`manager-conversation-status manager-conversation-status--${conversation.state}`}
+              role="group"
+            >
+              {conversation.state === 'error' ? null : (
+                <LoaderCircle
+                  aria-hidden="true"
+                  className="activity-message__spinner manager-conversation-status__activity"
+                  size={17}
+                />
+              )}
+              <div className="manager-conversation-status__content">
+                <strong>{conversationStateLabel(conversation.state)}</strong>
+                {conversation.partial ? (
+                  <p aria-label="Live transcript" className="manager-conversation-status__partial">
+                    {conversation.partial}
                   </p>
                 ) : null}
+                <p className="manager-conversation-status__privacy">
+                  Speech processing stays on your selected computer; Oracle uses remote Copilot. Final messages stay in Oracle history.
+                </p>
+                <p className="manager-conversation-security">
+                  Speaker identity is not verified. Nearby or replayed audio may be submitted. Conversation is Ask-only and can read session information. Finalized text is sent to remote Copilot.
+                </p>
               </div>
-              {!preview && <div className="manager-composer__options">{options}</div>}
-            </>
-          )
-        })()}
-        {settings?.modelUnavailable ? (
-          <p className="oracle-runtime__warning" role="status">
-            {unavailableModelLabel(settings)} could not start, so Copilot’s default model is answering.
-          </p>
-        ) : null}
-      </form>
+              {conversation.ownsResources ? (
+                <button
+                  aria-label="Stop conversation"
+                  className="manager-conversation-stop"
+                  disabled={conversation.state === 'stopping'}
+                  onClick={conversation.stop}
+                  type="button"
+                >
+                  <Square aria-hidden="true" fill="currentColor" size={11} />
+                  {conversation.state === 'stopping' ? 'Stopping' : 'Stop'}
+                </button>
+              ) : null}
+            </div>
+          ) : null}
+          {conversationAvailable && !conversationActive ? (
+            <div
+              aria-label="Conversation security notice"
+              className="manager-conversation-policy"
+              role="note"
+            >
+              <p>
+                Speaker identity is not verified. Nearby or replayed audio may be submitted. Ask can read session information. Finalized text is sent to remote Copilot.
+              </p>
+              <p>
+                Conversation voice is Ask-only and cannot delegate. The mode switch still controls typed messages.
+              </p>
+            </div>
+          ) : null}
+          {(() => {
+            const modeHint = conversationActive
+              ? `Conversation voice is Ask-only; typed messages use ${answerOnly ? 'Ask' : 'Delegate'}`
+              : answerOnly ? 'Running work is left alone' : 'Can start and steer sessions'
+            const showVoiceMode = preview && conversationActive
+            const options = (
+              <>
+                <div className="oracle-mode-field">
+                  <div aria-describedby="oracle-mode-hint" aria-label="Oracle mode" className="oracle-mode"
+                    role="group" title={preview ? modeHint : undefined}>
+                    <button
+                      aria-pressed={answerOnly}
+                      onClick={() => changeAnswerOnly(true)}
+                      title="Oracle answers from the current state of your sessions and never starts, messages, stops, or changes one"
+                      type="button"
+                    >
+                      Ask
+                    </button>
+                    <button
+                      aria-pressed={!answerOnly}
+                      onClick={() => changeAnswerOnly(false)}
+                      title="Oracle can also start sessions for work you hand it, and message, rename, stop, or close them"
+                      type="button"
+                    >
+                      Delegate
+                    </button>
+                  </div>
+                  {!showVoiceMode && (
+                    <span className={preview ? 'visually-hidden' : 'oracle-mode__hint'} id="oracle-mode-hint">
+                      {modeHint}
+                    </span>
+                  )}
+                </div>
+                <button
+                  aria-label={`Oracle model: ${runtimeLabel}. Change it in App settings`}
+                  className="oracle-runtime"
+                  onClick={() => onOpenSettings(() => modelButtonRef.current)}
+                  ref={modelButtonRef}
+                  title={preview ? `${runtimeLabel}. Change Oracle's model in App settings` : "Change Oracle's model in App settings"}
+                  type="button"
+                >
+                  {!preview && <SlidersHorizontal aria-hidden="true" size={13} />}
+                  {preview ? (
+                    <>
+                      <span className="oracle-runtime__label">{runtimeLabel}</span>
+                      <span className="oracle-runtime__compact">{model ?? 'Copilot'}</span>
+                      <span className="oracle-runtime__fallback">Model</span>
+                    </>
+                  ) : <span>{runtimeLabel}</span>}
+                </button>
+              </>
+            )
+            return (
+              <>
+                {showVoiceMode && (
+                  <p aria-label="Conversation mode" className="manager-composer__status" role="note">
+                    <span id="oracle-mode-hint">{modeHint}</span>
+                  </p>
+                )}
+                <OracleAttachmentChips attachments={attachments} disabled={sending} />
+                <div className={`manager-composer__row${answerOnly ? ' manager-composer__row--only' : ''}${
+                  !preview && conversationAvailable ? ' manager-composer__row--conversation' : ''
+                }`}>
+                  <input aria-label="Oracle attachments" hidden multiple onChange={(event) => {
+                    if (!sending) attachments.intake(Array.from(event.target.files ?? []))
+                    event.target.value = ''
+                  }} ref={attachmentInputRef} type="file" />
+                  <textarea
+                    aria-label="Message Oracle"
+                    enterKeyHint={phoneEnterCreatesNewline() ? 'enter' : 'send'}
+                    onChange={(event) => {
+                      if (dictation.draft !== undefined) {
+                        dictation.onUserEdit(dictation.draft, event.target.value)
+                        return
+                      }
+                      setRecoveredDraft(false)
+                      setDraft(event.target.value)
+                    }}
+                    onKeyDown={onKeyDown}
+                    onPaste={(event) => {
+                      const files = Array.from(event.clipboardData.items).filter((item) => item.kind === 'file').flatMap((item) => {
+                        const file = item.getAsFile()
+                        return file ? [file] : []
+                      })
+                      if (!files.length) return
+                      event.preventDefault()
+                      if (!sending) attachments.intake(files)
+                    }}
+                    placeholder="Ask me anything"
+                    ref={inputRef}
+                    rows={2}
+                    value={dictation.draft ?? draft}
+                  />
+                  <div className={preview ? 'manager-composer__toolbar'
+                    : `manager-composer__actions${conversationAvailable ? ' manager-composer__actions--conversation' : ''}`}>
+                    {preview && options}
+                    <button aria-label="Attach files to Oracle" className="icon-button manager-composer__attach" disabled={sending} onClick={() => attachmentInputRef.current?.click()} title="Attach files (text up to 1 MiB; PDF and images up to 25 MiB)" type="button">
+                      <Paperclip aria-hidden="true" size={17} />
+                    </button>
+                    {conversationAvailable && !conversation.ownsResources ? (
+                      <button
+                        aria-label="Start conversation"
+                        className="manager-conversation-toggle"
+                        disabled={voice.transcribing || voice.recording || voice.starting || dictating}
+                        onClick={() => void startConversation()}
+                        title="Start a hands-free conversation with Oracle"
+                        type="button"
+                      >
+                        <MessageCircle aria-hidden="true" size={16} />
+                        <span>Start conversation</span>
+                      </button>
+                    ) : null}
+                    <button
+                      aria-disabled={dictation.status === 'finishing' || undefined}
+                      aria-label={dictating ? 'Stop dictation' : voice.transcribing ? 'Transcribing audio' : 'Dictate to Oracle'}
+                      className={`icon-button manager-composer__mic${dictating ? ' manager-composer__mic--dictating' : ''}`}
+                      disabled={!dictating && (
+                        conversationOwnsMicrophone
+                        || voice.transcribing
+                        || voice.recording
+                        || voice.starting
+                      )}
+                      onClick={(event) => {
+                        if (!dictating) {
+                          // A failure from the last attempt no longer applies.
+                          setSendError(undefined)
+                          dictationKeyboard.starting(event)
+                          void dictation.start()
+                        } else if (dictation.status !== 'finishing') dictation.stop()
+                      }}
+                      onMouseDown={dictationKeyboard.onMouseDown}
+                      ref={microphoneRef}
+                      title={dictating
+                        ? 'Stop dictation and keep the text'
+                        : conversationOwnsMicrophone
+                          ? 'Stop Conversation before using dictation'
+                          : 'Record and transcribe'}
+                      type="button"
+                    >
+                      {dictating
+                        ? <Square aria-hidden="true" fill="currentColor" size={13} />
+                        : voice.transcribing
+                          ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} />
+                          : <Mic aria-hidden="true" size={17} />}
+                    </button>
+                    {dictating ? (
+                      <button
+                        aria-label="Cancel dictation"
+                        className="icon-button manager-composer__dictation-cancel"
+                        onClick={() => {
+                          dictation.cancel()
+                          microphoneRef.current?.focus()
+                        }}
+                        title="Remove the dictated text"
+                        type="button"
+                      >
+                        <X aria-hidden="true" size={17} />
+                      </button>
+                    ) : null}
+                    {working ? (
+                      <button aria-label="Stop Oracle's reply" className="icon-button manager-composer__stop" onClick={() => void cancelManager()} title="Stop" type="button">
+                        <CircleStop aria-hidden="true" size={18} />
+                      </button>
+                    ) : null}
+                    <button
+                      aria-label={working ? 'Queue message' : 'Send message'}
+                      className="manager-composer__send"
+                      disabled={!(dictation.draft ?? draft).trim() || sending || tooLong || Boolean(draftStorageError) ||
+                        attachments.blocked || dictation.status === 'finishing'}
+                      title={dictation.status === 'finishing' ? 'Finishing dictation'
+                        : dictating ? 'Stop dictation and send' : working ? 'Queue (answered after the current reply)' : 'Send'}
+                      type="submit"
+                    >
+                      {sending ? <LoaderCircle aria-hidden="true" className="activity-message__spinner" size={17} /> : <ArrowUp aria-hidden="true" size={18} />}
+                    </button>
+                  </div>
+                  {!draftStorageError && draft && recoveredDraft ? (
+                    <p className="manager-composer__status" role="status">
+                      Recovered saved draft
+                    </p>
+                  ) : null}
+                </div>
+                {!preview && <div className="manager-composer__options">{options}</div>}
+              </>
+            )
+          })()}
+          {settings?.modelUnavailable ? (
+            <p className="oracle-runtime__warning" role="status">
+              {unavailableModelLabel(settings)} could not start, so Copilot’s default model is answering.
+            </p>
+          ) : null}
+        </form>
+      </div>
       <p aria-live="polite" className="visually-hidden">{liveAnnouncement}</p>
     </section>
   )

@@ -1,0 +1,941 @@
+import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { ManagerSnapshot } from '../shared/manager'
+import { PWA_UPDATE_EVENT } from '../src/pwa'
+import {
+  FIXTURE_NOW,
+  PENDING_SESSION_ID,
+  createWorkspaceFixtureState,
+  setupWorkspaceFixture,
+} from './workspace-fixtures'
+
+// The update, settings and refused-move notices sit at the bottom of the app.
+// While one shows, no control may lie under it, and the keyboard never lands
+// on one hidden there (WCAG 2.4.11).
+const devices = [
+  { name: 'phone', viewport: { width: 390, height: 844 }, hasTouch: true },
+  // A phone on its side leaves the panes little height to give up.
+  { name: 'short phone', viewport: { width: 667, height: 375 }, hasTouch: true },
+  { name: 'desktop', viewport: { width: 1440, height: 900 }, hasTouch: false },
+]
+
+const studio = (id: string) => `fixture-studio:${id}`
+
+type Box = { x: number; y: number; width: number; height: number }
+
+async function bounds(locator: Locator): Promise<Box> {
+  const box = await locator.boundingBox()
+  if (!box) throw new Error('Expected a laid-out element')
+  return box
+}
+
+function overlap(a: Box, b: Box) {
+  return a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
+}
+
+/**
+ * Fails when any part of the control is under a bottom notice or off screen.
+ * With `reveal`, the control is first scrolled into view, as a reader would.
+ */
+async function expectClearOfNotices(page: Page, control: Locator, name: string, reveal = false) {
+  await expectInSight(control, name, reveal)
+  const box = await bounds(control)
+  const notices = page.locator('.update-toast')
+  expect(await notices.count()).toBeGreaterThan(0)
+  for (const notice of await notices.all()) {
+    expect.soft(overlap(box, await bounds(notice)), `${name} is under ${await notice.innerText()}`).toBe(false)
+  }
+}
+
+/** Fails when any part of the control is off screen, after revealing it with `reveal`. */
+async function expectInSight(control: Locator, name: string, reveal = false) {
+  if (reveal) {
+    await control.scrollIntoViewIfNeeded()
+    // A script can scroll a clipping box that a reader cannot.
+    const clipped = await control.evaluate((element) => {
+      const moved: string[] = []
+      for (let node = element.parentElement; node; node = node.parentElement) {
+        const { overflowY } = getComputedStyle(node)
+        if (node.scrollTop > 0 && overflowY !== 'auto' && overflowY !== 'scroll') moved.push(node.className || node.tagName)
+      }
+      return moved
+    })
+    expect(clipped, `${name} is reachable only by scrolling a clipping box`).toEqual([])
+  }
+  // Whole-pixel scroll offsets may leave a fraction of a pixel out of sight.
+  await expect(control, name).toBeInViewport({ ratio: 1 - 1 / (await bounds(control)).height })
+  // Nor may anything of the app's own, such as a sticky heading, cover it.
+  const covered = await control.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+    return !hit || element.contains(hit) || hit.closest('.update-toast') ? undefined : (hit.className || hit.tagName)
+  })
+  expect(covered, `${name} is covered`).toBeUndefined()
+}
+
+/** Presses Tab, at most `limit` times, until `control` has the focus. */
+async function tabTo(page: Page, control: Locator, limit = 12) {
+  for (let press = 0; press < limit; press += 1) {
+    if (await control.evaluate((element) => element === document.activeElement)) return
+    await page.keyboard.press('Tab')
+  }
+  await expect(control).toBeFocused()
+}
+
+/** Scrolls the list, and whatever scrolls around it, to its start or end. */
+async function scrollList(list: Locator, to: 'start' | 'end') {
+  await list.evaluate((element, end) => {
+    const nodes = [...element.querySelectorAll('*')]
+    for (let node: Element | null = element; node; node = node.parentElement) nodes.push(node)
+    for (const node of nodes) node.scrollTop = end ? node.scrollHeight : 0
+  }, to === 'end')
+}
+
+function withReviewsCategory(state: ReturnType<typeof createWorkspaceFixtureState>) {
+  state.sessionOrder.unread = []
+  state.sessionCategories = {
+    revision: 1,
+    categories: [{ id: 'reviews', name: 'Reviews', collapsed: true, sessions: [studio(PENDING_SESSION_ID)] }],
+  }
+}
+
+async function refuseCategoryMoves(page: Page) {
+  await page.route('**/api/session-categories/move', (route) =>
+    route.fulfill({ status: 500, json: { error: 'The hub could not save the categories.' } }))
+}
+
+/** Drags a session into Reviews by keyboard; with moves refused, a notice says so. */
+async function moveIntoReviews(page: Page, list: Locator) {
+  // Hovered long enough, the category opens onto its session; either drop
+  // moves the session into it.
+  const overReviews = page.getByRole('status')
+    .filter({ hasText: /^Draft the weekly summary is over (the Reviews category|Review session recovery)\.$/ })
+  await list.getByRole('button', { name: 'Reorder Draft the weekly summary', exact: true }).focus()
+  await page.keyboard.press('Space')
+  for (let step = 0; step < 10 && await overReviews.count() === 0; step += 1) {
+    await page.keyboard.press('ArrowUp')
+    await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+  }
+  await expect(overReviews).toHaveCount(1)
+  await page.keyboard.press('Space')
+  await expect(page.locator('.category-refusal-toast')).toContainText('Could not move Draft the weekly summary to Reviews')
+}
+
+/** Opens the session list, a layer of its own on a phone; returns how to put it away. */
+async function openList(page: Page, ui: 'classic' | 'v2') {
+  const opener = ui === 'v2'
+    ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+    : page.getByRole('button', { name: 'Open sessions', exact: true })
+  const layered = await opener.isVisible()
+  if (layered) await opener.click()
+  const list = page.getByRole('navigation', { name: 'Sessions' })
+  await expect(list.locator('.session-item').first()).toBeVisible()
+  return {
+    list,
+    close: async () => {
+      if (!layered) return
+      if (ui === 'v2') await opener.click()
+      else await page.locator('.sidebar__close').click()
+    },
+  }
+}
+
+/** Widens the session list as far as it goes. */
+async function widenList(page: Page) {
+  const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+  // A narrow v2 window starts with the list folded into the rail.
+  if (await resizer.isHidden()) await page.locator('.shell-rail__entry[title="Sessions"]').click()
+  await resizer.focus()
+  for (let press = 0; press < 12; press += 1) await page.keyboard.press('Shift+ArrowRight')
+}
+
+async function screenshot(page: Page, name: string) {
+  if (process.env.NOTICES_SCREENSHOT) {
+    await page.screenshot({ animations: 'disabled', path: `${process.env.NOTICES_SCREENSHOT}-${name}.png` })
+  }
+}
+
+for (const device of devices) {
+  test.describe(`on a ${device.name}`, () => {
+    test.use({ hasTouch: device.hasTouch, viewport: device.viewport })
+
+    for (const ui of ['classic', 'v2'] as const) for (const appearance of ['graphite', 'light'] as const) {
+      test(`keeps Send, the composer's actions and the list's last row clear of the bottom notices, in ${ui} ${appearance}`, async ({ page }, testInfo) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        withReviewsCategory(state)
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', appearance, state,
+        })
+        await page.goto(fixture.url)
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        await expect(message).toBeVisible()
+        await refuseCategoryMoves(page)
+        try {
+          await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+          const update = page.locator('.update-toast').filter({ hasText: 'An Agentic Remote update is ready.' })
+          await expect(update).toBeVisible()
+
+          // The list, on a phone a layer of its own.
+          const opener = ui === 'v2'
+            ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+            : page.getByRole('button', { name: 'Open sessions', exact: true })
+          if (await opener.isVisible()) await opener.click()
+          const list = page.getByRole('navigation', { name: 'Sessions' })
+          await expect(list.locator('.session-item').first()).toBeVisible()
+
+          // A refused move stacks its notice above the update's.
+          await moveIntoReviews(page, list)
+          await expect(page.locator('.update-toast')).toHaveCount(2)
+
+          // Scrolled to its end, the list's last row is in sight.
+          const lastRow = list.locator('.session-item').last()
+          await scrollList(list, 'end')
+          await expectClearOfNotices(page, lastRow, 'the last row')
+          await screenshot(page, `${device.name}-${ui}-${appearance}-list`)
+
+          // Reached by keyboard from the top of the list, it is too.
+          await scrollList(list, 'start')
+          const lastOpen = lastRow.locator('.session-item__open')
+          const rows = list.locator('.session-item')
+          await rows.nth(await rows.count() - 2).locator('.session-item__open')
+            .evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
+          await tabTo(page, lastOpen)
+          await expectClearOfNotices(page, lastOpen, 'the focused last row')
+
+          // With the list put away on a phone, the message box's whole action row.
+          if (device.hasTouch) {
+            if (ui === 'v2') await opener.click()
+            else await page.locator('.sidebar__close').click()
+          }
+          await message.fill('A synthetic message for the notice check.')
+          const send = page.getByRole('button', { name: 'Send message', exact: true })
+          await expectClearOfNotices(page, send, 'Send', true)
+          for (const action of await page.locator('.composer-actions').getByRole('button').all()) {
+            if (await action.isVisible()) await expectClearOfNotices(page, action, await action.getAttribute('aria-label') ?? 'an action', true)
+          }
+          await screenshot(page, `${device.name}-${ui}-${appearance}-composer`)
+
+          // And tabbing onto Send from the message box keeps it in sight.
+          await message.evaluate((element: HTMLElement) => element.focus({ preventScroll: true }))
+          await tabTo(page, send, 20)
+          await expectClearOfNotices(page, send, 'the focused Send')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+  })
+}
+
+test.describe('on a desktop with Knowledge beside the conversation', () => {
+  test.use({ viewport: { width: 1440, height: 900 } })
+
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Knowledge's actions clear of the update notice, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+    try {
+      await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+      await expect(page.locator('.update-toast')).toBeVisible()
+      const ask = page.getByRole('button', { name: 'Ask agent about file' })
+      await expect(ask.first()).toBeVisible()
+      for (const control of await ask.all()) {
+        if (await control.isVisible()) await expectClearOfNotices(page, control, 'Ask agent about file')
+      }
+      await screenshot(page, `desktop-${ui}-knowledge`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+async function openWorkspace(
+  page: Page,
+  baseUrl: string,
+  ui: 'classic' | 'v2',
+  prepare?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void,
+  { oracle = false, knowledgeMode = 'hidden' }: { oracle?: boolean | ManagerSnapshot; knowledgeMode?: 'hidden' | 'docked' } = {},
+) {
+  const state = createWorkspaceFixtureState()
+  if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+  prepare?.(state)
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl,
+    knowledgeMode,
+    state,
+    ...(oracle === true ? { manager: { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] } } : {}),
+    ...(typeof oracle === 'object' ? { manager: oracle } : {}),
+  })
+  await page.goto(fixture.url)
+  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
+  return fixture
+}
+
+// Several screens tall, so Oracle's transcript scrolls.
+function longOracleConversation(): ManagerSnapshot {
+  const start = Date.parse(FIXTURE_NOW) - 60 * 60_000
+  return {
+    available: true,
+    status: 'idle',
+    messages: Array.from({ length: 24 }, (_, index) => ({
+      id: `notice-${index}`,
+      role: index % 2 ? 'assistant' as const : 'user' as const,
+      content: index % 2
+        ? `Checked the sessions. ${'The plan is on track and its checks pass. '.repeat(8)}`
+        : `What changed in round ${index / 2 + 1}?`,
+      createdAt: new Date(start + index * 60_000).toISOString(),
+    })),
+    queued: 0,
+    managedSessions: [],
+  }
+}
+
+async function openOracle(page: Page, ui: 'classic' | 'v2', { dock = false } = {}) {
+  if (ui === 'v2' && (page.viewportSize()?.width ?? 0) > 960) {
+    // v2's desktop keeps Oracle in the workspace's side panel.
+    const tab = page.getByRole('tab', { name: 'Oracle' })
+    if (!await tab.isVisible()) await page.getByRole('button', { name: 'Show side panel' }).click()
+    await tab.click()
+  } else if (ui === 'v2') {
+    await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Oracle', exact: true }).click()
+  } else {
+    await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+  }
+  if (dock) {
+    await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
+    await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
+  }
+  const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+  await expect(transcript).toBeVisible()
+  return transcript
+}
+
+async function expectOracleFollowsWhenNoticeArrives(page: Page, transcript: Locator) {
+  const distanceFromEnd = () => transcript.evaluate((element) =>
+    element.scrollHeight - element.scrollTop - element.clientHeight)
+  expect(await transcript.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+  await showUpdate(page)
+  // Most layouts shorten the transcript; a short phone scrolls Oracle whole.
+  await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+  await expect.poll(distanceFromEnd, "Oracle's transcript keeps following its latest message").toBeLessThanOrEqual(1)
+  await expect(page.locator('#oracle-panel').getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+}
+
+/** Focuses the topmost control wholly in sight in `scroller`, the one a pin to its end would push out. */
+async function focusTopmostControl(page: Page, scroller: Locator) {
+  const focused = await scroller.evaluate((element) => {
+    const sight = element.getBoundingClientRect()
+    const controls = [...element.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]')]
+      .filter((control) => {
+        const box = control.getBoundingClientRect()
+        return box.height > 0 && box.top >= sight.top && box.bottom <= sight.bottom
+      })
+    controls[0]?.setAttribute('data-probe-focus', '')
+    controls[0]?.focus({ preventScroll: true })
+    return controls.length
+  })
+  expect(focused, 'a control in sight in the transcript').toBeGreaterThan(0)
+  const control = page.locator('[data-probe-focus]')
+  await expect(control).toBeFocused()
+  return control
+}
+
+async function showUpdate(page: Page) {
+  await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+  await expect(page.locator('.update-toast')).toBeVisible()
+}
+
+for (const ui of ['classic', 'v2'] as const) {
+  for (const device of devices) {
+    test.describe(`on a ${device.name}`, () => {
+      test.use({ hasTouch: device.hasTouch, viewport: device.viewport })
+
+      test(`keeps the focused last row in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          const opener = ui === 'v2'
+            ? page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Sessions', exact: true })
+            : page.getByRole('button', { name: 'Open sessions', exact: true })
+          if (await opener.isVisible()) await opener.click()
+          const list = page.getByRole('navigation', { name: 'Sessions' })
+          const lastOpen = list.locator('.session-item').last().locator('.session-item__open')
+          await scrollList(list, 'end')
+          await lastOpen.focus()
+          await expect(lastOpen).toBeInViewport({ ratio: 1 })
+          await showUpdate(page)
+          await expect(lastOpen).toBeFocused()
+          await expectClearOfNotices(page, lastOpen, 'the focused last row')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Only the short phone's fixture transcript overflows.
+      if (device.name === 'short phone') test(`keeps following the latest message when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          const timeline = page.locator('.timeline')
+          const distanceFromEnd = () => timeline.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)
+          expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+          await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          expect(await distanceFromEnd()).toBeLessThanOrEqual(1)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Following the transcript must not scroll the focus out of it.
+      if (device.name === 'phone') test(`keeps a focused control in the transcript in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        // A link in every paragraph puts one near the top of any screenful.
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (state) => {
+          const reply = state.sessions[0].messages.at(-1)!
+          for (let part = 1; part <= 16; part += 1) {
+            reply.content += `\n\nSee [part ${part}](https://example.com/field-guide/${part}) of the field guide.`
+          }
+        })
+        try {
+          const timeline = page.locator('.timeline')
+          expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+          await expect.poll(() => timeline.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
+          const control = await focusTopmostControl(page, timeline)
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, 'the focused control in the transcript')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      if (device.hasTouch) test(`keeps the session's last action clear of a notice, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          await showUpdate(page)
+          await page.locator('.conversation-header').getByRole('button', { name: 'Session actions', exact: true }).click()
+          const actions = page.locator('.conversation-header .session-actions__panel').getByRole('button')
+          await expect(actions.first()).toBeVisible()
+          const last = actions.last()
+          await expectClearOfNotices(page, last, `${await last.innerText()}`, true)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // A dialog covers the app, so the notices give way to it until it closes.
+      if (device.hasTouch) test(`keeps a dialog's controls clear of the notices, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          await showUpdate(page)
+          await page.locator('.conversation-header').getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.locator('.conversation-header .session-actions__panel')
+            .getByRole('button', { name: 'Rename session', exact: true }).click()
+          const dialog = page.getByRole('dialog', { name: 'Rename session' })
+          await expect(dialog).toBeVisible()
+          for (const control of [dialog.getByRole('textbox'), dialog.getByRole('button', { name: 'Rename session', exact: true })]) {
+            await expect(control).toBeInViewport()
+            const reached = await control.evaluate((element) => {
+              const box = element.getBoundingClientRect()
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+              return hit !== null && element.contains(hit)
+            })
+            expect(reached, `${await control.getAttribute('aria-label') ?? await control.innerText()} is under something`).toBe(true)
+          }
+          await expect(page.locator('.update-toast')).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(page.locator('.update-toast')).toBeVisible()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Classic App settings is a dialog, which the notices wait behind, so it
+      // reports a refused setting itself.
+      if (ui === 'classic') test('reports a refused setting inside App settings, in classic', async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          // Below 961 px the button is in the sessions drawer.
+          if (device.viewport.width <= 960) await page.getByRole('button', { name: 'Open sessions', exact: true }).click()
+          await page.getByRole('button', { name: 'App settings', exact: true }).click()
+          const settings = page.getByRole('dialog', { name: 'App settings', exact: true })
+          await settings.getByRole('button', { name: /^Interface/ }).click()
+          await page.route('**/api/settings', (route) => route.request().method() === 'PATCH'
+            ? route.fulfill({ status: 400, json: { error: 'Appearance light is not allowed here' } })
+            : route.fallback())
+          await settings.getByRole('radio', { name: 'Light appearance' }).check({ force: true })
+          const notice = settings.getByRole('alert').filter({ hasText: 'Appearance wasn’t saved: Appearance light is not allowed here' })
+          await expect(notice).toBeVisible()
+          await expect(notice).toBeInViewport({ ratio: 1 })
+          expect(await notice.evaluate((element) => {
+            const box = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+          }), 'the refusal in App settings is under something').toBe(true)
+          await screenshot(page, `${device.name}-classic-settings-refusal`)
+          await notice.getByRole('button', { name: 'Dismiss settings notice' }).click()
+          await expect(settings.getByText(/wasn’t saved/)).toHaveCount(0)
+          await page.keyboard.press('Escape')
+          await expect(settings).toBeHidden()
+          await expect(page.locator('.settings-toast')).toHaveCount(0)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      if (device.hasTouch) test(`keeps Oracle's Send clear of the stacked notices, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory, { oracle: true })
+        await refuseCategoryMoves(page)
+        try {
+          await showUpdate(page)
+          const { list, close } = await openList(page, ui)
+          await moveIntoReviews(page, list)
+          await close()
+          if (ui === 'v2') {
+            await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Oracle', exact: true }).click()
+          } else {
+            await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+          }
+          const panel = page.locator('#oracle-panel')
+          await panel.getByRole('textbox', { name: 'Message Oracle' }).fill('A synthetic question for the notice check.')
+          await expect(page.locator('.update-toast')).toHaveCount(2)
+          await expectClearOfNotices(page, panel.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+          // Short of room, the panel scrolls rather than pile its parts up.
+          expect(
+            overlap(await bounds(panel.getByRole('heading', { name: 'Ask about your sessions' })), await bounds(panel.locator('.manager-composer'))),
+            "Oracle's welcome runs into its message box",
+          ).toBe(false)
+          await screenshot(page, `${device.name}-${ui}-oracle`)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      test(`keeps Oracle's transcript following its latest message when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+        try {
+          await expectOracleFollowsWhenNoticeArrives(page, await openOracle(page, ui))
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Nor may following Oracle's transcript scroll the focus out of it.
+      if (device.name === 'phone') test(`keeps a focused control in Oracle's transcript in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        // A link in every short paragraph puts one near the top of any screenful.
+        const conversation = longOracleConversation()
+        for (const message of conversation.messages) {
+          if (message.role === 'assistant') {
+            message.content = Array.from({ length: 4 }, (_, part) =>
+              `See [step ${part + 1}](https://example.com/plan/${message.id}/${part + 1}).`).join('\n\n')
+          }
+        }
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: conversation })
+        try {
+          const transcript = await openOracle(page, ui)
+          await expect.poll(() => transcript.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
+          const control = await focusTopmostControl(page, transcript)
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, "the focused control in Oracle's transcript")
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      if (ui === 'classic' && device.name === 'desktop') test("keeps docked Oracle's transcript following its latest message when a notice arrives, in classic", async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+        try {
+          await expectOracleFollowsWhenNoticeArrives(page, await openOracle(page, ui, { dock: true }))
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    })
+  }
+}
+
+// The notices sit at the window's right edge; only the panes they reach over
+// give up their height.
+for (const ui of ['classic', 'v2'] as const) {
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+
+    test(`keeps the rail and the list full height while a notice shows, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        const bottoms = () => page.locator('.sidebar, .shell-rail').evaluateAll((elements) => elements
+          .filter((element) => element.getClientRects().length > 0)
+          .map((element) => `${element.classList[0]} ends at ${Math.round(element.getBoundingClientRect().bottom)}`))
+        const before = await bottoms()
+        expect(before.length).toBeGreaterThan(0)
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        expect(await bottoms()).toEqual(before)
+        const workspace = await bounds(page.locator('.app-shell > .workspace'))
+        expect(workspace.y + workspace.height).toBeLessThanOrEqual((await bounds(page.locator('.bottom-notices'))).y)
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A synthetic message for the notice check.')
+        await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send', true)
+        await screenshot(page, `desktop-${ui}-panes`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    // Classic docks Knowledge beside the conversation; v2 opens Oracle in its
+    // side panel. Either is wide enough to hold the notices on its own.
+    test(`keeps the conversation full height when the notices sit under the side pane alone, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined,
+        ui === 'v2' ? { oracle: longOracleConversation() } : { knowledgeMode: 'docked' })
+      try {
+        const conversation = page.locator('.workspace > .conversation')
+        const fullHeight = (await bounds(conversation)).height
+        await showUpdate(page)
+        // v2 opens its side panel, then widens it, under notices already showing.
+        if (ui === 'v2') {
+          await openOracle(page, ui)
+          const divider = page.getByRole('separator', { name: 'Resize side panel' })
+          await divider.focus()
+          for (let press = 0; press < 4; press += 1) await divider.press('Shift+ArrowLeft')
+        }
+        const side = page.locator(ui === 'v2' ? '.workspace > .side-panel' : '.workspace .knowledge-panel')
+        const notices = await bounds(page.locator('.bottom-notices'))
+        expect(notices.x, 'the notices sit under the side pane alone').toBeGreaterThanOrEqual((await bounds(side)).x)
+        await expect.poll(async () => (await bounds(conversation)).height, 'the conversation keeps its full height').toBe(fullHeight)
+        const pane = await bounds(side)
+        expect(pane.y + pane.height, 'the side pane reaches the window bottom').toBeCloseTo(900, 0)
+        if (ui === 'v2') {
+          const oracle = page.locator('#oracle-panel')
+          await oracle.getByRole('textbox', { name: 'Message Oracle' }).fill('A synthetic question for the notice check.')
+          await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+        } else {
+          const ask = page.getByRole('button', { name: 'Ask agent about file' })
+          await expect(ask.first()).toBeVisible()
+          for (const control of await ask.all()) {
+            if (await control.isVisible()) await expectClearOfNotices(page, control, 'Ask agent about file')
+          }
+        }
+        await screenshot(page, `desktop-${ui}-side-pane`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (ui === 'classic') test('keeps the conversation full height when the notices sit under docked Oracle, in classic', async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).toHaveAttribute('data-placement', 'docked')
+        const workspace = page.locator('.app-shell > .workspace')
+        const before = await bounds(workspace)
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        const notices = await bounds(page.locator('.bottom-notices'))
+        expect(notices.x, 'the notices sit under Oracle alone').toBeGreaterThanOrEqual((await bounds(oracle)).x)
+        expect(await bounds(workspace)).toEqual(before)
+        const panel = await bounds(oracle)
+        expect(panel.y + panel.height).toBeLessThanOrEqual(notices.y)
+        await oracle.getByRole('textbox', { name: 'Message Oracle' }).fill('A synthetic question for the notice check.')
+        await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    // Only classic docks Oracle beside the conversation or floats it with a
+    // resize handle; v2 keeps it in the workspace's side panel.
+    if (ui === 'classic') test('keeps following the latest message when closing docked Oracle brings the notices over the conversation, in classic', async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (state) => {
+        const reply = state.sessions[0].messages.at(-1)!
+        for (let part = 1; part <= 40; part += 1) reply.content += `\n\nPart ${part} of the field guide.`
+      }, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).toHaveAttribute('data-placement', 'docked')
+        const timeline = page.locator('.timeline')
+        const distanceFromEnd = () => timeline.evaluate((element) =>
+          element.scrollHeight - element.scrollTop - element.clientHeight)
+        expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+        await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--notices-over-oracle/)
+        await expect(page.locator('.app-shell')).not.toHaveClass(/app-shell--notices-over-workspace/)
+        await oracle.getByRole('button', { name: 'Close Oracle', exact: true }).click()
+        await expect(oracle).toHaveCount(0)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--notices-over-workspace/)
+        await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (ui === 'classic') test(`keeps the whole of floating Oracle's resize handle while a notice shows, in classic`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).toBeVisible()
+        await expect(oracle).not.toHaveAttribute('data-placement', 'docked')
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        const panel = await bounds(oracle)
+        // The handle straddles the panel's left edge; probe its outer half.
+        const hit = await page.evaluate(({ x, y }) =>
+          Boolean(document.elementFromPoint(x, y)?.closest('.oracle-resizer')), { x: panel.x - 2, y: panel.y + panel.height / 2 })
+        expect(hit, 'the outer half of the resize handle takes the pointer').toBe(true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+
+  test.describe('on a short desktop', () => {
+    // Below about 400 px, v2's side panel leaves Oracle too short for its own
+    // message box even without a notice, so it starts a little taller there.
+    test.use({ viewport: { width: 1280, height: ui === 'v2' ? 420 : 320 } })
+
+    // Classic docks Oracle beside the conversation; v2 holds it in the side panel.
+    test(`keeps ${ui === 'classic' ? 'docked' : 'side panel'} Oracle's Send in reach of a long draft, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+      try {
+        await openOracle(page, ui, { dock: ui === 'classic' })
+        const oracle = page.locator('#oracle-panel')
+        await oracle.getByRole('textbox', { name: 'Message Oracle' })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long question.`).join('\n'))
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (ui === 'classic') test("keeps floating Oracle's Send in reach of a long draft and its resize handle whole, in classic", async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).not.toHaveAttribute('data-placement', 'docked')
+        await oracle.getByRole('textbox', { name: 'Message Oracle' })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long question.`).join('\n'))
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+        const panel = await bounds(oracle)
+        const hit = await page.evaluate(({ x, y }) =>
+          Boolean(document.elementFromPoint(x, y)?.closest('.oracle-resizer')), { x: panel.x - 2, y: panel.y + 8 })
+        expect(hit, 'the outer half of the resize handle takes the pointer').toBe(true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+
+  test.describe('on a narrow desktop with a wide list', () => {
+    test.use({ viewport: { width: 961, height: 800 } })
+
+    test(`keeps the list's last row clear when the notices reach over it, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        await widenList(page)
+        await showUpdate(page)
+        const sidebar = await bounds(page.locator('.sidebar'))
+        expect(sidebar.x + sidebar.width, 'the notices reach over the list').toBeGreaterThan((await bounds(page.locator('.bottom-notices'))).x)
+        const list = page.getByRole('navigation', { name: 'Sessions' })
+        await scrollList(list, 'end')
+        await expectClearOfNotices(page, list.locator('.session-item').last(), 'the last row')
+        // The rail, left of the notices, keeps its full height.
+        for (const rail of await page.locator('.shell-rail').all()) {
+          if (!await rail.isVisible()) continue
+          const box = await bounds(rail)
+          expect(box.y + box.height, 'the rail ends at the window bottom').toBeCloseTo(800, 0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    test(`keeps the focused last row in sight when the notices come to reach over the list, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        await widenList(page)
+        await page.setViewportSize({ width: 1100, height: 800 })
+        await showUpdate(page)
+        const reachesOver = async () => {
+          const sidebar = await bounds(page.locator('.sidebar'))
+          return sidebar.x + sidebar.width > (await bounds(page.locator('.bottom-notices'))).x
+        }
+        expect(await reachesOver(), 'the notices start clear of the list').toBe(false)
+        const list = page.getByRole('navigation', { name: 'Sessions' })
+        await scrollList(list, 'end')
+        const lastOpen = list.locator('.session-item').last().locator('.session-item__open')
+        await lastOpen.focus()
+        await expect(lastOpen).toBeInViewport({ ratio: 1 })
+        await page.setViewportSize({ width: 961, height: 800 })
+        await expect.poll(reachesOver, { message: 'the notices come to reach over the list' }).toBe(true)
+        await expect(lastOpen).toBeFocused()
+        await expectClearOfNotices(page, lastOpen, 'the focused last row')
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
+test.describe('on a v2 phone with the Settings page open', () => {
+  test.use({ hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('keeps the page and the phone navigation clear of the notices', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2')
+    try {
+      const nav = page.getByRole('navigation', { name: 'Phone navigation' })
+      await nav.getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('main', { name: 'App settings' })).toBeVisible()
+      await showUpdate(page)
+      for (const button of await nav.getByRole('button').all()) {
+        await expectClearOfNotices(page, button, `${await button.getAttribute('aria-label') ?? await button.innerText()} in the navigation`)
+      }
+      const surface = await bounds(page.locator('.v2-settings-surface'))
+      for (const notice of await page.locator('.update-toast').all()) {
+        expect(surface.y + surface.height, 'the Settings page ends above the notices').toBeLessThanOrEqual((await bounds(notice)).y)
+      }
+      await screenshot(page, 'phone-v2-settings')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+/** Shows the update notice and, above it, a refused move's. */
+async function stackNotices(page: Page, ui: 'classic' | 'v2') {
+  await showUpdate(page)
+  const { list, close } = await openList(page, ui)
+  await moveIntoReviews(page, list)
+  await close()
+  await expect(page.locator('.update-toast')).toHaveCount(2)
+}
+
+// A phone on its side keeps little height beside the stacked notices; what
+// is left still reaches every control.
+test.describe('on a short phone with the notices stacked', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 375 } })
+
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Knowledge's Add to draft in reach, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    withReviewsCategory(state)
+    // On a phone, docked Knowledge takes the conversation's place.
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await refuseCategoryMoves(page)
+    try {
+      const add = page.locator('.knowledge-reader__context').getByRole('button', { name: 'Ask agent about file' })
+      await expect(add).toBeVisible()
+      await expectInSight(add, 'Add to draft before the notices', true)
+      await stackNotices(page, ui)
+      await expectClearOfNotices(page, add, 'Add to draft', true)
+      await screenshot(page, `short-phone-${ui}-knowledge`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  for (const ui of ['classic', 'v2'] as const) test(`keeps the reader's place in Knowledge when the notices go, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    withReviewsCategory(state)
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, ui)
+      const last = page.locator('.knowledge-reader').getByText('Continue with the')
+      await last.scrollIntoViewIfNeeded()
+      await expect(last).toBeInViewport()
+      await page.getByRole('button', { name: 'Dismiss category error' }).click()
+      await page.getByRole('button', { name: 'Dismiss update' }).click()
+      await expect(page.locator('.update-toast')).toHaveCount(0)
+      await expect(last, 'the passage read before the notices went').toBeInViewport()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('keeps every Settings category in reach, in v2', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('main', { name: 'App settings' })).toBeVisible()
+      const categories = page.locator('.v2-settings-page .settings-navigation').getByRole('button')
+      expect(await categories.count()).toBeGreaterThan(1)
+      for (const category of await categories.all()) {
+        await expectClearOfNotices(page, category, `${(await category.innerText()).split('\n')[0]} in Settings`, true)
+      }
+      await screenshot(page, 'short-phone-v2-settings')
+      // A swipe over a category scrolls the page; nothing inside holds it.
+      const navigation = page.locator('.v2-settings-page .settings-navigation')
+      await categories.first().scrollIntoViewIfNeeded()
+      const before = await navigation.evaluate((element) => element.scrollTop)
+      const cdp = await page.context().newCDPSession(page)
+      const swipeUp = async (box: Box, x: number) => {
+        const y = Math.round(box.y + box.height / 2)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (let step = 1; step <= 10; step += 1) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 6 * step }] })
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
+      const first = await bounds(categories.first())
+      await swipeUp(first, Math.round(first.x + first.width / 2))
+      await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category' })
+        .toBeGreaterThan(before)
+      await page.locator('.v2-settings-page .settings-navigation').getByRole('button', { name: /^App/ }).click()
+      const back = page.getByRole('button', { name: 'All settings', exact: true })
+      await expectClearOfNotices(page, back, 'All settings', true)
+      await screenshot(page, 'short-phone-v2-settings-app')
+      // So does a swipe over a category's settings.
+      const onPage = await navigation.evaluate((element) => element.scrollTop)
+      const backBox = await bounds(back)
+      await swipeUp(backBox, Math.round(backBox.x + backBox.width + 40))
+      await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category\'s settings' })
+        .toBeGreaterThan(onPage)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const ui of ['classic', 'v2'] as const) {
+  test.describe('on a short desktop with a long draft', () => {
+    // v2's message box, with a long draft, already outgrows a 350 px window.
+    test.use({ viewport: { width: 1280, height: ui === 'v2' ? 420 : 350 } })
+
+    test(`keeps the message box's Send in reach, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        await page.getByRole('textbox', { name: 'Message', exact: true })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message.`).join('\n'))
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        await expectInSight(send, 'Send before the notice', true)
+        await showUpdate(page)
+        await expectClearOfNotices(page, send, 'Send', true)
+        await screenshot(page, `short-desktop-${ui}-composer`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}

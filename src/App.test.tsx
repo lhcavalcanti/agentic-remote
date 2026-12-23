@@ -1689,9 +1689,11 @@ describe('App', () => {
       fireEvent.click(screen.getByRole('button', { name: 'App settings' }))
       fireEvent.click(screen.getByRole('button', { name: /^Interface/ }))
       fireEvent.click(await screen.findByRole('radio', { name: 'Teal accent' }))
-      expect(await screen.findByText(
+      // The dialog reports it itself; the app's notice waits, out of reach, behind it.
+      expect(await within(screen.getByRole('dialog', { name: 'App settings' })).findByText(
         'Accent was changed on another device first, so this device now uses that choice.',
       )).toBeVisible()
+      expect(document.querySelector('.bottom-notices')).toHaveAttribute('inert')
       expect(appShell()).toHaveAttribute('data-accent-theme', 'violet')
       expect(hubSettings.values.accent).toBe('violet')
     })

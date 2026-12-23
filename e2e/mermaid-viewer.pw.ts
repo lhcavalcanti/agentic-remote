@@ -461,6 +461,10 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
       await expect(viewer.locator('.mermaid-diagram svg a')).toHaveCount(1, { timeout: 30_000 })
       await viewer.getByRole('button', { name: 'Expand diagram' }).click()
       const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      // The dialog shows a copy of the inline drawing, its ids suffixed
+      // -expanded, until its own is drawn, which would take a focused link
+      // away with it.
+      await expect.poll(() => dialog.locator('.mermaid-diagram > svg').getAttribute('id')).toMatch(/^mermaid-.*\d$/)
       const link = dialog.locator('.mermaid-diagram svg a')
       await expect(link).toHaveCount(1)
       await dialog.locator('.mermaid-viewer__canvas').focus()

@@ -1378,7 +1378,7 @@
     "e2e/live-dictation.pw.ts": "b33fb9e43fff14221948c1f6a802496b1c138c0f95f9945b515f3c8fb5973be3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
-    "e2e/mermaid-viewer.pw.ts": "1708997d9b18ecfbfd2e7583acd2184db47456049c621c50e268a37fabadf6c5",
+    "e2e/mermaid-viewer.pw.ts": "eb5fa01aeca905cd287fc30e2ae622df1319711433876cd79b6277b1964ca58e",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
@@ -2967,20 +2967,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "2661816b88b711416284c6fcd169bcfbe6f61ab1a029be2cdd670e2910fabebc",
+    "GRAPH_REPORT.md": "d8525760506ca7880f7aabd32b8ea9db8ac33e503b0f06b1b1341176cfa354e0",
     "communities.json": "2c6afb56e6c0013b679465b734e02e86367145a7f902784c530c618825f7cbca",
-    "graph.html": "156613e0ec231c1103fbe1dab051aad660c3b7ae793d84cb62a685cf024903bb",
-    "graph.json": "6dd7300852a0dc84fe878432ee0a4a220cf206e30d9cfaab3db53f6c99fc07a8"
+    "graph.html": "1bd9f1330a8a3e4dd6a78232c5092f49806dc01e644567a471d7fdb7c21a15fc",
+    "graph.json": "a276637365902cf80658cb4662895a9f3edcbc2fd5a281ab91197727840437a5"
   },
   "schema_version": 1,
-  "source_commit": "02aa1d9d51b33b44af35af31ad88a9c7eaff95f5",
-  "source_fingerprint": "95176b22801f8533ebc797532978e72983217440a1b737fda1b99d7c785684e8",
+  "source_commit": "eaf3eab44f26393d1c110446fd3db916ac0e4d52",
+  "source_fingerprint": "d99083f24c9619fa90152bd207ea7e2e94b5d3b302a0ebc3a18ef057e108c08a",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/mermaid-viewer.pw.ts",
-    "src/MermaidDiagram.test.tsx",
-    "src/MermaidDiagram.tsx",
-    "src/components/DialogFrame.tsx",
-    "src/index.css"
+    "e2e/mermaid-viewer.pw.ts"
   ]
 }

@@ -238,6 +238,9 @@ Plain paragraphs keep their selection as they render, and restyling a
 table cell leaves its selected text intact.
 If a refresh removes the anchor or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
+If a duplicate and the text following it could have moved into the clicked
+position, Shift-click clears the ambiguous selection. Appends and insertions
+that preserve the original text in order keep the anchor.
 Hold the pointer near the edge of a long diff or tool result to scroll it
 while selecting. Scrolling away keeps the excerpt; collapsing the selected
 output or replacing its tool call prevents copying the hidden text.
@@ -272,7 +275,7 @@ the debug bundle and the nonactivating panel fixtures:
 bash scripts/bundle.sh debug
 SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
   panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light \
-  selection-dark selection-light
+  selection-dark selection-light selection-anchors-dark selection-anchors-light
 ```
 
 Selection checks use a private pasteboard and in-process mouse and keyboard

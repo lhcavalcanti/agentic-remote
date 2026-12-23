@@ -57,6 +57,75 @@ def follow_messages(server, oracle):
     return turns
 
 
+def anchor_messages(step):
+    original, edited = "Trail north.", "Trail west."
+    identical = [original, original, "Last note."]
+    shared = [original, "Trail east.", "Last note."]
+    stable = [original, "Fixed end.", "Last note."]
+    grown = ["Trail north. More.", "Fixed end.", "Last note."]
+    fence = "```sh\ntrail check\n```"
+    # Bare clicks and existing selections see the same revisions.
+    sequences = [(shared, shared[1:]), (identical, identical[1:]),
+                 (shared, [edited, "Last note."]), (stable, stable[:2]),
+                 (identical, [original, "Last note.", "Added."]),
+                 (shared, [edited, "Last note.", "Added."]),
+                 (shared, shared + ["Added."], [edited, "Last note.", "Added."]),
+                 (stable, grown, grown[:2])]
+    for boundary in [fence, "## Trail north.", "---", "| Path |\n| --- |\n| Cedar |"]:
+        sequences.append(([original, original, boundary], [original, boundary, original]))
+    sequences.append(([f"1. {original}\n2. {original}\n3. Check gear."],
+                      [f"1. {original}\n2. Check gear.\n3. {original}"]))
+    fenced = [original, original, fence]
+    sequences.extend([(fenced, fenced + [original]),
+                      (fenced, [original, "```sh\ntrail save\n```", original, fence]),
+                      (identical + ["---"], [original, "---", original, "Last note.", "---"])])
+    pair = [original, fence]
+    sequences.extend([(fenced, pair + pair),
+                      (pair + [original, "Last note."], [original, "Last note."] + pair),
+                      (pair + pair, pair),
+                      ([original, original, "---"], [original, "---", original, "---"]),
+                      (pair + shared + ["Fixed end."], shared + ["Fixed end."] + pair),
+                      (pair + [original, "Last note."], pair + [original, "Changed note."]),
+                      ([original, original], [original, original + " More."]),
+                      (pair + pair + ["Last note."], pair + ["Last note."] + pair),
+                      (pair + pair, [original] + pair),
+                      (fenced + ["Last note."], pair + pair + ["Changed note."]),
+                      (identical, [edited, "Unrelated addition.", "Last note."]),
+                      (fenced, [original, original + " More.", fence]),
+                      ([original, original + " More.", "Last note."], [original + " More. Again.", original]),
+                      ([original, original, original + " More."], [original + " More. Again."] * 2),
+                      (identical + [original], identical),
+                      (pair + pair, [original, "Inserted.", fence, original])])
+    b, c = "Camp B.", "Camp C."
+    context = pair + [original, b, c]
+    sequences.extend([(context + [b], context + [c]),
+                      (context + [c], context + [b]),
+                      (context + [b, c], context + [c, c]),
+                      (context + [b, b, c], context + [b, c, c]),
+                      ([original, original, b, c, b], [original, original, b, c, c]),
+                      ([original, original, original], [original, original, c]),
+                      ([original, original], [original, original + "\n==="]),
+                      ([original, original], [original, "## " + original]),
+                      (pair + [b, fence] + pair, pair + pair + [b, fence]),
+                      (pair + pair + [b, fence], pair + [b, fence] + pair)])
+    # Deleting through a later owner and appending can look like a tail edit.
+    longer_fence = "```sh\ntrail check\ntrail save\n```"
+    sequences.extend([(pair + pair, pair + [original, original]),
+                      (pair + pair, [original + " More.", fence, original, original]),
+                      (identical + [original, original], identical + [original]),
+                      (identical, [original, "Last note. More.", original]),
+                      (pair + pair, pair + [original, longer_fence]),
+                      ((pair + [b]) * 2, pair + [b, original, fence, c]),
+                      (pair + [original, "```sh\ntrail check"], pair + [original, longer_fence]),
+                      (pair + pair, pair + pair + [c]),
+                      ([original, "Map.", original, "> Note"], [original, "> Note more", original, "> Note"]),
+                      (pair + [original, "```sh\ntrail check"], [original, longer_fence] + pair)])
+    revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
+    return [dict(message, id="m0", role="user", content="First endpoint."),
+            dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),
+            dict(message, id="last-endpoint", role="user", content="Last endpoint.")]
+
+
 def uneven_table(label):
     return (f"| {label} | " + "Review notes " * 9 + "| Count |\n|:---|:---:|---:|\n"
             "| Map | " + "long text " * 22 + "| **123** |\n"
@@ -316,6 +385,9 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.anchors and s.step:
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
+                                                    messages=anchor_messages(s.step), messagesStart=3, messagesTotal=6)))
             if s.selection:
                 turns = [
                     dict(message, id="m0", role="user", content="Check the Cedar Loop route before departure."),
@@ -602,6 +674,7 @@ class Connected(Handler):
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
     assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
+                          "selection-anchors-dark", "selection-anchors-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -616,6 +689,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.follow = appearance.startswith("follow-")
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
+        s.anchors = appearance.startswith("selection-anchors-")
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
@@ -667,6 +741,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
                             "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
                             "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
+                            "--env", "SYNTHETIC_UI_ANCHORS=" + str(int(s.anchors)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)

@@ -48,9 +48,10 @@ category and place (from the removal's `replacedBy`, the Clear or Recover
 response of an older node, or `replacedSessionIds` lineage), a close is
 remembered for Reopen until the closed session expires or no category holds it,
 and a delete or an unpairing removes it. The same file and revision keep what a
-collapsed category shows (`collapsedShows`), and the most recent sessions whose
-fork placement is settled (`placedForks`, copied from a parent once or placed by
-a browser), which an older release writes back as fields it does not know. Writes under `/api/session-categories`,
+collapsed category shows (`collapsedShows`), and the sessions whose fork
+placement is settled (`placedForks`: a parent's category, or none, taken once,
+or a place a browser chose), kept until the session or its computer is removed,
+which an older release writes back as fields it does not know. Writes under `/api/session-categories`,
 and Oracle's category tools, name the revision they were made against, and the
 store tells the hub routes every change it commits, from either or from the
 hub's own bookkeeping, which they broadcast as `session.categories.updated`.

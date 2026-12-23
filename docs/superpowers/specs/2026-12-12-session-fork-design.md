@@ -41,7 +41,8 @@ current turn, and does not interrupt the parent.
   The hub copies a parent's category into a fork once: a fork a browser has
   placed, and a launch-identity retry of one already copied, keep their place,
   even after a hub restart, since the hub saves which forks are placed with the
-  categories; a copy whose write failed is made by the retry. Readiness and failure are announced politely, the
+  categories until the session is removed. A fork whose parent had no category
+  stays out of one a retry finds; a copy whose write failed is made by the retry. Readiness and failure are announced politely, the
   starting view included. A starting row says **Forking**; a failed row says
   **Failed** (its accessible name says it could not fork), keeps its reason,
   and opens the starting view with **Try again** and **Discard**. The header

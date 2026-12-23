@@ -177,6 +177,39 @@ describe('SessionCategoryStore', () => {
     expect(restarted.snapshot().categories[0].sessions).toEqual(['hub:parent', 'hub:new'])
   })
 
+  it('settles a fork\'s place once, even when its parent had no category then', async () => {
+    const { store: categories, directory } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab' }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.change(categories.snapshot().revision, {
+      type: 'move', sessions: ['hub:parent'], categoryId: 'lab',
+    }, everyone)
+
+    const { store: restarted } = await store(directory)
+    await restarted.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(restarted.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+  })
+
+  it('keeps a fork\'s place however many sessions are placed after it, until it is removed', async () => {
+    const { store: categories, file } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.change(categories.snapshot().revision, {
+      type: 'move', sessions: ['hub:fork'], categoryId: null,
+    }, everyone)
+    for (let index = 0; index < 300; index += 1) {
+      await categories.change(categories.snapshot().revision, {
+        type: 'move', sessions: [`hub:other-${index}`], categoryId: null,
+      }, everyone)
+    }
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(categories.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+
+    await categories.removeSession('hub', 'fork')
+    await categories.removeComputer('hub')
+    expect(JSON.parse(await readFile(file, 'utf8')).placedForks).toBeUndefined()
+  })
+
   it('never places a session it discovers', async () => {
     const { store: categories } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:a'] }, everyone)

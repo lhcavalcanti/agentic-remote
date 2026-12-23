@@ -52,11 +52,8 @@ function remember<T>(entries: Map<string, T>, entryKey: string, value: T, limit:
   if (entries.size > limit && oldest !== undefined) entries.delete(oldest)
 }
 
-function sameKeys(left: Map<string, unknown>, right: Map<string, unknown>): boolean {
-  if (left.size !== right.size) return false
-  const others = right.keys()
-  for (const entry of left.keys()) if (others.next().value !== entry) return false
-  return true
+function sameMembers(left: ReadonlySet<string>, right: ReadonlySet<string>): boolean {
+  return left.size === right.size && [...left].every((member) => right.has(member))
 }
 
 function refused(message: string, statusCode: number): Error {
@@ -156,12 +153,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
   private departedSessions = new Map<string, true>()
   private departedComputers = new Map<string, true>()
   /**
-   * Sessions whose place is settled for a fork: copied from its parent once, or
-   * chosen in a browser. A retried fork answers with the same session again,
-   * even after a restart, and copying the parent's category then would undo a
-   * browser's move, so they are saved with the categories.
+   * Sessions whose place is settled for a fork: its parent's category, or
+   * none, taken once, or a place chosen in a browser. A retried fork answers
+   * with the same session for as long as it exists, even after a restart, and
+   * copying the parent's category then would undo a browser's move or the
+   * fork's first place, so they are saved with the categories until the
+   * session or its computer is removed.
    */
-  private placedForks = new Map<string, true>()
+  private placedForks = new Set<string>()
   /**
    * Places that plain removals took. A node that predates replacement links
    * reports a clear as a plain removal before its response names the
@@ -212,7 +211,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     this.state = loaded.state
     this.extra = loaded.extra
     this.categoryExtra = loaded.categoryExtra
-    for (const member of loaded.placedForks) remember(this.placedForks, member, true, DEPARTED_LIMIT)
+    this.placedForks = new Set(loaded.placedForks)
     // Closed sessions that expired while the hub was down leave their
     // categories now; if that cannot be saved, the next commit tries again.
     const loadedState = this.state
@@ -267,7 +266,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
         throw error
       }
       if (change.type === 'move' || change.type === 'create') {
-        for (const member of change.sessions ?? []) remember(this.placedForks, member, true, DEPARTED_LIMIT)
+        for (const member of change.sessions ?? []) this.placedForks.add(member)
       }
       if (next === state.categories) return false
       state.categories = next
@@ -326,11 +325,10 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     return this.lifecycle((state) => {
       if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
           this.departedSessions.has(parent) || this.departedSessions.has(child) ||
-          this.placedForks.has(child) ||
-          state.categories.some(({ sessions }) => sessions.includes(child))) return false
+          this.placedForks.has(child)) return false
+      this.placedForks.add(child)
       const category = state.categories.find(({ sessions }) => sessions.includes(parent))
-      if (!category) return false
-      remember(this.placedForks, child, true, DEPARTED_LIMIT)
+      if (!category || state.categories.some(({ sessions }) => sessions.includes(child))) return false
       state.categories = applySessionCategoryChange(state.categories, {
         type: 'move', categoryId: category.id, sessions: [child],
       })
@@ -370,6 +368,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const removedKey = key(computerId, sessionId)
     remember(this.departedSessions, removedKey, true, DEPARTED_LIMIT)
     return this.lifecycle((state) => {
+      this.placedForks.delete(removedKey)
       delete state.closed[removedKey]
       const category = state.categories.find((entry) => entry.sessions.includes(removedKey))
       if (!category) return false
@@ -400,6 +399,9 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       }
       for (const member of [...this.retired.keys()]) {
         if (member.startsWith(prefix)) this.retired.delete(member)
+      }
+      for (const member of [...this.placedForks]) {
+        if (member.startsWith(prefix)) this.placedForks.delete(member)
       }
       return changed
     })
@@ -459,14 +461,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const run = this.commits.then(async () => {
       const previous = this.state
       const retired = new Map(this.retired)
-      const placedForks = new Map(this.placedForks)
+      const placedForks = new Set(this.placedForks)
       const staged: CategoryState = { ...previous, closed: { ...previous.closed } }
       // Expired first, so nothing can reclaim a place that has already lapsed.
       const expired = this.expire(staged)
       const changed = mutate(staged)
       if (!changed && !expired) {
         // A fork marked placed changes nothing a browser sees, but it is saved.
-        if (sameKeys(placedForks, this.placedForks)) return this.snapshot()
+        if (sameMembers(placedForks, this.placedForks)) return this.snapshot()
         try {
           await this.persist()
         } catch (error) {
@@ -513,7 +515,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       })),
       closed: this.state.closed,
       ...this.state.collapsedShows ? { collapsedShows: this.state.collapsedShows } : {},
-      ...this.placedForks.size > 0 ? { placedForks: [...this.placedForks.keys()] } : {},
+      ...this.placedForks.size > 0 ? { placedForks: [...this.placedForks] } : {},
     }, null, 2)
     const temporary = `${this.statePath}.tmp`
     await writeFile(temporary, snapshot, { mode: 0o600 })

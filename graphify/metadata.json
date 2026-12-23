@@ -1039,9 +1039,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 364,
+  "communities": 367,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45506,
+  "edges": 45514,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1292,7 +1292,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "7aba324a948c532c00aafdd403c90d576556b1a853bf31c8fdc793e9a72794ba",
+    "docs/app-spec.md": "0fcf1f8d33c42bb87e4dc09fb74b4c51db00308d379ec95e0b122f31c0a3d459",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1357,7 +1357,7 @@
     "docs/superpowers/specs/2026-11-05-session-knowledge-api-design.md": "5c227345d0162c5a3f82c1a1ce4426612cc7cb8fa4a87613ed901d2bc524a400",
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "aa94415cfe8af9cfbebde8690aa5861d3a270127082a091829cd2abb4934b10d",
+    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "41d3311be0dbdaa0ebc134dec617c626eab516d0c836ecf5e9182ac30cb3d458",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -1397,7 +1397,7 @@
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "25817d269617adbf3c82af03507a3996ddf9be248b36b6baddeacfb0149c97e9",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
-    "e2e/session-fork.pw.ts": "e9f888c1a34219b26a7484a4375f3718d89c95fb074337c7cb2498f9dab62d7b",
+    "e2e/session-fork.pw.ts": "351ba2f78f7a09e0eb9f369681d8a7f2e6b4bb9a805dac601187b30783a1369b",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
@@ -2198,8 +2198,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "83c3be952d87515ce80d967b1a5fb525a04c149de1a3533b53e206f3417fe15c",
-    "src/App.tsx": "653cb21b86767a26d0a166cae4555955a6242cbda37b05d521a68c4e1585e302",
+    "src/App.test.tsx": "50855060995b223f0118fbcfff24f50a98df92b1950dd4e9d2904e33f3ddfbeb",
+    "src/App.tsx": "b7300b760bcc0213a932ef912f515dfd91390a080ccfac1ede460fca4c34e315",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2242,7 +2242,7 @@
     "src/SessionCategoryDialogs.tsx": "0bc9b1d70561624fcf6fad3d0d986cb464395bcc7404f60bd661fdf7e8d48ec5",
     "src/SessionForkRows.tsx": "4dd31bdb40a9d1e00bc32abb665776d4c6b8efd879fa32254175ca7ea7a7c685",
     "src/SessionNavigation.test.tsx": "fafb4460b9787235da894bcf2f6eb6772b38237269dad38e4cd167bf91dc696b",
-    "src/SessionNavigation.tsx": "4d8638d3be508024b8e4542e4833630c7b47ef43f0a1e02d809abe662cc24abe",
+    "src/SessionNavigation.tsx": "79791ff27e116ecb5e5671eaf106cef966bd1cab073a7fa1df0e899fb89993c5",
     "src/SessionOriginBadge.test.tsx": "11f9cd1481d821772101ee5a12b33a2dfbd841ffe270edd764244c43e4f6f2a9",
     "src/SessionOriginBadge.tsx": "5985e78b4723f5591d321a6a89181d4ad61d948d715eae3c2684fc55a10a85a9",
     "src/SessionOriginRunLink.tsx": "3150cba020f5a1624079cf515ed6b1034d9f8c7946308f5b18dd97240ac90170",
@@ -2339,7 +2339,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "53312394fb9867166b279c6a5f90cf4f14190a6353172ebb9babf69fb3da6de1",
+    "src/index.css": "79776698b179e318d935be5d9ad3fbb68c62a19cb7b4b8622aa50ca24dc27471",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2428,8 +2428,8 @@
     "src/session-resource-commands.ts": "d78077a8ff92795de261d41fff61dcc8227a50a511905280716bfae658655849",
     "src/session-response-order.test.ts": "c7142b82fa253d8e1f54c9dbc87c2d4b48546df4f9becaabf327eec9f6fbc826",
     "src/session-response-order.ts": "88fefaa9745fb2a0dda485a07185f5bfb1cd5a978e44dc0f1c7f31231d02739c",
-    "src/session-setup/ForkSessionDialog.test.tsx": "76ef9f69ceb7c959e52729d76c90d1c3aa49996700c2b9fad220e414741dbe9b",
-    "src/session-setup/ForkSessionDialog.tsx": "c602be447fd0104219f7d9639a6d2210a5d55a54151a5065407fc6cf454e8872",
+    "src/session-setup/ForkSessionDialog.test.tsx": "7121b5ed585ccf9098e89267ed1e4df21ee9a33d3369a0067f3facf222d5d7f9",
+    "src/session-setup/ForkSessionDialog.tsx": "9089f83e872d26a964f9066e9d08296155b77bd89ae3ffd9f33a33bac38029ad",
     "src/session-setup/NewSessionDialog.test.tsx": "effe6a8f3dc6c28063d36b5ab45122c706fd70ba95e66a26d986b4ff06a23435",
     "src/session-setup/NewSessionDialog.tsx": "a90830c98c816d5725342eb47959b9f13d983fb6907a405aeb47308c351d5e08",
     "src/session-setup/RuntimeDialog.tsx": "f8c3d2bfcf5ff8a6f876bf554b2537fb100e6815d6cd9bf100d3ee6a9d2e9cc4",
@@ -2525,7 +2525,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15743,
+  "nodes": 15747,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2969,18 +2969,23 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ae0b1e738ff0f4aa8d56aa40b0f69775c13010d77a89b680540d4b8923871af6",
-    "communities.json": "1d741253bdf074df21109440af3fdc556474266d751e37ba67b46cec3fdb5ca2",
-    "graph.html": "6a59932fa8669519f4aeaf81ccd4df0a4f0f43e35abb263df01262e626940d1c",
-    "graph.json": "a490f5bf7063cd6b30782a33ca03257912f3dcaea2d0a9f2340b17286622ed14"
+    "GRAPH_REPORT.md": "f2749fc41894faf51c0e37163852de5c934bda51b0c049a9bc60adf3f6e3a3a7",
+    "communities.json": "ca63917faeeb0d5cd408e3cfcb6990cc6d42931421e7a298f647b6f2e98d22a6",
+    "graph.html": "c7353ecbfb684aa1e09477e040de11fe5e5bea0094473d63d5dc72be3fc6ce74",
+    "graph.json": "303d0a65c2fddb8ba3e193f60b56bc8896ef564ee22d928175158da0f6f7e718"
   },
   "schema_version": 1,
-  "source_commit": "0bc8060c475730b8ecae74a87f8de1b0c8ab5dba",
-  "source_fingerprint": "bce40e4a91fba403c0ab8347d98a9baed586a8ba661e0d3c4a7891329e54cfa0",
+  "source_commit": "18b7cbb58b2c9856a64811fc4f02c4158ea52618",
+  "source_fingerprint": "ef411ec579f02fe32a2ff1645e683e6e1c9c5bbf27eb1019d6411951e56cf6ad",
   "working_tree_changes": [
     "docs/app-spec.md",
     "docs/superpowers/specs/2026-12-12-session-fork-design.md",
+    "e2e/session-fork.pw.ts",
     "src/App.test.tsx",
-    "src/App.tsx"
+    "src/App.tsx",
+    "src/SessionNavigation.tsx",
+    "src/index.css",
+    "src/session-setup/ForkSessionDialog.test.tsx",
+    "src/session-setup/ForkSessionDialog.tsx"
   ]
 }

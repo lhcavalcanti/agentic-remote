@@ -13,7 +13,8 @@ current turn, and does not interrupt the parent.
   parent's. **Context size** (#1022) offers the chosen model's sizes, starting
   at the parent's while its model is kept and at the model's standard size
   otherwise; it is shown only for a computer advertising
-  `supportsForkContextTier`. Offer **Same folder** and **New worktree**, with one line
+  `supportsForkContextTier`, and holds its place, disabled, while the models
+  load. Offer **Same folder** and **New worktree**, with one line
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
@@ -25,9 +26,12 @@ current turn, and does not interrupt the parent.
   response settles the start rather than failing it. A child listed before
   the hub copies its parent's category stays under its parent in that category
   for a moment after the response. Readiness and failure are announced
-  politely, the starting view included; a failed row says **Could not fork**,
+  politely, the starting view included. A starting row says **Forking**; a
+  failed row says **Failed** (its accessible name says it could not fork),
   keeps its reason, and opens the starting view with **Try again** and
-  **Discard**. Without `supportsForkLaunchIdentity`, the start is the parent's
+  **Discard**. The header of a starting or failed fork shows the fork's name
+  with **Forking** or **Failed**, and after **Discard** or a **Try again**
+  that starts it, focus goes to the composer of what is then shown. Without `supportsForkLaunchIdentity`, the start is the parent's
   child that was not there when it was sent, matched only while it is being
   sent or after a failure other than a refusal (a 4xx other than 409). Nothing
   tells a second fork from the first there, so after such a failure **Try

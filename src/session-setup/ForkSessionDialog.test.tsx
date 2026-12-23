@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ManagedSession, RuntimeModelOption } from '../../shared/contracts'
 import { getProviderRuntimeOptions } from '../api'
@@ -42,9 +42,16 @@ function show(options: { contextSizes?: boolean; session?: ManagedSession } = {}
   return { dialog: within(screen.getByRole('dialog', { name: 'Fork session' })), onSubmit }
 }
 
+/** The context size, once the models are known. */
+async function loadedSize(dialog: ReturnType<typeof within>) {
+  const size = dialog.getByRole('combobox', { name: 'Context size' })
+  await waitFor(() => expect(size).toBeEnabled())
+  return size
+}
+
 it('starts at the parent’s context size, and at the model’s standard size for another model', async () => {
   const { dialog } = show()
-  const size = await dialog.findByRole('combobox', { name: 'Context size' })
+  const size = await loadedSize(dialog)
   expect(size).toHaveValue('long_context')
   expect(within(size).getAllByRole('option').map((option) => option.textContent)).toEqual(['200k tokens', '1.0m tokens'])
 
@@ -56,14 +63,38 @@ it('starts at the parent’s context size, and at the model’s standard size fo
   expect(size).toHaveValue('long_context')
 })
 
+it('holds the context size’s place while the models load, so the dialog does not grow', async () => {
+  let answer!: (options: { models: RuntimeModelOption[] }) => void
+  vi.mocked(getProviderRuntimeOptions).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
+  const { dialog } = show()
+  const size = dialog.getByRole('combobox', { name: 'Context size' })
+  expect(size).toBeDisabled()
+  expect(within(size).getAllByRole('option').map((option) => option.textContent)).toEqual(['Loading sizes…'])
+
+  await act(async () => answer({ models }))
+  expect(dialog.getByRole('combobox', { name: 'Context size' })).toBe(size)
+  expect(size).toBeEnabled()
+  expect(size).toHaveValue('long_context')
+})
+
+it('keeps the context size’s place, without sending one, when the models cannot be read', async () => {
+  vi.mocked(getProviderRuntimeOptions).mockRejectedValueOnce(new Error('offline'))
+  const { dialog, onSubmit } = show()
+  const size = dialog.getByRole('combobox', { name: 'Context size' })
+  await waitFor(() => expect(within(size).getAllByRole('option').map((option) => option.textContent)).toEqual(['Automatic']))
+  expect(size).toBeDisabled()
+  fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+  expect(onSubmit).toHaveBeenCalledWith({ title: 'Plan the release (fork)', workspace: 'same-folder' })
+})
+
 it('starts at the standard size when the parent’s size is not one its model offers', async () => {
   const { dialog } = show({ session: { ...parent, runtime: { model: 'short-model', contextTier: 'long_context' } } })
-  expect(await dialog.findByRole('combobox', { name: 'Context size' })).toHaveValue('default')
+  expect(await loadedSize(dialog)).toHaveValue('default')
 })
 
 it('sends the chosen context size', async () => {
   const { dialog, onSubmit } = show()
-  fireEvent.change(await dialog.findByRole('combobox', { name: 'Context size' }), { target: { value: 'default' } })
+  fireEvent.change(await loadedSize(dialog), { target: { value: 'default' } })
   fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
   expect(onSubmit).toHaveBeenCalledWith({
     title: 'Plan the release (fork)', workspace: 'same-folder', contextTier: 'default',

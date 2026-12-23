@@ -675,7 +675,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   delivery is uncertain says so.
 - Failure MUST keep the row, marked as not started, and show the error in the
   starting view with **Try again**, which sends the same request again, and
-  **Discard**, which drops the session with its draft and held messages. Every
+  **Discard**, which drops the session with its draft and held messages. After
+  **Discard**, or a **Try again** that starts it, focus MUST go to the composer
+  of what is then shown, never be lost to the page. Every
   attempt for one start MUST carry the same launch identity where the computer
   keeps them, so an attempt whose answer was lost yields the session it made
   rather than a second one.
@@ -702,11 +704,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   look for it, never fork again, and a start whose request is out MUST be
   matched before one still waiting its turn. Readiness and
   failure MUST be announced politely, including in the starting view; a
-  failed fork keeps its row, which says it could not fork and opens the
-  starting view with **Try again** and **Discard**. The dialog MUST offer the
+  failed fork keeps its row, marked **Failed** while its name says it could
+  not fork, which opens the starting view with **Try again** and **Discard**.
+  The header of a starting or failed fork MUST name the fork, with **Forking**
+  or **Failed**. The dialog MUST offer the
   context sizes the chosen model has, starting at the parent's while its model
   is kept and at the model's standard size otherwise, and only where the owning
-  computer takes a fork's context size. A size the model lacks MUST be refused
+  computer takes a fork's context size, keeping the field's place while the
+  models load so the dialog does not grow. A size the model lacks MUST be refused
   with what to choose instead; choosing only a size MUST NOT also choose an
   effort the parent did not have.
 

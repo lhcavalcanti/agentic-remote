@@ -689,6 +689,12 @@ async function openSessionActions() {
 }
 
 /** Answers the Close confirmation: to reopen later, or for good. */
+/** Presses a button the way a reader does, so focus is on it when it goes away. */
+function pressFocused(button: HTMLElement) {
+  act(() => button.focus())
+  fireEvent.click(button)
+}
+
 function confirmClose(choice: 'Close session' | 'Delete permanently' | 'Cancel' = 'Close session') {
   fireEvent.click(
     within(screen.getByRole('dialog', { name: 'Close session' })).getByRole('button', { name: choice }),
@@ -15919,9 +15925,11 @@ describe('App', () => {
       expect(sendMessage).not.toHaveBeenCalled()
       expect(createSession).toHaveBeenCalledOnce()
 
-      fireEvent.click(within(main).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(message()).toHaveFocus())
+      pressFocused(within(main).getByRole('button', { name: 'Try again' }))
 
       await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(message()).toHaveFocus())
       expect(vi.mocked(createSession).mock.calls[1]).toEqual(vi.mocked(createSession).mock.calls[0])
       // A computer that does not say it keeps launch identities would refuse one.
       expect(vi.mocked(createSession).mock.calls[0][1]).not.toHaveProperty('launchId')
@@ -15938,6 +15946,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Fresh session,/ }))
         .toHaveAttribute('aria-current', 'page'))
       expect(message()).toHaveValue('Draft through it')
+      expect(message()).toHaveFocus()
     })
 
     it('starts under one launch identity, so Try again after a lost answer finds the session it made', async () => {
@@ -15997,11 +16006,13 @@ describe('App', () => {
       send('Held for nothing')
       write('Draft for nothing')
       await creation.fail('Folder is not available')
+      await waitFor(() => expect(message()).toHaveFocus())
 
-      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
 
       await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ }))
         .toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(message()).toHaveFocus())
       expect(screen.queryByRole('status', { name: /session on development in ~$/ })).toBeNull()
       expect(screen.queryByRole('region', { name: 'Held messages' })).toBeNull()
       expect(message()).toHaveValue('')
@@ -16209,7 +16220,7 @@ describe('App', () => {
     async function forkFromHeader() {
       fireEvent.click(await findSessionAction('Fork session…'))
       const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
-      await dialog.findByRole('combobox', { name: 'Context size' })
+      await waitFor(() => expect(dialog.getByRole('combobox', { name: 'Context size' })).toBeEnabled())
       fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
     }
 
@@ -16280,7 +16291,8 @@ describe('App', () => {
       await failing.fail('The worktree could not be created.')
 
       const failed = forks().getByRole('status', { name: 'Could not fork Project chat on development' })
-      expect(failed).toHaveTextContent('Could not fork')
+      expect(failed).toHaveTextContent('Failed')
+      expect(failed).not.toHaveTextContent('Could not fork')
       expect(failed).toHaveAttribute('title', expect.stringContaining('The worktree could not be created.'))
       expect(parentRow()).toHaveAttribute('aria-current', 'page')
       expect(screen.queryByRole('alert')).toBeNull()
@@ -16293,13 +16305,34 @@ describe('App', () => {
       expect(screen.queryByRole('alert')).toBeNull()
       expect(main.getByRole('heading', { name: 'Couldn’t start the fork' })).toBeVisible()
       expect(main.getByText('The worktree could not be created.')).toBeVisible()
-      fireEvent.click(main.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+      pressFocused(main.getByRole('button', { name: 'Try again' }))
       await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
       const [[, , firstInput], [, , retryInput]] = vi.mocked(forkSession).mock.calls
       expect(retryInput).toEqual(firstInput)
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
       await retried.finish(fork({ launchId: firstInput.launchId }))
       await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat \(fork\),/ }))
         .toHaveAttribute('aria-current', 'page'))
+      expect(screen.getByLabelText('Message')).toHaveFocus()
+    })
+
+    it('leaves the reader writing to a fork that Try again starts at once', async () => {
+      const failing = slowFork()
+      vi.mocked(forkSession).mockImplementationOnce(async (_computerId, _sessionId, input) =>
+        fork({ launchId: input.launchId }))
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat \(fork\),/ }))
+        .toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
     })
 
     it('discards a fork that failed and returns to the parent', async () => {
@@ -16310,11 +16343,32 @@ describe('App', () => {
       await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
       await failing.fail('Fork refused.')
       fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
-      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
 
       expect(screen.queryByRole('group', { name: 'Forks of Project chat' })).toBeNull()
       expect(parentRow()).toHaveAttribute('aria-current', 'page')
       expect(forkSession).toHaveBeenCalledOnce()
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+    })
+
+    it.each([false, true])('heads an opened fork with its name while it starts and once it failed (UI v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 } })
+      const failing = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      openStartingFork()
+      const title = () => document.querySelector('.conversation-header__title')
+      expect(title()).toHaveTextContent('Project chat (fork)')
+      expect(title()).not.toHaveTextContent('New session')
+      if (uiV2) expect(title()).toHaveTextContent('Forking')
+
+      await failing.fail('Fork refused.')
+      expect(title()).toHaveTextContent('Project chat (fork)')
+      expect(title()).not.toHaveTextContent('New session')
+      if (uiV2) expect(title()).toHaveTextContent('Failed')
     })
 
     const emit = (event: unknown) => act(() => {

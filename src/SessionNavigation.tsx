@@ -201,7 +201,8 @@ function PendingSessionItem({
   const state = creation.failure ? (
     <span className="session-state session-state--error">
       <span aria-hidden="true" className="status-dot status-dot--error" />
-      {forkedFrom ? 'Could not fork' : 'Failed'}
+      {/* Short enough for a narrow list; its name says what failed. */}
+      Failed
     </span>
   ) : (
     <span className="session-state session-state--running">

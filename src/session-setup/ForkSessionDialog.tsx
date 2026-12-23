@@ -32,14 +32,15 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
   const [model, setModel] = useState(parentModel)
   const [effort, setEffort] = useState(parentEffort)
   const [models, setModels] = useState<RuntimeModelOption[]>([])
+  const [modelsRead, setModelsRead] = useState(false)
   const parentTier = parent.runtime?.contextTier
   // Undefined until the reader picks one: the size then follows the model shown.
   const [chosenTier, setChosenTier] = useState<ContextTier>()
   useEffect(() => {
     let current = true
     void getProviderRuntimeOptions(parent.computerId, 'copilot').then(
-      (options) => { if (current) setModels(options.models) },
-      () => undefined,
+      (options) => { if (current) { setModels(options.models); setModelsRead(true) } },
+      () => { if (current) setModelsRead(true) },
     )
     return () => { current = false }
   }, [parent.computerId])
@@ -103,12 +104,19 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
               {efforts.map((value) => <option key={value} value={value}>{value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1)}</option>)}
             </select>
           </label>
-          {selected && tiers.length ? (
+          {/* Its place is kept from the start, so the dialog does not grow when the models arrive. */}
+          {contextSizes ? (
             <label className="field">
               <span>Context size</span>
-              <select className="dialog-select" value={tier} onChange={(event) => setChosenTier(event.target.value as ContextTier)}>
-                {tiers.map((value) => <option key={value} value={value}>{contextSizeLabel(selected, value)}</option>)}
-              </select>
+              {selected && tiers.length ? (
+                <select className="dialog-select" value={tier} onChange={(event) => setChosenTier(event.target.value as ContextTier)}>
+                  {tiers.map((value) => <option key={value} value={value}>{contextSizeLabel(selected, value)}</option>)}
+                </select>
+              ) : (
+                <select className="dialog-select" disabled value="">
+                  <option value="">{modelsRead ? 'Automatic' : 'Loading sizes…'}</option>
+                </select>
+              )}
             </label>
           ) : null}
         </div>

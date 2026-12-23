@@ -1,10 +1,39 @@
-import { expect, test, type Page } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
 
 const parentTitle = 'Plan the knowledge workspace'
+
+/** WCAG contrast of an element's text against everything painted behind it. */
+async function textContrast(element: Locator) {
+  return element.evaluate((node) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })
+    if (!context) throw new Error('No canvas context')
+    const luminance = () => {
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((value) => {
+        const channel = value / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const layers: Element[] = []
+    for (let layer: Element | null = node; layer; layer = layer.parentElement) layers.unshift(layer)
+    for (const layer of layers) {
+      context.fillStyle = getComputedStyle(layer).backgroundColor
+      context.fillRect(0, 0, 1, 1)
+    }
+    const behind = luminance()
+    context.fillStyle = getComputedStyle(node).color
+    context.fillRect(0, 0, 1, 1)
+    const front = luminance()
+    return (Math.max(behind, front) + 0.05) / (Math.min(behind, front) + 0.05)
+  })
+}
 
 for (const viewport of [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
@@ -54,7 +83,7 @@ for (const viewport of [
     })
 
     for (const ui of ['classic', 'v2'] as const) {
-      const setup = async (page: Page, baseURL: string) => {
+      const setup = async (page: Page, baseURL: string, appearance?: 'light') => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
         state.models[0] = {
@@ -64,7 +93,7 @@ for (const viewport of [
         state.models.push({ ...state.models[0], id: 'alternate-model', name: 'Alternate model', contextTiers: ['default'] })
         const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
         parent.runtime = { ...parent.runtime, contextTier: 'long_context', contextTokenLimit: 1_000_000 }
-        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL, state, knowledgeMode: 'hidden', sessionForks: true })
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL, state, knowledgeMode: 'hidden', sessionForks: true, appearance })
         let release = () => {}
         const held = new Promise<void>((resolve) => { release = resolve })
         const answers: ('hold' | 'refuse')[] = []
@@ -181,19 +210,47 @@ for (const viewport of [
           await showList()
           const failed = list.getByRole('group', { name: `Forks of ${parentTitle}`, exact: true })
             .getByRole('status', { name: `Could not fork ${parentTitle} on Studio`, exact: true })
-          await expect(failed).toContainText('Could not fork')
+          await expect(failed).toContainText('Failed')
+          await expect(failed).not.toContainText('Could not fork')
           await failed.getByRole('button').click()
+          await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
+          await expect(page.locator('.conversation-header')).not.toContainText('New session')
           const start = page.getByRole('main').getByRole('region', { name: 'Fork', exact: true })
           await expect(start.getByRole('heading', { name: 'Couldn’t start the fork' })).toBeVisible()
           await expect(page.getByRole('alert')).toHaveCount(0)
           await expect(start).toContainText('The parent folder is busy. Try again.')
+          const composer = page.getByRole('textbox', { name: 'Message', exact: true })
+          await expect(composer).toBeFocused()
           await start.getByRole('button', { name: 'Try again', exact: true }).click()
+          await expect(start).toHaveCount(0)
           await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
+          await expect(composer).toBeFocused()
         } finally {
           release()
           fixture.assertHealthy()
         }
       })
+
+      if (ui === 'classic') {
+        test('classic: a starting fork’s label is legible in Light', async ({ page, baseURL }) => {
+          const { fixture, list, showList, answers, release } = await setup(page, baseURL!, 'light')
+          try {
+            await expect(page.locator('.app-shell')).toHaveAttribute('data-appearance', 'light')
+            const dialog = await openForkDialog(page)
+            answers.push('hold')
+            await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+            await expect(dialog).toBeHidden()
+            await showList()
+            const label = list.getByRole('status', { name: `Forking ${parentTitle} on Studio`, exact: true })
+              .locator('.session-state--running')
+            await expect(label).toHaveText('Forking')
+            expect(await textContrast(label)).toBeGreaterThanOrEqual(4.5)
+          } finally {
+            release()
+            fixture.assertHealthy()
+          }
+        })
+      }
     }
   })
 }

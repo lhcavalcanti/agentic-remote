@@ -1525,6 +1525,11 @@ const keyboardFocusGapMs = 200
 // How long a fork listed before the hub answered keeps to its parent's category.
 const forkCategoryHoldMs = 2_000
 
+/** What a start is called before it exists: a fork already has its name. */
+function startTitle(start: PendingSessionCreation) {
+  return start.forkedFrom && start.title ? start.title : 'New session'
+}
+
 /** Drops the side questions of the sessions `gone` names. */
 function withoutSideQuestions(gone: (key: string) => boolean) {
   return (current: Record<string, SideThread>) => {
@@ -6121,7 +6126,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       cwd: selectedStart.cwd,
       provider: selectedStart.provider,
       executionMode: selectedStart.executionMode,
-      title: 'New session',
+      title: startTitle(selectedStart),
       status: 'idle',
       updatedAt: new Date(selectedStart.startedAt).toISOString(),
       messages: [],
@@ -12622,6 +12627,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       selectedKeyStateRef.current = key
       setSelectedKey(key)
       rememberOpenedSession(key)
+      // Focus lost to the page, by Try again before the start's composer had
+      // it, or meant for the start goes to the session it became.
+      const active = document.activeElement
+      if (!active || active === document.body || active === composerRef.current) {
+        window.requestAnimationFrame(() => focusComposer(key))
+      }
     }
   }
 
@@ -12668,6 +12679,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     )
     setSessionCreationError(undefined)
+    // Try again goes as it is pressed; what is written next goes to the start.
+    if (selectedKeyStateRef.current === id) window.requestAnimationFrame(() => focusComposer(id))
     void sendSessionCreation(id)
   }
 
@@ -12702,6 +12715,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     selectedKeyStateRef.current = back
     setSelectedKey(back)
+    // Discard goes as it is pressed; the reader is back where they write.
+    window.requestAnimationFrame(() => focusComposer(back))
   }
 
   /** A session opened again, from Open previous or Recently closed, and shown. */
@@ -16295,10 +16310,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
       : selectedHeaderPresentation ?? (selectedStart?.failure
         ? { state: 'error', label: 'Failed', description: undefined }
-        : { state: 'running', label: 'Creating', description: undefined })
+        : { state: 'running', label: selectedStart?.forkedFrom ? 'Forking' : 'Creating', description: undefined })
   ) : null
   const headerBadgeClass = headerPresentation ? `session-state session-state--${headerPresentation.state}` : ''
-  const titleText = selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')
+  const titleText = selected?.title || (selectedStart ? startTitle(selectedStart) : 'Agentic Remote')
   const headerTitle = (
     <strong>
       {selected ? (

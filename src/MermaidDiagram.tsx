@@ -6,7 +6,7 @@ import {
   useState,
   useSyncExternalStore,
 } from 'react'
-import type { CSSProperties, Ref, RefObject } from 'react'
+import type { CSSProperties, KeyboardEvent, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
 import { Check, CircleAlert, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
@@ -335,22 +335,34 @@ function ExpandedMermaid({
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [onClose])
 
+  // React carries a key pressed in the dialog through the portal to whatever
+  // it was opened in, such as a side-question thread that closes on Escape,
+  // so an Escape from inside is answered and stopped here instead.
+  const onDialogKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.nativeEvent.isComposing) return
+    event.preventDefault()
+    event.stopPropagation()
+    onClose()
+  }
+
   // Out of the document's flow, which can sit in a part drawn with
   // `content-visibility` and would clip a dialog drawn inside it.
   return createPortal(
-    <DialogFrame className="mermaid-expanded" onClose={onClose} title="Mermaid diagram">
-      <MermaidPanel
-        expanded
-        failed={failed || (own.failed && !svg)}
-        hostRef={own.host}
-        // The copy is replaced once the dialog's own drawing arrives, taking
-        // with it any link in it that had the focus.
-        inert={!own.current}
-        pending={!svg && !failed && !own.settled}
-        source={source}
-        svg={svg}
-      />
-    </DialogFrame>,
+    <div onKeyDown={onDialogKeyDown} style={{ display: 'contents' }}>
+      <DialogFrame className="mermaid-expanded" onClose={onClose} title="Mermaid diagram">
+        <MermaidPanel
+          expanded
+          failed={failed || (own.failed && !svg)}
+          hostRef={own.host}
+          // The copy is replaced once the dialog's own drawing arrives, taking
+          // with it any link in it that had the focus.
+          inert={!own.current}
+          pending={!svg && !failed && !own.settled}
+          source={source}
+          svg={svg}
+        />
+      </DialogFrame>
+    </div>,
     document.querySelector('.app-shell') ?? document.body,
   )
 }

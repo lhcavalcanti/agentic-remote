@@ -2214,8 +2214,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "0601d921405e8b5f29e07c8b42f9cf440ae1868d83c13abcce9877d32fe0ded4",
-    "src/MermaidDiagram.tsx": "c54b0063961ff613930cb4aafc17bd434d39d93761cbd87e09b0bdb5e82129df",
+    "src/MermaidDiagram.test.tsx": "1b1b7f097a2d43d981c1395387b4835a64ad7fcdc183c6850153949f9e50db5c",
+    "src/MermaidDiagram.tsx": "3d4a5b65637b936389008138771d563e6660bef753861ad908b0eb6f36e73911",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2267,8 +2267,8 @@
     "src/app-viewport.ts": "5de0417ab28d3505abb13a42d073ab71c59b3743f356d736e33fc90dfe4975b1",
     "src/appearance.test.ts": "17ec4730181601cdd2aa09d03e4771f5d6529801e18312a9912cb94830406f12",
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
-    "src/components/DialogFrame.test.tsx": "182c6dd2b3d15b001a02bacfb330b09148d9deda6063a9e85297242a3d5895df",
-    "src/components/DialogFrame.tsx": "3f75a532d17b9ceb20d9c0eaf5db067ae110833f312c609bf749920742771e65",
+    "src/components/DialogFrame.test.tsx": "d41dab7df8dcb517241545534abf42cbb0f31ae50b8f473bd372ba4b4f414a74",
+    "src/components/DialogFrame.tsx": "e39ca438c6ce6d397a82e288541bd6c3d02281a58235c56a78d600839f6c1fe3",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
@@ -2969,20 +2969,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a8a7494e863600fe28d14fc0cbed1e9e2991eb98ca334e4ccfd9174b60426eb9",
+    "GRAPH_REPORT.md": "6e83ee43a76f1c9064b9160677766d3dea6893ddf00c479e1e41cad49fba03ab",
     "communities.json": "70932f3314102614b1cbc7398eabcc42cf9fc91673e1e71255ec20efdb18b577",
-    "graph.html": "09447f9ee835645fc885411ff93b7a955f8e6e743cdd51af1685baefb1a31e6c",
-    "graph.json": "9ddec4cb898ee51615c46ab6dbb91f96822bfe37f8afb8725fe6ee7289b08d17"
+    "graph.html": "a393c3e97fde44a159a431d40140c41f0cebedbd626904f1cdac01f05db01e1d",
+    "graph.json": "29b9ea41d0132d2adc8f83ee59fc94678422a333389ac0c93f9baa935fa3447e"
   },
   "schema_version": 1,
-  "source_commit": "0b89e70af5f282d7f8e066518795fd310186dc2e",
-  "source_fingerprint": "8d02fa743e6d880fbbdd1c251b360774ac7210e18195272668513a3eea42a015",
+  "source_commit": "2a54d21cd3ee7761dcf9ed8f7c49f2eb07db049a",
+  "source_fingerprint": "b513325e099de02c95c82ef0b515d5e2b0d010755221c51f72618d8392c80df9",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/mermaid-viewer.pw.ts",
-    "src/App.tsx",
     "src/MermaidDiagram.test.tsx",
     "src/MermaidDiagram.tsx",
-    "src/index.css"
+    "src/components/DialogFrame.test.tsx",
+    "src/components/DialogFrame.tsx"
   ]
 }

@@ -128,6 +128,7 @@ export function DialogFrame({
           !element.matches(':disabled') &&
           element.getAttribute('tabindex') !== '-1' &&
           element.getAttribute('aria-hidden') !== 'true' &&
+          !element.closest('[inert]') &&
           (element === document.activeElement ||
             (element instanceof HTMLElement
               ? element.offsetWidth > 0 || element.offsetHeight > 0

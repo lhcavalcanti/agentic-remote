@@ -391,6 +391,22 @@ describe('Mermaid viewer', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
   })
 
+  it('keeps Escape in the expanded viewer from closing what it was opened in', async () => {
+    // A side-question thread closes on an Escape that reaches it, and React
+    // carries the dialog's keys to it through the portal.
+    const thread = vi.fn()
+    render(
+      <section onKeyDown={(event) => { if (event.key === 'Escape') thread() }}>
+        <MermaidDiagram source={source} />
+      </section>,
+    )
+    fireEvent.click(await screen.findByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Zoom in' }), { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(thread).not.toHaveBeenCalled()
+  })
+
   it('keeps the focus on the zoom controls when one reaches its bound', async () => {
     await drawn()
     const zoomIn = screen.getByRole('button', { name: 'Zoom in' })

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "0b89e70af5f282d7f8e066518795fd310186dc2e",
+  "built_at_commit": "2a54d21cd3ee7761dcf9ed8f7c49f2eb07db049a",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -471523,7 +471523,7 @@
       "relation": "contains",
       "source": "src_components_dialogframe_test",
       "source_file": "src/components/DialogFrame.test.tsx",
-      "source_location": "L51",
+      "source_location": "L76",
       "target": "src_components_dialogframe_test_phoneworkspace",
       "weight": 1.0
     },
@@ -471534,7 +471534,7 @@
       "relation": "contains",
       "source": "src_components_dialogframe_test",
       "source_file": "src/components/DialogFrame.test.tsx",
-      "source_location": "L43",
+      "source_location": "L68",
       "target": "src_components_dialogframe_test_sessionsetup",
       "weight": 1.0
     },
@@ -471581,7 +471581,7 @@
       "relation": "calls",
       "source": "src_components_dialogframe_test_phoneworkspace",
       "source_file": "src/components/DialogFrame.test.tsx",
-      "source_location": "L59",
+      "source_location": "L84",
       "target": "shared_feature_flags_effectivepreviewfeatures",
       "weight": 1.0
     },
@@ -490719,7 +490719,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L377",
+      "source_location": "L389",
       "target": "src_mermaiddiagram_mermaidpanel",
       "weight": 1.0
     },
@@ -490741,7 +490741,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L362",
+      "source_location": "L374",
       "target": "src_mermaiddiagram_naturalsize",
       "weight": 1.0
     },
@@ -490823,7 +490823,7 @@
       "relation": "calls",
       "source": "src_mermaiddiagram_mermaidpanel",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L429",
+      "source_location": "L441",
       "target": "src_copy_text_copytext",
       "weight": 1.0
     },
@@ -490835,7 +490835,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram_mermaidpanel",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L416",
+      "source_location": "L428",
       "target": "src_mermaiddiagram_mermaidpanel_changezoom",
       "weight": 1.0
     },
@@ -490847,7 +490847,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram_mermaidpanel",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L426",
+      "source_location": "L438",
       "target": "src_mermaiddiagram_mermaidpanel_copy",
       "weight": 1.0
     },
@@ -490859,7 +490859,7 @@
       "relation": "calls",
       "source": "src_mermaiddiagram_mermaidpanel",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L444",
+      "source_location": "L456",
       "target": "src_mermaiddiagram_naturalsize",
       "weight": 1.0
     },
@@ -490871,7 +490871,7 @@
       "relation": "indirect_call",
       "source": "src_mermaiddiagram_mermaidpanel_copy",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L429",
+      "source_location": "L441",
       "target": "server_session_resources_source",
       "weight": 1.0
     },
@@ -490883,7 +490883,7 @@
       "relation": "calls",
       "source": "src_mermaiddiagram_mermaidpanel_copy",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L429",
+      "source_location": "L441",
       "target": "src_copy_text_copytext",
       "weight": 1.0
     },
@@ -490894,7 +490894,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram_test",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L557",
+      "source_location": "L573",
       "target": "src_mermaiddiagram_test_closeexpanded",
       "weight": 1.0
     },
@@ -490916,7 +490916,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram_test",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L493",
+      "source_location": "L509",
       "target": "src_mermaiddiagram_test_fadingtooltips",
       "weight": 1.0
     },
@@ -490927,7 +490927,7 @@
       "relation": "contains",
       "source": "src_mermaiddiagram_test",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L547",
+      "source_location": "L563",
       "target": "src_mermaiddiagram_test_hoverexpanded",
       "weight": 1.0
     },
@@ -700662,7 +700662,7 @@
       "label": "PhoneWorkspace()",
       "norm_label": "phoneworkspace()",
       "source_file": "src/components/DialogFrame.test.tsx",
-      "source_location": "L51"
+      "source_location": "L76"
     },
     {
       "_callable": true,
@@ -700674,7 +700674,7 @@
       "label": "SessionSetup()",
       "norm_label": "sessionsetup()",
       "source_file": "src/components/DialogFrame.test.tsx",
-      "source_location": "L43"
+      "source_location": "L68"
     },
     {
       "_callable": true,
@@ -708663,7 +708663,7 @@
       "label": "MermaidPanel()",
       "norm_label": "mermaidpanel()",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L377"
+      "source_location": "L389"
     },
     {
       "_callable": true,
@@ -708675,7 +708675,7 @@
       "label": "changeZoom()",
       "norm_label": "changezoom()",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L416"
+      "source_location": "L428"
     },
     {
       "_callable": true,
@@ -708687,7 +708687,7 @@
       "label": "copy()",
       "norm_label": "copy()",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L426"
+      "source_location": "L438"
     },
     {
       "_callable": true,
@@ -708712,7 +708712,7 @@
       "label": "naturalSize()",
       "norm_label": "naturalsize()",
       "source_file": "src/MermaidDiagram.tsx",
-      "source_location": "L362"
+      "source_location": "L374"
     },
     {
       "_origin": "ast",
@@ -708758,7 +708758,7 @@
       "label": "closeExpanded()",
       "norm_label": "closeexpanded()",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L557"
+      "source_location": "L573"
     },
     {
       "_callable": true,
@@ -708782,7 +708782,7 @@
       "label": "fadingTooltips()",
       "norm_label": "fadingtooltips()",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L493"
+      "source_location": "L509"
     },
     {
       "_callable": true,
@@ -708794,7 +708794,7 @@
       "label": "hoverExpanded()",
       "norm_label": "hoverexpanded()",
       "source_file": "src/MermaidDiagram.test.tsx",
-      "source_location": "L547"
+      "source_location": "L563"
     },
     {
       "_origin": "ast",

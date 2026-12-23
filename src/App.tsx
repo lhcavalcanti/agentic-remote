@@ -5994,6 +5994,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A fork listed before the hub copies its parent's category into it, by its
   // parent: it waits there rather than jumping to its computer meanwhile.
   const [forkCategoryHolds, setForkCategoryHolds] = useState<ReadonlyMap<string, string>>(() => new Map())
+  // Once the hub has placed it, where the hub keeps it is where it is, even out of every category.
+  useEffect(() => {
+    const categorized = new Set(sessionCategories.categories.flatMap((category) => category.sessions))
+    dropForkCategoryHolds((key) => categorized.has(key))
+  }, [sessionCategories.categories])
+  function dropForkCategoryHolds(placed: (key: string) => boolean) {
+    setForkCategoryHolds((current) => {
+      const done = [...current.keys()].filter(placed)
+      if (!done.length) return current
+      const next = new Map(current)
+      for (const key of done) next.delete(key)
+      return next
+    })
+  }
   // Each category's sessions in the order the list shows them: its own order
   // under Custom order, and the chosen sort otherwise, as under a computer.
   const categorizedSessions = useMemo(() => {
@@ -15503,6 +15517,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     done: string,
     keyboard?: KeyboardMoveSettlement,
   ) {
+    if ((change.type === 'move' || change.type === 'create') && change.sessions?.length) {
+      const moved = new Set(change.sessions)
+      dropForkCategoryHolds((key) => moved.has(key))
+    }
     void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
       if (committed) {
         announceCategory(done)

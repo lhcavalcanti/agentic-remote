@@ -27548,6 +27548,64 @@ describe('App', () => {
         expect(saveSessionCategoryChange).not.toHaveBeenCalled()
       })
 
+      it('settles a started session against the hub\'s latest order, not a late read of an older one', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        const place = vi.mocked(saveSessionCategoryChange).getMockImplementation()!
+        vi.mocked(saveSessionCategoryChange).mockImplementation(async (revision, change) => {
+          if (change.type === 'move' && change.sessions.some((entry) =>
+            !Object.values(hubSessionOrder.order).some((lane) => lane.includes(entry)))) {
+            throw new SubmissionError(`Session ${change.sessions[0]} is not in the session list; reload the session list`, 409)
+          }
+          return place(revision, change)
+        })
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The read of the hub's order is slow, and answers with an older order
+        // that lists the session, after a newer update that no longer does.
+        const before = structuredClone(hubSessionOrder)
+        const stale = {
+          ...before,
+          revision: before.revision + 1,
+          order: { ...before.order, [started.computerId]: [...(before.order[started.computerId] ?? []), key(started)] },
+        }
+        let answerRead!: (snapshot: typeof stale) => void
+        vi.mocked(fetchSessionOrder).mockReturnValueOnce(new Promise((resolve) => { answerRead = resolve }))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(answerRead).toBeTypeOf('function'))
+        hubSessionOrder = { ...before, revision: before.revision + 2 }
+        emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+        await act(async () => {
+          answerRead(stale)
+          await Promise.resolve()
+        })
+
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
       it('keeps waiting to place a started session when the hub\'s order cannot be read', async () => {
         vi.mocked(listComputers).mockResolvedValue([{
           ...computer,

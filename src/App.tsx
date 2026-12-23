@@ -15670,8 +15670,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     fetchSessionOrder().then((snapshot) => {
       applySessionOrderSnapshot(snapshot)
-      // A snapshot no newer than the one shown settles nothing by itself.
-      if (hubOrderLists(snapshot.order, key)) settle((waiter) => waiter.apply())
+      // Against the latest order the hub has acknowledged: a late read of an
+      // older one may list a session a newer update has since taken out.
+      if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) settle((waiter) => waiter.apply())
       else settle((waiter) => waiter.refused())
     }, () => {
       if (attempt < HUB_ORDER_READ_RETRIES) {

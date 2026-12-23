@@ -697,6 +697,20 @@ type OracleLayoutFocus = {
   | { kind: 'control'; label: string }
 )
 
+/**
+ * Keeps a resized transcript at its end, unless that would scroll the focus
+ * within it out of sight above, as when a bottom notice shortens it.
+ */
+function pinKeepingFocus(list: HTMLElement) {
+  const focused = document.activeElement
+  if (focused && focused !== list && list.contains(focused)) {
+    const shift = list.scrollHeight - list.clientHeight - list.scrollTop
+    const top = list.getBoundingClientRect().top + list.clientTop
+    if (focused.getBoundingClientRect().top - shift < top) return
+  }
+  list.scrollTop = list.scrollHeight
+}
+
 function controlLabel(control: HTMLElement) {
   return control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
 }
@@ -1007,7 +1021,7 @@ export function ManagerAssistant({
       const { clientWidth: width, clientHeight: height } = list
       transcriptSize.current = { width, height }
       if (width === previous.width && height === previous.height) return
-      if (followingRef.current) list.scrollTop = list.scrollHeight
+      if (followingRef.current) pinKeepingFocus(list)
       else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
     })
     observer.observe(list)
@@ -1450,7 +1464,7 @@ export function ManagerAssistant({
     const size = transcriptSize.current
     if (transcriptResize.current && followingRef.current
       && (list.clientWidth !== size.width || list.clientHeight !== size.height)) {
-      list.scrollTop = list.scrollHeight
+      pinKeepingFocus(list)
       return
     }
     pausedOffset.current = list.scrollTop

@@ -37,6 +37,17 @@ function overlap(a: Box, b: Box) {
  * With `reveal`, the control is first scrolled into view, as a reader would.
  */
 async function expectClearOfNotices(page: Page, control: Locator, name: string, reveal = false) {
+  await expectInSight(control, name, reveal)
+  const box = await bounds(control)
+  const notices = page.locator('.update-toast')
+  expect(await notices.count()).toBeGreaterThan(0)
+  for (const notice of await notices.all()) {
+    expect.soft(overlap(box, await bounds(notice)), `${name} is under ${await notice.innerText()}`).toBe(false)
+  }
+}
+
+/** Fails when any part of the control is off screen, after revealing it with `reveal`. */
+async function expectInSight(control: Locator, name: string, reveal = false) {
   if (reveal) {
     await control.scrollIntoViewIfNeeded()
     // A script can scroll a clipping box that a reader cannot.
@@ -52,12 +63,6 @@ async function expectClearOfNotices(page: Page, control: Locator, name: string, 
   }
   // Whole-pixel scroll offsets may leave a fraction of a pixel out of sight.
   await expect(control, name).toBeInViewport({ ratio: 1 - 1 / (await bounds(control)).height })
-  const box = await bounds(control)
-  const notices = page.locator('.update-toast')
-  expect(await notices.count()).toBeGreaterThan(0)
-  for (const notice of await notices.all()) {
-    expect.soft(overlap(box, await bounds(notice)), `${name} is under ${await notice.innerText()}`).toBe(false)
-  }
 }
 
 /** Presses Tab, at most `limit` times, until `control` has the focus. */
@@ -312,6 +317,25 @@ async function expectOracleFollowsWhenNoticeArrives(page: Page, transcript: Loca
   await expect(page.locator('#oracle-panel').getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
 }
 
+/** Focuses the topmost control wholly in sight in `scroller`, the one a pin to its end would push out. */
+async function focusTopmostControl(page: Page, scroller: Locator) {
+  const focused = await scroller.evaluate((element) => {
+    const sight = element.getBoundingClientRect()
+    const controls = [...element.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]')]
+      .filter((control) => {
+        const box = control.getBoundingClientRect()
+        return box.height > 0 && box.top >= sight.top && box.bottom <= sight.bottom
+      })
+    controls[0]?.setAttribute('data-probe-focus', '')
+    controls[0]?.focus({ preventScroll: true })
+    return controls.length
+  })
+  expect(focused, 'a control in sight in the transcript').toBeGreaterThan(0)
+  const control = page.locator('[data-probe-focus]')
+  await expect(control).toBeFocused()
+  return control
+}
+
 async function showUpdate(page: Page) {
   await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
   await expect(page.locator('.update-toast')).toBeVisible()
@@ -373,21 +397,7 @@ for (const ui of ['classic', 'v2'] as const) {
           expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
           await expect.poll(() => timeline.evaluate((element) =>
             element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
-          // The topmost control wholly in sight, the one a pin would push out.
-          const focused = await timeline.evaluate((element) => {
-            const sight = element.getBoundingClientRect()
-            const controls = [...element.querySelectorAll<HTMLElement>('a[href], button, [tabindex="0"]')]
-              .filter((control) => {
-                const box = control.getBoundingClientRect()
-                return box.height > 0 && box.top >= sight.top && box.bottom <= sight.bottom
-              })
-            controls[0]?.setAttribute('data-probe-focus', '')
-            controls[0]?.focus({ preventScroll: true })
-            return controls.length
-          })
-          expect(focused, 'a control in sight in the transcript').toBeGreaterThan(0)
-          const control = page.locator('[data-probe-focus]')
-          await expect(control).toBeFocused()
+          const control = await focusTopmostControl(page, timeline)
           await showUpdate(page)
           await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
           await expect(control).toBeFocused()
@@ -503,6 +513,31 @@ for (const ui of ['classic', 'v2'] as const) {
         const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
         try {
           await expectOracleFollowsWhenNoticeArrives(page, await openOracle(page, ui))
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // Nor may following Oracle's transcript scroll the focus out of it.
+      if (device.name === 'phone') test(`keeps a focused control in Oracle's transcript in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        // A link in every short paragraph puts one near the top of any screenful.
+        const conversation = longOracleConversation()
+        for (const message of conversation.messages) {
+          if (message.role === 'assistant') {
+            message.content = Array.from({ length: 4 }, (_, part) =>
+              `See [step ${part + 1}](https://example.com/plan/${message.id}/${part + 1}).`).join('\n\n')
+          }
+        }
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: conversation })
+        try {
+          const transcript = await openOracle(page, ui)
+          await expect.poll(() => transcript.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
+          const control = await focusTopmostControl(page, transcript)
+          await showUpdate(page)
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, "the focused control in Oracle's transcript")
         } finally {
           fixture.assertHealthy()
         }
@@ -774,3 +809,78 @@ test.describe('on a v2 phone with the Settings page open', () => {
     }
   })
 })
+
+/** Shows the update notice and, above it, a refused move's. */
+async function stackNotices(page: Page, ui: 'classic' | 'v2') {
+  await showUpdate(page)
+  const { list, close } = await openList(page, ui)
+  await moveIntoReviews(page, list)
+  await close()
+  await expect(page.locator('.update-toast')).toHaveCount(2)
+}
+
+// A phone on its side keeps little height beside the stacked notices; what
+// is left still reaches every control.
+test.describe('on a short phone with the notices stacked', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 375 } })
+
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Knowledge's Add to draft in reach, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    withReviewsCategory(state)
+    // On a phone, docked Knowledge takes the conversation's place.
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await refuseCategoryMoves(page)
+    try {
+      const add = page.locator('.knowledge-reader__context').getByRole('button', { name: 'Ask agent about file' })
+      await expect(add).toBeVisible()
+      await expectInSight(add, 'Add to draft before the notices', true)
+      await stackNotices(page, ui)
+      await expectClearOfNotices(page, add, 'Add to draft', true)
+      await screenshot(page, `short-phone-${ui}-knowledge`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('keeps every Settings category in reach, in v2', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, 'v2')
+      await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Settings', exact: true }).click()
+      await expect(page.getByRole('main', { name: 'App settings' })).toBeVisible()
+      const categories = page.locator('.v2-settings-page .settings-navigation').getByRole('button')
+      expect(await categories.count()).toBeGreaterThan(1)
+      for (const category of await categories.all()) {
+        await expectClearOfNotices(page, category, `${(await category.innerText()).split('\n')[0]} in Settings`, true)
+      }
+      await screenshot(page, 'short-phone-v2-settings')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const ui of ['classic', 'v2'] as const) {
+  test.describe('on a short desktop with a long draft', () => {
+    // v2's message box, with a long draft, already outgrows a 350 px window.
+    test.use({ viewport: { width: 1280, height: ui === 'v2' ? 420 : 350 } })
+
+    test(`keeps the message box's Send in reach, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        await page.getByRole('textbox', { name: 'Message', exact: true })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message.`).join('\n'))
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        await expectInSight(send, 'Send before the notice', true)
+        await showUpdate(page)
+        await expectClearOfNotices(page, send, 'Send', true)
+        await screenshot(page, `short-desktop-${ui}-composer`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}

@@ -3158,7 +3158,8 @@ Priority order:
   stack at the bottom of the app. While one shows, every pane they reach over
   MUST end above them, so they cover none of its controls and the keyboard
   focus is never hidden under them; a pane too short for its controls
-  above them, such as Oracle in a short window, MUST scroll to them. On a
+  above them, such as Oracle or a long draft's message box in a short window,
+  or Knowledge or v2 Settings on a phone on its side, MUST scroll to them. On a
   desktop, a pane they do not reach over, such as a narrow session list or
   the conversation beside docked Oracle, Knowledge, or a side panel that
   alone sits under them, keeps its full height, and the rail
@@ -3166,7 +3167,8 @@ Priority order:
   They MUST stay above the on-screen keyboard and the v2 phone navigation,
   and a control focused when they appear, or when a pane comes to sit under
   them, MUST be scrolled back into sight; a transcript following its latest
-  message MUST keep following it, Oracle's included.
+  message MUST keep following it, Oracle's included, unless that would
+  scroll the focus within it out of sight.
   While a dialog is open, in either UI, they MUST be hidden and out of
   reach, and they MUST return when it closes. Classic App settings, a
   dialog, MUST therefore report a refused or conflicting setting itself,

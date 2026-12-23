@@ -299,6 +299,27 @@
     inset-block-end: max(var(--v2-phone-nav-inset, 0px), var(--bottom-notices-band, 0px));
   }
 
+  /* Cut short by the notices, the page scrolls as a whole, search too, so
+     its categories and settings never shrink out of reach. Its heading stays,
+     with the close button beside it. */
+  :root[data-ui="v2"] .app-shell--bottom-notices > .v2-settings-surface .settings-navigation {
+    overflow-y: auto;
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices > .v2-settings-surface .settings-navigation > * {
+    flex-shrink: 0;
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices > .v2-settings-surface .settings-navigation__heading {
+    position: sticky;
+    z-index: 1;
+    inset-block-start: 0;
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices > .v2-settings-surface .v2-settings-page__close {
+    z-index: 2;
+  }
+
   :root[data-ui="v2"] .v2-settings-page {
     --settings-inline-start: max(var(--space-3), var(--app-safe-area-left));
     --settings-inline-end: max(var(--space-3), var(--app-safe-area-right));

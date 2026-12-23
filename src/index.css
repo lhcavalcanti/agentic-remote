@@ -6122,6 +6122,13 @@ button {
     height: calc(100% - var(--bottom-notices-band));
   }
 
+  /* Cut too short for a long draft, the conversation scrolls to its Send,
+     as on a phone. */
+  .app-shell--notices-over-workspace > .workspace .conversation {
+    grid-template-rows: auto auto minmax(64px, 1fr) auto minmax(0, auto);
+    overflow-y: auto;
+  }
+
   /* Notices within the pane beside the conversation leave the conversation
      its height. The pane's surface and divider still reach the bottom. */
   .app-shell--notices-over-side > .workspace > .side-panel,
@@ -9974,6 +9981,21 @@ button {
   .app-shell--bottom-notices > .workspace .conversation {
     grid-template-rows: auto auto minmax(64px, 1fr) auto minmax(0, auto);
     overflow-y: auto;
+  }
+
+  /* So does Knowledge's reader, down to its footer's actions; its document
+     keeps a few lines. */
+  .app-shell--bottom-notices > .workspace .knowledge-panel__reader {
+    overflow-y: auto;
+  }
+
+  .app-shell--bottom-notices > .workspace .knowledge-panel__reader > .knowledge-reader {
+    flex: 1 0 auto;
+    height: auto;
+  }
+
+  .app-shell--bottom-notices > .workspace .knowledge-reader > .workspace-preview__content {
+    min-height: 96px;
   }
 
   .app-shell--bottom-notices > .sidebar {

@@ -335,12 +335,11 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const child = key(computerId, childId)
     return this.lifecycle((state) => {
       if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
-          this.departedSessions.has(parent) || this.departedSessions.has(child) ||
-          this.placedForks.has(child)) {
-        if (this.placedForks.get(child)) this.placedForks.set(child, null)
-        return false
-      }
+          this.departedSessions.has(parent) || this.departedSessions.has(child)) return false
+      // Listed now, a fork a browser placed early keeps that place for good.
+      const placed = this.placedForks.has(child)
       this.placedForks.set(child, null)
+      if (placed) return false
       const category = state.categories.find(({ sessions }) => sessions.includes(parent))
       if (!category || state.categories.some(({ sessions }) => sessions.includes(child))) return false
       state.categories = applySessionCategoryChange(state.categories, {
@@ -451,7 +450,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     return true
   }
 
-  /** A removed session's fork mark lapses once it could no longer be reopened. */
+  /** A removed or unlisted session's fork mark lapses once it could no longer be reopened. */
   private expirePlacedForks(): void {
     const cutoff = this.now() - CLOSED_SESSION_RETENTION_MS - CLOSED_MEMBER_GRACE_MS
     for (const [member, removedAt] of [...this.placedForks]) {

@@ -260,6 +260,18 @@ describe('SessionCategoryStore', () => {
     expect(later.snapshot().categories[0].sessions).toEqual(['hub:parent'])
   })
 
+  it('lets an unlisted session\'s mark lapse though a fork\'s inheritance skipped it', async () => {
+    let now = Date.parse('2026-11-01T00:00:00Z')
+    const { store: categories, file } = await store(undefined, () => now)
+    const unlisted = (member: string) => member !== 'hub:fork'
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.change(1, { type: 'move', sessions: ['hub:fork'], categoryId: null }, unlisted)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', unlisted)
+    now += CLOSED_SESSION_RETENTION_MS + DAY + 1
+    await categories.change(categories.snapshot().revision, { type: 'update', categoryId: 'lab', collapsed: true })
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
+  })
+
   it('forgets the marks of sessions a listed successor replaced', async () => {
     const { store: categories, file } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)

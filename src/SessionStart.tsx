@@ -90,7 +90,8 @@ export function SessionStart({
     >
       {start.failure ? (
         <>
-          <div className="session-start__state" role={announceFailure ? 'alert' : undefined}>
+          {/* A fork runs in the background, so its failure is said politely. */}
+          <div className="session-start__state" role={fork ? 'status' : announceFailure ? 'alert' : undefined}>
             <span aria-hidden="true" className="session-start__mark">
               <CircleAlert size={22} />
             </span>

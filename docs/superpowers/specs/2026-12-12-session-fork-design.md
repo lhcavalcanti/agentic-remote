@@ -20,9 +20,16 @@ current turn, and does not interrupt the parent.
 - **Fork** starts the child in the background (#1022), through the same
   per-computer creation queue as New session, and the reader stays where they
   were; focus returns to where Fork was opened. A starting row is nested under
-  its parent among that parent's forks, then becomes the child's row. Readiness
-  and failure are announced politely; a failed row keeps its reason and opens
-  the starting view with **Try again** and **Discard**. The child's
+  its parent among that parent's forks, then becomes the child's row, whether
+  the child or the response arrives first; a child listed before a lost
+  response settles the start rather than failing it. A child listed before
+  the hub copies its parent's category stays under its parent in that category
+  for a moment after the response. Readiness and failure are announced
+  politely, the starting view included; a failed row says **Could not fork**,
+  keeps its reason, and opens the starting view with **Try again** and
+  **Discard**. Without `supportsForkLaunchIdentity`, the start is the parent's
+  child that was not there when it was first sent, and **Try again** looks for
+  it in the session list before forking again. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review
@@ -51,7 +58,9 @@ rejects non-Copilot or unavailable parents. Old nodes omit the capability and
 cannot attempt a fork. The hub refuses a context size or launch identity for a
 computer that does not advertise `supportsForkContextTier` or
 `supportsForkLaunchIdentity`, so an older node's strict schema never sees
-them. A size the chosen model lacks is refused with what to choose instead.
+them. A size the chosen model lacks is refused with what to choose instead,
+from one read of the model catalog. Choosing only a size leaves the effort to
+Copilot when the parent has none.
 
 The node uses the isolated runtime and exclusive event boundary already
 used by side questions. If the source starts a turn during the copy, check

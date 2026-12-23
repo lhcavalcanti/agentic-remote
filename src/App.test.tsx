@@ -16373,6 +16373,25 @@ describe('App', () => {
       expect(screen.getByLabelText('Message')).toHaveFocus()
     })
 
+    it('lists a starting fork where its session will sort, under Recent too', async () => {
+      hubSettings.values = { sessionSort: 'recent' }
+      const older = fork({ id: 'fork-0', title: 'Project chat (older)', updatedAt: '2026-07-22T00:00:00.000Z' })
+      vi.mocked(listSessions).mockResolvedValue([parent, older])
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const olderRow = () => forks().getByRole('button', { name: /^Project chat \(older\),/ })
+      const starting = await forks().findByRole('button', { name: /Forking/ })
+      expect(starting.compareDocumentPosition(olderRow()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      await pending.finish(fork({ launchId: input.launchId, updatedAt: '2026-07-23T00:00:00.000Z' }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork\),/ })
+      expect(ready.compareDocumentPosition(olderRow()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('keeps a failed fork in its place when the next fork of the parent becomes ready', async () => {
       const failing = slowFork()
       const second = slowFork()

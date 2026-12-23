@@ -236,6 +236,7 @@ import {
 import {
   executionModeName,
   orderSessionLane,
+  pendingForkPlacements,
   pendingSessionPlacements,
   providerName,
   retainedSessionNotice,
@@ -6104,7 +6105,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     () => orderedComputers.flatMap((computer): StartingSession[] => {
       const starting = pendingSessionCreations.filter((creation) => creation.computerId === computer.id)
       // A fork is listed under its parent rather than in the computer's order.
-      const forks = starting.filter((creation) => creation.forkedFrom)
+      const forks = pendingForkPlacements(
+        sessions.filter((session) => session.computerId === computer.id),
+        starting.filter((creation) => creation.forkedFrom),
+        sessionSort,
+        backgroundTaskSnapshots,
+      )
       const creations = starting.filter((creation) => !creation.forkedFrom)
       if (!creations.length) return forks
       const shown = new Set(

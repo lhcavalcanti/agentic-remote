@@ -325,6 +325,50 @@ export function pendingSessionPlacements(
   )
 }
 
+/**
+ * A computer's starting forks in the order they will be listed, each with the
+ * forks of its parent that will sort ahead of it once it exists. A new fork is
+ * idle and newer than anything else. Under Custom order a fork follows the
+ * forks its parent had when it was asked for, which it records itself.
+ *
+ * @param sessions One computer's sessions.
+ * @param forks That computer's starting forks, oldest first.
+ */
+export function pendingForkPlacements<T extends SessionCreationDraft & {
+  title?: string
+  forkedFrom?: { sessionId: string; title: string }
+  forksBefore?: readonly string[]
+}>(
+  sessions: readonly ManagedSession[],
+  forks: readonly T[],
+  sort: SessionSort,
+  snapshots: Record<string, BackgroundTaskSnapshot>,
+): T[] {
+  if (sort === 'custom' || !forks.length) return [...forks]
+  const newest = sessions.reduce((latest, session) => {
+    const time = Date.parse(session.updatedAt)
+    return Number.isFinite(time) && time > latest ? time : latest
+  }, 0)
+  const standIns = new Map(forks.map((creation, index): [ManagedSession, T] => [{
+    id: creation.id,
+    computerId: creation.computerId,
+    computerName: '',
+    provider: creation.provider,
+    executionMode: creation.executionMode,
+    cwd: creation.cwd,
+    title: creation.title ?? `${creation.forkedFrom?.title ?? ''} (fork)`,
+    updatedAt: new Date(newest + index + 1).toISOString(),
+    status: 'idle',
+    messages: [],
+  }, creation]))
+  return sortSessionView([...standIns.keys()], sort, snapshots).map((standIn) => {
+    const creation = standIns.get(standIn)!
+    const siblings = sessions.filter((session) => session.forkedFrom?.sessionId === creation.forkedFrom?.sessionId)
+    const ordered = sortSessionView([...siblings, standIn], sort, snapshots)
+    return { ...creation, forksBefore: ordered.slice(0, ordered.indexOf(standIn)).map((session) => session.id) }
+  })
+}
+
 const sessionDay = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
 const sessionTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 

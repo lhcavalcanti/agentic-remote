@@ -700,37 +700,33 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
-- **Fork session…** MUST start the fork the same way, in the background: the
-  dialog closes at once and the reader stays where Fork was opened, with focus
-  returned there. Its starting row MUST stand under its parent among that
-  parent's forks, after those there when it was asked for and before any made
-  later, so no row moves as another becomes ready, named by the fork and saying which session it forks, and MUST
-  become the fork's own row, never a second one, whether the session or the
-  response arrives first; a fork listed before its response, or whose
-  response is lost, MUST be taken as made rather than reported as failed. A
-  fork listed before the hub copies its parent's category MUST stay under its
-  parent in that category meanwhile, and an open starting fork keeps its
-  parent in sight in a closed category, so its row stays there. Where the computer keeps no launch
-  identity, the fork is the parent's fork that was not there when it was
-  sent, looked for only while it is being sent or after a failure that does
-  not say whether it was made; after such a failure **Try again** MUST only
-  look for it, never fork again, and a start whose request is out MUST be
-  matched before one still waiting its turn. Nothing there tells one fork of
-  a parent from another, so a listed child MUST be taken as a fork's only
-  while that fork is the one fork of the parent there that may have made it;
-  otherwise each fork takes only the child its own answer names, and **Try
-  again** does not look. Another fork of the parent MUST still be sent, so a
-  fork that failed having made nothing, or was discarded, never holds up the
-  next. A fork discarded while it may still be starting MUST keep its child,
-  once listed, from being taken as a later fork's. A child carrying a launch
-  identity MUST never be matched this way. Readiness and
+- **Fork session…** MUST start the fork the same way, in the background, on
+  a computer whose Copilot provider advertises `supportsForkLaunchIdentity`:
+  the dialog closes at once and the reader stays where Fork was opened, with
+  focus returned there. Its starting row MUST stand under its parent among
+  that parent's forks, after those there when it was asked for and before any
+  made later, so no row moves as another becomes ready, named by the fork and
+  saying which session it forks, and MUST become the fork's own row, never a
+  second one, whether the session or the response arrives first; a fork
+  listed with its launch identity before its response, or whose response is
+  lost, MUST be taken as made rather than reported as failed. A fork listed
+  before the hub copies its parent's category MUST stay under its parent in
+  that category meanwhile, until the hub's categories hold it or the reader
+  moves it; where the hub then keeps it MUST NOT be overridden. An open
+  starting fork keeps its parent in sight in a closed category, so its row
+  stays there. Without a fork launch identity nothing tells one fork's child
+  from another's, even across browser tabs, so a fork there MUST NOT start in
+  the background: the dialog stays open with **Forking…** until the response,
+  then opens the fork, or shows why it failed. There is no starting row, no
+  type-ahead or held prompts, and no listed child is ever taken as a fork by
+  matching. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, marked **Failed** while its name says it could
   not fork, which opens the starting view with **Try again** and **Discard**.
   A starting or failed fork's row MUST be named by its parent, the fork's own
   name, and its computer, so forks of one parent are told apart.
   The header of a starting or failed fork MUST name the fork, with **Forking**
-  or **Failed**. The dialog MUST offer the
+  or **Failed**, in classic and v2 alike. The dialog MUST offer the
   context sizes the chosen model has, starting at the parent's while its model
   is kept and at the model's standard size otherwise, and only where the owning
   computer takes a fork's context size, keeping the field's place while the

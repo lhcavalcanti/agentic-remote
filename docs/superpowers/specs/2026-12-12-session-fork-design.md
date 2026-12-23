@@ -20,43 +20,37 @@ current turn, and does not interrupt the parent.
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
-- **Fork** starts the child in the background (#1022), through the same
+- **Fork** starts the child in the background (#1022) on a computer whose
+  Copilot provider advertises `supportsForkLaunchIdentity`, through the same
   per-computer creation queue as New session, and the reader stays where they
   were; focus returns to where Fork was opened. A starting row is nested under
   its parent among that parent's forks, after the forks the parent had when it
   was asked for and before any made later (it records their ids, adding each
   fork asked for before it as that one becomes ready), so no row moves as
   another fork becomes ready or fails. It then becomes the child's row, whether
-  the child or the response arrives first; a child listed before a lost
-  response settles the start rather than failing it. A child listed before
-  the hub copies its parent's category stays under its parent in that category
-  for a moment after the response. Readiness and failure are announced
-  politely, the starting view included. A starting row says **Forking**; a
-  failed row says **Failed** (its accessible name says it could not fork),
-  keeps its reason, and opens the starting view with **Try again** and
-  **Discard**. The header of a starting or failed fork shows the fork's name
-  with **Forking** or **Failed**, and after **Discard** or a **Try again**
-  that starts it, focus goes to the composer of what is then shown. Without `supportsForkLaunchIdentity`, the start is the parent's
-  child that was not there when it was sent, matched only while it is being
-  sent or after a failure other than a refusal (a 4xx other than 409). Nothing
-  tells a second fork from the first there, so after such a failure **Try
-  again** only looks for it in the session list and never forks again. A start
-  whose request is out is matched before one still waiting its turn. A listed
-  child is matched only while exactly one fork of the parent there may have
-  made it (one being sent, one whose answer was lost, or a discarded one
-  whose child is still due); otherwise each fork takes only the child its own
-  answer names, and **Try again** does not look, so a late child can never be
-  taken as the wrong fork's. Further forks of the parent are still sent, so a
-  fork that failed having made nothing never holds up the next. A fork
-  discarded while it may still be starting leaves a claim on its child: once
-  listed, the child is its own row and no later fork's. Discarded forks' claims
-  are interchangeable, so they are taken whenever no fork of the parent there
-  is still being sent or unsure, and a later fork whose answer is lost can
-  again be found in the list. A child carrying a launch identity is never matched
-  like this, so a node updated meanwhile cannot have a newer fork's child
-  claimed by an older one. A start found in the list releases its turn
-  in the creation queue at once, so a hung response holds up nothing behind
-  it. An open starting fork keeps its parent in sight in a closed category,
+  the child or the response arrives first: the child is recognized by its
+  launch identity, so a child listed before a lost response settles the start
+  rather than failing it, and a start found in the list releases its turn in
+  the creation queue at once, so a hung response holds up nothing behind it.
+  A child listed before the hub copies its parent's category stays under its
+  parent in that category until the hub's categories hold it, the reader moves
+  it, or a moment after the response; where the hub then keeps it wins, even
+  out of every category. Readiness and failure are announced politely, the
+  starting view included. A starting row says **Forking**; a failed row says
+  **Failed** (its accessible name says it could not fork), keeps its reason,
+  and opens the starting view with **Try again** and **Discard**. The header
+  of a starting or failed fork shows the fork's name with **Forking** or
+  **Failed**, in classic and v2, and after **Discard** or a **Try again** that
+  starts it, focus goes to the composer of what is then shown.
+- **Background fork requires launch identity.** Without it, nothing tells one
+  fork's child from another's, not even across two browser tabs forking the
+  same parent, so matching a listed child to a pending fork cannot be made
+  safe. There the dialog keeps the previous blocking flow: it stays open with
+  **Forking…** and its fields locked until the response, then opens the fork;
+  a failure, a definite refusal included, shows its reason in the dialog and
+  leaves later forks of the parent free. No starting row, type-ahead, or held
+  prompts exist for such a fork, and no listed child is claimed by matching.
+- An open starting fork keeps its parent in sight in a closed category,
   so its row stays with its parent. A starting or failed row's accessible
   name is "Forking/Could not fork <parent> as <fork name> on <computer>", so
   forks of one parent are told apart. The child's

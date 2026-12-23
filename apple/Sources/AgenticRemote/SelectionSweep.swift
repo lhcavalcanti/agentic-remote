@@ -1445,14 +1445,17 @@ extension ConnectedSweep {
                     return source == current && view.bounds.intersects(view.visibleRect)
                 }
             }
-            func checkAnchor(_ scenario: String, bare: Bool) async {
+            func checkAnchor(_ scenario: String, bare: Bool, block: Int, text: String = "Trail north.",
+                             keep: Bool? = nil) async {
                 let label = "paragraph \(scenario) bare=\(bare)"
-                let block = scenario.hasPrefix("second copy ") ? 2 : scenario.hasPrefix("preceding ") ? 1 : 0
-                let offset = scenario == "distinct click" ? 8 : 3
+                let offset = text == "Map" ? 1 : scenario == "distinct click" ? 8 : 3
                 func clickedParagraph() -> TranscriptTextView? { paragraph(block) }
                 await refreshSurvey()
-                await waitFor("missing original \(label)") { clickedParagraph()?.string == "Trail north." }
+                await waitFor("missing original \(label)") { clickedParagraph()?.string == text }
                 guard let original = clickedParagraph() else { require(false, "missing clicked paragraph"); return }
+                if text == "Map" {
+                    require(paragraph(0)?.string == "[Map][ref]", "missing unresolved reference")
+                }
                 if ["fence stream", "shifted open fence"].contains(scenario), case .message(_, let document?) = original.source {
                     let blocks = document.blocks
                     require(blocks.count == 4 && blocks[1].language == "sh" && blocks[3].language == "sh" &&
@@ -1460,40 +1463,52 @@ extension ConnectedSweep {
                             "stream did not start with matching fenced content")
                 }
                 // The identical successor has the same text. Hit the original by block.
-                drag(locate(original, offset), bare ? nil : locate(original, offset + 3))
+                let initial = NSRange(location: offset, length: text == "Map" ? 1 : 3)
+                drag(locate(original, offset), bare ? nil : locate(original, NSMaxRange(initial)))
                 let saved = responder.contextMenu(for: "pending-middle")
-                let initial = NSRange(location: offset, length: 3)
-                let excerpt = offset == 8 ? "rth" : "il "
+                let excerpt = (text as NSString).substring(with: initial)
                 if !bare {
                     require(original.selectedRange() == initial, "wrong initial range \(label)")
                     await checkExcerpt(label + " initial", expected: excerpt) { saved }
                 }
-                let revision = board.changeCount
+                var revision = board.changeCount
                 if scenario == "after append" || scenario == "streamed" {
                     await refreshSurvey()
                     await waitFor("missing intermediate \(label)") { clickedParagraph() != nil }
                     require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
                 }
-                if !bare && ["replaced identical", "after append", "fence", "moved pair", "shifted pair",
+                if !bare && (keep != nil || ["replaced identical", "after append", "fence", "moved pair", "shifted pair",
                              "later survivor", "successor repeat", "better successor", "second copy removed",
-                             "preceding continuation"].contains(scenario) {
+                             "preceding continuation"].contains(scenario)) {
                     holdMiddle = true
                     await nextSurvey()
-                    shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
-                    await checkExcerpt(label + " parsing", expected: nil) { saved }
+                    require(board.changeCount == revision, "parser wrote the clipboard: \(label)")
+                    if keep == true {
+                        await checkExcerpt(label + " parsing", expected: excerpt) { saved }
+                        revision = board.changeCount
+                    } else {
+                        shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
+                        await checkExcerpt(label + " parsing", expected: nil) { saved }
+                    }
                     holdMiddle = false
                 } else { await refreshSurvey() }
                 await waitFor("missing replacement \(label)") {
                     clickedParagraph() != nil && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
                 }
                 require(board.changeCount == revision, "passive copy \(label)")
+                if text == "Map" {
+                    require(paragraph(0)?.string == "Map" && clickedParagraph()?.string == "Map",
+                            "reference did not produce duplicate labels")
+                    let linked = paragraph(0)?.textStorage?.attribute(.link, at: 0, effectiveRange: nil) != nil
+                    require(linked == (scenario == "reference append"), "wrong link rendering for \(label)")
+                }
                 if scenario == "formatting append" || scenario == "ambiguous heading" {
                     if let paragraph = clickedParagraph(), case .message(_, let document?) = paragraph.source {
                         require(document.blocks.count == 2 && document.blocks.last?.heading != nil,
                                 "second paragraph did not become a heading")
                     } else { require(false, "missing parsed heading reply") }
                 }
-                if ["append past fence", "insert distinct fence", "insert divider", "duplicate fence",
+                if keep == true || ["append past fence", "insert distinct fence", "insert divider", "duplicate fence",
                     "duplicate divider", "unrelated tail", "growing duplicate", "remove separator",
                     "insertion and edit", "growing before fence", "trailing duplicate removed",
                     "changed separators", "repeated suffix", "inverse suffix", "inner suffix edit",
@@ -1505,10 +1520,16 @@ extension ConnectedSweep {
                         require(current.selectedRange() == initial, "lost range: \(label)")
                         await checkExcerpt(label + " retained", expected: excerpt) { saved }
                     }
-                    shiftClick(locate(current, reverse ? offset - 2 : offset + 5))
-                    let range = reverse ? NSRange(location: offset - 2, length: 2) : NSRange(location: offset, length: 5)
+                    let end = text == "Map" ? (reverse ? 0 : 2) : (reverse ? offset - 2 : offset + 5)
+                    shiftClick(locate(current, end))
+                    let range = NSRange(location: min(offset, end), length: abs(end - offset))
                     require(current.selectedRange() == range, "wrong retained anchor: \(label)")
-                    let expected = offset == 8 ? (reverse ? "no" : "rth. ") : (reverse ? "ra" : "il no")
+                    let expected: String
+                    switch text {
+                    case "Map": expected = reverse ? "M" : "a"
+                    case "Use the old map.": expected = reverse ? "se" : " the "
+                    default: expected = offset == 8 ? (reverse ? "no" : "rth. ") : (reverse ? "ra" : "il no")
+                    }
                     await checkExcerpt(label, expected: expected) { saved }
                     return
                 }
@@ -1545,8 +1566,18 @@ extension ConnectedSweep {
                              "distinct click", "better successor", "second copy removed", "edited after click",
                              "preceding continuation", "second copy stable", "preceding rewrite", "later rewrite",
                              "second copy separated", "second copy longer", "second copy continued"] {
-                await checkAnchor(scenario, bare: true)
-                await checkAnchor(scenario, bare: false)
+                let block = scenario.hasPrefix("second copy ") ? 2 : scenario.hasPrefix("preceding ") ? 1 : 0
+                await checkAnchor(scenario, bare: true, block: block)
+                await checkAnchor(scenario, bare: false, block: block)
+            }
+            for (scenario, block, text, keep) in [
+                ("reference append", 1, "Map", true), ("reference rewrite", 1, "Map", false),
+                ("similar in place", 2, "Use the old map.", true), ("server moved", 2, "Use the old map.", false),
+                ("shorter moved", 2, "Trail north.", false), ("shorter in place", 2, "Trail north.", true)
+            ] {
+                for bare in [true, false] {
+                    await checkAnchor(scenario, bare: bare, block: block, text: text, keep: keep)
+                }
             }
         }
         guard let other = desk.session.items.first(where: { $0.id != desk.profile.id }),

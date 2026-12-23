@@ -139,39 +139,47 @@ enum TranscriptSource {
         let rendered = String(replacement.text.characters)
         let sourceGrew = appended()
         let continuesClick = rendered.utf8.starts(with: clicked.utf8)
-        // Check both sides of the clicked slot before granting ownership
-        // from suffix order. An unchanged distinct neighbor separates earlier
-        // edits; a copy that grew in its own slot was not displaced.
-        func matchesClick(_ block: ReadingDocument.Block) -> Bool {
-            guard peer(block) else { return false }
-            let text = String(block.text.characters)
-            if text == clicked || text == rendered { return true }
-            // A displaced copy may already contain part of the new ending.
-            return continuesClick && text.utf8.starts(with: clicked.utf8) && rendered.utf8.starts(with: text.utf8)
-        }
-        for i in (0..<original.id).reversed() {
-            let old = previous.blocks[i], new = next.blocks[i]
-            if matchesClick(old) {
-                guard peer(new), String(new.text.characters).utf8.starts(with: String(old.text.characters).utf8) else { return false }
-            } else {
-                guard !matchesClick(new) else { return false }
-                if Boundary(old) == Boundary(new) { break }
+        let following = previous.blocks.dropFirst(original.id + 1)
+        // Appending a Markdown definition can change earlier labels
+        // without displacing the paragraphs that produced them.
+        if !sourceGrew {
+            let distinguishing = continuesClick || clicked.hasPrefix(rendered) ? nil :
+                rendered.prefix(clicked.commonPrefix(with: rendered).count + 1)
+            func matchesEdit(_ block: ReadingDocument.Block) -> Bool {
+                guard let distinguishing, peer(block) else { return false }
+                return block.text.characters.starts(with: distinguishing)
             }
-        }
-
-        // If another paragraph matches past the first changed character,
-        // agreeing on the click alone cannot distinguish the original.
-        if !continuesClick, !sourceGrew, !clicked.hasPrefix(rendered) {
-            let shared = clicked.commonPrefix(with: rendered)
-            let distinguishing = rendered.prefix(shared.count + 1)
-            if previous.blocks.contains(where: {
-                $0.id != original.id && peer($0) && $0.text.characters.starts(with: distinguishing)
-            }) { return false }
+            func matchesClick(_ block: ReadingDocument.Block) -> Bool {
+                guard peer(block) else { return false }
+                let text = String(block.text.characters)
+                if text == clicked || text == rendered { return true }
+                return continuesClick && text.utf8.starts(with: clicked.utf8) && rendered.utf8.starts(with: text.utf8)
+            }
+            // A stable boundary separates identical copies, but can't
+            // explain a missing paragraph that better matches the edit.
+            var adjacent = true
+            for i in (0..<original.id).reversed() {
+                let old = previous.blocks[i], new = next.blocks[i]
+                if matchesClick(old) {
+                    if !adjacent && sameText(old) { continue }
+                } else {
+                    if adjacent && matchesClick(new) { return false }
+                    if adjacent && Boundary(old) == Boundary(new) {
+                        if unchanged { break }
+                        adjacent = false
+                        continue
+                    }
+                    if !matchesEdit(old) { continue }
+                }
+                guard peer(new), String(new.text.characters).utf8.starts(with: String(old.text.characters).utf8)
+                else { return false }
+            }
+            // A later owner can slide up and be repeated by an append.
+            if distinguishing != nil && following.contains(where: matchesEdit) { return false }
         }
         func possibleOwner(_ block: ReadingDocument.Block) -> Bool {
             peer(block) && (!unchanged || sameText(block))
         }
-        let following = previous.blocks.dropFirst(original.id + 1)
         guard let alternative = following.firstIndex(where: possibleOwner) else { return true }
         let current = next.blocks.dropFirst(original.id + 1)
         func sharesClick(_ block: ReadingDocument.Block) -> Bool {

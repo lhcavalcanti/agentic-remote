@@ -3164,7 +3164,8 @@ Priority order:
   keeps its full height even inside a list they reach over.
   They MUST stay above the on-screen keyboard and the v2 phone navigation,
   and a control focused when they appear, or when a pane comes to sit under
-  them, MUST be scrolled back into sight.
+  them, MUST be scrolled back into sight; a transcript following its latest
+  message MUST keep following it.
   While a dialog is open, in either UI, they MUST be hidden and out of
   reach, and they MUST return when it closes.
 - A deployed UI change required to expose a newly available provider MUST

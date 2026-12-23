@@ -465,6 +465,54 @@ for (const ui of ['classic', 'v2'] as const) {
         fixture.assertHealthy()
       }
     })
+
+    // Only classic docks Oracle beside the conversation or floats it with a
+    // resize handle; v2 keeps it in the workspace's side panel.
+    if (ui === 'classic') test('keeps following the latest message when closing docked Oracle brings the notices over the conversation, in classic', async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (state) => {
+        const reply = state.sessions[0].messages.at(-1)!
+        for (let part = 1; part <= 40; part += 1) reply.content += `\n\nPart ${part} of the field guide.`
+      }, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).toHaveAttribute('data-placement', 'docked')
+        const timeline = page.locator('.timeline')
+        const distanceFromEnd = () => timeline.evaluate((element) =>
+          element.scrollHeight - element.scrollTop - element.clientHeight)
+        expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+        await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--notices-over-oracle/)
+        await expect(page.locator('.app-shell')).not.toHaveClass(/app-shell--notices-over-workspace/)
+        await oracle.getByRole('button', { name: 'Close Oracle', exact: true }).click()
+        await expect(oracle).toHaveCount(0)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--notices-over-workspace/)
+        await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (ui === 'classic') test(`keeps the whole of floating Oracle's resize handle while a notice shows, in classic`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).toBeVisible()
+        await expect(oracle).not.toHaveAttribute('data-placement', 'docked')
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        const panel = await bounds(oracle)
+        // The handle straddles the panel's left edge; probe its outer half.
+        const hit = await page.evaluate(({ x, y }) =>
+          document.elementFromPoint(x, y)?.closest('.oracle-resizer') !== null, { x: panel.x - 2, y: panel.y + panel.height / 2 })
+        expect(hit, 'the outer half of the resize handle takes the pointer').toBe(true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
 
   test.describe('on a narrow desktop with a wide list', () => {

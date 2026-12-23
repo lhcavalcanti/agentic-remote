@@ -9518,8 +9518,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
   }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
-  // A bottom notice shortens the transcript, so a reader following it stays at
-  // its end -- unless that would scroll the focus out of sight above.
+  // A bottom notice shortens the transcript, as does a notice that comes to
+  // reach over the conversation when a pane beside it closes or narrows. A
+  // reader following it stays at its end -- unless that would scroll the
+  // focus out of sight above.
   useLayoutEffect(() => {
     const timeline = timelineRef.current
     const focused = document.activeElement
@@ -9529,7 +9531,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (focused.getBoundingClientRect().top - shift < top) return
     }
     pinTimelineIfFollowing()
-  }, [bottomNoticeHeight, pinTimelineIfFollowing])
+  }, [bottomNoticeHeight, bottomNoticePanes, pinTimelineIfFollowing])
 
   function timelineScrolled() {
     const timeline = timelineRef.current

@@ -116,8 +116,9 @@ Plain paragraphs keep their selection as they render, and restyling a
 table cell leaves its selected text intact.
 If a refresh removes the anchor or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
-If a duplicate and the text following it could have moved into the clicked
-position, Shift-click clears the ambiguous selection. An insertion that
+Edits after the clicked character can preserve a Shift-click anchor.
+If another paragraph better matches the new text or a duplicate could
+have moved into its place, select again. An insertion that
 preserves the clicked paragraph and its surrounding text in order keeps
 the anchor, even if deleting and repeating text could look identical.
 Hold the pointer near the edge of a long diff or tool result to scroll it

@@ -121,8 +121,8 @@ enum TranscriptSource {
         }
     }
 
-    // Keep the click only when the ordered context after it explains more
-    // of the new reply than shifting a later possible owner into its slot.
+    // Validate the clicked paragraph and preceding context before using
+    // the ordered suffix to distinguish later possible owners.
     private static func keepsParagraph(_ original: ReadingDocument.Block, at offset: Int, unchanged: Bool,
                                        previous: ReadingDocument, next: ReadingDocument, appended: @autoclosure () -> Bool) -> Bool {
         func peer(_ block: ReadingDocument.Block) -> Bool {
@@ -135,34 +135,59 @@ enum TranscriptSource {
         func sameText(_ block: ReadingDocument.Block) -> Bool {
             block.text.characters.elementsEqual(original.text.characters)
         }
+        let clicked = String(original.text.characters)
+        let rendered = String(replacement.text.characters)
+        let sourceGrew = appended()
+        let continuesClick = rendered.utf8.starts(with: clicked.utf8)
+        // Check both sides of the clicked slot before granting ownership
+        // from suffix order. An unchanged distinct neighbor separates earlier
+        // edits; a copy that grew in its own slot was not displaced.
+        func matchesClick(_ block: ReadingDocument.Block) -> Bool {
+            guard peer(block) else { return false }
+            let text = String(block.text.characters)
+            if text == clicked || text == rendered { return true }
+            // A displaced copy may already contain part of the new ending.
+            return continuesClick && text.utf8.starts(with: clicked.utf8) && rendered.utf8.starts(with: text.utf8)
+        }
+        for i in (0..<original.id).reversed() {
+            let old = previous.blocks[i], new = next.blocks[i]
+            if matchesClick(old) {
+                guard peer(new), String(new.text.characters).utf8.starts(with: String(old.text.characters).utf8) else { return false }
+            } else {
+                guard !matchesClick(new) else { return false }
+                if Boundary(old) == Boundary(new) { break }
+            }
+        }
+
+        // If another paragraph matches past the first changed character,
+        // agreeing on the click alone cannot distinguish the original.
+        if !continuesClick, !sourceGrew, !clicked.hasPrefix(rendered) {
+            let shared = clicked.commonPrefix(with: rendered)
+            let distinguishing = rendered.prefix(shared.count + 1)
+            if previous.blocks.contains(where: {
+                $0.id != original.id && peer($0) && $0.text.characters.starts(with: distinguishing)
+            }) { return false }
+        }
         func possibleOwner(_ block: ReadingDocument.Block) -> Bool {
             peer(block) && (!unchanged || sameText(block))
         }
         let following = previous.blocks.dropFirst(original.id + 1)
         guard let alternative = following.firstIndex(where: possibleOwner) else { return true }
         let current = next.blocks.dropFirst(original.id + 1)
-        let clicked = String(original.text.characters)
-        let rendered = String(replacement.text.characters)
-        func earlierCopies(_ document: ReadingDocument) -> Int {
-            document.blocks.prefix(original.id).count { peer($0) && sameText($0) }
-        }
-        let samePosition = earlierCopies(previous) == earlierCopies(next)
-        let continuesClick = samePosition && rendered.utf8.starts(with: clicked.utf8)
         func sharesClick(_ block: ReadingDocument.Block) -> Bool {
             guard peer(block) else { return false }
             let text = String(block.text.characters)
             // A competing insertion point may be exactly at the end of a field.
             return keepsClick(offset, from: clicked, to: text) || keepsClick(offset, from: text, to: rendered)
         }
-        // A growing paragraph is unambiguous when neither revision has
-        // another field that could supply the original insertion point.
-        if !unchanged, continuesClick, !following.contains(where: sharesClick), !current.contains(where: sharesClick) {
+        // The click must survive (checked by retains), not every character
+        // after it. A disjoint rewrite is not a competing insertion point.
+        if !unchanged, !following.contains(where: sharesClick), !current.contains(where: sharesClick) {
             return true
         }
         guard !current.isEmpty else { return false }
         // An append can finish formatting a later paragraph without
         // moving any displayed text. A rewrite has no such source proof.
-        let sourceGrew = appended()
         if unchanged, previous.blocks.count <= next.blocks.count, sourceGrew,
            zip(previous.blocks, next.blocks).allSatisfy({
                $0.text.characters.elementsEqual($1.text.characters) && $0.displayedRows == $1.displayedRows

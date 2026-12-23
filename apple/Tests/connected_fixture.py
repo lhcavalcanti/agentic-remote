@@ -132,6 +132,17 @@ def anchor_messages(step):
                       ([original, "Tra"], [grown[0], c]),
                       ([original, b], [grown[0], "Tra"]),
                       ([original, east], [grown[0], c])])
+    second = [original, fence, original, "End."]
+    sequences.extend([([original, east], [east + " More.", east]),
+                      (second, ["Intro one.", "Intro two.", original, fence, "End."]),
+                      ([original, b], ["Trail north and check in.", c]),
+                      ([east, original], [b, east + " More."]),
+                      (second, [grown[0], fence, original, "End."]),
+                      ([east, original, b], [before, "Trail east and check in.", c]),
+                      ([original, east], ["Trail east and check in.", east]),
+                      (second, [before, fence, original, "End."])])
+    for moved in (grown[0], grown[0] + " Again."):
+        sequences.append(([grown[0], fence, original, "End."], ["Intro one.", "Intro two.", moved, fence, "End."]))
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

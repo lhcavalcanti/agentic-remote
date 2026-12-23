@@ -1447,7 +1447,7 @@ extension ConnectedSweep {
             }
             func checkAnchor(_ scenario: String, bare: Bool) async {
                 let label = "paragraph \(scenario) bare=\(bare)"
-                let block = scenario.hasPrefix("preceding ") ? 1 : 0
+                let block = scenario.hasPrefix("second copy ") ? 2 : scenario.hasPrefix("preceding ") ? 1 : 0
                 let offset = scenario == "distinct click" ? 8 : 3
                 func clickedParagraph() -> TranscriptTextView? { paragraph(block) }
                 await refreshSurvey()
@@ -1475,7 +1475,8 @@ extension ConnectedSweep {
                     require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
                 }
                 if !bare && ["replaced identical", "after append", "fence", "moved pair", "shifted pair",
-                             "later survivor", "successor repeat"].contains(scenario) {
+                             "later survivor", "successor repeat", "better successor", "second copy removed",
+                             "preceding continuation"].contains(scenario) {
                     holdMiddle = true
                     await nextSurvey()
                     shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
@@ -1497,7 +1498,8 @@ extension ConnectedSweep {
                     "insertion and edit", "growing before fence", "trailing duplicate removed",
                     "changed separators", "repeated suffix", "inverse suffix", "inner suffix edit",
                     "repeated run", "plain suffix", "formatting append", "fence stream", "pair append",
-                    "growth and rewrite", "preceding insertion", "preceding edit", "distinct click"].contains(scenario) {
+                    "growth and rewrite", "preceding insertion", "preceding edit", "distinct click",
+                    "edited after click", "second copy stable", "second copy separated"].contains(scenario) {
                     guard let current = clickedParagraph() else { require(false, "lost \(label)"); return }
                     if !bare {
                         require(current.selectedRange() == initial, "lost range: \(label)")
@@ -1540,7 +1542,9 @@ extension ConnectedSweep {
                              "shifted quote", "shifted open fence", "growth and rewrite", "competing prefix",
                              "displaced original", "successor repeat", "preceding shift", "preceding insertion",
                              "preceding edit", "preceding growth shift", "old insertion point", "new insertion point",
-                             "distinct click"] {
+                             "distinct click", "better successor", "second copy removed", "edited after click",
+                             "preceding continuation", "second copy stable", "preceding rewrite", "later rewrite",
+                             "second copy separated", "second copy longer", "second copy continued"] {
                 await checkAnchor(scenario, bare: true)
                 await checkAnchor(scenario, bare: false)
             }
@@ -1609,6 +1613,25 @@ extension ConnectedSweep {
         require(!retained(prefix + [owner, east], rewritten), "competing click prefix inherited a range")
         require(retained(prefix + [owner, east], rewritten, offset: 8), "distinct click suffix lost its anchor")
         require(!retained(prefix + [owner, "Trail north"], rewritten, offset: 11), "lost competing end insertion")
+        let changed = prefix + ["Trail north and check in.", "Rewritten conclusion."]
+        let original = prefix + [owner, "Old note."]
+        require(retained(original, changed, offset: 10), "edit beyond the clicked character lost its owner")
+        require(!retained(original, changed, offset: 11), "changed character inherited a click")
+        require(!retained(prefix + [owner, east], prefix + [east + " More.", east]),
+                "suffix agreement overrode a better continuation")
+        require(!retained([owner, owner, "End."], ["Introduction.", owner, "End."]),
+                "earlier duplicate took the clicked position")
+        let extended = grown + " Again."
+        require(!retained([extended, owner, "End."], [grown, extended, "End."]),
+                "shortened earlier copy moved into the clicked position")
+        require(!retained([grown, owner, "End."], [owner, extended, "End."]),
+                "swapping and growing an earlier copy transferred a click")
+        let wave = "Trail wave 👋"
+        require(!retained([wave, wave, "End."], ["Introduction.", wave + "🏽", "End."]),
+                "extending the final grapheme hid a displaced copy")
+        require(retained([grown, owner], [grown, grown]), "unchanged earlier paragraph blocked a stream")
+        require(retained(["Trail east", "Trail **east"], ["Trail east", "Trail **east** More"]),
+                "completing Markdown in place lost a streaming click")
         let duplicate = prefix + [owner, owner, fence]
         let insertion = prefix + [owner, fence, owner, fence]
         let deletionAndAppend = Array(duplicate.prefix(prefix.count)) + duplicate.dropFirst(prefix.count + 1) + [owner, fence]

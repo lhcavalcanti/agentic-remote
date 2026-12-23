@@ -444,6 +444,48 @@ describe('Mermaid viewer', () => {
     expect(document.querySelectorAll(`[id="${svg.id}"]`)).toHaveLength(1)
   })
 
+  it('keeps the placeholder copy\'s links out of reach until the dialog has its own drawing', async () => {
+    // A link focused in the placeholder went with it when the dialog's own
+    // drawing replaced it, dropping the focus to the page.
+    let finish = () => {}
+    const linked = (id: string) => `<svg id="${id}"><a href="https://example.com/review"><text>Review</text></a></svg>`
+    render_.mockImplementation(async (id: string) => ({ svg: linked(id) }))
+    await drawn()
+    render_.mockImplementation((id: string) => new Promise((resolve) => {
+      finish = () => resolve({ svg: linked(id) })
+    }))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    try {
+      await waitFor(() => expect(render_).toHaveBeenCalledTimes(2))
+      const placeholder = dialog.querySelector('.mermaid-diagram svg a')!
+      expect(placeholder.closest('svg')!.id).toMatch(/-expanded$/)
+      expect(placeholder.closest('[inert]')).not.toBeNull()
+    } finally {
+      // Mermaid's queue waits on this drawing, for every later test as well.
+      act(() => finish())
+    }
+    await waitFor(() => expect(dialog.querySelector('.mermaid-diagram svg')!.id).toMatch(/\d$/))
+    expect(dialog.querySelector('.mermaid-diagram svg a')!.closest('[inert]')).toBeNull()
+  })
+
+  it('gives a drawing Mermaid sized without a viewBox one, so zooming scales it', async () => {
+    // Mermaid's info diagram, for one, gives only a width, so its height is
+    // what it drew: here a line of text from y 10 to 50.
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}" width="100%" style="max-width: 400px;"><text x="100" y="40">v12</text></svg>`,
+    }))
+    const getBBox = vi.fn(() => ({ x: 60, y: 10, width: 80, height: 40 }) as DOMRect)
+    Object.defineProperty(SVGElement.prototype, 'getBBox', { configurable: true, value: getBBox })
+    try {
+      const { container } = await drawn()
+      expect(container.querySelector('.mermaid-diagram svg')).toHaveAttribute('viewBox', '0 0 400 60')
+      expect(container.querySelector<HTMLElement>('.mermaid-diagram')!.style.getPropertyValue('--mermaid-aspect')).toBe(String(400 / 60))
+    } finally {
+      delete (SVGElement.prototype as Partial<SVGGraphicsElement>).getBBox
+    }
+  })
+
   // Mermaid's tooltip: one page-level element that a node's mouseover fades in
   // and its mouseout fades out. As with d3, each fade lands after its event and
   // only then cancels the fades started before it. Only a node with a title

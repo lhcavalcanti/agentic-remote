@@ -3058,6 +3058,9 @@ button {
 /* A Mermaid diagram sits in a framed viewer, as in the native apps: a header
    with the Preview / Source switch, zoom, copy and expand, the drawing below. */
 .mermaid-viewer {
+  /* Sized by its frame rather than the viewport: a reader docked beside the
+     conversation is as narrow as a phone on the widest screen. */
+  container: mermaid-viewer / inline-size;
   margin: 12px 0;
   overflow: hidden;
   border: 1px solid var(--border);
@@ -3178,8 +3181,29 @@ button {
 /* The phone layout's frame gets the native apps' compact header, in one row:
    no label, one toggle for Preview and Source, and the zoom level and copy
    status for screen readers only -- the Copy button's own icon shows how a
-   copy went. The expanded dialog has the room for the whole header. */
+   copy went. So does any frame as narrow, wherever it is. The expanded dialog
+   has the room for the whole header. */
 @media (max-width: 960px) {
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
+    display: none;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__compact-toggle {
+    display: inline-grid;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__zoom-level, .mermaid-viewer__copy-status) {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
   .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
     display: none;
   }
@@ -3226,9 +3250,16 @@ button {
   margin-inline: auto;
 }
 
-/* The phone layout fits only the height, as the native phone app does: a wide
-   diagram keeps text that can be read and is scrolled sideways. */
+/* The phone layout, and any frame as narrow, fits only the height, as the
+   native phone app does: a wide diagram keeps text that can be read and is
+   scrolled sideways. */
 @media (max-width: 960px) {
+  .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
   .mermaid-diagram {
     --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
   }
@@ -3314,11 +3345,28 @@ button {
 /* The dialog's frame is its own height: a size container, measured inside
    its padding, so only a scrollbar's room is kept back. Centred while it
    fits; auto margins give way once it overflows, so a zoomed drawing still
-   scrolls from its first edge. */
+   scrolls from its first edge. Nothing scrolls behind the dialog, so a
+   drawing is fitted only to its width and a long one is scrolled down rather
+   than shrunk until its labels cannot be read. */
 .mermaid-viewer--expanded .mermaid-diagram {
   --mermaid-room: calc(var(--mermaid-frame) - 16px);
+  --mermaid-fit: min(100%, var(--mermaid-width));
   flex: none;
   margin: auto;
+}
+
+/* As narrow as a phone, the larger of the two fits, never past the drawing's
+   own size: a long drawing scrolls down and a wide one across. */
+@media (max-width: 960px) {
+  .mermaid-viewer--expanded .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), max(100%, var(--mermaid-room) * var(--mermaid-aspect)));
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
+  .mermaid-viewer--expanded .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), max(100%, var(--mermaid-room) * var(--mermaid-aspect)));
+  }
 }
 
 /* Over the bottom right of the timeline: Scroll to latest above Oracle's

@@ -343,6 +343,9 @@ function ExpandedMermaid({
         expanded
         failed={failed || (own.failed && !svg)}
         hostRef={own.host}
+        // The copy is replaced once the dialog's own drawing arrives, taking
+        // with it any link in it that had the focus.
+        inert={!own.current}
         pending={!svg && !failed && !own.settled}
         source={source}
         svg={svg}
@@ -377,6 +380,7 @@ function MermaidPanel({
   failed,
   pending = false,
   expanded = false,
+  inert = false,
   hostRef,
   expandRef,
   onExpand,
@@ -386,6 +390,7 @@ function MermaidPanel({
   failed: boolean
   pending?: boolean
   expanded?: boolean
+  inert?: boolean
   hostRef?: Ref<HTMLDivElement>
   expandRef?: RefObject<HTMLButtonElement | null>
   onExpand?: () => void
@@ -398,6 +403,7 @@ function MermaidPanel({
   const zoomInButton = useRef<HTMLButtonElement>(null)
   const zoomOutButton = useRef<HTMLButtonElement>(null)
   const viewId = useId()
+  const canvas = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     mounted.current = true
@@ -426,7 +432,24 @@ function MermaidPanel({
     copyTimer.current = setTimeout(() => setCopyStatus(undefined), COPY_STATUS_MS)
   }
 
-  const natural: { width?: number, aspect?: number } = svg ? naturalSize(svg) : {}
+  // Mermaid sizes a few drawings, its info diagram for one, with a width but
+  // no viewBox, and without one a drawing keeps its size at every zoom while
+  // only the frame around it grows. Such a drawing gets a viewBox around what
+  // it drew, set on the element so its markup, and whatever was bound to it,
+  // stays as it is.
+  const [boxed, setBoxed] = useState<{ svg: string, width: number, aspect: number }>()
+  useLayoutEffect(() => {
+    const drawing = canvas.current?.querySelector<SVGSVGElement>(':scope > .mermaid-diagram > svg')
+    if (!svg || !drawing || drawing.hasAttribute('viewBox')) return
+    const width = naturalSize(svg).width
+    const box = typeof drawing.getBBox === 'function' ? drawing.getBBox() : undefined
+    const height = Number(drawing.getAttribute('height')) || (box ? Math.ceil(box.y + box.height + Math.max(0, box.y)) : 0)
+    if (!width || !(height > 0)) return
+    drawing.setAttribute('viewBox', `0 0 ${width} ${height}`)
+    setBoxed({ svg, width, aspect: width / height })
+  }, [svg, showingSource])
+  const natural: { width?: number, aspect?: number } =
+    svg && boxed?.svg === svg ? boxed : svg ? naturalSize(svg) : {}
   const zoomable = Boolean(svg) && !showingSource
   const sourceView = (
     <pre className="mermaid-source">
@@ -539,6 +562,7 @@ function MermaidPanel({
         aria-label="Scrollable diagram"
         className="mermaid-viewer__canvas"
         id={viewId}
+        ref={canvas}
         role="group"
         // Reachable by keyboard, so a zoomed drawing can be scrolled without a
         // pointer, inside the expanded dialog as much as inline.
@@ -554,6 +578,7 @@ function MermaidPanel({
             // Kept, hidden, while the source is shown, so whatever the diagram
             // bound when it was drawn is still there when it comes back.
             hidden={showingSource}
+            inert={inert}
             ref={hostRef}
             style={{
               '--mermaid-zoom': String(zoom / 100),

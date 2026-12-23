@@ -15028,7 +15028,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions, .mermaid-viewer__canvas',
       )
     ) {
       return

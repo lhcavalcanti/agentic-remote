@@ -501,3 +501,131 @@ test.describe('Mermaid viewer on a narrow UI v2 phone', () => {
     }
   })
 })
+
+test.describe('Mermaid viewer canvas on desktop', () => {
+  test.use({ viewport: uiViewports[0].viewport })
+
+  test('ArrowUp on a focused drawing stays with it rather than recalling a prompt', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LONG) })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+      const canvas = viewer.getByRole('group', { name: 'Scrollable diagram' })
+      await canvas.focus()
+      await page.keyboard.press('ArrowUp')
+      await expect(canvas).toBeFocused()
+      await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('zooms a drawing Mermaid sized without a viewBox', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence('info') })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      const svg = viewer.locator('.mermaid-diagram > svg')
+      await expect(svg).toBeVisible({ timeout: 30_000 })
+      const before = (await svg.boundingBox())!
+      for (let step = 0; step < 4; step += 1) await viewer.getByRole('button', { name: 'Zoom in' }).click()
+      await expect(viewer.getByRole('status', { name: 'Zoom level' })).toHaveText('200%')
+      const after = (await svg.boundingBox())!
+      expect(after.width).toBeCloseTo(before.width * 2, 0)
+      expect(after.height).toBeCloseTo(before.height * 2, 0)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+/** The drawn size of a drawing's first label, in CSS pixels. */
+function labelSize(drawing: Locator) {
+  return drawing.evaluate((svg) => {
+    const scale = svg.getBoundingClientRect().width / (svg as SVGSVGElement).viewBox.baseVal.width
+    const text = svg.querySelector('.nodeLabel') ?? svg.querySelector('text')
+    return Number.parseFloat(getComputedStyle(text!).fontSize) * scale
+  })
+}
+
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`Mermaid viewer expanded, ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+
+    test('draws a long diagram legibly and scrolls it down', async ({ page, baseURL }) => {
+      const content = `${fence(LONG)}\n\nAnd a wide one:\n\n${fence(WIDE)}\n`
+      const fixture = await openConversation(page, baseURL!, { uiV2: false, content })
+      try {
+        const viewers = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+        const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+        const drawing = dialog.locator('.mermaid-diagram > svg')
+        const canvas = dialog.locator('.mermaid-viewer__canvas')
+        const expand = async (viewer: Locator) => {
+          await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+          await viewer.getByRole('button', { name: 'Expand diagram' }).click()
+          await expect.poll(() => drawing.getAttribute('id')).toMatch(/^mermaid-.*\d$/)
+          return canvas.evaluate((element) => ({
+            down: element.scrollHeight - element.clientHeight,
+            across: element.scrollWidth - element.clientWidth,
+          }))
+        }
+
+        // Fitted to the dialog's height, a 15-step flow had 6 px labels.
+        const long = await expand(viewers.nth(0))
+        expect(await labelSize(drawing)).toBeGreaterThanOrEqual(12)
+        expect(long.down).toBeGreaterThan(0)
+        expect(long.across).toBeLessThanOrEqual(1)
+        await page.keyboard.press('Escape')
+        await expect(dialog).toBeHidden()
+
+        const wide = await expand(viewers.nth(1))
+        if (name === 'desktop') {
+          // A wide one still fits the dialog's width.
+          expect(wide.across).toBeLessThanOrEqual(1)
+        } else {
+          expect(await labelSize(drawing)).toBeGreaterThanOrEqual(12)
+          expect(wide.down).toBeLessThanOrEqual(1)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+}
+
+test.describe('Mermaid viewer in a docked reader on desktop', () => {
+  test.use({ viewport: uiViewports[0].viewport })
+
+  for (const uiV2 of [false, true]) {
+    test(`keeps its header in one row, ${uiV2 ? 'UI v2' : 'classic'}`, async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      if (uiV2) state.settings.values.previewFeatures = { uiV2: true }
+      const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'docked', state })
+      await page.route('**/api/knowledge/roots/*/file*', (route) => {
+        const path = new URL(route.request().url()).searchParams.get('path') ?? ''
+        if (path !== KNOWLEDGE_FILE_PATH) return route.fallback()
+        const content = `# Release flow\n\n${fence(WIDE)}\n`
+        return route.fulfill({ json: {
+          name: 'agent-workspace.md', path, kind: 'markdown', mimeType: 'text/markdown', size: content.length, content,
+        } })
+      })
+      try {
+        await page.goto('/')
+        const viewer = page.locator('.workspace-preview__content.markdown-body').getByRole('group', { name: 'Mermaid diagram' })
+        const drawing = viewer.locator('.mermaid-diagram > svg')
+        await expect(drawing).toBeVisible({ timeout: 30_000 })
+        const button = (await viewer.getByRole('button', { name: 'Expand diagram' }).boundingBox())!
+        expect((await viewer.locator('.mermaid-viewer__toolbar').boundingBox())!.height).toBeLessThan(button.height * 2)
+        if (uiV2) {
+          // v2 docks the reader in a frame as narrow as a phone's (325 px):
+          // the phone's compact header, and the drawing at its own size,
+          // scrolled sideways, rather than 5 px labels.
+          await expect(viewer.getByRole('button', { name: 'Show source' })).toBeVisible()
+          expect(await labelSize(drawing)).toBeGreaterThanOrEqual(12)
+          expect(await viewer.locator('.mermaid-viewer__canvas').evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  }
+})

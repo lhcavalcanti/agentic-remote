@@ -2745,6 +2745,49 @@ describe('multi-node hub', () => {
     }
   })
 
+  it('copies a parent\'s category into a replayed fork whose first copy could not be saved', async () => {
+    const dataDirectory = await temporaryDirectory('agentic-remote-fork-replay-copy')
+    const launchId = '0c1d2e3f-4a5b-4c6d-8e7f-9a0b1c2d3e4f'
+    const forking = () => {
+      const service = new FakeSessionService(session('parent', 'Original'))
+      vi.spyOn(service, 'providers').mockReturnValue(service.providers().map((provider) => ({
+        ...provider, supportsForkLaunchIdentity: true,
+      })))
+      return service
+    }
+    // A directory where the categories' temporary file goes fails only their writes.
+    const blocker = path.join(dataDirectory, 'session-categories.json.tmp')
+    const first = await buildApp({ dataDirectory, logger: false, role: 'hub', service: forking() })
+    const computerId = first.identity.info.id
+    const url = `/api/computers/${computerId}/sessions/parent/fork`
+    try {
+      expect((await first.app.inject({ url: '/api/sessions' })).statusCode).toBe(200)
+      const category = await first.app.inject({
+        method: 'POST', url: '/api/session-categories',
+        payload: { revision: 0, id: 'research', name: 'Research', sessions: [{ computerId, sessionId: 'parent' }] },
+      })
+      expect(category.statusCode, category.body).toBe(200)
+      await mkdir(blocker)
+      const fork = await first.app.inject({ method: 'POST', url, payload: { workspace: 'same-folder', launchId } })
+      expect(fork.statusCode, fork.body).toBe(201)
+    } finally {
+      await first.app.close()
+      await rm(blocker, { recursive: true, force: true })
+    }
+
+    const second = await buildApp({ dataDirectory, logger: false, role: 'hub', service: forking() })
+    try {
+      expect((await second.app.inject({ url: '/api/sessions' })).statusCode).toBe(200)
+      const replayed = await second.app.inject({ method: 'POST', url, payload: { workspace: 'same-folder', launchId } })
+      expect(replayed.statusCode, replayed.body).toBe(201)
+      expect((await second.app.inject({ url: '/api/session-categories' })).json()).toMatchObject({
+        sessionCategories: { categories: [{ id: 'research', sessions: [`${computerId}:parent`, `${computerId}:fixture-fork`] }] },
+      })
+    } finally {
+      await second.app.close()
+    }
+  })
+
   it('rejects untrusted hub hosts and origins', async () => {
     vi.stubEnv(
       'AGENTIC_REMOTE_ALLOWED_ORIGINS',

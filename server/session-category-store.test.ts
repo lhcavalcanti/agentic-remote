@@ -159,6 +159,24 @@ describe('SessionCategoryStore', () => {
     expect(inherited.categories[0].sessions).toEqual(['hub:parent', 'hub:fork'])
   })
 
+  it('remembers across a restart which forks it has placed or a browser has', async () => {
+    const { store: categories, directory } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'copied', everyone)
+    const { revision } = await categories.change(categories.snapshot().revision, {
+      type: 'move', sessions: ['hub:copied'], categoryId: null,
+    }, everyone)
+    // A browser moved this one out before the hub copied anything.
+    await categories.change(revision, { type: 'move', sessions: ['hub:moved'], categoryId: null }, everyone)
+
+    const { store: restarted } = await store(directory)
+    await restarted.inheritForkCategory('hub', 'parent', 'copied', everyone)
+    await restarted.inheritForkCategory('hub', 'parent', 'moved', everyone)
+    expect(restarted.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+    await restarted.inheritForkCategory('hub', 'parent', 'new', everyone)
+    expect(restarted.snapshot().categories[0].sessions).toEqual(['hub:parent', 'hub:new'])
+  })
+
   it('never places a session it discovers', async () => {
     const { store: categories } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:a'] }, everyone)

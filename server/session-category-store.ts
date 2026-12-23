@@ -52,6 +52,13 @@ function remember<T>(entries: Map<string, T>, entryKey: string, value: T, limit:
   if (entries.size > limit && oldest !== undefined) entries.delete(oldest)
 }
 
+function sameKeys(left: Map<string, unknown>, right: Map<string, unknown>): boolean {
+  if (left.size !== right.size) return false
+  const others = right.keys()
+  for (const entry of left.keys()) if (others.next().value !== entry) return false
+  return true
+}
+
 function refused(message: string, statusCode: number): Error {
   return Object.assign(new Error(message), { statusCode })
 }
@@ -71,8 +78,10 @@ function validName(name: unknown): name is string {
  * this release writes. Such a file is left alone rather than repaired, which
  * would quietly drop whatever did not fit.
  */
-function parseState(parsed: Fields): { state: CategoryState; extra: Fields; categoryExtra: Map<string, Fields> } | undefined {
-  const { version: _version, revision = 0, categories, closed = {}, collapsedShows, ...extra } = parsed
+function parseState(parsed: Fields): {
+  state: CategoryState; extra: Fields; categoryExtra: Map<string, Fields>; placedForks: string[]
+} | undefined {
+  const { version: _version, revision = 0, categories, closed = {}, collapsedShows, placedForks, ...extra } = parsed
   // One that could not be written past is no more usable than a negative one.
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision + 1) || revision < 0) return undefined
   if (!Array.isArray(categories) || !isRecord(closed)) return undefined
@@ -104,7 +113,10 @@ function parseState(parsed: Fields): { state: CategoryState; extra: Fields; cate
   // written back as it was read until one is made here.
   if (isCollapsedCategoryShows(collapsedShows)) state.collapsedShows = collapsedShows
   else if (collapsedShows !== undefined) extra.collapsedShows = collapsedShows
-  return { state, extra, categoryExtra }
+  const placed = Array.isArray(placedForks) && placedForks.every((member) =>
+    typeof member === 'string' && isSessionCategoryKey(member)) ? placedForks as string[] : []
+  if (placedForks !== undefined && placed !== placedForks) extra.placedForks = placedForks
+  return { state, extra, categoryExtra, placedForks: placed }
 }
 
 /**
@@ -146,7 +158,8 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
   /**
    * Sessions whose place is settled for a fork: copied from its parent once, or
    * chosen in a browser. A retried fork answers with the same session again,
-   * and copying the parent's category then would undo a browser's move.
+   * even after a restart, and copying the parent's category then would undo a
+   * browser's move, so they are saved with the categories.
    */
   private placedForks = new Map<string, true>()
   /**
@@ -199,6 +212,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     this.state = loaded.state
     this.extra = loaded.extra
     this.categoryExtra = loaded.categoryExtra
+    for (const member of loaded.placedForks) remember(this.placedForks, member, true, DEPARTED_LIMIT)
     // Closed sessions that expired while the hub was down leave their
     // categories now; if that cannot be saved, the next commit tries again.
     const loadedState = this.state
@@ -450,7 +464,18 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       // Expired first, so nothing can reclaim a place that has already lapsed.
       const expired = this.expire(staged)
       const changed = mutate(staged)
-      if (!changed && !expired) return this.snapshot()
+      if (!changed && !expired) {
+        // A fork marked placed changes nothing a browser sees, but it is saved.
+        if (sameKeys(placedForks, this.placedForks)) return this.snapshot()
+        try {
+          await this.persist()
+        } catch (error) {
+          this.retired = retired
+          this.placedForks = placedForks
+          throw error
+        }
+        return this.snapshot()
+      }
       // A closed mark only keeps a member's place, and this release reads no
       // file with one left over once no category holds that session.
       const members = new Set(staged.categories.flatMap((category) => category.sessions))
@@ -488,6 +513,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       })),
       closed: this.state.closed,
       ...this.state.collapsedShows ? { collapsedShows: this.state.collapsedShows } : {},
+      ...this.placedForks.size > 0 ? { placedForks: [...this.placedForks.keys()] } : {},
     }, null, 2)
     const temporary = `${this.statePath}.tmp`
     await writeFile(temporary, snapshot, { mode: 0o600 })

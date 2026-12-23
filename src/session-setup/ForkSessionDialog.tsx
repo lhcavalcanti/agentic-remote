@@ -16,12 +16,16 @@ function startingContextTier(option: RuntimeModelOption | undefined, parentTier:
   return option?.contextTiers.find((tier) => tier === parentTier) ?? 'default'
 }
 
-/** Collects a fork's settings; the fork itself starts in the background once this closes. */
-export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
+/**
+ * Collects a fork's settings. The fork starts in the background once this
+ * closes, or, while `pending`, is waited for here.
+ */
+export function ForkSessionDialog({ parent, contextSizes, pending = false, onSubmit, onClose }: {
   parent: ManagedSession
   /** Whether the owning computer takes a context size for a fork. */
   contextSizes: boolean
-  onSubmit: (input: ForkSessionInput) => void
+  pending?: boolean
+  onSubmit: (input: ForkSessionInput) => void | Promise<void>
   onClose: () => void
 }) {
   const workspaceName = useId()
@@ -36,6 +40,7 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
   const parentTier = parent.runtime?.contextTier
   // Undefined until the reader picks one: the size then follows the model shown.
   const [chosenTier, setChosenTier] = useState<ContextTier>()
+  const [error, setError] = useState<string>()
   useEffect(() => {
     let current = true
     void getProviderRuntimeOptions(parent.computerId, 'copilot').then(
@@ -50,8 +55,9 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
   const tier = chosenTier ?? startingContextTier(selected, model === parentModel ? parentTier : undefined)
 
   function submit() {
-    if (!title.trim()) return
-    onSubmit({
+    if (!title.trim() || pending) return
+    setError(undefined)
+    void Promise.resolve(onSubmit({
       title: title.trim(),
       workspace,
       ...(model !== parentModel && model ? { model } : {}),
@@ -59,18 +65,18 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
         ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
       // Kept as the parent's, the size is left to the computer to carry over.
       ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
-    })
+    })).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))
   }
 
   return (
     <DialogFrame className="session-fork-dialog" title="Fork session" onClose={onClose}>
       <p className="dialog-message">Start a separate session from the last completed turn in <strong>{parent.title}</strong>. The parent keeps running.</p>
-      <form onSubmit={(event) => { event.preventDefault(); submit() }}>
+      <form aria-busy={pending} onSubmit={(event) => { event.preventDefault(); submit() }}>
         <label className="field">
           <span>Name</span>
-          <input className="dialog-input" maxLength={160} required value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input className="dialog-input" maxLength={160} readOnly={pending} required value={title} onChange={(event) => setTitle(event.target.value)} />
         </label>
-        <fieldset className="session-fork-workspace">
+        <fieldset className="session-fork-workspace" disabled={pending}>
           <legend>Workspace</legend>
           <label className="session-fork-choice">
             <input type="radio" name={workspaceName} checked={workspace === 'same-folder'} onChange={() => setWorkspace('same-folder')} />
@@ -87,7 +93,7 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
         <div className="session-fork-runtime">
           <label className="field">
             <span>Model</span>
-            <select className="dialog-select" value={model} onChange={(event) => {
+            <select className="dialog-select" disabled={pending} value={model} onChange={(event) => {
               const next = event.target.value
               setModel(next)
               setEffort(next === parentModel ? parentEffort : '')
@@ -100,7 +106,7 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
           </label>
           <label className="field">
             <span>Effort</span>
-            <select className="dialog-select" disabled={!efforts.length} value={effort} onChange={(event) => setEffort(event.target.value)}>
+            <select className="dialog-select" disabled={pending || !efforts.length} value={effort} onChange={(event) => setEffort(event.target.value)}>
               {model !== parentModel || !parentEffort ? <option value="">Default</option> : null}
               {efforts.map((value) => <option key={value} value={value}>{value === 'xhigh' ? 'Extra high' : value[0].toUpperCase() + value.slice(1)}</option>)}
             </select>
@@ -110,7 +116,7 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
             <label className="field">
               <span>Context size</span>
               {selected && tiers.length ? (
-                <select className="dialog-select" value={tier} onChange={(event) => setChosenTier(event.target.value as ContextTier)}>
+                <select className="dialog-select" disabled={pending} value={tier} onChange={(event) => setChosenTier(event.target.value as ContextTier)}>
                   {tiers.map((value) => <option key={value} value={value}>{contextSizeLabel(selected, value)}</option>)}
                 </select>
               ) : (
@@ -122,9 +128,12 @@ export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
           ) : null}
         </div>
         <p className="session-fork-note">Tools require approval, even if the parent allows all tools.</p>
+        {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="dialog__actions">
-          <button className="secondary-button" type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" disabled={!title.trim()} type="submit">Fork</button>
+          <button className="secondary-button" disabled={pending} type="button" onClick={onClose}>Cancel</button>
+          <button aria-disabled={pending || undefined} className="primary-button" disabled={!title.trim()} type="submit">
+            {pending ? 'Forking…' : 'Fork'}
+          </button>
         </div>
       </form>
     </DialogFrame>

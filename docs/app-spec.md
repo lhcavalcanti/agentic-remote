@@ -704,15 +704,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   a computer whose Copilot provider advertises `supportsForkLaunchIdentity`:
   the dialog closes at once and the reader stays where Fork was opened, with
   focus returned there. Its starting row MUST stand under its parent among
-  that parent's forks, after those there when it was asked for and before any
-  made later, so no row moves as another becomes ready, named by the fork and
+  that parent's forks: under Custom order after those there when it was asked
+  for and before any made later, so no row moves as another becomes ready,
+  and under the other orders where its session will sort, named by the fork and
   saying which session it forks, and MUST become the fork's own row, never a
   second one, whether the session or the response arrives first; a fork
   listed with its launch identity before its response, or whose response is
   lost, MUST be taken as made rather than reported as failed. A fork listed
   before the hub copies its parent's category MUST stay under its parent in
   that category meanwhile, until the hub's categories hold it or the reader
-  moves it; where the hub then keeps it MUST NOT be overridden. An open
+  moves it, and a drop treats it as there; where the hub then keeps it MUST
+  NOT be overridden, nor by a retried fork, as the hub copies a parent's
+  category into a fork only once and never over a browser's move. An open
   starting fork keeps its parent in sight in a closed category, so its row
   stays there. Without a fork launch identity nothing tells one fork's child
   from another's, even across browser tabs, so a fork there MUST NOT start in

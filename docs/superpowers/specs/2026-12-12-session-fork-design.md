@@ -24,10 +24,11 @@ current turn, and does not interrupt the parent.
   Copilot provider advertises `supportsForkLaunchIdentity`, through the same
   per-computer creation queue as New session, and the reader stays where they
   were; focus returns to where Fork was opened. A starting row is nested under
-  its parent among that parent's forks, after the forks the parent had when it
-  was asked for and before any made later (it records their ids, adding each
-  fork asked for before it as that one becomes ready), so no row moves as
-  another fork becomes ready or fails. It then becomes the child's row, whether
+  its parent among that parent's forks. Under Custom order it comes after the
+  forks the parent had when it was asked for and before any made later (it
+  records their ids, adding each fork asked for before it as that one becomes
+  ready), so no row moves as another fork becomes ready or fails; under the
+  other orders it stands where its idle, newest session will sort. It then becomes the child's row, whether
   the child or the response arrives first: the child is recognized by its
   launch identity, so a child listed before a lost response settles the start
   rather than failing it, and a start found in the list releases its turn in
@@ -35,7 +36,10 @@ current turn, and does not interrupt the parent.
   A child listed before the hub copies its parent's category stays under its
   parent in that category until the hub's categories hold it, the reader moves
   it, or a moment after the response; where the hub then keeps it wins, even
-  out of every category. Readiness and failure are announced politely, the
+  out of every category. A fork already in a category when it is listed waits
+  nowhere, and one dropped while it waits counts as in its parent's category.
+  The hub copies a parent's category into a fork once: a fork a browser has
+  placed, and a launch-identity retry of one already copied, keep their place. Readiness and failure are announced politely, the
   starting view included. A starting row says **Forking**; a failed row says
   **Failed** (its accessible name says it could not fork), keeps its reason,
   and opens the starting view with **Try again** and **Discard**. The header

@@ -147,7 +147,12 @@ the setup. Do not enable request/response header or body tracing.
 
 The hub checks account, tunnel, port, ACLs and executable before and after
 requesting a `connect` grant. It never signs in, changes ACLs or requests
-additional scopes. Microsoft controls the grant’s lifetime.
+additional scopes. Microsoft controls the grant’s lifetime. The grant response
+must contain a well-formed token and no field the hub does not recognize. Its
+optional scope must be `connect` only. Current Dev Tunnel CLIs, such as
+1.0.2214, also report the tunnel (as `tunneldId`) and a port list. When present, these must
+name the configured tunnel and contain no port other than the configured one.
+The `lifeTime` and `expiration` fields are accepted and never logged.
 
 Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
 read-only pre-checks begin as soon as the phone's proof verifies and run

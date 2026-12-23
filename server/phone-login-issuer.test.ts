@@ -258,6 +258,58 @@ describe('trusted Dev Tunnels CLI', () => {
     expect(fixture.calls).toContainEqual(grant)
   })
 
+  describe('Dev Tunnel CLI 1.0.2214 token responses', () => {
+    // As `devtunnel token <id> --scopes connect --json` prints it, field spelling included.
+    const full = {
+      tunneldId: 'test-work.usw2', ports: [], scope: 'connect',
+      lifeTime: '1.00:00:00', expiration: '2025-04-17 20:35:16 UTC', token: marker,
+    }
+    async function attempt(body: string) {
+      const steps: unknown[][] = []
+      const result = verifiedPhoneGrant(await fakeCli({ token: body }), () => 'ok', {
+        trace: (...line) => { steps.push(line) },
+      })
+      return { result, steps }
+    }
+
+    it.each([
+      full,
+      { ...full, ports: [4317] },
+      { ...full, ports: ['4317'] },
+      { ...full, scope: undefined, scopes: ['connect'] },
+      { token: marker, scope: 'connect' },
+    ])('accepts a connect token for the configured tunnel and port (%#)', async (response) => {
+      const { result, steps } = await attempt(reply(response))
+      await expect(result).resolves.toBe(marker)
+      expect(fixture.calls).toEqual([...checks, grant, ...checks])
+      expect(steps.filter(([name]) => name === 'token')).toEqual([['token', expect.any(Number), 'ok']])
+    })
+
+    it.each([
+      ['another tunnel', reply({ ...full, tunneldId: 'other-work.usw2' }), 'mismatch'],
+      ['the unqualified tunnel', reply({ ...full, tunneldId: 'test-work' }), 'mismatch'],
+      ['another cluster', reply({ ...full, tunneldId: 'test-work.euw' }), 'mismatch'],
+      ['another port', reply({ ...full, ports: [4318] }), 'mismatch'],
+      ['an extra port', reply({ ...full, ports: [4317, 4318] }), 'mismatch'],
+      ['a repeated port', reply({ ...full, ports: [4317, '4317'] }), 'mismatch'],
+      ['a port object', reply({ ...full, ports: [{ portNumber: 4317 }] }), 'mismatch'],
+      ['a manage scope', reply({ ...full, scope: 'manage' }), 'mismatch'],
+      ['scopes beyond connect', reply({ ...full, scope: undefined, scopes: ['connect', 'manage'] }), 'mismatch'],
+      ['a malformed token', reply({ ...full, token: `${marker} x` }), 'mismatch'],
+      ['an unbounded lifetime', reply({ ...full, lifeTime: '1'.repeat(65) }), 'mismatch'],
+      ['a numeric expiration', reply({ ...full, expiration: 1 }), 'mismatch'],
+      ['an unknown field', reply({ ...full, tunnelId: 'test-work.usw2' }), 'mismatch'],
+      ['an error body on a zero exit', reply({ error: `Tunnel not found ${marker}` }), 'mismatch'],
+      ['a non-zero exit', `${reply(full)}; echo "error ${marker}" >&2; exit 1`, 'exit'],
+    ])('rejects %s without a grant or its output in the trace', async (_case, body, category) => {
+      const { result, steps } = await attempt(body)
+      await expect(result).rejects.toThrow(/^Phone login unavailable$/)
+      expect(fixture.calls).toEqual([...checks, grant])
+      expect(steps.at(-1)).toEqual(['token', expect.any(Number), category])
+      expect(JSON.stringify(steps)).not.toMatch(/synthetic|fixture\.only|Tunnel not found|test-work|1\.00:00|2025/)
+    })
+  })
+
   it('discards the result if access changes while minting', async () => {
     const profile = await fakeCli({
       port: `if "$TEST_MINTED"; then ${reply({ accessControlEntries: [{ isDeny: false }] })}; else ${reply(acl)}; fi`,

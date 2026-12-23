@@ -3165,9 +3165,11 @@ Priority order:
   They MUST stay above the on-screen keyboard and the v2 phone navigation,
   and a control focused when they appear, or when a pane comes to sit under
   them, MUST be scrolled back into sight; a transcript following its latest
-  message MUST keep following it.
+  message MUST keep following it, Oracle's included.
   While a dialog is open, in either UI, they MUST be hidden and out of
-  reach, and they MUST return when it closes.
+  reach, and they MUST return when it closes. Classic App settings, a
+  dialog, MUST therefore report a refused or conflicting setting itself,
+  inside the dialog and dismissible there.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

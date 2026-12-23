@@ -6157,7 +6157,20 @@ button {
   border-color: rgba(239, 129, 111, 0.55);
 }
 
+/* Classic App settings is a dialog the notices wait behind, so it reports
+   a refused or conflicting setting above its categories. */
+.app-settings-dialog__notice {
+  flex: 0 0 auto;
+  margin: 0 0 16px;
+  box-shadow: none;
+}
+
+.app-settings-dialog__notice--refused {
+  border-color: rgba(239, 129, 111, 0.55);
+}
+
 @media (pointer: coarse) {
+  .app-settings-dialog__notice .update-toast__dismiss,
   .category-refusal-toast .update-toast__dismiss {
     width: 40px;
     height: 40px;

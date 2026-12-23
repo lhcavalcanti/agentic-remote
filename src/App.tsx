@@ -409,7 +409,6 @@ import {
   SettingsProfileClient,
   settingsProfileCacheKey,
   type SettingsCacheStorage,
-  type SettingsProfileState,
 } from './settings-profile'
 import {
   alertNotification,
@@ -425,6 +424,7 @@ import {
   type SettingsProfileValues,
 } from '../shared/settings-profile'
 import { knowledgeRestoreAction } from './knowledge-restore'
+import { settingNames, settingsNotice } from './settings/notice'
 import {
   collapseKnowledgeFolder,
   expandKnowledgeFolder,
@@ -790,24 +790,6 @@ function clearStored(key: string): void {
 
 type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
 
-const settingNames: Record<SettingsProfileKey, string> = {
-  appearance: 'Appearance',
-  accent: 'Accent',
-  statusline: 'Status line',
-  newSessionRuntimes: 'New-session models',
-  newSessionFolders: 'New-session folders',
-  newSessionBackend: 'New-session backend',
-  sessionSort: 'Session sort',
-  computerOrder: 'Computer order',
-  oracleResponseStyle: 'Oracle’s response style',
-  notificationScope: 'What notifies you',
-  previewFeatures: 'Preview features',
-  schedulerAllowAllForOracle: 'Oracle schedule permissions',
-  displayName: 'Display name',
-  transcriptionOwner: 'Dictation and transcription computer',
-  conversationOwner: 'Conversation computer',
-}
-
 /** Storage that may be blocked outright, as some private modes do. */
 function browserStorage(kind: 'localStorage' | 'sessionStorage'): SettingsCacheStorage {
   try {
@@ -852,17 +834,6 @@ function drawerIsOverlay(): boolean {
   return typeof window.matchMedia === 'function'
     ? window.matchMedia(drawerQuery).matches
     : window.innerWidth <= 960
-}
-
-function settingsNotice(state: SettingsProfileState): string | undefined {
-  if (state.conflicts.length) {
-    const names = state.conflicts.map((key) => settingNames[key])
-    return `${names.join(', ')} ${names.length === 1 ? 'was' : 'were'} changed on another device first, so this device now uses that choice.`
-  }
-  if (!state.refused) return undefined
-  return state.refusedKey
-    ? `${settingNames[state.refusedKey]} wasn’t saved: ${state.refused}`
-    : `Couldn’t save a setting: ${state.refused}`
 }
 
 function currentAppViewportGeometry(keyboardOpen: boolean) {
@@ -17874,6 +17845,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         appearance={appearanceSetting}
         onAppearanceChange={(next) => saveSetting('appearance', next)}
         settingsSync={settingsProfile}
+        onDismissSettingsNotice={() => settingsClient.dismissNotice()}
         oracleResponseStyle={profile.oracleResponseStyle ?? 'balanced'}
         onOracleResponseStyleChange={(next) => saveSetting('oracleResponseStyle', next)}
         notificationScope={profile.notificationScope ?? 'all'}

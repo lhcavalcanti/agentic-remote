@@ -52,6 +52,8 @@ export type AppSettingsDialogProps = {
   appearance: AppearanceSetting
   onAppearanceChange: (appearance: AppearanceSetting) => void
   settingsSync: SettingsProfileState
+  /** Clears a refused or conflicting setting's notice, which the dialog reports itself. */
+  onDismissSettingsNotice?: () => void
   oracleResponseStyle: OracleResponseStyle
   onOracleResponseStyleChange: (style: OracleResponseStyle) => void
   notificationScope: NotificationScope

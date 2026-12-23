@@ -1,6 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
+import type { ManagerSnapshot } from '../shared/manager'
 import { PWA_UPDATE_EVENT } from '../src/pwa'
 import {
+  FIXTURE_NOW,
   PENDING_SESSION_ID,
   createWorkspaceFixtureState,
   setupWorkspaceFixture,
@@ -242,7 +244,7 @@ async function openWorkspace(
   baseUrl: string,
   ui: 'classic' | 'v2',
   prepare?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void,
-  { oracle = false } = {},
+  { oracle = false }: { oracle?: boolean | ManagerSnapshot } = {},
 ) {
   const state = createWorkspaceFixtureState()
   if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
@@ -251,11 +253,63 @@ async function openWorkspace(
     baseUrl,
     knowledgeMode: 'hidden',
     state,
-    ...(oracle ? { manager: { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] } } : {}),
+    ...(oracle === true ? { manager: { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] } } : {}),
+    ...(typeof oracle === 'object' ? { manager: oracle } : {}),
   })
   await page.goto(fixture.url)
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible()
   return fixture
+}
+
+// Several screens tall, so Oracle's transcript scrolls.
+function longOracleConversation(): ManagerSnapshot {
+  const start = Date.parse(FIXTURE_NOW) - 60 * 60_000
+  return {
+    available: true,
+    status: 'idle',
+    messages: Array.from({ length: 24 }, (_, index) => ({
+      id: `notice-${index}`,
+      role: index % 2 ? 'assistant' as const : 'user' as const,
+      content: index % 2
+        ? `Checked the sessions. ${'The plan is on track and its checks pass. '.repeat(8)}`
+        : `What changed in round ${index / 2 + 1}?`,
+      createdAt: new Date(start + index * 60_000).toISOString(),
+    })),
+    queued: 0,
+    managedSessions: [],
+  }
+}
+
+async function openOracle(page: Page, ui: 'classic' | 'v2', { dock = false } = {}) {
+  if (ui === 'v2' && (page.viewportSize()?.width ?? 0) > 960) {
+    // v2's desktop keeps Oracle in the workspace's side panel.
+    const tab = page.getByRole('tab', { name: 'Oracle' })
+    if (!await tab.isVisible()) await page.getByRole('button', { name: 'Show side panel' }).click()
+    await tab.click()
+  } else if (ui === 'v2') {
+    await page.getByRole('navigation', { name: 'Phone navigation' }).getByRole('button', { name: 'Oracle', exact: true }).click()
+  } else {
+    await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+  }
+  if (dock) {
+    await page.getByRole('button', { name: 'Dock Oracle', exact: true }).click()
+    await expect(page.locator('#oracle-panel')).toHaveAttribute('data-placement', 'docked')
+  }
+  const transcript = page.getByRole('list', { name: 'Oracle conversation' })
+  await expect(transcript).toBeVisible()
+  return transcript
+}
+
+async function expectOracleFollowsWhenNoticeArrives(page: Page, transcript: Locator) {
+  const distanceFromEnd = () => transcript.evaluate((element) =>
+    element.scrollHeight - element.scrollTop - element.clientHeight)
+  expect(await transcript.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+  await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+  await showUpdate(page)
+  // Most layouts shorten the transcript; a short phone scrolls Oracle whole.
+  await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+  await expect.poll(distanceFromEnd, "Oracle's transcript keeps following its latest message").toBeLessThanOrEqual(1)
+  await expect(page.locator('#oracle-panel').getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
 }
 
 async function showUpdate(page: Page) {
@@ -385,6 +439,38 @@ for (const ui of ['classic', 'v2'] as const) {
         }
       })
 
+      // Classic App settings is a dialog, which the notices wait behind, so it
+      // reports a refused setting itself.
+      if (ui === 'classic') test('reports a refused setting inside App settings, in classic', async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          // Below 961 px the button is in the sessions drawer.
+          if (device.viewport.width <= 960) await page.getByRole('button', { name: 'Open sessions', exact: true }).click()
+          await page.getByRole('button', { name: 'App settings', exact: true }).click()
+          const settings = page.getByRole('dialog', { name: 'App settings', exact: true })
+          await settings.getByRole('button', { name: /^Interface/ }).click()
+          await page.route('**/api/settings', (route) => route.request().method() === 'PATCH'
+            ? route.fulfill({ status: 400, json: { error: 'Appearance light is not allowed here' } })
+            : route.fallback())
+          await settings.getByRole('radio', { name: 'Light appearance' }).check({ force: true })
+          const notice = settings.getByRole('alert').filter({ hasText: 'Appearance wasn’t saved: Appearance light is not allowed here' })
+          await expect(notice).toBeVisible()
+          await expect(notice).toBeInViewport({ ratio: 1 })
+          expect(await notice.evaluate((element) => {
+            const box = element.getBoundingClientRect()
+            return element.contains(document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2))
+          }), 'the refusal in App settings is under something').toBe(true)
+          await screenshot(page, `${device.name}-classic-settings-refusal`)
+          await notice.getByRole('button', { name: 'Dismiss settings notice' }).click()
+          await expect(settings.getByText(/wasn’t saved/)).toHaveCount(0)
+          await page.keyboard.press('Escape')
+          await expect(settings).toBeHidden()
+          await expect(page.locator('.settings-toast')).toHaveCount(0)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
       if (device.hasTouch) test(`keeps Oracle's Send clear of the stacked notices, in ${ui}`, async ({ page }, testInfo) => {
         const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory, { oracle: true })
         await refuseCategoryMoves(page)
@@ -408,6 +494,24 @@ for (const ui of ['classic', 'v2'] as const) {
             "Oracle's welcome runs into its message box",
           ).toBe(false)
           await screenshot(page, `${device.name}-${ui}-oracle`)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      test(`keeps Oracle's transcript following its latest message when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+        try {
+          await expectOracleFollowsWhenNoticeArrives(page, await openOracle(page, ui))
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      if (ui === 'classic' && device.name === 'desktop') test("keeps docked Oracle's transcript following its latest message when a notice arrives, in classic", async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+        try {
+          await expectOracleFollowsWhenNoticeArrives(page, await openOracle(page, ui, { dock: true }))
         } finally {
           fixture.assertHealthy()
         }

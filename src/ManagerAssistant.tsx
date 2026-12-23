@@ -951,6 +951,8 @@ export function ManagerAssistant({
   // is not the reader moving, and may arrive after the pane rewrapped again.
   const anchoredAtRef = useRef<number | undefined>(undefined)
   const transcriptResize = useRef<ResizeObserver | undefined>(undefined)
+  // The transcript's size as its observer last reported it.
+  const transcriptSize = useRef({ width: 0, height: 0 })
   // The classic UI keeps its own resizing behavior.
   const previewRef = useRef(preview)
   useEffect(() => { previewRef.current = preview }, [preview])
@@ -997,12 +999,16 @@ export function ManagerAssistant({
     else if (!restoreLayoutAnchor(list)) list.scrollTop = pausedOffset.current
     if (typeof ResizeObserver === 'undefined') return
     // In v2 the pane can settle at its width after it moves, and the shared
-    // panel is resized under it: a paused reader stays where they were.
-    let width = list.clientWidth
+    // panel is resized under it: a paused reader stays where they were. A
+    // following reader stays at the end, as when a bottom notice shortens it.
+    transcriptSize.current = { width: list.clientWidth, height: list.clientHeight }
     const observer = new ResizeObserver(() => {
-      const previous = width
-      width = list.clientWidth
-      if (previewRef.current && width && width !== previous && !followingRef.current) restoreLayoutAnchor(list)
+      const previous = transcriptSize.current
+      const { clientWidth: width, clientHeight: height } = list
+      transcriptSize.current = { width, height }
+      if (width === previous.width && height === previous.height) return
+      if (followingRef.current) list.scrollTop = list.scrollHeight
+      else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
     })
     observer.observe(list)
     transcriptResize.current = observer
@@ -1439,6 +1445,14 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
+    // The browser can scroll a resized transcript before its observer hears
+    // of the resize; that is layout, not a reader leaving the end.
+    const size = transcriptSize.current
+    if (transcriptResize.current && followingRef.current
+      && (list.clientWidth !== size.width || list.clientHeight !== size.height)) {
+      list.scrollTop = list.scrollHeight
+      return
+    }
     pausedOffset.current = list.scrollTop
     const anchoredAt = anchoredAtRef.current
     anchoredAtRef.current = undefined

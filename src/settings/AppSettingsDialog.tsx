@@ -1,3 +1,4 @@
+import { X } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import type {
   AgentProvider,
@@ -33,6 +34,7 @@ import {
   mergeRuntimeModelOptions,
   sameRuntimeSelection,
 } from './runtime-defaults'
+import { settingsNotice } from './notice'
 import { navigableSettingsSections, schedulerSettingsSection, skillsSettingsSection } from './sections'
 import { SettingsNavigation } from './SettingsNavigation'
 import { usePreviewFeature } from '../preview-features'
@@ -543,6 +545,10 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
     updateMessage,
   }
 
+  // The app's notices wait behind a dialog, so the dialog says what became of
+  // a setting itself. v2's Settings page leaves them in sight.
+  const notice = uiV2 ? undefined : settingsNotice(props.settingsSync)
+  const conflict = props.settingsSync.conflicts.length > 0
   return (
     <DialogFrame
       className={uiV2 ? 'v2-settings-page' : 'app-settings-dialog app-settings-dialog--navigation'}
@@ -551,6 +557,22 @@ export function AppSettingsDialog(props: AppSettingsDialogProps) {
       page={uiV2}
       title="App settings"
     >
+      {notice ? (
+        <div className={`update-toast app-settings-dialog__notice${conflict ? '' : ' app-settings-dialog__notice--refused'}`}
+          role={conflict ? 'status' : 'alert'}>
+          <span>{notice}</span>
+          {props.onDismissSettingsNotice ? (
+            <button
+              aria-label="Dismiss settings notice"
+              className="update-toast__dismiss"
+              onClick={props.onDismissSettingsNotice}
+              type="button"
+            >
+              <X size={16} />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
       <SettingsNavigation key={initialSection ?? 'default'} initialSection={initialSection}
         pagePresentation={uiV2} sectionProps={sectionProps} sections={navigationSections} />
     </DialogFrame>

@@ -10,12 +10,30 @@ current turn, and does not interrupt the parent.
   Copilot sessions on a computer that advertises fork support. An unavailable
   computer cannot accept a fork.
 - Default the name to `<parent> (fork)` and the model and effort to the
-  parent's. Offer **Same folder** and **New worktree**, with one line
+  parent's. **Context size** (#1022) offers the chosen model's sizes, starting
+  at the parent's while its model is kept and at the model's standard size
+  otherwise; it is shown only for a computer advertising
+  `supportsForkContextTier`. Offer **Same folder** and **New worktree**, with one line
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
-- On success, open the child. Its conversation header links back to its
-  parent and displays the fork time. If the parent is unavailable, show the
+- **Fork** starts the child in the background (#1022), through the same
+  per-computer creation queue as New session, and the reader stays where they
+  were; focus returns to where Fork was opened. A starting row is nested under
+  its parent among that parent's forks, then becomes the child's row, whether
+  the child or the response arrives first; a child listed before a lost
+  response settles the start rather than failing it. A child listed before
+  the hub copies its parent's category stays under its parent in that category
+  for a moment after the response. Readiness and failure are announced
+  politely, the starting view included; a failed row says **Could not fork**,
+  keeps its reason, and opens the starting view with **Try again** and
+  **Discard**. Without `supportsForkLaunchIdentity`, the start is the parent's
+  child that was not there when it was sent, matched only while it is being
+  sent or after a failure other than a refusal (a 4xx other than 409). Nothing
+  tells a second fork from the first there, so after such a failure **Try
+  again** only looks for it in the session list and never forks again. A start
+  whose request is out is matched before one still waiting its turn. The child's
+  conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review
   compares **A**, visible indented children with a thin connector, and **B**,
@@ -38,8 +56,14 @@ The hub uses the same pairing guard as session creation and returns the child
 on the existing managed-session wire contract. Both HTTP boundaries validate
 the input; there is no destination-computer, arbitrary folder, branch name,
 or permissions field. The owning node accepts a title, workspace selection
-and optional model/effort overrides, and rejects non-Copilot or unavailable
-parents. Old nodes omit the capability and cannot attempt a fork.
+and optional model/effort/context-size overrides and a launch identity, and
+rejects non-Copilot or unavailable parents. Old nodes omit the capability and
+cannot attempt a fork. The hub refuses a context size or launch identity for a
+computer that does not advertise `supportsForkContextTier` or
+`supportsForkLaunchIdentity`, so an older node's strict schema never sees
+them. A size the chosen model lacks is refused with what to choose instead,
+from one read of the model catalog. Choosing only a size leaves the effort to
+Copilot when the parent has none.
 
 The node uses the isolated runtime and exclusive event boundary already
 used by side questions. If the source starts a turn during the copy, check
@@ -48,7 +72,9 @@ fails rather than starting inherited work. The node registers only the
 usable child and retires partial provider copies. SDK resumes do not
 continue pending work; tmux resumes use a new window. The new session does
 not copy the parent's queues, pending approvals, launch identity, or tool
-grants. This phase uses the ordinary prompt-for-approval policy regardless
+grants; the child carries the launch identity of its own request, so the
+browser recognizes it when its session arrives before the response, and a
+retried request yields the fork already made rather than a second one. This phase uses the ordinary prompt-for-approval policy regardless
 of the parent's allow-all setting, including when that setting is unknown.
 
 `forkedFrom` is optional session metadata: parent ID, display title at fork

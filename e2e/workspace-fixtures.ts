@@ -1504,7 +1504,9 @@ export async function setupWorkspaceFixture(
         computers: options.sessionForks ? fixtureComputers.map((computer) => ({
           ...computer,
           providers: computer.providers?.map((provider) =>
-            provider.id === 'copilot' ? { ...provider, supportsSessionFork: true } : provider),
+            provider.id === 'copilot' ? {
+              ...provider, supportsSessionFork: true, supportsForkContextTier: true, supportsForkLaunchIdentity: true,
+            } : provider),
         })) : fixtureComputers,
       })
       return
@@ -2118,8 +2120,13 @@ export async function setupWorkspaceFixture(
         cwd: input.workspace === 'worktree' ? '/home/demo/field-notes-search' : session.cwd,
         provider: 'copilot', executionMode: session.executionMode,
         revision: 1, updatedAt: FIXTURE_NOW, status: 'idle', isOpen: true, messages: session.messages,
-        runtime: { ...session.runtime, allowAllPermissions: false },
+        runtime: {
+          ...session.runtime, allowAllPermissions: false,
+          ...(input.model ? { model: input.model } : {}),
+          ...(input.contextTier ? { contextTier: input.contextTier } : {}),
+        },
         forkedFrom: { sessionId: session.id, title: session.title, forkedAt: FIXTURE_NOW },
+        ...(input.launchId ? { launchId: input.launchId } : {}),
       }
       sessions.push(child)
       emit({ type: 'session.upserted', session: child })

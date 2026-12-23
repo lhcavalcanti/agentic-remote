@@ -507,7 +507,31 @@ for (const ui of ['classic', 'v2'] as const) {
         const panel = await bounds(oracle)
         // The handle straddles the panel's left edge; probe its outer half.
         const hit = await page.evaluate(({ x, y }) =>
-          document.elementFromPoint(x, y)?.closest('.oracle-resizer') !== null, { x: panel.x - 2, y: panel.y + panel.height / 2 })
+          Boolean(document.elementFromPoint(x, y)?.closest('.oracle-resizer')), { x: panel.x - 2, y: panel.y + panel.height / 2 })
+        expect(hit, 'the outer half of the resize handle takes the pointer').toBe(true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+
+  if (ui === 'classic') test.describe('on a short desktop', () => {
+    test.use({ viewport: { width: 1280, height: 320 } })
+
+    test("keeps floating Oracle's Send in reach of a long draft and its resize handle whole, in classic", async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
+      try {
+        await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()
+        const oracle = page.locator('#oracle-panel')
+        await expect(oracle).not.toHaveAttribute('data-placement', 'docked')
+        await oracle.getByRole('textbox', { name: 'Message Oracle' })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long question.`).join('\n'))
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+        const panel = await bounds(oracle)
+        const hit = await page.evaluate(({ x, y }) =>
+          Boolean(document.elementFromPoint(x, y)?.closest('.oracle-resizer')), { x: panel.x - 2, y: panel.y + 8 })
         expect(hit, 'the outer half of the resize handle takes the pointer').toBe(true)
       } finally {
         fixture.assertHealthy()

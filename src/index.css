@@ -6077,17 +6077,24 @@ button {
   border-bottom: var(--bottom-notices-band) solid transparent;
 }
 
-/* A phone's panel, too short for its composer, scrolls to it. Only there:
-   on a desktop the scrollport would clip the resize handle's outer half. */
-@media (max-width: 960px) {
-  .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) {
-    overflow-y: auto;
-  }
+/* Its contents lay out in the panel itself, except while the notices show:
+   then, too short for the composer, they scroll to it. The panel does not,
+   or its scrollport would clip the resize handle's outer half. */
+.manager-panel__body {
+  display: contents;
+}
+
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-y: auto;
 }
 
 /* Its transcript keeps a few lines rather than fold away beneath what it
    holds, which would then run into the message box. */
-.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-transcript-frame {
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body > .manager-transcript-frame {
   min-height: 96px;
 }
 

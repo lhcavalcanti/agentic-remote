@@ -210,12 +210,17 @@ describe('SessionCategoryStore', () => {
     expect(JSON.parse(await readFile(file, 'utf8')).placedForks).toBeUndefined()
   })
 
-  it('settles a place only for a session the hub lists, and not for one Clear or Recover replaced', async () => {
-    const { store: categories, file } = await store()
+  it('settles a place for good only for a session the hub lists, and not for one Clear or Recover replaced', async () => {
+    let now = Date.parse('2026-11-01T00:00:00Z')
+    const { store: categories, file } = await store(undefined, () => now)
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
     await categories.change(1, { type: 'move', sessions: ['hub:ghost'], categoryId: null }, (member) => member !== 'hub:ghost')
     await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
     await categories.replaceSession('hub', 'fork', 'cleared')
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent', 'hub:ghost'])
+
+    now += CLOSED_SESSION_RETENTION_MS + DAY + 1
+    await categories.change(categories.snapshot().revision, { type: 'update', categoryId: 'lab', collapsed: true })
     expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
   })
 
@@ -237,6 +242,46 @@ describe('SessionCategoryStore', () => {
     now += CLOSED_SESSION_RETENTION_MS + DAY + 1
     const { store: later } = await store(directory, () => now)
     await later.change(later.snapshot().revision, { type: 'update', categoryId: 'lab', collapsed: true })
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
+  })
+
+  it('keeps a fork a browser moved out before the hub listed it out of its parent\'s category', async () => {
+    let now = Date.parse('2026-11-01T00:00:00Z')
+    const { store: categories, directory } = await store(undefined, () => now)
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.change(1, { type: 'move', sessions: ['hub:fork'], categoryId: null }, (member) => member !== 'hub:fork')
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(categories.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+
+    // Listed since, its mark lasts.
+    now += CLOSED_SESSION_RETENTION_MS + DAY + 1
+    const { store: later } = await store(directory, () => now)
+    await later.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(later.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+  })
+
+  it('forgets the marks of sessions a listed successor replaced', async () => {
+    const { store: categories, file } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.change(categories.snapshot().revision, {
+      type: 'move', sessions: ['hub:fork'], categoryId: null,
+    }, everyone)
+    await categories.sessionListed('hub', 'cleared', ['fork'])
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
+  })
+
+  it('saves a lapsed mark\'s removal after a refused change', async () => {
+    let now = Date.parse('2026-11-01T00:00:00Z')
+    const { store: categories, file } = await store(undefined, () => now)
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.removeSession('hub', 'fork')
+    await categories.setCollapsedShows(categories.snapshot().revision, 'attention-unread')
+    now += CLOSED_SESSION_RETENTION_MS + DAY + 1
+    await expect(categories.change(0, { type: 'update', categoryId: 'lab', collapsed: true })).rejects.toThrow()
+    // Changes nothing a browser sees.
+    await categories.setCollapsedShows(categories.snapshot().revision, 'attention-unread')
     expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
   })
 

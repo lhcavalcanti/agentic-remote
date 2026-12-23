@@ -50,9 +50,10 @@ remembered for Reopen until the closed session expires or no category holds it,
 and a delete or an unpairing removes it. The same file and revision keep what a
 collapsed category shows (`collapsedShows`), and the sessions whose fork
 placement is settled (`placedForks`: a parent's category, or none, taken once,
-or a place a browser chose, for listed sessions only), each with when a removed
-one left; a removed session's mark lasts as long as a closed session could be
-reopened, and Clear, Recover, or unpairing its computer drops it. An older
+or a place a browser chose), each with when a removed one left or an unlisted
+one was placed; such a mark lasts as long as a closed session could be
+reopened, and for good once the hub lists the session. Clear, Recover, or
+unpairing its computer drops it. An older
 release writes these back as fields it does not know. Writes under `/api/session-categories`,
 and Oracle's category tools, name the revision they were made against, and the
 store tells the hub routes every change it commits, from either or from the

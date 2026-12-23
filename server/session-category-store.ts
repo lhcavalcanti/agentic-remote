@@ -155,14 +155,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
   private departedSessions = new Map<string, true>()
   private departedComputers = new Map<string, true>()
   /**
-   * Listed sessions whose place is settled for a fork, by when they were
-   * removed, if they were: its parent's category, or none, taken once, or a
+   * Sessions whose place is settled for a fork, by when they were removed or,
+   * not listed yet, placed, if so: its parent's category, or none, taken once, or a
    * place chosen in a browser. A retried fork answers with the same session
    * for as long as it exists, even after a restart, and copying the parent's
    * category then would undo a browser's move or the fork's first place, so
    * they are saved with the categories. A removal may be a close the hub
-   * missed, so a removed session's mark lasts as long as a closed one could
-   * be reopened.
+   * missed, so a removed or unlisted session's mark lasts as long as a closed
+   * one could be reopened, and for good once the hub lists it.
    */
   private placedForks = new Map<string, string | null>()
   /**
@@ -271,7 +271,10 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       }
       if (change.type === 'move' || change.type === 'create') {
         for (const member of change.sessions ?? []) {
+          // One the hub does not list yet may be a fork it is still starting;
+          // its mark lapses like a removed one's unless the hub lists it.
           if (listed(member) && !this.departedSessions.has(member)) this.placedForks.set(member, null)
+          else if (!this.placedForks.has(member)) this.placedForks.set(member, new Date(this.now()).toISOString())
         }
       }
       if (next === state.categories) return false
@@ -310,6 +313,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     this.departedComputers.delete(computerId)
     return this.lifecycle((state) => {
       if (this.placedForks.get(listedKey)) this.placedForks.set(listedKey, null)
+      for (const previous of replacedSessionIds) this.placedForks.delete(key(computerId, previous))
       if (listedKey in state.closed) {
         delete state.closed[listedKey]
         return true
@@ -332,7 +336,10 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     return this.lifecycle((state) => {
       if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
           this.departedSessions.has(parent) || this.departedSessions.has(child) ||
-          this.placedForks.has(child)) return false
+          this.placedForks.has(child)) {
+        if (this.placedForks.get(child)) this.placedForks.set(child, null)
+        return false
+      }
       this.placedForks.set(child, null)
       const category = state.categories.find(({ sessions }) => sessions.includes(parent))
       if (!category || state.categories.some(({ sessions }) => sessions.includes(child))) return false
@@ -486,7 +493,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       // Expired first, so nothing can reclaim a place that has already lapsed.
       const expired = this.expire(staged)
       this.expirePlacedForks()
-      const changed = mutate(staged)
+      let changed: boolean
+      try {
+        changed = mutate(staged)
+      } catch (error) {
+        this.retired = retired
+        this.placedForks = placedForks
+        throw error
+      }
       if (!changed && !expired) {
         // A fork marked placed changes nothing a browser sees, but it is saved.
         if (sameMarks(placedForks, this.placedForks)) return this.snapshot()

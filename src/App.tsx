@@ -5186,7 +5186,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const acknowledgedSessionOrderRef = useRef(sessionOrder)
   // Work that needs the hub to list a session, such as placing it in a
   // category, waiting for the order that does.
-  const sessionOrderWaitersRef = useRef(new Map<string, Array<() => void>>())
+  const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: (reason: string) => void }>>())
   const applySessionOrderSnapshot = useCallback(
     (snapshot: SessionOrderSnapshot) => {
       // An older revision is a late delivery, not a correction.
@@ -5196,7 +5196,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       for (const [key, waiters] of sessionOrderWaitersRef.current) {
         if (!hubOrderLists(snapshot.order, key)) continue
         sessionOrderWaitersRef.current.delete(key)
-        for (const waiter of waiters) waiter()
+        for (const waiter of waiters) waiter.apply()
       }
       setSessionOrderRevision(snapshot.revision)
       setSessionOrder(snapshot.order)
@@ -15646,37 +15646,62 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ...(launchId ? { launchId } : {}),
         }, ...pairingArgument)
         answered = sessionKey(created)
-        stopWaitingForHubOrder(answered)
+        confirmHubOrder(answered)
         return created
       },
       // The hub places only a session its order lists, and a session the
       // socket announces may reach this browser before the hub has seated it.
-      // A seat it could not save is then refused with the reason.
-      (session) => whenHubOrders(sessionKey(session), () => changeCategories(
-        { type: 'move', sessions: [sessionKey(session)], categoryId },
-        `Could not put ${session.title} in ${category.name}`,
-        `Started ${session.title} in ${category.name}`,
-      ), () => answered === sessionKey(session)),
+      (session) => whenHubOrders(sessionKey(session), {
+        apply: () => changeCategories(
+          { type: 'move', sessions: [sessionKey(session)], categoryId },
+          `Could not put ${session.title} in ${category.name}`,
+          `Started ${session.title} in ${category.name}`,
+        ),
+        // Said where the reader is, without a move the hub would refuse.
+        refused: (reason) => {
+          setSidebarOpen(false)
+          setError(`Could not put ${session.title} in ${category.name}: ${reason}`)
+        },
+      }, answered === sessionKey(session)),
     )
   }
 
   /**
    * Runs `apply` once the hub's order lists `key`, however long the hub takes:
-   * it refuses to place a session its order does not list. Once `answered`,
-   * the hub has seated it or given up, so `apply` runs at once.
+   * it refuses to place a session its order does not list. Once the hub has
+   * `answered`, it has seated the session or given up, so its order is read
+   * to tell which.
    */
-  function whenHubOrders(key: string, apply: () => void, answered?: () => boolean) {
-    if (answered?.() || hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
-      apply()
+  function whenHubOrders(
+    key: string,
+    waiter: { apply: () => void; refused: (reason: string) => void },
+    answered: boolean,
+  ) {
+    if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
+      waiter.apply()
       return
     }
-    sessionOrderWaitersRef.current.set(key, [...(sessionOrderWaitersRef.current.get(key) ?? []), apply])
+    sessionOrderWaitersRef.current.set(key, [...(sessionOrderWaitersRef.current.get(key) ?? []), waiter])
+    if (answered) confirmHubOrder(key)
   }
 
-  function stopWaitingForHubOrder(key: string) {
-    const waiters = sessionOrderWaitersRef.current.get(key)
-    sessionOrderWaitersRef.current.delete(key)
-    for (const waiter of waiters ?? []) waiter()
+  /** Settles what waits for `key` from the hub's own order, once the hub has answered for it. */
+  function confirmHubOrder(key: string) {
+    if (!sessionOrderWaitersRef.current.has(key)) return
+    const settle = (run: (waiter: { apply: () => void; refused: (reason: string) => void }) => void) => {
+      const waiters = sessionOrderWaitersRef.current.get(key)
+      sessionOrderWaitersRef.current.delete(key)
+      for (const waiter of waiters ?? []) run(waiter)
+    }
+    fetchSessionOrder().then((snapshot) => {
+      applySessionOrderSnapshot(snapshot)
+      // A snapshot no newer than the one shown settles nothing by itself.
+      if (hubOrderLists(snapshot.order, key)) settle((waiter) => waiter.apply())
+      else settle((waiter) => waiter.refused('The hub could not add it to the session list. Reload the session list, then move it.'))
+    }, (caught: unknown) => {
+      const reason = caught instanceof Error ? caught.message : String(caught)
+      settle((waiter) => waiter.refused(reason))
+    })
   }
 
   /**

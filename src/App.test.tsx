@@ -27448,13 +27448,18 @@ describe('App', () => {
         }
         emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
       }
+      // As the hub answers a start: only once its order lists the session.
+      const answerSeated = (created: ManagedSession) => {
+        seat(created)
+        return created
+      }
 
       it('starts it on the computer and in the folder of the category\'s latest session, and puts it there', async () => {
         const latest = { ...other, cwd: '/home/tester/src/lab', updatedAt: '2026-07-23T00:00:00.000Z' }
         listed([session, latest, third])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [third, latest])] }
         const started = { ...session, id: 'started', title: 'lab', cwd: '/home/tester/src/lab', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, latest, third, started].find((candidate) => candidate.id === id) ?? session)
 
@@ -27468,7 +27473,6 @@ describe('App', () => {
         await waitFor(() => expect(createSession).toHaveBeenCalledWith(computer.id, {
           cwd: '/home/tester/src/lab', provider: 'copilot', terminalBacked: true, allowAllPermissions: true,
         }))
-        seat(started)
         await waitFor(() => expect(saveSessionCategoryChange)
           .toHaveBeenCalledWith(1, { type: 'move', sessions: [key(started)], categoryId: 'lab' }))
         expect(hubCategories.categories[0].sessions).toEqual([key(third), key(latest), key(started)])
@@ -27503,10 +27507,10 @@ describe('App', () => {
         await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
 
         await act(async () => {
+          seat(started)
           finish(started)
           await Promise.resolve()
         })
-        seat(started)
 
         await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))
         openList()
@@ -27604,10 +27608,11 @@ describe('App', () => {
           finish({ ...started, launchId })
           await Promise.resolve()
         })
-        await waitFor(() => expect(saveSessionCategoryChange).toHaveBeenCalledOnce())
+        // No move the hub must refuse is queued, to take other changes down with it.
         expect(await within(screen.getByRole('main')).findByText(
-          'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',
+          'Could not put Started in Homelab: The hub could not add it to the session list. Reload the session list, then move it.',
         )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
       })
 
       it('starts it with the model, mode, and backend New session uses', async () => {
@@ -27620,7 +27625,7 @@ describe('App', () => {
         listed([session, other])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
         const started = { ...other, id: 'started', title: 'Started', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, other, started].find((candidate) => candidate.id === id) ?? session)
 
@@ -27633,7 +27638,6 @@ describe('App', () => {
           model: 'fixture-model', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan',
         }))
         expect(getProviderRuntimeOptions).toHaveBeenCalledWith(computer.id, 'copilot')
-        seat(started)
         await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), `${computer.id}:started`]))
       })
 
@@ -27679,7 +27683,7 @@ describe('App', () => {
         listed([session, other])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
         const started = { ...other, id: 'started', title: 'Started', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, other, started].find((candidate) => candidate.id === id) ?? session)
         vi.mocked(saveSessionCategoryChange).mockRejectedValueOnce(new SubmissionError(
@@ -27689,7 +27693,6 @@ describe('App', () => {
         await screen.findByLabelText('Message')
         fireEvent.click(await startIn('Homelab'))
         await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
-        seat(started)
 
         expect(await within(screen.getByRole('main')).findByText(
           'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',

@@ -224,8 +224,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   in the category once it exists and the hub's session order lists it,
   however long that takes, including when the session is listed before its
   response and after Try again. Once the hub has answered, which it does after
-  seating the session or failing to, the move MUST be made, so a seat it could
-  not save is refused with the reason rather than waited on. It MUST be
+  seating the session or failing to, the browser MUST read the hub's order: a
+  seat the hub could not save is reported with the reason rather than waited
+  on, and without sending a move the hub would refuse, so category changes
+  queued behind it still go through. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it

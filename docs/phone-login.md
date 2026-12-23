@@ -196,8 +196,9 @@ pre-check step's `ms` excludes its wait for the CLI, so an approval's
 `precheck-wait` can be longer than its own pre-check steps.
 `outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
 `deadline`, `closed`, `io` or `internal`. `timeout` means the hub killed a CLI
-call at its time or output limit; `exit` means the CLI exited with an error or was ended by
-a signal the hub did not send.
+call at its time limit. `output` covers CLI output the hub rejects, including
+output over its size limit. `exit` means the CLI exited with an error or was
+ended by a signal the hub did not send.
 
 A `connection-closed` line with `responded: false` followed by `failed` with
 `category: "closed"` (step `liveness` or `final-liveness`) means the request's

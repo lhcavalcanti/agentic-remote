@@ -1334,7 +1334,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "467f3bf9a7aa5295ab7412dd1d8e7d09b5969037fcc7e0d9cb9b6f9135311cbd",
+    "docs/phone-login.md": "435a2e8a6596d2c5a3975cce93983d9f4344faf425786260e6dc06e5900b291a",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -2967,18 +2967,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b1f3f477a11701e6079bebea5638efd23f4cd320665fee03ad4108e5122d32ec",
+    "GRAPH_REPORT.md": "9852b54decde4a3f0b468a7806e6a58b396f20cd261e0b14fadf67831d30b647",
     "communities.json": "64c6ec16a3eaf0f1ba4636a108749891a90eb5eede25fbeb8e59e2114d72155d",
-    "graph.html": "9e37d5484f2da616279cf4799d4f029e7e7abdfa2674d1b2e10d7a14ba0e1a88",
-    "graph.json": "9ec501d957fcac4a1e610d9c34f8ac498fa0abed34628515b2b9af5b87fbe327"
+    "graph.html": "47e1cd5b1459a4bb6dbea0082acc3e302024059affbc3853a2caf6b76dbf59ca",
+    "graph.json": "81fde68d405412036bfd0003cdc699d27c07cf09afda4249d2b8135b423d1821"
   },
   "schema_version": 1,
-  "source_commit": "4ceebdc5e0a8e12b62fca0249383295b6e133392",
-  "source_fingerprint": "dcbe12a0f2680e40a0b8ac13540b9a8d3d973971f9cb7193770547e98ca7a766",
+  "source_commit": "0ad141164c285eb512d71e2c837edbeb2ca09b54",
+  "source_fingerprint": "678d26ea3d0aee5ed3a9c6de342570047f700cf787009903034761ec9299b283",
   "working_tree_changes": [
-    "docs/phone-login.md",
-    "e2e/phone-login-continue.pw.ts",
-    "server/phone-login-issuer.test.ts",
-    "server/phone-login-issuer.ts"
+    "docs/phone-login.md"
   ]
 }

@@ -86,7 +86,7 @@ describe('canonical API origin enforcement', () => {
       logger: { level: 'info', stream: { write: (line: string) => { lines.push(line) } } },
       phoneLogin: {
         origin: 'https://synthetic.usw2.devtunnels.ms', issuerKey: issuer.privateKey,
-        deviceKey: point.toString('base64url'), issue: vi.fn(async () => 'synthetic.grant.only'),
+        deviceKey: point.toString('base64url'), prepare: vi.fn(() => ({ issue: async () => 'synthetic.grant.only' })),
       },
     })
     try {

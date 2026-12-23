@@ -149,6 +149,49 @@ The hub checks account, tunnel, port, ACLs and executable before and after
 requesting a `connect` grant. It never signs in, changes ACLs or requests
 additional scopes. Microsoft controls the grant’s lifetime.
 
+Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
+read-only pre-checks begin as soon as the phone's proof verifies and run
+while the Continue page is open. **Continue** then waits for their result,
+re-pins the profile and executable, requests the grant and repeats every
+check in full before answering. The hub runs one CLI call at a time across
+all attempts. The page allows only its own hash-pinned script: on submit it
+disables the button and shows **Connecting…**, so a second tap cannot cancel
+the first request. Without the script the form still submits once. Keep the
+page open; a closed request never delivers a grant and the approval stays
+spent, so start a fresh Login.
+
+## Tracing a failed approval
+
+The hub logs each approval as `event: "phone-login.approval"` lines with only
+fixed names, durations in milliseconds and a fixed category. It never logs
+URLs, bodies, state, approvals, proofs, nonces, tokens, CLI output, account
+names, tunnel ids or paths.
+
+| `stage` | Fields | Meaning |
+|---|---|---|
+| `received` | | A Continue POST arrived. |
+| `issuer-step` | `step`, `ms`, `outcome` | One issuer step finished. |
+| `issuer-started` | | The approval was spent and the grant began. |
+| `connection-closed` | `ms`, `responded` | The request's connection ended before a complete response (browser, relay or network); `ms` counts from `received`. |
+| `failed` | `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
+| `response` | `status` | A response was delivered. |
+
+Pre-check steps start from the confirm page: `profile`, `cli`, `account`,
+`tunnel`, `acl` and `port-acl`. Continue then runs `issue-profile` (which can
+finish while the pre-checks are still running), `precheck-wait`, `issue-cli`,
+`liveness`, `token`, `recheck-account`, `recheck-tunnel`, `recheck-acl`,
+`recheck-port-acl`, `recheck-cli` and `final-liveness`. A pre-check for an
+attempt that expired stops before its next CLI call with `deadline`.
+`outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
+`deadline`, `closed`, `io` or `internal`.
+
+A `connection-closed` line with `responded: false` followed by `failed` with
+`category: "closed"` (step `liveness` or `final-liveness`) means the request's
+connection ended before the hub answered. It does not say who closed it: the
+browser, the tunnel relay and the network all look the same. A second
+`received` shortly after, ending in `response` `403`, points to a resubmission
+such as a second tap: the approval was already spent.
+
 ## Revoke / roll back
 
 Remove the operator profile to stop new grants, remove the drop-in, then

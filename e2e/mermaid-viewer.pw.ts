@@ -254,13 +254,15 @@ const fence = (diagram: string) => `\`\`\`mermaid\n${diagram}\n\`\`\``
 async function openConversation(
   page: Page,
   baseURL: string,
-  { uiV2, content, appearance }: { uiV2: boolean, content: string, appearance?: 'graphite' | 'light' },
+  { uiV2, content, appearance, role = 'assistant' }: {
+    uiV2: boolean, content: string, appearance?: 'graphite' | 'light', role?: 'assistant' | 'user'
+  },
 ) {
   const state = createWorkspaceFixtureState()
   if (uiV2) state.settings.values.previewFeatures = { uiV2: true }
   state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!.messages.push({
     id: 'fixture-mermaid-reply',
-    role: 'assistant',
+    role,
     content,
     createdAt: '2026-09-04T16:19:00.000Z',
   })
@@ -629,3 +631,35 @@ test.describe('Mermaid viewer in a docked reader on desktop', () => {
     })
   }
 })
+
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  test.describe(`Mermaid viewer in a sent message, ${name}`, () => {
+    test.use({ viewport, isMobile, hasTouch })
+
+    for (const uiV2 of [false, true]) {
+      test(`keeps the bubble wide enough to read it, ${uiV2 ? 'UI v2' : 'classic'}`, async ({ page, baseURL }) => {
+        const fixture = await openConversation(page, baseURL!, { uiV2, role: 'user', content: `Here is the flow:\n\n${fence(DIAGRAM)}` })
+        try {
+          const bubble = page.locator('.timeline .message--user').filter({ hasText: 'Here is the flow' })
+          const viewer = bubble.getByRole('group', { name: 'Mermaid diagram' })
+          await expect(viewer.locator('.mermaid-diagram > svg')).toBeVisible({ timeout: 30_000 })
+          // A bubble sizes to its content, and a frame sized by its container
+          // has none of its own, so the bubble shrank to the text beside it.
+          // It takes its widest (88% up to 620 px, or 94% on a phone and in
+          // UI v2), and the frame all of its content's width.
+          const stack = (await page.locator('.timeline .message-stack').boundingBox())!
+          expect((await bubble.boundingBox())!.width).toBeGreaterThanOrEqual(Math.min(stack.width * 0.88, 620) - 1)
+          const content = (await bubble.locator('.message__content').boundingBox())!
+          const frame = (await viewer.boundingBox())!
+          expect(frame.width).toBeGreaterThanOrEqual(content.width - 1)
+          expect(frame.width).toBeGreaterThan(200)
+          const button = (await viewer.getByRole('button', { name: 'Expand diagram' }).boundingBox())!
+          expect((await viewer.locator('.mermaid-viewer__toolbar').boundingBox())!.height).toBeLessThan(button.height * 2)
+          expect((await viewer.locator('.mermaid-diagram > svg').boundingBox())!.width).toBeGreaterThan(frame.width / 2)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
+  })
+}

@@ -4402,6 +4402,12 @@ button {
   background: var(--panel-raised);
 }
 
+/* A diagram's frame is sized by its container, so it gives a bubble that
+   fits its content no width; the bubble takes its widest instead. */
+.message--user:has(.mermaid-viewer) {
+  width: 100%;
+}
+
 .message__metadata {
   display: flex;
   min-width: 0;

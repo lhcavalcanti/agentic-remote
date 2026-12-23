@@ -2607,6 +2607,7 @@ computer. See [the design](design/speech-to-text-models.md).
   expanded dialog a diagram at 100% fits only the dialog's width, so a long
   one scrolls down with legible labels; as narrow as a phone it takes the
   larger of the width and height fits. Neither fit exceeds its natural size. A
+  sent message holding a diagram takes its bubble's full width. A
   zoomed diagram MUST stay a crisp SVG that scrolls inside its frame without
   clipping; a sideways swipe over it MUST NOT open the Sessions drawer; the
   frame MUST be reachable by keyboard to scroll it, and the header tools MUST

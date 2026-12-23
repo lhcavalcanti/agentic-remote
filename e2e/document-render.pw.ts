@@ -263,3 +263,36 @@ for (const viewport of [
     fixture.assertHealthy()
   }
 })
+
+test('a diagram node shows its tooltip on hover without a page error', async ({ page }, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const content = [
+    '# Review flow',
+    '',
+    '```mermaid',
+    'graph TD',
+    '  Draft-->Review',
+    '  click Review "https://example.com/review" "Open the review notes"',
+    '```',
+    '',
+  ].join('\n')
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked' })
+  await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
+  try {
+    await page.goto('/')
+    const reader = page.locator('.workspace-preview__content.markdown-body')
+    const node = reader.locator('.mermaid-diagram g.node[title]')
+    await expect(node).toBeVisible({ timeout: 30_000 })
+
+    await node.hover()
+    const tooltip = page.locator('.mermaidTooltip')
+    await expect(tooltip).toHaveText('Open the review notes')
+    await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
+
+    await page.mouse.move(0, 0)
+    await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0)
+  } finally {
+    fixture.assertHealthy()
+  }
+})

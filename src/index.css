@@ -6071,20 +6071,25 @@ button {
   visibility: hidden;
 }
 
-/* Oracle over the app ends above the notices. A border, outside its
+/* Oracle ends above the notices. Over the app, a border, outside its
    scrollport, keeps its surface under them. */
 .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) {
   border-bottom: var(--bottom-notices-band) solid transparent;
 }
 
-/* Its contents lay out in the panel itself, except while the notices show:
-   then, too short for the composer, they scroll to it. The panel does not,
-   or its scrollport would clip the resize handle's outer half. */
+/* Its contents lay out in the panel itself, except while the notices cut it
+   short, over the app, docked or in v2's side panel: then, too short for the
+   composer, they scroll to it. The panel does not, or its scrollport would
+   clip the resize handle's outer half. */
 .manager-panel__body {
   display: contents;
 }
 
-.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body {
+:is(
+  .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked),
+  .app-shell--notices-over-oracle > .manager-panel--docked,
+  :is(.app-shell--notices-over-workspace, .app-shell--notices-over-side) > .workspace > .side-panel .manager-panel
+) > .manager-panel__body {
   display: flex;
   min-height: 0;
   flex: 1 1 auto;
@@ -6093,15 +6098,35 @@ button {
 }
 
 /* Its transcript keeps a few lines rather than fold away beneath what it
-   holds, which would then run into the message box. */
-.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body > .manager-transcript-frame {
+   holds, which would then run into the message box; the message box keeps
+   its height, for the body scrolls to it. */
+:is(
+  .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked),
+  .app-shell--notices-over-oracle > .manager-panel--docked,
+  :is(.app-shell--notices-over-workspace, .app-shell--notices-over-side) > .workspace > .side-panel .manager-panel
+) > .manager-panel__body > .manager-transcript-frame {
   min-height: 96px;
+}
+
+:is(
+  .app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked),
+  .app-shell--notices-over-oracle > .manager-panel--docked,
+  :is(.app-shell--notices-over-workspace, .app-shell--notices-over-side) > .workspace > .side-panel .manager-panel
+) > .manager-panel__body > .manager-composer {
+  flex-shrink: 0;
 }
 
 @media (min-width: 961px) {
   .app-shell--notices-over-workspace > .workspace,
   .app-shell--notices-over-oracle > .manager-panel--docked {
     height: calc(100% - var(--bottom-notices-band));
+  }
+
+  /* Notices within the pane beside the conversation leave the conversation
+     its height. The pane's surface and divider still reach the bottom. */
+  .app-shell--notices-over-side > .workspace > .side-panel,
+  .app-shell--notices-over-side > .workspace .knowledge-panel:not(.side-panel .knowledge-panel) {
+    padding-bottom: var(--bottom-notices-band);
   }
 
   /* The list keeps its height, so the rail inside it still reaches the

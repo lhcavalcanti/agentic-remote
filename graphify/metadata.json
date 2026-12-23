@@ -1293,7 +1293,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "778e7431bbb7e191a59862ae5bddbaa73277857f7689b8c301765a97c32f8682",
+    "docs/app-spec.md": "5f48ab316491affbecae49916d847a36eb6ae7fe9b287b2db4ac76c19f4899ae",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1362,7 +1362,7 @@
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
-    "e2e/bottom-notices.pw.ts": "73d89b7e46798c98d4b2ddd093fc9bb75701a2ac1f8b8b410c1eda4d9268aafa",
+    "e2e/bottom-notices.pw.ts": "dbf1c01b5048c8e021c93c4a64e76c5345fc664467db9b9d001780dbf83efc35",
     "e2e/capture-screens.test.ts": "15e75b3264384f98f45141c65809c4875328c9465fda8a1d55f93f56fb4ea814",
     "e2e/capture-screens.ts": "f022397c69e26f53bea36023fefc6f4c1bc0b8794541cb72f0e79fc9bc15bf9a",
     "e2e/capture-workbench-review.ts": "6c840015a56518850f0c6dd3711a2248a3fb861bd4fb10fe47fa70b37a1ca5f1",
@@ -2200,8 +2200,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "9ef91fb9087ee384ce9481936c970ac3d36abdb183825288ba4fbc761d6975dd",
-    "src/App.tsx": "dd9317c30c6cd5c9c039ec3967ff460503565d5726bf5618d9f11be514a736a6",
+    "src/App.test.tsx": "df0f792eb36250f114f48515d34dd2de75105e0f5d1d7c401f2ff0e70229e827",
+    "src/App.tsx": "80c03b8af210a6bb08d3229e86b4a51692019f8d99c8b4ec4e57eb27efe7cb06",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2341,7 +2341,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "89340a93e238dbeafcf68a8f9302912197638235758710bdcf5a856b2497a975",
+    "src/index.css": "43733f3a9ecd74bcd20b3c44c486d8ac9049158751c3aa4931f1fe534c74776a",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2971,21 +2971,19 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "77cdff9f318cffadafd2beed175a78d2871eeb1512f5ca27b0e107b5abf44d67",
+    "GRAPH_REPORT.md": "692b7387ff82a384ae62509ca38f2e9eb2fc8fe107ad17e7c5e1eace5698bead",
     "communities.json": "31c9117b914e9648876b7bed197142ce6bb9b9cac051f3f677d015215c29ac2b",
-    "graph.html": "c5b1842c71ebebeb184bb55d09cb9ca97e0f39ca84eeeeb79b160125942e4b2d",
-    "graph.json": "c5f817600c09afea26913ff308178e3835e71db749b3c5de7496454e10ac0d94"
+    "graph.html": "7ef6f6d414a423cfd7bbc4201c53342c9bbabec23529540b6f75084b445aadbe",
+    "graph.json": "e86adf1d9e64d991e5d96b50aa5be867743fa4e492d11fde74f378e7a4179c3f"
   },
   "schema_version": 1,
-  "source_commit": "4bb51d21e34cb28a86766cb63d85e7b3581e574d",
-  "source_fingerprint": "657fd6d85be3d90b7bdbcc6da848bd5d6ee5c8c9526208c4be7e41a0eb7569cc",
+  "source_commit": "34e217e4a5a0442c30d83a24b408e5e625799424",
+  "source_fingerprint": "be0e4c292579f21ea6d93b154ebbc7062769730b1f61ef7dd5997b624f97ebb7",
   "working_tree_changes": [
-    "docs/phone-login.md",
-    "package.json",
-    "server/phone-login-issuer.test.ts",
-    "server/phone-login-issuer.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "docs/app-spec.md",
+    "e2e/bottom-notices.pw.ts",
+    "src/App.test.tsx",
+    "src/App.tsx",
+    "src/index.css"
   ]
 }

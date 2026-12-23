@@ -3160,7 +3160,8 @@ Priority order:
   focus is never hidden under them; a pane too short for its controls
   above them, such as Oracle in a short window, MUST scroll to them. On a
   desktop, a pane they do not reach over, such as a narrow session list or
-  the conversation beside docked Oracle, keeps its full height, and the rail
+  the conversation beside docked Oracle, Knowledge, or a side panel that
+  alone sits under them, keeps its full height, and the rail
   keeps its full height even inside a list they reach over.
   They MUST stay above the on-screen keyboard and the v2 phone navigation,
   and a control focused when they appear, or when a pane comes to sit under

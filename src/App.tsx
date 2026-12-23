@@ -711,6 +711,8 @@ const BOTTOM_NOTICE_PANES = {
   workspace: '.workspace',
   oracle: '.manager-panel--docked',
 } as const
+// Beside the conversation: v2's side panel, or classic's docked Knowledge.
+const BOTTOM_NOTICE_SIDE_PANE = '.workspace--docked :is(.side-panel:not([hidden]), .knowledge-panel)'
 const SESSION_NAVIGATION_STORAGE_KEY = 'agentic-remote:session-navigation-v1'
 const LAST_OPENED_STORAGE_KEY = 'agentic-remote:last-opened-session'
 // How long a page started without a session in its address waits for the hub
@@ -5251,21 +5253,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const shell = stack.parentElement
     const measure = () => {
       const box = stack.getBoundingClientRect()
+      const covers = (pane: DOMRect | undefined): pane is DOMRect =>
+        pane !== undefined && pane.width > 0 && box.left < pane.right && pane.left < box.right
       setBottomNoticeHeight(Math.ceil(box.height))
       setBottomNoticePanes(Object.entries(BOTTOM_NOTICE_PANES)
-        .filter(([, selector]) => {
+        .flatMap(([name, selector]) => {
           const pane = shell?.querySelector(`:scope > ${selector}`)?.getBoundingClientRect()
-          return pane && pane.width > 0 && box.left < pane.right && pane.left < box.right
+          if (!covers(pane)) return []
+          if (name !== 'workspace') return [name]
+          // Notices within the side pane leave the conversation its height.
+          const side = shell?.querySelector(`:scope > ${BOTTOM_NOTICE_SIDE_PANE}`)?.getBoundingClientRect()
+          return covers(side) && box.left >= side.left ? ['side'] : [name]
         })
-        .map(([name]) => name)
         .join(' '))
     }
     measure()
     window.addEventListener('resize', measure)
     const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
     observer?.observe(stack)
-    // A pane that changes width can move under the notices or out from them.
-    for (const selector of Object.values(BOTTOM_NOTICE_PANES)) {
+    // A pane that changes width can move under the notices or out from them;
+    // the side pane opening or resizing changes the conversation's.
+    for (const selector of [...Object.values(BOTTOM_NOTICE_PANES), '.workspace > .conversation']) {
       const pane = shell?.querySelector(`:scope > ${selector}`)
       if (pane) observer?.observe(pane)
     }

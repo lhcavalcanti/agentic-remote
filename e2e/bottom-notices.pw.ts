@@ -244,14 +244,14 @@ async function openWorkspace(
   baseUrl: string,
   ui: 'classic' | 'v2',
   prepare?: (state: ReturnType<typeof createWorkspaceFixtureState>) => void,
-  { oracle = false }: { oracle?: boolean | ManagerSnapshot } = {},
+  { oracle = false, knowledgeMode = 'hidden' }: { oracle?: boolean | ManagerSnapshot; knowledgeMode?: 'hidden' | 'docked' } = {},
 ) {
   const state = createWorkspaceFixtureState()
   if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
   prepare?.(state)
   const fixture = await setupWorkspaceFixture(page, {
     baseUrl,
-    knowledgeMode: 'hidden',
+    knowledgeMode,
     state,
     ...(oracle === true ? { manager: { available: true, status: 'idle' as const, messages: [], queued: 0, managedSessions: [] } } : {}),
     ...(typeof oracle === 'object' ? { manager: oracle } : {}),
@@ -547,6 +547,45 @@ for (const ui of ['classic', 'v2'] as const) {
       }
     })
 
+    // Classic docks Knowledge beside the conversation; v2 opens Oracle in its
+    // side panel. Either is wide enough to hold the notices on its own.
+    test(`keeps the conversation full height when the notices sit under the side pane alone, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined,
+        ui === 'v2' ? { oracle: longOracleConversation() } : { knowledgeMode: 'docked' })
+      try {
+        const conversation = page.locator('.workspace > .conversation')
+        const fullHeight = (await bounds(conversation)).height
+        await showUpdate(page)
+        // v2 opens its side panel, then widens it, under notices already showing.
+        if (ui === 'v2') {
+          await openOracle(page, ui)
+          const divider = page.getByRole('separator', { name: 'Resize side panel' })
+          await divider.focus()
+          for (let press = 0; press < 4; press += 1) await divider.press('Shift+ArrowLeft')
+        }
+        const side = page.locator(ui === 'v2' ? '.workspace > .side-panel' : '.workspace .knowledge-panel')
+        const notices = await bounds(page.locator('.bottom-notices'))
+        expect(notices.x, 'the notices sit under the side pane alone').toBeGreaterThanOrEqual((await bounds(side)).x)
+        await expect.poll(async () => (await bounds(conversation)).height, 'the conversation keeps its full height').toBe(fullHeight)
+        const pane = await bounds(side)
+        expect(pane.y + pane.height, 'the side pane reaches the window bottom').toBeCloseTo(900, 0)
+        if (ui === 'v2') {
+          const oracle = page.locator('#oracle-panel')
+          await oracle.getByRole('textbox', { name: 'Message Oracle' }).fill('A synthetic question for the notice check.')
+          await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+        } else {
+          const ask = page.getByRole('button', { name: 'Ask agent about file' })
+          await expect(ask.first()).toBeVisible()
+          for (const control of await ask.all()) {
+            if (await control.isVisible()) await expectClearOfNotices(page, control, 'Ask agent about file')
+          }
+        }
+        await screenshot(page, `desktop-${ui}-side-pane`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     if (ui === 'classic') test('keeps the conversation full height when the notices sit under docked Oracle, in classic', async ({ page }, testInfo) => {
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
       try {
@@ -619,10 +658,28 @@ for (const ui of ['classic', 'v2'] as const) {
     })
   })
 
-  if (ui === 'classic') test.describe('on a short desktop', () => {
-    test.use({ viewport: { width: 1280, height: 320 } })
+  test.describe('on a short desktop', () => {
+    // Below about 400 px, v2's side panel leaves Oracle too short for its own
+    // message box even without a notice, so it starts a little taller there.
+    test.use({ viewport: { width: 1280, height: ui === 'v2' ? 420 : 320 } })
 
-    test("keeps floating Oracle's Send in reach of a long draft and its resize handle whole, in classic", async ({ page }, testInfo) => {
+    // Classic docks Oracle beside the conversation; v2 holds it in the side panel.
+    test(`keeps ${ui === 'classic' ? 'docked' : 'side panel'} Oracle's Send in reach of a long draft, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+      try {
+        await openOracle(page, ui, { dock: ui === 'classic' })
+        const oracle = page.locator('#oracle-panel')
+        await oracle.getByRole('textbox', { name: 'Message Oracle' })
+          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long question.`).join('\n'))
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        await expectClearOfNotices(page, oracle.getByRole('button', { name: /^Send/ }), 'Oracle Send', true)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
+    if (ui === 'classic') test("keeps floating Oracle's Send in reach of a long draft and its resize handle whole, in classic", async ({ page }, testInfo) => {
       const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: true })
       try {
         await page.locator('main').getByRole('button', { name: /^Oracle/ }).first().click()

@@ -285,7 +285,6 @@
     --v2-phone-nav-height: 62px;
     --v2-phone-nav-bottom: calc(var(--app-safe-area-bottom) + var(--space-3));
     --v2-phone-nav-inset: calc(96px + var(--app-safe-area-bottom));
-    --bottom-notices-offset: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
   }
 
   :root[data-ui="v2"] .app-shell--keyboard-open {
@@ -312,19 +311,13 @@
     padding-bottom: var(--v2-phone-nav-inset);
   }
 
-  /* The notices sit above the navigation bar, and the layers end above them. */
-  :root[data-ui="v2"] .app-shell--bottom-notices > .workspace {
-    height: calc(100% - var(--bottom-notices-band));
-  }
-
-  :root[data-ui="v2"] .app-shell--bottom-notices > :is(.sidebar, .manager-panel) {
-    padding-bottom: 0;
-    border-bottom: var(--bottom-notices-band) solid transparent;
-  }
-
   :root[data-ui="v2"] .sidebar-settings > .shell-rail--inline .shell-rail__entry {
     min-width: var(--target-min);
     min-height: var(--target-min);
+  }
+
+  :root[data-ui="v2"] .app-shell .update-toast {
+    bottom: max(var(--v2-phone-nav-inset), var(--app-safe-area-bottom), var(--space-2));
   }
 
   :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .mobile-menu,

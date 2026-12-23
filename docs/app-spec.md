@@ -687,28 +687,6 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
-- **Fork session…** MUST start the fork the same way, in the background: the
-  dialog closes at once and the reader stays where Fork was opened, with focus
-  returned there. Its starting row MUST stand under its parent among that
-  parent's forks, named by the fork and saying which session it forks, and MUST
-  become the fork's own row, never a second one, whether the session or the
-  response arrives first; a fork listed before its response, or whose
-  response is lost, MUST be taken as made rather than reported as failed. A
-  fork listed before the hub copies its parent's category MUST stay under its
-  parent in that category meanwhile. Where the computer keeps no launch
-  identity, the fork is the parent's fork that was not there when it was
-  sent, looked for only while it is being sent or after a failure that does
-  not say whether it was made; after such a failure **Try again** MUST only
-  look for it, never fork again, and a start whose request is out MUST be
-  matched before one still waiting its turn. Readiness and
-  failure MUST be announced politely, including in the starting view; a
-  failed fork keeps its row, which says it could not fork and opens the
-  starting view with **Try again** and **Discard**. The dialog MUST offer the
-  context sizes the chosen model has, starting at the parent's while its model
-  is kept and at the model's standard size otherwise, and only where the owning
-  computer takes a fork's context size. A size the model lacks MUST be refused
-  with what to choose instead; choosing only a size MUST NOT also choose an
-  effort the parent did not have.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 
@@ -3176,20 +3154,6 @@ Priority order:
 - Update checks SHOULD run at startup, foreground return, and on demand.
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
-- The update prompt, a settings notice, and a refused category move's notice
-  stack at the bottom of the app. While one shows, every pane they reach over
-  MUST end above them, so they cover none of its controls and the keyboard
-  focus is never hidden under them; a pane too short for its controls
-  above them, such as Oracle in a short window, MUST scroll to them. On a
-  desktop, a pane they do not reach over, such as a narrow session list or
-  the conversation beside docked Oracle, keeps its full height, and the rail
-  keeps its full height even inside a list they reach over.
-  They MUST stay above the on-screen keyboard and the v2 phone navigation,
-  and a control focused when they appear, or when a pane comes to sit under
-  them, MUST be scrolled back into sight; a transcript following its latest
-  message MUST keep following it.
-  While a dialog is open, in either UI, they MUST be hidden and out of
-  reach, and they MUST return when it closes.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

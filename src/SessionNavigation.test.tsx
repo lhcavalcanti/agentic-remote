@@ -1072,22 +1072,6 @@ describe('session categories in the list', () => {
     expect(categoryActions.onToggleCategory).toHaveBeenCalledWith('lab', true)
   })
 
-  it('lists a starting fork under its parent, in the category that holds the parent', () => {
-    const starting = (parent: ManagedSession, title: string): PendingSessionCreation => ({
-      id: `pending-${parent.id}`, computerId: parent.computerId, cwd: parent.cwd, provider: 'copilot',
-      executionMode: 'tmux', title, forkedFrom: { sessionId: parent.id, title: parent.title },
-    })
-    render(<NavigationHarness categories={[lab([worker])]}
-      pendingCreations={[starting(worker, 'Build docs (fork)'), starting(session, 'Review the release (fork)')]} />)
-
-    const inCategory = within(within(sectionNamed('Homelab')).getByRole('group', { name: 'Forks of Build docs' }))
-    expect(inCategory.getByRole('status', { name: 'Forking Build docs on Build node' })).toHaveTextContent('Build docs (fork)')
-    const studio = within(screen.getByRole('region', { name: 'Studio' }))
-    expect(within(studio.getByRole('group', { name: 'Forks of Review the release' }))
-      .getByRole('status', { name: 'Forking Review the release on Studio' })).toBeVisible()
-    expect(screen.getAllByRole('status', { name: /^Forking/ })).toHaveLength(2)
-  })
-
   it('sums up a closed category and keeps what needs you in sight, with how many more it holds', () => {
     const quiet = { ...worker, id: 'quiet', title: 'Quiet work' }
     const busy = { ...worker, id: 'busy', title: 'Busy work', status: 'running' as const }

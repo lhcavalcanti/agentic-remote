@@ -1,7 +1,7 @@
 /* S7: Settings page. */
 @media (max-width: 960px) {
   :root[data-ui="v2"] .app-shell[data-settings-page] >
-    :not(.v2-settings-surface, .dialog-backdrop, .bottom-notices) {
+    :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
     visibility: hidden;
   }
 }
@@ -18,11 +18,6 @@
   position: absolute;
   inset: 0;
   z-index: 29;
-}
-
-/* A settings notice, the page's own refusals among them, covers none of it. */
-:root[data-ui="v2"] .app-shell--bottom-notices .v2-settings-surface {
-  bottom: var(--bottom-notices-band);
 }
 
 :root[data-ui="v2"] .v2-settings-page {
@@ -296,7 +291,7 @@
   }
 
   :root[data-ui="v2"] .app-shell:has(> .v2-phone-nav[data-settings-active]) > .v2-settings-surface {
-    inset-block-end: max(var(--v2-phone-nav-inset, 0px), var(--bottom-notices-band, 0px));
+    inset-block-end: var(--v2-phone-nav-inset, 0px);
   }
 
   :root[data-ui="v2"] .v2-settings-page {

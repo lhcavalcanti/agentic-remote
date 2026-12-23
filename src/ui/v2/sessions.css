@@ -588,8 +588,7 @@
   top: calc(100% + var(--space-1));
   right: max(var(--space-2), var(--app-safe-area-right));
   max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
-    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px),
-    var(--bottom-notices-band, 0px))));
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
 }
 
 :root[data-ui="v2"] .conversation-header .session-actions__panel > .session-action {
@@ -643,7 +642,7 @@
       padding-inline-start: var(--space-2);
     }
 
-    :root[data-ui="v2"] .session-fork-children > :is(.session-item, .session-fork-starting)::after {
+    :root[data-ui="v2"] .session-fork-children > .session-item::after {
       width: var(--space-2);
     }
   }

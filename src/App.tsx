@@ -554,23 +554,6 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   return node
 }
 
-/**
- * Scrolls each box that a reader can scroll, innermost first, just enough to
- * bring the element's bottom into its sight. Unlike `scrollIntoView`, it never
- * moves a box that clips without scrolling, such as the app shell.
- */
-function revealInScrollers(element: Element | null): void {
-  if (!element || element === document.body) return
-  for (let node = element.parentElement; node; node = node.parentElement) {
-    const { overflowY, scrollPaddingBottom } = getComputedStyle(node)
-    if (overflowY !== 'auto' && overflowY !== 'scroll') continue
-    const fold = node.getBoundingClientRect().top + node.clientTop + node.clientHeight
-      - (Number.parseFloat(scrollPaddingBottom) || 0)
-    const below = Math.ceil(element.getBoundingClientRect().bottom - fold)
-    if (below > 0) node.scrollTop += below
-  }
-}
-
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -705,12 +688,6 @@ const SIDEBAR_WIDTH_KEY = 'agentic-remote:sidebar-width'
 const SIDEBAR_WIDTH_DEFAULT = 320
 const SIDEBAR_WIDTH_MIN = 220
 const SIDEBAR_WIDTH_MAX = 560
-// The shell's panes a bottom notice can reach over, by the class each is named for.
-const BOTTOM_NOTICE_PANES = {
-  sidebar: '.sidebar',
-  workspace: '.workspace',
-  oracle: '.manager-panel--docked',
-} as const
 const SESSION_NAVIGATION_STORAGE_KEY = 'agentic-remote:session-navigation-v1'
 const LAST_OPENED_STORAGE_KEY = 'agentic-remote:last-opened-session'
 // How long a page started without a session in its address waits for the hub
@@ -1545,8 +1522,6 @@ const defaultStatusline: StatuslineSettings = {
 
 const timelineBottomThreshold = 48
 const keyboardFocusGapMs = 200
-// How long a fork listed before the hub answered keeps to its parent's category.
-const forkCategoryHoldMs = 2_000
 
 /** Drops the side questions of the sessions `gone` names. */
 function withoutSideQuestions(gone: (key: string) => boolean) {
@@ -4707,6 +4682,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
+  const [forkPending, setForkPending] = useState(false)
+  const forkPendingRef = useRef(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -5258,56 +5235,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
-  // The update or settings notice and, above it, a refused move share one
-  // stack at the bottom of the app. The panes give up its height while it
-  // shows, so none of their controls, or the focus, is ever under it.
-  const bottomNoticesRef = useRef<HTMLDivElement>(null)
+  // A notice already in the corner keeps its place; the refusal goes above it,
+  // measured again whenever one notice takes the other's place.
+  const noticeToastRef = useRef<HTMLDivElement>(null)
   const noticeToast = updateRegistration && !updateToastDismissed
     ? 'update'
     : settingsNotice(settingsProfile) ? 'settings' : undefined
-  const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
-  const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
-  // On a desktop the notices keep to the window's right edge; only the panes
-  // they reach over give up their height.
-  const [bottomNoticePanes, setBottomNoticePanes] = useState('')
+  const [refusalToastLift, setRefusalToastLift] = useState(0)
   useLayoutEffect(() => {
-    const stack = bottomNotices ? bottomNoticesRef.current : null
-    if (!stack) {
-      setBottomNoticeHeight(0)
-      setBottomNoticePanes('')
+    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
+    if (!notice) {
+      setRefusalToastLift(0)
       return
     }
-    const shell = stack.parentElement
-    const measure = () => {
-      const box = stack.getBoundingClientRect()
-      setBottomNoticeHeight(Math.ceil(box.height))
-      setBottomNoticePanes(Object.entries(BOTTOM_NOTICE_PANES)
-        .filter(([, selector]) => {
-          const pane = shell?.querySelector(`:scope > ${selector}`)?.getBoundingClientRect()
-          return pane && pane.width > 0 && box.left < pane.right && pane.left < box.right
-        })
-        .map(([name]) => name)
-        .join(' '))
-    }
-    measure()
-    window.addEventListener('resize', measure)
-    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
-    observer?.observe(stack)
-    // A pane that changes width can move under the notices or out from them.
-    for (const selector of Object.values(BOTTOM_NOTICE_PANES)) {
-      const pane = shell?.querySelector(`:scope > ${selector}`)
-      if (pane) observer?.observe(pane)
-    }
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [bottomNotices])
-  // A pane that gives up height can leave the focus below its fold; scroll it
-  // back into the panes' sight before the browser paints.
-  useLayoutEffect(() => {
-    if (bottomNoticeHeight) revealInScrollers(document.activeElement)
-  }, [bottomNoticeHeight, bottomNoticePanes])
+    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
+    lift()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(lift)
+    observer.observe(notice)
+    return () => observer.disconnect()
+  }, [noticeToast, refusedCategoryMove])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -5435,18 +5382,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     started?: (session: ManagedSession) => void
     /** What was open before it, for Discard to go back to. */
     previousKey?: string
-    /** Recognizes it in the list when it has no launch identity. */
-    listedAs?: (session: ManagedSession) => boolean
-    /** The session it became, once that is known. */
-    settledKey?: string
     inFlight: boolean
-    /** Whether its request is out, rather than waiting its turn on the computer. */
-    sending?: boolean
     retired?: boolean
   }>())
-  // Sessions a start has become, so no other start takes them as its own.
-  const claimedStartSessionsRef = useRef(new Set<string>())
-  const settleListedStartsRef = useRef(() => {})
   const newSessionOpenRef = useRef(false)
   const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
@@ -6023,30 +5961,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return keys
   }, [unreadSaves, unreadSessionKeys])
   const markingUnreadKeys = useMemo(() => new Set(unreadSaves.keys()), [unreadSaves])
-  // A fork listed before the hub copies its parent's category into it, by its
-  // parent: it waits there rather than jumping to its computer meanwhile.
-  const [forkCategoryHolds, setForkCategoryHolds] = useState<ReadonlyMap<string, string>>(() => new Map())
   // Each category's sessions in the order the list shows them: its own order
   // under Custom order, and the chosen sort otherwise, as under a computer.
   const categorizedSessions = useMemo(() => {
     const byKey = new Map(sessions.map((session) => [sessionKey(session), session]))
-    const categorized = new Set(sessionCategories.categories.flatMap((category) => category.sessions))
-    const held = [...forkCategoryHolds].filter(([child]) => byKey.has(child) && !categorized.has(child))
-    return sessionCategories.categories.map((category) => {
-      const keys = held.length
-        ? [...category.sessions, ...held.flatMap(([child, parent]) => category.sessions.includes(parent) ? [child] : [])]
-        : category.sessions
-      return {
-        category,
-        sessions: orderSessionLane(
-          keys.flatMap((key) => byKey.get(key) ?? []),
-          keys,
-          sessionSort,
-          backgroundTaskSnapshots,
-        ),
-      }
-    })
-  }, [backgroundTaskSnapshots, forkCategoryHolds, sessionCategories.categories, sessionSort, sessions])
+    return sessionCategories.categories.map((category) => ({
+      category,
+      sessions: orderSessionLane(
+        category.sessions.flatMap((key) => byKey.get(key) ?? []),
+        category.sessions,
+        sessionSort,
+        backgroundTaskSnapshots,
+      ),
+    }))
+  }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
   // A row the keyboard just moved into a collapsed category stays in sight
   // there, focused, until the focus or a press goes somewhere else.
   const [keyboardMovedKey, setKeyboardMovedKeyState] = useState<string>()
@@ -6114,18 +6042,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A pending row stands where its session will appear, so finishing the
   // creation does not move it.
   const placedSessionCreations = useMemo(
-    () => orderedComputers.flatMap((computer): StartingSession[] => {
-      const starting = pendingSessionCreations.filter((creation) => creation.computerId === computer.id)
-      // A fork is listed under its parent rather than in the computer's order.
-      const forks = starting.filter((creation) => creation.forkedFrom)
-      const creations = starting.filter((creation) => !creation.forkedFrom)
-      if (!creations.length) return forks
+    () => orderedComputers.flatMap((computer) => {
+      const creations = pendingSessionCreations.filter(
+        (creation) => creation.computerId === computer.id,
+      )
+      if (!creations.length) return []
       const shown = new Set(
         navigationView.groups
           .find((group) => group.computer.id === computer.id)
           ?.sessions.map(sessionKey),
       )
-      return [...pendingSessionPlacements(
+      return pendingSessionPlacements(
         sessions.filter((session) => session.computerId === computer.id),
         creations,
         sessionOrder[computer.id] || [],
@@ -6136,7 +6063,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return creation
           ? [{ ...creation, before: followers.find((key) => shown.has(key)) }]
           : []
-      }), ...forks]
+      })
     }),
     [
       backgroundTaskSnapshots,
@@ -6148,9 +6075,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessions,
     ],
   )
-  // The owner can list what it started before answering, and its answer can be
-  // lost: the listed session is the start's either way.
-  useLayoutEffect(() => settleListedStartsRef.current(), [pendingSessionCreations, sessions])
   const selected = useMemo(
     () => sessions.find((session) => sessionKey(session) === selectedKey),
     [selectedKey, sessions],
@@ -9541,20 +9465,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
   }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
-  // A bottom notice shortens the transcript, as does a notice that comes to
-  // reach over the conversation when a pane beside it closes or narrows. A
-  // reader following it stays at its end -- unless that would scroll the
-  // focus out of sight above.
-  useLayoutEffect(() => {
-    const timeline = timelineRef.current
-    const focused = document.activeElement
-    if (timeline && focused && focused !== timeline && timeline.contains(focused)) {
-      const shift = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop
-      const top = timeline.getBoundingClientRect().top + timeline.clientTop
-      if (focused.getBoundingClientRect().top - shift < top) return
-    }
-    pinTimelineIfFollowing()
-  }, [bottomNoticeHeight, bottomNoticePanes, pinTimelineIfFollowing])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -12205,66 +12115,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function closeForkSession() {
-    setForkRequest(undefined)
+    if (!forkPendingRef.current) setForkRequest(undefined)
   }
 
-  /** Starts the fork in the background; the reader stays where Fork was opened. */
-  function submitSessionFork(input: ForkSessionInput) {
-    if (!forkRequest) return
+  async function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest || forkPendingRef.current) return
     const { parent, computer } = forkRequest
-    setForkRequest(undefined)
-    const copilot = computerProviders(computer).find((provider) => provider.id === 'copilot')
-    const launchIdentity = copilot?.supportsForkLaunchIdentity === true
-    // Without a launch identity, its fork is the parent's fork that was not
-    // there when it was sent, looked for only while it is being sent or after
-    // a failure that does not say whether it was made.
-    let earlier: ReadonlySet<string> | undefined
-    let sending = false
-    let uncertain = false
-    const isParentFork = (session: ManagedSession) =>
-      session.computerId === computer.id && session.forkedFrom?.sessionId === parent.id
-    const listedAs = (session: ManagedSession) =>
-      (sending || uncertain) && earlier !== undefined && isParentFork(session) && !earlier.has(sessionKey(session))
-    startSessionCreation(
-      {
-        computerId: computer.id,
-        cwd: parent.cwd,
-        executionMode: parent.executionMode,
-        provider: 'copilot',
-        lifecycleGeneration: computer.lifecycleGeneration,
-        title: input.title,
-        forkedFrom: { sessionId: parent.id, title: parent.title },
-      },
-      async ({ launchId, expectedLifecycleGeneration }) => {
-        const send = () => forkSession(
-          computer.id, parent.id, { ...input, ...(launchId ? { launchId } : {}) }, expectedLifecycleGeneration,
-        )
-        if (launchIdentity) return send()
-        if (uncertain) {
-          // Nothing tells a second fork from the first, so it is only looked for.
-          const made = (await listSessionListing()).sessions.find((session) =>
-            listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
-          if (made) return made
-          throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
-            parent.title} once it is ready; discard this to fork again.`)
-        }
-        earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
-        sending = true
-        try {
-          return await send()
-        } catch (caught) {
-          // Only a refusal says nothing was made; a 409 can come after the fork.
-          const refused = caught instanceof SubmissionError &&
-            caught.statusCode >= 400 && caught.statusCode < 500 && caught.statusCode !== 409
-          if (!refused) uncertain = true
-          throw caught
-        } finally {
-          sending = false
-        }
-      },
-      undefined,
-      { background: true, launchIdentity, ...(launchIdentity ? {} : { listedAs }) },
-    )
+    const isCurrentComputer = () => computersRef.current.some((current) =>
+      current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
+      current.registrationId === computer.registrationId)
+    if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
+    forkPendingRef.current = true
+    setForkPending(true)
+    try {
+      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
+      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
+      sessionsRef.current = upsertSession(sessionsRef.current, child)
+      setSessions((current) => upsertSession(current, child))
+      setForkRequest(undefined)
+      selectSession(child)
+    } finally {
+      forkPendingRef.current = false
+      setForkPending(false)
+    }
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -12540,23 +12413,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure' | 'launchId'> & { lifecycleGeneration?: string },
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
     request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
-    options: {
-      /** Leaves the reader where they are instead of opening the start. */
-      background?: boolean
-      /** Whether the request takes a launch identity; by default, whether a new session does. */
-      launchIdentity?: boolean
-      /** Recognizes the session in the list when it has no launch identity. */
-      listedAs?: (session: ManagedSession) => boolean
-    } = {},
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
     const computer = computersRef.current.find((entry) => entry.id === creation.computerId)
     // Only a computer that keeps launch identities is sent one; any other refuses it.
-    const launchId = (options.launchIdentity ?? computerProviders(computer).find((entry) => entry.id === creation.provider)
-      ?.supportsLaunchIdentity === true) ? newLaunchId() : undefined
+    const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
+      ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
       pairing: {
         computerId: creation.computerId,
@@ -12567,19 +12432,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       launchId,
       started,
       previousKey: selectedKeyStateRef.current,
-      listedAs: launchId ? undefined : options.listedAs,
       inFlight: false,
     })
     const computerName = computer?.name ?? creation.computerId
     setPendingSessionCreations((current) => [
       ...current,
-      { ...creation, id, computerName, startedAt: Date.now(), ...(launchId ? { launchId } : {}) },
+      { ...creation, id, computerName, startedAt: Date.now() },
     ])
     setSessionCreationError(undefined)
-    if (!options.background) {
-      closeNewSession()
-      openPendingSession(id)
-    }
+    closeNewSession()
+    openPendingSession(id)
     void sendSessionCreation(id)
   }
 
@@ -12609,7 +12471,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     try {
       await turn
       assertPairingCurrent()
-      entry.sending = true
       const session = await entry.request({
         launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
       })
@@ -12623,55 +12484,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
     } finally {
       entry.inFlight = false
-      entry.sending = false
-      if (entry.settledKey) releaseForkCategoryHold(entry.settledKey)
       finish()
     }
   }
 
-  /** Takes a listed session as the start it is, when that start has not heard so itself. */
-  function settleListedStarts() {
-    // A start whose request is out has the first claim on what is listed; one
-    // still waiting its turn cannot have made anything yet.
-    const starts = [...pendingSessionCreationsRef.current].sort((a, b) =>
-      Number(sessionStartRequests.current.get(b.id)?.sending === true) -
-      Number(sessionStartRequests.current.get(a.id)?.sending === true))
-    for (const creation of starts) {
-      const entry = sessionStartRequests.current.get(creation.id)
-      if (!entry || entry.retired || (!entry.launchId && !entry.listedAs)) continue
-      const listed = sessionsRef.current.find((session) =>
-        session.computerId === creation.computerId &&
-        !claimedStartSessionsRef.current.has(sessionKey(session)) &&
-        (entry.launchId ? session.launchId === entry.launchId : entry.listedAs!(session)))
-      if (!listed) continue
-      sessionCreated(creation.id, listed)
-      entry.started?.(listed)
-    }
-  }
-  settleListedStartsRef.current = settleListedStarts
-
-  /** Lets a fork go where its categories put it, once the hub has had time to copy its parent's. */
-  function releaseForkCategoryHold(key: string) {
-    window.setTimeout(() => setForkCategoryHolds((current) => {
-      if (!current.has(key)) return current
-      const next = new Map(current)
-      next.delete(key)
-      return next
-    }), forkCategoryHoldMs)
-  }
-
   function sessionCreated(id: string, session: ManagedSession) {
     const key = sessionKey(session)
-    const entry = sessionStartRequests.current.get(id)
-    claimedStartSessionsRef.current.add(key)
-    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
-    if (forkedFrom) {
-      announceCategory(`${session.title} is ready`)
-      const parentKey = sessionKey({ computerId: session.computerId, id: forkedFrom.sessionId })
-      setForkCategoryHolds((current) => new Map(current).set(key, parentKey))
-      if (entry?.inFlight) entry.settledKey = key
-      else releaseForkCategoryHold(key)
-    }
     sessionStartRequests.current.delete(id)
     setPendingSessionCreations((current) =>
       current.filter((pending) => pending.id !== id),
@@ -12698,12 +12516,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
-    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
-    if (forkedFrom) {
-      // A fork's row keeps the reason; it is said politely wherever the reader is.
-      if (selectedKeyStateRef.current !== id) announceCategory(`Couldn’t fork ${forkedFrom.title}: ${message}`)
-      return
-    }
     // Its own view says why; anywhere else it is said where the reader is.
     if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
       setSessionCreationError(message)
@@ -16745,12 +16557,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         signInExpired ? 'app-shell--signed-out' : ''
       } ${
-        bottomNoticeHeight ? 'app-shell--bottom-notices' : ''
-      } ${
-        bottomNoticeHeight
-          ? bottomNoticePanes.split(' ').filter(Boolean).map((pane) => `app-shell--notices-over-${pane}`).join(' ')
-          : ''
-      } ${
         !v2Desktop &&
         oracleOpen &&
         oracleIndicator.available &&
@@ -16783,7 +16589,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           '--sidebar-width': `${sidebarWidth}px`,
           ...(v2Desktop ? { '--v2-rail-width': `${railWidth}px` } : {}),
           '--oracle-panel-width': `${oraclePanelWidth ?? 440}px`,
-          ...(bottomNoticeHeight ? { '--bottom-notices-height': `${bottomNoticeHeight}px` } : {}),
         } as CSSProperties
       }
     >
@@ -17942,9 +17747,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} onSubmit={submitSessionFork} onClose={closeForkSession}
-          contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
-            ?.supportsForkContextTier === true} />
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}
@@ -18061,57 +17864,56 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
-      {bottomNotices ? (
-        // A dialog covers the app; the notices wait behind it, keeping their place.
-        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
-          {noticeToast === 'settings' ? (
-            <div className="update-toast settings-toast" role="status">
-              <span>{settingsNotice(settingsProfile)}</span>
-              <button
-                aria-label="Dismiss settings notice"
-                className="update-toast__dismiss"
-                onClick={() => settingsClient.dismissNotice()}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ) : null}
-          {noticeToast === 'update' ? (
-            <div className="update-toast" role="status">
-              <span>An Agentic Remote update is ready.</span>
-              <button
-                className="primary-button"
-                disabled={updatingApp}
-                onClick={() => void applyPwaUpdate()}
-                type="button"
-              >
-                {updatingApp ? 'Updating…' : 'Update now'}
-              </button>
-              <button
-                aria-label="Dismiss update"
-                className="update-toast__dismiss"
-                onClick={() => setUpdateToastDismissed(true)}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ) : null}
-          {refusedCategoryMove && !signInExpired ? (
-            // An expired sign-in is the whole story, and its own notice says it.
-            <div className="update-toast category-refusal-toast" role="alert">
-              <span>{refusedCategoryMove.message}</span>
-              <button
-                aria-label="Dismiss category error"
-                className="update-toast__dismiss"
-                onClick={dismissCategoryRefusal}
-                type="button"
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ) : null}
+      {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
+        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
+          <span>{settingsNotice(settingsProfile)}</span>
+          <button
+            aria-label="Dismiss settings notice"
+            className="update-toast__dismiss"
+            onClick={() => settingsClient.dismissNotice()}
+            type="button"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+      {updateRegistration && !updateToastDismissed ? (
+        <div className="update-toast" ref={noticeToastRef} role="status">
+          <span>An Agentic Remote update is ready.</span>
+          <button
+            className="primary-button"
+            disabled={updatingApp}
+            onClick={() => void applyPwaUpdate()}
+            type="button"
+          >
+            {updatingApp ? 'Updating…' : 'Update now'}
+          </button>
+          <button
+            aria-label="Dismiss update"
+            className="update-toast__dismiss"
+            onClick={() => setUpdateToastDismissed(true)}
+            type="button"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+      {refusedCategoryMove && !signInExpired ? (
+        // An expired sign-in is the whole story, and its own notice says it.
+        <div
+          className="update-toast category-refusal-toast"
+          role="alert"
+          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
+        >
+          <span>{refusedCategoryMove.message}</span>
+          <button
+            aria-label="Dismiss category error"
+            className="update-toast__dismiss"
+            onClick={dismissCategoryRefusal}
+            type="button"
+          >
+            <X size={16} />
+          </button>
         </div>
       ) : null}
       <RenameSessionDialog

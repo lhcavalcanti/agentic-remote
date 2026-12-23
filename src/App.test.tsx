@@ -16434,6 +16434,29 @@ describe('App', () => {
         await pending.finish(fork())
         expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
       })
+
+      it('leaves the fork being sent to its own start while a retry waits behind it', async () => {
+        const lost = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        await lost.fail('The connection was lost.')
+
+        const pending = slowFork()
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        vi.mocked(listSessions).mockResolvedValue([parent, fork()])
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+        emit({ type: 'session.upserted', session: fork() })
+        await pending.finish(fork())
+
+        const main = within(screen.getByRole('main'))
+        await waitFor(() => expect(main.getByText(/may still be starting/)).toBeVisible())
+        expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+        expect(forkSession).toHaveBeenCalledTimes(2)
+      })
     })
 
     it('keeps a fork listed before its category arrives under its parent in the category', async () => {

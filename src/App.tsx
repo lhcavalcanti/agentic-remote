@@ -5387,6 +5387,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     /** The session it became, once that is known. */
     settledKey?: string
     inFlight: boolean
+    /** Whether its request is out, rather than waiting its turn on the computer. */
+    sending?: boolean
     retired?: boolean
   }>())
   // Sessions a start has become, so no other start takes them as its own.
@@ -12540,6 +12542,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     try {
       await turn
       assertPairingCurrent()
+      entry.sending = true
       const session = await entry.request({
         launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
       })
@@ -12553,6 +12556,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
     } finally {
       entry.inFlight = false
+      entry.sending = false
       if (entry.settledKey) releaseForkCategoryHold(entry.settledKey)
       finish()
     }
@@ -12560,10 +12564,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Takes a listed session as the start it is, when that start has not heard so itself. */
   function settleListedStarts() {
-    // A start being sent has the first claim on what is listed.
+    // A start whose request is out has the first claim on what is listed; one
+    // still waiting its turn cannot have made anything yet.
     const starts = [...pendingSessionCreationsRef.current].sort((a, b) =>
-      Number(sessionStartRequests.current.get(b.id)?.inFlight === true) -
-      Number(sessionStartRequests.current.get(a.id)?.inFlight === true))
+      Number(sessionStartRequests.current.get(b.id)?.sending === true) -
+      Number(sessionStartRequests.current.get(a.id)?.sending === true))
     for (const creation of starts) {
       const entry = sessionStartRequests.current.get(creation.id)
       if (!entry || entry.retired || (!entry.launchId && !entry.listedAs)) continue

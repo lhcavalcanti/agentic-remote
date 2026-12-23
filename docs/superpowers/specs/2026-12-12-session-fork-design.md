@@ -31,7 +31,8 @@ current turn, and does not interrupt the parent.
   child that was not there when it was sent, matched only while it is being
   sent or after a failure other than a refusal (a 4xx other than 409). Nothing
   tells a second fork from the first there, so after such a failure **Try
-  again** only looks for it in the session list and never forks again. The child's
+  again** only looks for it in the session list and never forks again. A start
+  whose request is out is matched before one still waiting its turn. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review

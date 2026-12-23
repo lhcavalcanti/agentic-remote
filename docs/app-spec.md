@@ -699,7 +699,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   identity, the fork is the parent's fork that was not there when it was
   sent, looked for only while it is being sent or after a failure that does
   not say whether it was made; after such a failure **Try again** MUST only
-  look for it, never fork again. Readiness and
+  look for it, never fork again, and a start whose request is out MUST be
+  matched before one still waiting its turn. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, which says it could not fork and opens the
   starting view with **Try again** and **Discard**. The dialog MUST offer the

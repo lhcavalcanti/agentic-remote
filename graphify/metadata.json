@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 364,
+  "communities": 356,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45462,
+  "edges": 45464,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1739,7 +1739,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "57d651f7d9ceb59e9dc4dc16d4dc38e429e89b3903e67da860a1e328eab414b2",
-    "server/agent-service.test.ts": "c06ed749afdea8579a3b31dc268b169f4b5d0abb169adc2a38cd61268858fea0",
+    "server/agent-service.test.ts": "89819161f6a64ef0fb8e5e0698bd0cf65fec26d42beeb9e57513e94b421c411f",
     "server/agent-service.ts": "b817e8e33be4d77ac9c190baabc041e7faa1d676930c3f17a578fa019cb3cbf1",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -1928,7 +1928,7 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "dd352e23a8dfb33ddb3b61301dce8958da5a372146afe3e583d1b9e3712c8e48",
+    "server/phone-login-issuer.test.ts": "70131fdfeca69485e2d2a0cd18e086315f7ed8f6ce4c18d003b9d8b18c4782f0",
     "server/phone-login-issuer.ts": "6f16194c429a3a5d52570397aa1a8467ec584812ed56fbdfaae36c4fe987cf32",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
     "server/phone-login.test.ts": "dc2f906b51350e71c9794b52bd11d633adbdaab6c32d307ca5666d706cbfeccb",
@@ -2967,15 +2967,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "64bd04eb8c025dd170ac1056aa7763a9aa60005470795d709d11df28412ec8be",
-    "communities.json": "a1d5dd2e766f65911f4b59617ec408b93859b0af34cb0d1e99a02bebaa75a41b",
-    "graph.html": "9c3066b4f910ef9f36803f763659a9868aaf9734359364fee7f7b8ff5496fac0",
-    "graph.json": "e13f02ff5623b4e799212c0c2969f72ac9fbed8cdf4d6d6c307b11e78dcbf2f8"
+    "GRAPH_REPORT.md": "f42f4cb9215086b1f2c56ad6b1c6d683060b053280de308d19b3cb06a1fbcc2b",
+    "communities.json": "a346228b2cb1a6c8cc215745b22835ceb1c17bf84ad9e3c0f2992c8d2bd853b1",
+    "graph.html": "7ab77bfea4ffacd0d44f0837f1db5ea4ecad60973f98e7189400e520a1abcd98",
+    "graph.json": "7a6380e9ce084ce51d3ab2774b16f2c7e52479f600041114705ed0491cb11662"
   },
   "schema_version": 1,
-  "source_commit": "330169e7605e7dfa29e7cb3ccbb95f8933093b81",
-  "source_fingerprint": "ddd7912f771d9ce0778f975be96a81ef63664b54a0bc3796ba6a1a541d982a37",
+  "source_commit": "014969aa32e975a8a98cf38638b287f7f0e808b4",
+  "source_fingerprint": "c74ec50313a264c9f17cf1c30ee96f7e7ff537db3ee1920bc26e2c08decea8d6",
   "working_tree_changes": [
-    "server/agent-service.test.ts"
+    "server/agent-service.test.ts",
+    "server/phone-login-issuer.test.ts"
   ]
 }

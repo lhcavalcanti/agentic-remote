@@ -5188,7 +5188,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const acknowledgedSessionOrderRef = useRef(sessionOrder)
   // Work that needs the hub to list a session, such as placing it in a
   // category, waiting for the order that does.
-  const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: (reason: string) => void }>>())
+  const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: () => void }>>())
   const applySessionOrderSnapshot = useCallback(
     (snapshot: SessionOrderSnapshot) => {
       // An older revision is a late delivery, not a correction.
@@ -15674,9 +15674,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           `Started ${session.title} in ${category.name}`,
         ),
         // Said where the reader is, without a move the hub would refuse.
-        refused: (reason) => {
+        refused: () => {
           setSidebarOpen(false)
-          setError(`Could not put ${session.title} in ${category.name}: ${reason}`)
+          setError(`Started ${session.title}, but couldn’t put it in ${category.name}. Choose Refresh sessions and Oracle in the session list, then move it to ${category.name}.`)
         },
       }, answered === sessionKey(session)),
     )
@@ -15690,7 +15690,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function whenHubOrders(
     key: string,
-    waiter: { apply: () => void; refused: (reason: string) => void },
+    waiter: { apply: () => void; refused: () => void },
     answered: boolean,
   ) {
     if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
@@ -15709,7 +15709,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function confirmHubOrder(key: string, attempt = 0) {
     if (!sessionOrderWaitersRef.current.has(key)) return
-    const settle = (run: (waiter: { apply: () => void; refused: (reason: string) => void }) => void) => {
+    const settle = (run: (waiter: { apply: () => void; refused: () => void }) => void) => {
       const waiters = sessionOrderWaitersRef.current.get(key)
       sessionOrderWaitersRef.current.delete(key)
       for (const waiter of waiters ?? []) run(waiter)
@@ -15718,7 +15718,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       applySessionOrderSnapshot(snapshot)
       // A snapshot no newer than the one shown settles nothing by itself.
       if (hubOrderLists(snapshot.order, key)) settle((waiter) => waiter.apply())
-      else settle((waiter) => waiter.refused('The hub could not add it to the session list. Reload the session list, then move it.'))
+      else settle((waiter) => waiter.refused())
     }, () => {
       if (attempt < HUB_ORDER_READ_RETRIES) {
         window.setTimeout(() => confirmHubOrder(key, attempt + 1), 1_000 * 2 ** attempt)

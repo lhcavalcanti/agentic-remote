@@ -27650,7 +27650,7 @@ describe('App', () => {
         })
         // No move the hub must refuse is queued, to take other changes down with it.
         expect(await within(screen.getByRole('main')).findByText(
-          'Could not put Started in Homelab: The hub could not add it to the session list. Reload the session list, then move it.',
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
         )).toBeVisible()
         expect(saveSessionCategoryChange).not.toHaveBeenCalled()
       })
@@ -27722,7 +27722,7 @@ describe('App', () => {
           await Promise.resolve()
         })
         expect(await within(screen.getByRole('main')).findByText(
-          'Could not put Started in Homelab: The hub could not add it to the session list. Reload the session list, then move it.',
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
           {}, { timeout: 4_000 },
         )).toBeVisible()
         expect(saveSessionCategoryChange).not.toHaveBeenCalled()

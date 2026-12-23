@@ -101,7 +101,10 @@ switch accounts, disconnect first. Older failed-save markers must match the
 saved registration exactly; otherwise, connect again. Dev Tunnels still
 require the same cached account or device pairing. Upgrading reuses the
 existing secure slot. A private, nonsecret per-profile index records
-disconnects before cleanup. If an older credential is locked, the app
+disconnects before cleanup. If a disconnect cannot be recorded over a
+damaged index, the app retries that logout when storage recovers. The
+retry uses only the original removal targets.
+If an older credential is locked, the app
 retries removal after unlock, including after a restart. It checks the
 credential's profile before deleting it; a saved slot ID alone is not proof
 of ownership. The older app's preference must still name

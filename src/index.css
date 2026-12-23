@@ -3090,7 +3090,7 @@ button {
 }
 
 .mermaid-viewer__switch button {
-  min-height: 28px;
+  min-height: var(--target-min, 32px);
   padding: 0 10px;
   border: 0;
   border-radius: 6px;
@@ -3102,18 +3102,15 @@ button {
   cursor: pointer;
 }
 
-@media (pointer: coarse) {
-  .mermaid-viewer__switch button {
-    min-height: var(--target-min, 44px);
-  }
-}
-
 .mermaid-viewer__switch button:hover {
   color: var(--text);
 }
 
+/* The fill alone barely differs from the track, in Light especially, so the
+   selected segment also has an edge that does. */
 .mermaid-viewer__switch button[aria-pressed='true'] {
   background: var(--panel-soft);
+  box-shadow: inset 0 0 0 1px var(--muted-strong);
   color: var(--text);
 }
 
@@ -3168,10 +3165,45 @@ button {
   font-size: 12px;
 }
 
-/* Zoomed past the frame, the drawing scrolls (or pans, by touch) inside it:
-   sideways past its width, and down past three quarters of the screen. */
+/* Empty, it still announces what is put in it, without taking up the room a
+   phone's row of controls needs. */
+.mermaid-viewer__copy-status:empty {
+  padding: 0;
+}
+
+.mermaid-viewer__compact-toggle {
+  display: none;
+}
+
+/* A phone's frame gets the native apps' compact header, in one row: no label,
+   one toggle for Preview and Source, and the zoom level for screen readers
+   only. The expanded dialog has the room for the whole header. */
+@media (max-width: 599px) {
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
+    display: none;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__compact-toggle {
+    display: inline-grid;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__zoom-level {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Never taller than a little under half the screen, so the conversation
+   around it always has room to be scrolled. Zoomed past the frame, the drawing
+   scrolls (or pans, by touch) inside it. */
 .mermaid-viewer__canvas {
-  max-height: 75dvh;
+  --mermaid-frame: min(480px, 45dvh);
+  max-height: var(--mermaid-frame);
   padding: 16px;
   overflow: auto;
   -webkit-overflow-scrolling: touch;
@@ -3182,12 +3214,23 @@ button {
   outline-offset: -2px;
 }
 
-/* 100% fits the frame, never past the size Mermaid drew it at; each step
-   scales that width, and the SVG stays vector-sharp at every size. */
+/* At 100% the drawing fits the frame, as on macOS: its width, and its height
+   less its padding and room for a sideways scrollbar, so it has no scroller
+   of its own. Never past the size Mermaid drew it at; each step scales that,
+   and the SVG stays vector-sharp at every size. */
 .mermaid-diagram {
-  width: calc(var(--mermaid-zoom, 1) * 100%);
-  max-width: calc(var(--mermaid-zoom, 1) * var(--mermaid-width));
+  --mermaid-room: calc(var(--mermaid-frame) - 48px);
+  --mermaid-fit: min(100%, var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  width: calc(var(--mermaid-zoom, 1) * var(--mermaid-fit, 100%));
   margin-inline: auto;
+}
+
+/* A phone fits only the height, as the native phone app does: a wide diagram
+   keeps text that can be read and is scrolled sideways. */
+@media (max-width: 599px) {
+  .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  }
 }
 
 /* Only the drawing itself: icons inside it are SVGs sized by their own
@@ -3214,6 +3257,16 @@ button {
 
 .mermaid-viewer__note {
   margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A fixed place until the first drawing is done, as the native apps hold. */
+.mermaid-viewer__pending {
+  display: grid;
+  height: min(168px, var(--mermaid-frame) - 32px);
+  margin: 0;
+  place-items: center;
   color: var(--muted);
   font-size: 12px;
 }
@@ -3248,16 +3301,21 @@ button {
 }
 
 .mermaid-viewer--expanded .mermaid-viewer__canvas {
+  --mermaid-frame: 100cqh;
   display: flex;
   min-height: 0;
   max-height: none;
   flex: 1;
   flex-direction: column;
+  container-type: size;
 }
 
-/* Centred while it fits; auto margins give way once it overflows, so a
-   zoomed drawing still scrolls from its first edge. */
+/* The dialog's frame is its own height: a size container, measured inside
+   its padding, so only a scrollbar's room is kept back. Centred while it
+   fits; auto margins give way once it overflows, so a zoomed drawing still
+   scrolls from its first edge. */
 .mermaid-viewer--expanded .mermaid-diagram {
+  --mermaid-room: calc(var(--mermaid-frame) - 16px);
   flex: none;
   margin: auto;
 }

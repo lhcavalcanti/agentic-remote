@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 340,
+  "communities": 358,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45414,
+  "edges": 45424,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1291,7 +1291,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "a321bd6157bb3e8094cb61cff854be5b6ef138d49b93c921c80c64852e4166f4",
+    "docs/app-spec.md": "3b09f6d62b24faec3ef6228c5cd8f1aebbdb045ccf3d7259adfd277ff7545de1",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1378,7 +1378,7 @@
     "e2e/live-dictation.pw.ts": "b33fb9e43fff14221948c1f6a802496b1c138c0f95f9945b515f3c8fb5973be3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
-    "e2e/mermaid-viewer.pw.ts": "aa644e385ce58b8a22e02e0576f0702080ef102be282f07078875fbee19f54d3",
+    "e2e/mermaid-viewer.pw.ts": "8ee067027cdeba2ba2530d988c3e741fef7f2b3ae14cd5ef5340baf04689fc59",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
@@ -2198,7 +2198,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "02a7af9830c2ec79573a0a37d9a9b0e2c0e1d38b2ace411d227b31f6e35221c1",
-    "src/App.tsx": "13061e8a2a33a226ae4c42f2b597e4553b5d904d0c24951886847d30556bd716",
+    "src/App.tsx": "d330035025861834928caf75fa3f61178e763a1f1d840e61abcd5d8483d2990c",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2212,8 +2212,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "80539eadc89c3dc10f06fd053de02a12e4696ee11cd8a492d3faf5820fdc99c7",
-    "src/MermaidDiagram.tsx": "0bdd00f04aaf0d4603e16e0d123315de7f3fb0ec539a7878e26892a125e78ca2",
+    "src/MermaidDiagram.test.tsx": "5a112e63be388794884f33a5209d45f30ed8aae4d9b65f0c8adcf842ce364845",
+    "src/MermaidDiagram.tsx": "d803f8f931e4b34ede95a507655775f1233d81f6ec0dc092966e5f051f553a5e",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2338,7 +2338,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "ed019b6376638275e2dddce60e14caae9dec36212684a185fe8cd86748670b5d",
+    "src/index.css": "1f0b7e7307149dfdf66be7ed791be09f8f5e0ff99fd95e5e9e8eb6b2481dbc50",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2523,7 +2523,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15713,
+  "nodes": 15720,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2967,16 +2967,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7db650cd79fb51203a2f142439f4aa5eaed3fc1b90e1cbda302040f323745b9e",
-    "communities.json": "db14e38de5ed1a3462d05a6cd317dfe978866846d6394b71f4a560e43bb5e7b9",
-    "graph.html": "52dc0c9aa8d0cb6ff1d7e10a037ae392e85f84e57ce62f68093417da5af819e9",
-    "graph.json": "1548ce7fd961a6c6aecfdd07fdc9455af59ff934d4d3ebe30cc4b2f19ae2a6c1"
+    "GRAPH_REPORT.md": "35571bd312a7fce86734bd71d5cb948e08ef32a5d390245e188a6cc19c52193d",
+    "communities.json": "df116cb1849a097885b7ba4814e2e0866513c8104525b3d6511cc7a2665f6c04",
+    "graph.html": "535787d14a05b227630c8f31c28ccd6f34280cd02b655b01d09214124010c4b2",
+    "graph.json": "51ed5e5acb67af355e14251961577f11a25756dd417b092dd4b4b254d156fddb"
   },
   "schema_version": 1,
-  "source_commit": "2108f8f2b463c26aac98afd9b446c4f3bd9d4432",
-  "source_fingerprint": "4836e944b894e109e545589fd03c4ed788fc27fab068bfb06523ded6f7011dea",
+  "source_commit": "c1fb78fc16a59d3096a73b3898e26ba1f51d0a8d",
+  "source_fingerprint": "625e4c23abfc5005b4a38ba66183bf2f612c84cc914826ae0f04b60071fc4aad",
   "working_tree_changes": [
+    "docs/app-spec.md",
+    "e2e/mermaid-viewer.pw.ts",
+    "src/App.tsx",
     "src/MermaidDiagram.test.tsx",
-    "src/MermaidDiagram.tsx"
+    "src/MermaidDiagram.tsx",
+    "src/index.css"
   ]
 }

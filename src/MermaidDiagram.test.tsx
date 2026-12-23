@@ -253,6 +253,45 @@ describe('Mermaid viewer', () => {
     expect(container.querySelector('.mermaid-diagram')).toBeVisible()
   })
 
+  it('switches from a compact header with one Source toggle', async () => {
+    // A phone's header has room for one icon toggle, as the native apps have.
+    const { container } = await drawn()
+    const toggle = screen.getByRole('button', { name: 'Show source' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.mermaid-source')?.textContent).toBe(source)
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(container.querySelector('.mermaid-diagram')).toBeVisible()
+  })
+
+  it('holds its place while the first drawing is on its way', async () => {
+    // The source, shown first and then replaced by a drawing of another
+    // height, made the page jump under the reader.
+    let fail: (error: Error) => void = () => {}
+    render_.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+    const { container } = render(<MermaidDiagram source={source} />)
+    expect(screen.getByText('Preparing Mermaid…')).toBeVisible()
+    await waitFor(() => expect(render_).toHaveBeenCalled())
+    expect(screen.getByText('Preparing Mermaid…')).toBeVisible()
+    expect(container.querySelector('.mermaid-source')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled()
+
+    // Asked for, the source is still there.
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+    expect(container.querySelector('.mermaid-source')?.textContent).toBe(source)
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+
+    // Only a failed attempt shows the source in its place.
+    act(() => fail(new Error('Parse error')))
+    expect(await screen.findByText('Preview unavailable. Showing the source.')).toBeVisible()
+    expect(screen.queryByText('Preparing Mermaid…')).toBeNull()
+  })
+
   it('zooms in 25% steps between 50% and 300%', async () => {
     const { container } = await drawn()
     const zoomIn = screen.getByRole('button', { name: 'Zoom in' })

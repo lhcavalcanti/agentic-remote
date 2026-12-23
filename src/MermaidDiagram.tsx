@@ -8,7 +8,7 @@ import {
 } from 'react'
 import type { CSSProperties, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Copy, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
+import { Check, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
 import { copyText } from './copy-text'
 
@@ -135,7 +135,7 @@ function drawDiagram(
  * is the ordinary case, not an error worth interrupting the page for.
  */
 export function MermaidDiagram({ source }: { source: string }) {
-  const { current, failed, host } = useMermaidDrawing(source)
+  const { current, failed, host, settled } = useMermaidDrawing(source)
   const [expanded, setExpanded] = useState(false)
   const expandButton = useRef<HTMLButtonElement>(null)
   const wasExpanded = useRef(false)
@@ -154,6 +154,7 @@ export function MermaidDiagram({ source }: { source: string }) {
         failed={failed}
         hostRef={host}
         onExpand={() => setExpanded(true)}
+        pending={!settled}
         source={source}
         svg={current?.svg}
       />
@@ -194,6 +195,9 @@ function useMermaidDrawing(source: string) {
   // Whether the last attempt failed. Held until one succeeds, so the note does
   // not flicker while a diagram that does not parse yet is still streaming.
   const [failed, setFailed] = useState(false)
+  // Whether any attempt has finished. Until one has, the viewer holds a place
+  // of fixed height rather than showing source the drawing then replaces.
+  const [settled, setSettled] = useState(false)
   const host = useRef<HTMLDivElement>(null)
   const base = useId().replace(/[^a-zA-Z0-9]/g, '')
   const attempt = useRef(0)
@@ -224,6 +228,7 @@ function useMermaidDrawing(source: string) {
               bound: result.bound,
             })
             setFailed(false)
+            setSettled(true)
           } else {
             result.bound()
           }
@@ -232,7 +237,10 @@ function useMermaidDrawing(source: string) {
           // a rejection leaves them in the document.
           document.getElementById(id)?.remove()
           document.getElementById(`d${id}`)?.remove()
-          if (active) setFailed(true)
+          if (active) {
+            setFailed(true)
+            setSettled(true)
+          }
         }
       })()
     }, SETTLE_MS)
@@ -258,7 +266,7 @@ function useMermaidDrawing(source: string) {
   // Shown only for the source that produced it, so a diagram never appears
   // under text it does not belong to.
   const current = drawn?.source === source ? drawn : undefined
-  return { current, failed, host }
+  return { current, failed, host, settled }
 }
 
 // Hides Mermaid's page-level tooltips until Mermaid next shows one, which it
@@ -335,6 +343,7 @@ function ExpandedMermaid({
         expanded
         failed={failed || (own.failed && !svg)}
         hostRef={own.host}
+        pending={!svg && !failed && !own.settled}
         source={source}
         svg={svg}
       />
@@ -343,22 +352,30 @@ function ExpandedMermaid({
   )
 }
 
-/** The width a drawing asks for, in pixels, as Mermaid sized it. */
-function naturalWidth(svg: string): number | undefined {
+/**
+ * The width a drawing asks for, in pixels, as Mermaid sized it, and its width
+ * over its height, so it can be fitted to a frame's height as well.
+ */
+function naturalSize(svg: string): { width?: number, aspect?: number } {
   const tag = svg.match(/<svg\b[^>]*>/)?.[0]
-  if (!tag) return undefined
+  if (!tag) return {}
+  const box = tag.match(/\bviewBox="[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)[\s,]+([\d.]+)/)
   const found =
     tag.match(/\bstyle="[^"]*max-width:\s*([\d.]+)px/)?.[1] ??
     tag.match(/\bwidth="([\d.]+)(?:px)?"/)?.[1] ??
-    tag.match(/\bviewBox="[-\d.]+[\s,]+[-\d.]+[\s,]+([\d.]+)/)?.[1]
-  const width = found === undefined ? NaN : Number(found)
-  return Number.isFinite(width) && width > 0 ? width : undefined
+    box?.[1]
+  const positive = (value?: number) => (value !== undefined && Number.isFinite(value) && value > 0 ? value : undefined)
+  return {
+    width: positive(found === undefined ? undefined : Number(found)),
+    aspect: box ? positive(Number(box[1]) / Number(box[2])) : undefined,
+  }
 }
 
 function MermaidPanel({
   source,
   svg,
   failed,
+  pending = false,
   expanded = false,
   hostRef,
   expandRef,
@@ -367,6 +384,7 @@ function MermaidPanel({
   source: string
   svg?: string
   failed: boolean
+  pending?: boolean
   expanded?: boolean
   hostRef?: Ref<HTMLDivElement>
   expandRef?: RefObject<HTMLButtonElement | null>
@@ -408,7 +426,7 @@ function MermaidPanel({
     copyTimer.current = setTimeout(() => setCopyStatus(undefined), COPY_STATUS_MS)
   }
 
-  const natural = svg ? naturalWidth(svg) : undefined
+  const natural: { width?: number, aspect?: number } = svg ? naturalSize(svg) : {}
   const zoomable = Boolean(svg) && !showingSource
   const sourceView = (
     <pre className="mermaid-source">
@@ -443,6 +461,21 @@ function MermaidPanel({
           </button>
         </div>
         <div className="mermaid-viewer__tools">
+          {expanded ? null : (
+            // The compact header's one toggle, in place of the switch when
+            // the frame is as narrow as a phone's (index.css).
+            <button
+              aria-controls={viewId}
+              aria-label="Show source"
+              aria-pressed={showingSource}
+              className="mermaid-viewer__tool mermaid-viewer__compact-toggle"
+              onClick={() => setShowingSource((shown) => !shown)}
+              title={showingSource ? 'Preview' : 'Source'}
+              type="button"
+            >
+              {showingSource ? <Eye aria-hidden="true" size={16} /> : <Code aria-hidden="true" size={16} />}
+            </button>
+          )}
           {showingSource ? null : (
             <>
               <button
@@ -522,7 +555,8 @@ function MermaidPanel({
             ref={hostRef}
             style={{
               '--mermaid-zoom': String(zoom / 100),
-              ...(natural ? { '--mermaid-width': `${natural}px` } : {}),
+              ...(natural.width ? { '--mermaid-width': `${natural.width}px` } : {}),
+              ...(natural.aspect ? { '--mermaid-aspect': String(natural.aspect) } : {}),
             } as CSSProperties}
             // Deliberately no `role`: an ARIA image is named by its author and
             // its descendants are flattened away, which would hide the title,
@@ -530,7 +564,9 @@ function MermaidPanel({
             // exactly this purpose.
           />
         ) : null}
-        {showingSource ? sourceView : svg ? null : (
+        {showingSource ? sourceView : svg ? null : pending ? (
+          <p className="mermaid-viewer__pending">Preparing Mermaid…</p>
+        ) : (
           <>
             {failed ? (
               <p className="mermaid-viewer__note">Preview unavailable. Showing the source.</p>

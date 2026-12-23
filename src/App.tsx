@@ -12341,7 +12341,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const horizontalScroller =
         target instanceof Element &&
         target.closest(
-          'pre, table, .web-statusline, .queued-prompts__list, .command-menu',
+          'pre, table, .web-statusline, .queued-prompts__list, .command-menu, .mermaid-viewer__canvas, [aria-modal="true"]',
         )
       const ios =
         /iPad|iPhone|iPod/.test(navigator.userAgent) && !installedAsApp()

@@ -2592,11 +2592,20 @@ computer. See [the design](design/speech-to-text-models.md).
   and Expand. Copy source MUST copy the exact fence text and announce Copied or
   Copy failed politely. Expand MUST open a full-viewport dialog with its own
   Preview, Source, zoom, and copy controls; Escape or Close MUST return focus
-  to Expand. A zoomed diagram MUST stay a crisp SVG that scrolls inside its
-  frame without clipping; the frame MUST be reachable by keyboard to scroll it,
-  and the header tools MUST wrap rather than clip in a narrow frame. Diagrams
-  follow the Graphite or Light appearance. A diagram that cannot be drawn MUST
-  show its source with a note, and zoom stays unavailable. Rendering MUST keep
+  to Expand. The selected view MUST be marked at 3:1 against its track. On a
+  phone the inline header MUST stay in one row, as in the native apps: no
+  label, a single Show source toggle, and the percent kept for screen readers
+  only. An inline frame MUST stay under half the screen's height (480 px at
+  most), so a swipe over it can still scroll the conversation; at 100% the
+  diagram fits the frame's height and, on desktop, its width, while on a phone
+  it keeps its natural width so text stays legible and scrolls sideways. A
+  zoomed diagram MUST stay a crisp SVG that scrolls inside its frame without
+  clipping; a sideways swipe over it MUST NOT open the Sessions drawer; the
+  frame MUST be reachable by keyboard to scroll it, and the header tools MUST
+  wrap rather than clip in a narrow frame. Until the first drawing is done the
+  frame holds a fixed-height Preparing Mermaid placeholder. Diagrams follow
+  the Graphite or Light appearance. A diagram that cannot be drawn MUST show
+  its source with a note, and zoom stays unavailable. Rendering MUST keep
   Mermaid's strict security level and load Mermaid only when a diagram appears.
 - The document outline MUST remain Markdown-only and keyboard-accessible
   without pushing document content away.

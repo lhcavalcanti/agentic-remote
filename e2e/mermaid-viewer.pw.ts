@@ -80,22 +80,40 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           const level = viewer.getByRole('status', { name: 'Zoom level' })
           const copy = viewer.getByRole('button', { name: 'Copy source' })
           const expand = viewer.getByRole('button', { name: 'Expand diagram' })
-          if (hasTouch) {
-            for (const control of [preview, source, zoomIn, zoomOut, copy, expand]) await expectTarget(control, 44)
+          const toggle = viewer.getByRole('button', { name: 'Show source' })
+          const phone = name === 'phone'
+          // A phone gets the native apps' compact header: one row, one toggle.
+          const views = phone ? [toggle] : [preview, source]
+          for (const control of [...views, zoomIn, zoomOut, copy, expand]) await expectTarget(control, hasTouch ? 44 : 32)
+          if (phone) {
+            await expect(preview).toBeHidden()
+            expect((await viewer.locator('.mermaid-viewer__toolbar').boundingBox())!.height).toBeLessThanOrEqual(56)
+          } else {
+            await expect(toggle).toBeHidden()
           }
 
           // Preview / Source, by keyboard.
-          await preview.focus()
-          await page.keyboard.press('Tab')
-          await expect(source).toBeFocused()
-          await page.keyboard.press('Enter')
-          await expect(source).toHaveAttribute('aria-pressed', 'true')
-          await expect(viewer.locator('.mermaid-source')).toHaveText(DIAGRAM)
-          await expect(drawing).toBeHidden()
-          await page.keyboard.press('Shift+Tab')
-          await expect(preview).toBeFocused()
-          await page.keyboard.press('Space')
-          await expect(preview).toHaveAttribute('aria-pressed', 'true')
+          if (phone) {
+            await toggle.focus()
+            await page.keyboard.press('Enter')
+            await expect(toggle).toHaveAttribute('aria-pressed', 'true')
+            await expect(viewer.locator('.mermaid-source')).toHaveText(DIAGRAM)
+            await expect(drawing).toBeHidden()
+            await page.keyboard.press('Space')
+            await expect(toggle).toHaveAttribute('aria-pressed', 'false')
+          } else {
+            await preview.focus()
+            await page.keyboard.press('Tab')
+            await expect(source).toBeFocused()
+            await page.keyboard.press('Enter')
+            await expect(source).toHaveAttribute('aria-pressed', 'true')
+            await expect(viewer.locator('.mermaid-source')).toHaveText(DIAGRAM)
+            await expect(drawing).toBeHidden()
+            await page.keyboard.press('Shift+Tab')
+            await expect(preview).toBeFocused()
+            await page.keyboard.press('Space')
+            await expect(preview).toHaveAttribute('aria-pressed', 'true')
+          }
           await expect(drawing).toBeVisible()
 
           // Zoom: wider each step, scrolled inside the frame, never clipped.
@@ -117,10 +135,10 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           expect(zoomed.drawn).toBeCloseTo(fitted * 3, 0)
           expect(zoomed.scrollWidth).toBeGreaterThan(zoomed.clientWidth)
           expect(zoomed.scrollWidth).toBeGreaterThanOrEqual(Math.floor(zoomed.drawn))
-          // The frame grows to show the zoomed drawing's whole height, up to
-          // three quarters of the screen, and scrolls only sideways here.
+          // The frame grows with the zoomed drawing, but never past half the
+          // screen, so the conversation around it can still be scrolled.
           expect((await canvas.boundingBox())!.height).toBeGreaterThan(frame.height)
-          expect(await canvas.evaluate((element) => element.scrollHeight - element.clientHeight)).toBeLessThanOrEqual(1)
+          expect((await canvas.boundingBox())!.height).toBeLessThanOrEqual(viewport.height / 2 + 1)
           await canvas.evaluate((element) => { element.scrollLeft = element.scrollWidth })
           await expect.poll(() => canvas.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0)
           for (let step = 0; step < 10; step += 1) await zoomOut.click()
@@ -139,6 +157,9 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           await expect(dialog.locator('.mermaid-diagram svg')).toBeVisible()
           await expect(dialog.getByRole('status', { name: 'Zoom level' })).toHaveText('100%')
           if (hasTouch) await expectTarget(dialog.getByRole('button', { name: 'Close' }), 44)
+          // The dialog's controls fit one row on a phone as well.
+          const rowTop = (await dialog.getByRole('button', { name: 'Preview', exact: true }).boundingBox())!.y
+          expect(Math.abs((await dialog.getByRole('button', { name: 'Copy source' }).boundingBox())!.y - rowTop)).toBeLessThanOrEqual(8)
           const dialogBox = (await dialog.boundingBox())!
           expect(dialogBox.width).toBeGreaterThan(viewport.width * 0.9)
           expect(dialogBox.height).toBeGreaterThan(viewport.height * 0.85)
@@ -221,3 +242,208 @@ test.describe('Mermaid viewer in a Knowledge document', () => {
     }
   })
 })
+
+const WIDE = [
+  'graph LR',
+  '  Draft --> Review --> Gate --> Train --> Rollout --> Verify --> Promote --> Production --> Done',
+].join('\n')
+const LONG = ['graph TD', ...Array.from({ length: 14 }, (_, index) => `  S${index + 1}[Step ${index + 1}] --> S${index + 2}[Step ${index + 2}]`)].join('\n')
+
+const fence = (diagram: string) => `\`\`\`mermaid\n${diagram}\n\`\`\``
+
+async function openConversation(
+  page: Page,
+  baseURL: string,
+  { uiV2, content, appearance }: { uiV2: boolean, content: string, appearance?: 'graphite' | 'light' },
+) {
+  const state = createWorkspaceFixtureState()
+  if (uiV2) state.settings.values.previewFeatures = { uiV2: true }
+  state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!.messages.push({
+    id: 'fixture-mermaid-reply',
+    role: 'assistant',
+    content,
+    createdAt: '2026-09-04T16:19:00.000Z',
+  })
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL, state, knowledgeMode: 'hidden', appearance })
+  await page.goto('/')
+  return fixture
+}
+
+/** A one-finger swipe, sent as touch input the way a phone sends it. */
+async function swipe(page: Page, from: { x: number, y: number }, to: { x: number, y: number }) {
+  const client = await page.context().newCDPSession(page)
+  const at = (step: number) => ({
+    x: Math.round(from.x + (to.x - from.x) * step / 10),
+    y: Math.round(from.y + (to.y - from.y) * step / 10),
+  })
+  await client.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [at(0)] })
+  for (let step = 1; step <= 10; step += 1) {
+    await client.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [at(step)] })
+  }
+  await client.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await client.detach()
+}
+
+test.describe('Mermaid viewer gestures on a classic phone', () => {
+  test.use({ viewport: uiViewports[2].viewport, isMobile: true, hasTouch: true })
+
+  test('a sideways swipe over a diagram scrolls it and leaves Sessions closed', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(DIAGRAM) })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+      const sidebar = page.locator('.sidebar')
+
+      // Scrolled to its right end, then swiped back towards its start: the
+      // swipe belongs to the drawing, not to the drawer behind it.
+      async function swipeBack(scope: Locator) {
+        const canvas = scope.locator('.mermaid-viewer__canvas')
+        const zoomIn = scope.getByRole('button', { name: 'Zoom in' })
+        for (let step = 0; step < 8; step += 1) await zoomIn.click()
+        // Off the drawing, so scrolling cannot slide a node under the pointer
+        // and run Mermaid's tooltip transition (#1017).
+        await page.mouse.move(1, 1)
+        await canvas.evaluate((element) => {
+          element.scrollIntoView({ block: 'center' })
+          element.scrollLeft = element.scrollWidth
+        })
+        const before = await canvas.evaluate((element) => element.scrollLeft)
+        expect(before).toBeGreaterThan(220)
+        const box = (await canvas.boundingBox())!
+        // In the frame's padding, clear of every node: leaving a flowchart
+        // node runs Mermaid's tooltip transition, which #1017 is about.
+        const y = Math.round(box.y + 8)
+        await swipe(page, { x: box.x + 40, y }, { x: box.x + 260, y })
+        await expect.poll(() => canvas.evaluate((element) => element.scrollLeft)).toBeLessThan(before)
+        await page.waitForTimeout(300)
+        await expect(sidebar).not.toHaveClass(/sidebar--open/)
+      }
+
+      await swipeBack(viewer)
+      const expand = viewer.getByRole('button', { name: 'Expand diagram' })
+      await expand.click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      await expect(dialog.locator('.mermaid-diagram svg')).toBeVisible()
+      await swipeBack(dialog)
+      await dialog.getByRole('button', { name: 'Close' }).click()
+      await expect(dialog).toBeHidden()
+      await expect(expand).toBeFocused()
+      // Nothing came up over the control the focus went back to.
+      expect(await expand.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+      })).toBe(true)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+  for (const uiV2 of [false, true]) {
+    test.describe(`Mermaid viewer sizing, ${uiV2 ? 'UI v2' : 'classic'} ${name}`, () => {
+      test.use({ viewport, isMobile, hasTouch })
+
+      test('keeps a wide diagram legible and a long one out of the conversation\'s way', async ({ page, baseURL }) => {
+        const content = `A wide one:\n\n${fence(WIDE)}\n\nAnd a long one:\n\n${fence(LONG)}\n\nThat is all.\n`
+        const fixture = await openConversation(page, baseURL!, { uiV2, content })
+        try {
+          const viewers = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+          const wide = viewers.nth(0)
+          const long = viewers.nth(1)
+          await expect(wide.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+          await expect(long.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+
+          if (name === 'phone') {
+            // Drawn at its own size and scrolled sideways, as the native phone
+            // app does, rather than shrunk to the width of the phone.
+            const wideCanvas = wide.locator('.mermaid-viewer__canvas')
+            const label = await wide.locator('.mermaid-diagram > svg').evaluate((svg) => {
+              const scale = svg.getBoundingClientRect().width / (svg as SVGSVGElement).viewBox.baseVal.width
+              const text = svg.querySelector('.nodeLabel') ?? svg.querySelector('text')
+              return Number.parseFloat(getComputedStyle(text!).fontSize) * scale
+            })
+            expect(label).toBeGreaterThanOrEqual(12)
+            expect(await wideCanvas.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true)
+          }
+
+          // A long diagram fits a frame shorter than the visible conversation,
+          // with no scroller of its own to catch the reader's scrolling.
+          const canvas = long.locator('.mermaid-viewer__canvas')
+          const fit = await canvas.evaluate((element) => {
+            element.scrollIntoView({ block: 'center' })
+            let scroller = element.parentElement
+            while (scroller && !(/(auto|scroll)/.test(getComputedStyle(scroller).overflowY) && scroller.scrollHeight > scroller.clientHeight)) {
+              scroller = scroller.parentElement
+            }
+            scroller?.setAttribute('data-test-scroller', '')
+            return {
+              frame: element.getBoundingClientRect().height,
+              visible: scroller?.getBoundingClientRect().height ?? 0,
+              overflow: element.scrollHeight - element.clientHeight,
+            }
+          })
+          expect(fit.visible).toBeGreaterThan(0)
+          expect(fit.frame).toBeLessThan(fit.visible)
+          expect(fit.overflow).toBeLessThanOrEqual(1)
+
+          const scroller = page.locator('[data-test-scroller]')
+          const before = await scroller.evaluate((element) => element.scrollTop)
+          const box = (await canvas.boundingBox())!
+          // Down the frame's padding, clear of every node (see #1017).
+          const x = box.x + 8
+          const y = box.y + box.height / 2
+          if (hasTouch) await swipe(page, { x, y: y - 100 }, { x, y: y + 100 })
+          else {
+            await page.mouse.move(x, y)
+            await page.mouse.wheel(0, -300)
+          }
+          await expect.poll(() => scroller.evaluate((element) => element.scrollTop)).toBeLessThan(before)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    })
+  }
+}
+
+/** WCAG contrast between two `rgb()` colours. */
+function contrast(first: string, second: string): number {
+  const luminance = (color: string) => {
+    const [r, g, b] = color.match(/[\d.]+/g)!.slice(0, 3).map((part) => {
+      const channel = Number(part) / 255
+      return channel <= 0.03928 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+    })
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+  }
+  const [light, dark] = [luminance(first), luminance(second)].sort((a, b) => b - a)
+  return (light + 0.05) / (dark + 0.05)
+}
+
+for (const appearance of ['graphite', 'light'] as const) {
+  for (const uiV2 of [false, true]) {
+    test.describe(`Mermaid viewer view switch, ${uiV2 ? 'UI v2' : 'classic'} ${appearance}`, () => {
+      test.use({ viewport: uiViewports[0].viewport })
+
+      test('marks the selected view at 3:1 against its track', async ({ page, baseURL }) => {
+        const fixture = await openConversation(page, baseURL!, { uiV2, content: fence(DIAGRAM), appearance })
+        try {
+          const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+          await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+          const { edge, track } = await viewer.getByRole('button', { name: 'Preview', exact: true }).evaluate((element) => {
+            const shadow = getComputedStyle(element).boxShadow.match(/rgba?\([^)]*\)/)?.[0]
+            let ground: Element | null = element.parentElement
+            while (ground && /rgba\(0, 0, 0, 0\)|transparent/.test(getComputedStyle(ground).backgroundColor)) {
+              ground = ground.parentElement
+            }
+            return { edge: shadow ?? 'rgb(0, 0, 0, 0)', track: ground ? getComputedStyle(ground).backgroundColor : '' }
+          })
+          expect(edge, 'the selected segment has an edge').not.toBe('rgb(0, 0, 0, 0)')
+          expect(contrast(edge, track)).toBeGreaterThanOrEqual(3)
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    })
+  }
+}

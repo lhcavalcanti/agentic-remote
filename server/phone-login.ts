@@ -15,10 +15,18 @@ const text = new TextEncoder()
 const lifetime = 120_000
 const maxAttempts = 32
 type Failure = { step: PhoneLoginStep | 'unknown'; category: PhoneLoginCategory }
+// `log` is a random id that only tags this attempt's log lines; the client never sees it.
 type Attempt = {
-  nonce: string; deadline: number; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure; claimed?: boolean
+  nonce: string; deadline: number; log: string; approval?: string; prepared?: PreparedPhoneGrant; failure?: Failure
+  claimed?: boolean
 }
 const event = 'phone-login.approval'
+// The attempt an approval request resolved to, for its response and close lines.
+const attemptOf = new WeakMap<object, string>()
+const tagged = (reply: FastifyReply) => {
+  const attempt = attemptOf.get(reply.raw)
+  return attempt ? { attempt } : {}
+}
 const knownSteps = new Set<string>(phoneLoginSteps)
 const knownCategories = new Set<string>(phoneLoginCategories)
 
@@ -51,7 +59,9 @@ export function tracePhoneLoginApprovals(app: FastifyInstance) {
       // A connection that ends without a complete response gets no response line.
       reply.raw.once('close', () => {
         if (!reply.raw.writableFinished) {
-          app.log.info({ event, stage: 'connection-closed', ms: Math.round(reply.elapsedTime), responded: reply.raw.headersSent })
+          app.log.info({
+            event, stage: 'connection-closed', ...tagged(reply), ms: Math.round(reply.elapsedTime), responded: reply.raw.headersSent,
+          })
         }
       })
     }
@@ -106,7 +116,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         if (!abandoned) return unavailable(reply, 429)
         attempts.delete(abandoned[0])
       }
-      const attempt = { nonce: id(), deadline: now() + lifetime }
+      const attempt = { nonce: id(), deadline: now() + lifetime, log: randomBytes(8).toString('hex') }
       attempts.set(state, attempt)
       return reply.code(302).header('location', await seal('challenge', state, '', attempt.nonce)).send()
     })
@@ -138,7 +148,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
           step: knownSteps.has(step) ? step : 'unknown' as const,
           outcome: outcome === 'ok' || knownCategories.has(outcome) ? outcome : 'internal' as const,
         }
-        app.log.info({ event, stage: 'issuer-step', ...known, ms: Math.round(Number(ms) || 0) })
+        app.log.info({ event, stage: 'issuer-step', attempt: attempt.log, ...known, ms: Math.round(Number(ms) || 0) })
         if (known.outcome !== 'ok') attempt.failure ??= { step: known.step, category: known.outcome }
       }, () => now() < attempt.deadline && (attempts.get(state) === attempt || attempt.claimed === true))
       return reply.type('text/html').send(`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -158,7 +168,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       logLevel: 'silent',
       // Use the app logger without turning on request logging for this route.
       onResponse: async (_request, reply) => {
-        app.log.info({ event, stage: 'response', status: reply.statusCode })
+        app.log.info({ event, stage: 'response', ...tagged(reply), status: reply.statusCode })
       },
     }, async (request, reply) => {
       if (request.url !== `${base}/approve` || typeof request.body !== 'string' ||
@@ -166,8 +176,13 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
           !/^approval=[A-Za-z0-9_-]{43}$/.test(request.body)) return unavailable(reply, 400)
       const approval = request.body.slice('approval='.length)
       const entry = [...attempts].find(([, attempt]) => attempt.approval === approval)
-      if (!entry) return unavailable(reply, 403)
+      if (!entry) {
+        // Spent, expired or never issued. The origin policy refuses before this, without this line.
+        app.log.info({ event, stage: 'refused', reason: 'unknown-approval' })
+        return unavailable(reply, 403)
+      }
       const [state, attempt] = entry
+      attemptOf.set(reply.raw, attempt.log)
       // Consume before the first await, including when the CLI fails or the
       // browser closes. A replay must never issue a second grant.
       attempts.delete(state)
@@ -179,7 +194,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
       issuing = true
       let phase: 'issuer' | 'callback' = 'issuer'
       try {
-        app.log.info({ event, stage: 'issuer-started' })
+        app.log.info({ event, stage: 'issuer-started', attempt: attempt.log })
         const grant = await prepared.issue(() =>
           reply.raw.destroyed ? 'closed' : now() >= attempt.deadline ? 'deadline' : 'ok')
         phase = 'callback'
@@ -190,7 +205,7 @@ export async function registerPhoneLogin(app: FastifyInstance, issuer?: PhoneLog
         const { step, category } = phase === 'callback'
           ? { step: 'seal', category: 'internal' }
           : attempt.failure ?? { step: 'unknown', category: 'internal' }
-        app.log.info({ event, stage: 'failed', phase, step, category })
+        app.log.info({ event, stage: 'failed', attempt: attempt.log, phase, step, category })
         return unavailable(reply, 503)
       } finally {
         issuing = false

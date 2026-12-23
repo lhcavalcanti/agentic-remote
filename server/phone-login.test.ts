@@ -32,7 +32,7 @@ async function fixture(lines?: string[]) {
   await registerPhoneLogin(server, {
     origin, issuerKey: issuer.privateKey, deviceKey: point(device.publicKey).toString('base64url'), prepare,
   }, () => now)
-  const state = randomBytes(32).toString('base64url')
+  let state = randomBytes(32).toString('base64url')
   const start = () => server.inject({ url: `/api/phone-login/start?state=${state}` })
   const confirm = (proof: string) => server.inject({
     url: `/api/phone-login/confirm?state=${state}`, headers: { 'x-agentic-phone-proof': proof },
@@ -74,7 +74,10 @@ async function fixture(lines?: string[]) {
     expect(page.body).toContain(origin)
     return /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(page.body)![1]!
   }
-  return { start, confirm, approve, challenge, proof, consent, open, issue, prepare, state,
+  return { start, confirm, approve, challenge, proof, consent, open, issue, prepare,
+    get state() { return state },
+    // Begins another attempt from the same paired phone.
+    restart: () => { state = randomBytes(32).toString('base64url') },
     expire: () => { now += 121_000 } }
 }
 
@@ -329,6 +332,51 @@ describe('paired phone login', () => {
     for (const secret of [f.state, proof, approval, 'synthetic.fixture.only', 'agenticremote-login:']) {
       expect(log).not.toContain(secret)
     }
+  })
+
+  it("tags each attempt's lines with a random log-only id that never reaches the client", async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const firstPage = await f.confirm(await f.proof(await f.challenge()))
+    f.restart()
+    const secondPage = await f.confirm(await f.proof(await f.challenge()))
+    const approval = (page: { body: string }) => /name="approval" value="([A-Za-z0-9_-]{43})"/.exec(page.body)![1]!
+    const [first, second] = f.prepare.mock.calls.map(call => call[0])
+    // Pre-checks of two overlapping attempts interleave in the log.
+    first!('cli', 1, 'ok')
+    second!('cli', 2, 'ok')
+    first!('account', 3, 'exit')
+    second!('account', 4, 'ok')
+    const results = [await f.approve(approval(secondPage)), await f.approve(approval(firstPage))]
+    expect(results.map(result => result.statusCode)).toEqual([303, 303])
+    const events = approvalEvents(lines)
+    const steps = events.filter(entry => entry.stage === 'issuer-step')
+    const [a, b] = [steps[0].attempt, steps[1].attempt]
+    expect(a).toMatch(/^[0-9a-f]{16}$/)
+    expect(b).toMatch(/^[0-9a-f]{16}$/)
+    expect(a).not.toBe(b)
+    expect(steps.map(entry => [entry.step, entry.attempt])).toEqual([['cli', a], ['cli', b], ['account', a], ['account', b]])
+    expect(events.filter(entry => entry.stage !== 'issuer-step').map(entry => [entry.stage, entry.attempt])).toEqual([
+      ['received', undefined], ['issuer-started', b], ['response', b],
+      ['received', undefined], ['issuer-started', a], ['response', a],
+    ])
+    for (const sent of [firstPage, secondPage, ...results]) {
+      expect(sent.body + JSON.stringify(sent.headers)).not.toMatch(new RegExp(`${a}|${b}`))
+    }
+  })
+
+  it('logs a fixed refusal for an approval it does not hold, which the origin policy never logs', async () => {
+    const lines: string[] = []
+    const f = await fixture(lines)
+    const approval = await f.consent(await f.proof(await f.challenge()))
+    expect((await f.approve(approval)).statusCode).toBe(303)
+    expect((await f.approve(approval)).statusCode).toBe(403)
+    expect(approvalEvents(lines).slice(-3)).toEqual([
+      expect.objectContaining({ stage: 'received' }),
+      expect.objectContaining({ stage: 'refused', reason: 'unknown-approval' }),
+      expect.objectContaining({ stage: 'response', status: 403 }),
+    ])
+    expect(approvalEvents(lines).at(-1)).not.toHaveProperty('attempt')
   })
 
   it('traces a connection closed before its approval body arrived', async () => {

@@ -364,6 +364,27 @@ describe('issuer step tracing and pre-checks', () => {
     expect(partial).toEqual([...ok(prechecks.slice(0, 2)), ['tunnel', 'deadline']])
   })
 
+  it('runs a submitted approval ahead of the pre-checks of a dismissed confirmation', async () => {
+    const profile = await fakeCli()
+    const order: string[] = []
+    const label = (name: string): PhoneLoginTrace => (step, _ms, outcome) => { order.push(`${name}:${step}:${outcome}`) }
+    // A confirmation the user dismissed: still unexpired, never approved.
+    const dismissed = precheckPhoneGrant(profile, label('dismissed'), () => true, () => false)
+    let claimed = false
+    const prechecked = precheckPhoneGrant(profile, label('retry'), () => true, () => claimed)
+    claimed = true
+    await expect(verifiedPhoneGrant(profile, () => 'ok', { trace: label('retry'), prechecked })).resolves.toBe(marker)
+    await dismissed
+    const named = (name: string, steps: string[]) => steps.map(step => `${name}:${step}:ok`)
+    expect(order).toEqual([
+      ...named('dismissed', ['cli']),
+      ...named('retry', [...prechecks, 'precheck-wait', 'issue-cli', 'liveness', 'token', ...rechecks]),
+      ...named('dismissed', prechecks.slice(1)),
+    ])
+    expect(fixture.calls).toEqual([...checks, grant, ...checks, ...checks])
+    expect(fixture.overlapped).toBe(false)
+  })
+
   it('never runs two CLI commands at once across concurrent attempts', async () => {
     const profile = await fakeCli({
       account: `sleep 0.05; ${reply(user)}`,
@@ -510,6 +531,19 @@ describe('operator profile and host credentials', () => {
     fixture.json = JSON.stringify({ ...config, deviceKey: point(issuer.publicKey) })
     await expect(loaded!.prepare(() => {}, () => true).issue(() => 'ok')).rejects.toThrow(/^Phone login unavailable$/)
     expect(fixture.calls).toEqual([...checks, grant, ...checks])
+  })
+
+  it('gives a submitted approval priority over the pre-checks of an earlier, dismissed confirmation', async () => {
+    await configure()
+    const loaded = await loadPhoneLoginIssuer()
+    const order: string[] = []
+    const label = (name: string): PhoneLoginTrace => (step) => { order.push(`${name}:${step}`) }
+    loaded!.prepare(label('dismissed'), () => true)
+    const retry = loaded!.prepare(label('retry'), () => true)
+    await expect(retry.issue(() => 'ok')).resolves.toBe(marker)
+    await vi.waitFor(() => expect(order).toContain('dismissed:port-acl'))
+    expect(order.indexOf('retry:recheck-cli')).toBeLessThan(order.indexOf('dismissed:account'))
+    expect(fixture.overlapped).toBe(false)
   })
 
   it('rejects wrong issuer keys, untrusted credential outputs and utility diagnostics', async () => {

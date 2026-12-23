@@ -80,10 +80,16 @@ test('Continue shows progress at once and sends the approval only once', async (
     const { port } = server.server.address() as AddressInfo
     await page.goto(`http://127.0.0.1:${port}/api/phone-login/confirm?state=${state}`)
 
-    // Hold each Continue POST, as a slow hub does.
+    // Hold each Continue POST, as a slow hub does, then send it on to the hub.
+    // Chromium aborts a redirect to the app's custom scheme, so the test reads
+    // the hub's answer itself and ends the browser's navigation with a 204.
+    let answer = (_answer: { status: number; location: string }) => {}
+    const answered = new Promise<{ status: number; location: string }>((resolve) => { answer = resolve })
     await page.route('**/api/phone-login/approve', async (route) => {
       approvals += 1
       await held
+      const response = await route.fetch({ maxRedirects: 0 })
+      answer({ status: response.status(), location: response.headers().location ?? '' })
       await route.fulfill({ status: 204 })
     })
     const button = page.getByRole('button', { name: 'Continue to Agentic Remote' })
@@ -98,6 +104,19 @@ test('Continue shows progress at once and sends the approval only once', async (
     await new Promise((resolve) => setTimeout(resolve, 500))
     expect(approvals).toBe(1)
     expect(errors).toEqual([])
+
+    // The first POST survived the second tap and carries the device-bound grant.
+    release()
+    const { status, location } = await answered
+    expect(status).toBe(303)
+    const prefix = 'agenticremote-login://phone/complete#'
+    expect(location.startsWith(prefix)).toBe(true)
+    const sealed = Buffer.from(location.slice(prefix.length), 'base64url')
+    const complete = await suite.createRecipientContext({
+      recipientKey, senderPublicKey, enc: sealed.subarray(0, 65), info: info('complete', nonce),
+    })
+    expect(Buffer.from(await complete.open(sealed.subarray(65))).toString()).toBe('synthetic.fixture.only')
+    expect(approvals).toBe(1)
   } finally {
     release()
     await server.close()

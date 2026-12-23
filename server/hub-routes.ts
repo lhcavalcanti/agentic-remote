@@ -1409,6 +1409,10 @@ export async function registerHubRoutes(
       const assertPairing = captureSessionCreationPairing(manager, computerId)
       const session = await manager.forkSession(computerId, sessionId, input, requestPairing)
       assertPairing()
+      // A replayed launch answers with the fork an earlier request already
+      // recorded and placed; a browser may have moved it since, even before a
+      // restart, so its parent's category is copied only the first time.
+      const replayed = provenance?.sessionProvenance(computerId, session.id)?.origin === 'user'
       try { await provenance?.recordUserSession?.(session, assertPairing) }
       catch (error) {
         assertPairing()
@@ -1418,7 +1422,7 @@ export async function registerHubRoutes(
       manager.emit('event', { type: 'session.upserted', session })
       await orderWork
       assertPairing()
-      try { await categoryLifecycle?.inheritFork(computerId, sessionId, session.id) }
+      try { if (!replayed) await categoryLifecycle?.inheritFork(computerId, sessionId, session.id) }
       catch (error) {
         app.log.error({ err: error }, 'Fork was created but its parent category could not be copied')
       }

@@ -167,6 +167,172 @@ describe('MermaidDiagram', () => {
     )
   })
 
+  it("hides Mermaid's node tooltip from assistive technology", async () => {
+    // Mermaid appends it to the end of the page while binding, and it only
+    // repeats the hover text of the node under the pointer.
+    render_.mockResolvedValue({
+      svg: '<svg></svg>',
+      bindFunctions: () => {
+        const tooltip = document.createElement('div')
+        tooltip.className = 'mermaidTooltip'
+        document.body.append(tooltip)
+      },
+    })
+
+    render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+
+    await waitFor(() =>
+      expect(document.querySelector('.mermaidTooltip')).not.toBeNull(),
+    )
+    const tooltip = document.querySelector('.mermaidTooltip')!
+    tooltip.remove()
+    expect(tooltip.getAttribute('aria-hidden')).toBe('true')
+  })
+
+  it('moves a node tooltip that would run past the side of the page back inside it', async () => {
+    // Mermaid centres the tooltip under the node, so a node near the side of
+    // the page puts half of it past that side.
+    const tooltip = document.createElement('div')
+    tooltip.className = 'mermaidTooltip'
+    render_.mockResolvedValue({
+      svg: '<svg><g class="node"></g></svg>',
+      bindFunctions: () => {
+        document.body.append(tooltip)
+      },
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(tooltip.isConnected).toBe(true))
+    try {
+      tooltip.style.left = '40px'
+      tooltip.getBoundingClientRect = () => ({ left: -60, right: 140 }) as DOMRect
+
+      container.querySelector('g.node')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+
+      expect(tooltip.style.left).toBe('108px')
+    } finally {
+      tooltip.remove()
+    }
+  })
+
+
+  it('describes a node by its tooltip text', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="Open the notes"><text>Notes</text></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g.node')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    const description = document.getElementById(node.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('Open the notes')
+  })
+
+  it('keeps the description out of the name a node takes from its content', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><a href="https://example.com"><g class="node" title="Open the notes"><g class="label"><text>Notes</text></g></g></a></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('a[aria-describedby]')).not.toBeNull())
+
+    const link = container.querySelector('a')!
+    const description = document.getElementById(link.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('Open the notes')
+    // Chrome counts even a hidden description inside the link in its name.
+    expect(link.contains(description)).toBe(false)
+    expect(description?.closest('[aria-hidden="true"]')).not.toBeNull()
+    // A link is named from its visible label already.
+    expect(container.querySelector('g.node')!.hasAttribute('aria-labelledby')).toBe(false)
+  })
+
+  it('names a node that is not a link by its visible label rather than its tooltip markup', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="R&amp;amp;D plan"><g class="label"><text>Plan</text></g></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g.node[aria-describedby]')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    const label = document.getElementById(node.getAttribute('aria-labelledby') ?? '')
+    expect(label?.textContent).toBe('Plan')
+    expect(document.getElementById(node.getAttribute('aria-describedby') ?? '')?.textContent).toBe('R&D plan')
+  })
+
+  it('names an annotated class by its name rather than its stereotype', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g id="classId-A" class="node" title="Notes">'
+        + '<g class="annotation-group text"><g class="label"><text>«interface»</text></g></g>'
+        + '<g class="label-group text"><g class="label"><text>Animal</text></g></g>'
+        + '<g class="members-group text"><g class="label"><text>+name</text></g></g></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'classDiagram\n class A'} />)
+    await waitFor(() => expect(container.querySelector('g.node[aria-labelledby]')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    expect(document.getElementById(node.getAttribute('aria-labelledby') ?? '')?.textContent).toBe('Animal')
+  })
+
+  it('describes any tooltip group by the text its tooltip shows', async () => {
+    // Class diagrams put the tooltip on a group of their own, and Mermaid
+    // shows a title as markup, entities and all.
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g id="classId-A" title="R&amp;amp;D &lt;b&gt;notes&lt;/b&gt;"><text>A</text></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'classDiagram\n class A'} />)
+    await waitFor(() => expect(container.querySelector('g[title]')).not.toBeNull())
+
+    const group = container.querySelector('g[title]')!
+    const description = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('R&D notes')
+  })
+
+  it('keeps the words either side of a line break in a tooltip apart', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="First line&lt;br&gt;Second line"></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g[title]')).not.toBeNull())
+
+    const group = container.querySelector('g[title]')!
+    const description = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('First line Second line')
+  })
+
+  it.each([
+    ['a flowchart node', '<svg><g class="node" title="Tip"></g></svg>'],
+    ['a class diagram group', '<svg><g id="classId-A" title="Tip"></g></svg>'],
+  ])('puts away the tooltip of %s whose diagram is replaced while hovered', async (_, svg) => {
+    // As Mermaid does: the node's own listeners show the tooltip and hide it
+    // again when the pointer leaves, which a node taken out from under the
+    // pointer never reports.
+    const tooltip = document.createElement('div')
+    tooltip.className = 'mermaidTooltip'
+    const bindFunctions = (element: Element) => {
+      document.body.append(tooltip)
+      for (const node of element.querySelectorAll('g[title]')) {
+        node.addEventListener('mouseover', () => { tooltip.style.opacity = '0.9' })
+        node.addEventListener('mouseout', () => { tooltip.style.opacity = '0' })
+      }
+    }
+    render_.mockResolvedValue({ svg, bindFunctions })
+    const { container, rerender } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(tooltip.isConnected).toBe(true))
+    try {
+      container.querySelector('g[title]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      expect(tooltip.style.opacity).toBe('0.9')
+
+      rerender(<MermaidDiagram source={'graph TD; A-->C;'} />)
+      await waitFor(() => expect(render_).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(tooltip.style.opacity).toBe('0'))
+    } finally {
+      tooltip.remove()
+    }
+  })
 
   it('does not start the next diagram before this one is bound', async () => {
     // Mermaid keeps some interaction state in module scope and the next render

@@ -73,12 +73,6 @@ export type PendingSessionCreation = Pick<
   before?: string
   /** Why it could not start. It stays listed until it is tried again or discarded. */
   failure?: string
-  /** Its name, when it is chosen before the session exists. */
-  title?: string
-  /** For a fork, its parent: it is listed under that session. */
-  forkedFrom?: Pick<NonNullable<ManagedSession['forkedFrom']>, 'sessionId' | 'title'>
-  /** Sent with the request, so the session it becomes is recognized when listed first. */
-  launchId?: string
 }
 
 const sessionListScrollStorageKey = 'agentic-remote:session-list-scroll-v1'
@@ -126,8 +120,7 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
   title: string
   unread?: boolean
   state: ReactNode
-  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'retention'> &
-    Pick<PendingSessionCreation, 'forkedFrom'>
+  session: Pick<ManagedSession, 'provider' | 'executionMode' | 'provenance' | 'forkedFrom' | 'retention'>
   details: ReactNode
   time?: ReactNode
 }) {
@@ -164,19 +157,6 @@ function CompactSessionText({ title, unread, state, session, details, time }: {
   )
 }
 
-function forkParentKey(creation: PendingSessionCreation): string {
-  return `${creation.computerId}:${creation.forkedFrom?.sessionId}`
-}
-
-function startingForksByParent(creations: readonly PendingSessionCreation[]) {
-  const byParent = new Map<string, PendingSessionCreation[]>()
-  for (const creation of creations) {
-    const parent = forkParentKey(creation)
-    byParent.set(parent, [...byParent.get(parent) ?? [], creation])
-  }
-  return byParent
-}
-
 function PendingSessionItem({
   creation,
   computerName,
@@ -191,19 +171,13 @@ function PendingSessionItem({
   onSelect?: (id: string) => void
 }) {
   const uiV2 = usePreviewFeature('uiV2')
-  const forkedFrom = creation.forkedFrom
   const what = `${providerName(creation.provider)} session on ${computerName} in ${creation.cwd}`
-  // A parent can have several forks starting; each is told apart by its name.
-  const description = forkedFrom
-    ? `${creation.failure ? 'Could not fork' : 'Forking'} ${forkedFrom.title}${
-      creation.title ? ` as ${creation.title}` : ''} on ${computerName}`
-    : creation.failure ? `Could not create ${what}` : `Creating ${what}`
-  const title = forkedFrom && creation.title ? creation.title : creation.failure ? 'Couldn’t start' : 'Creating session'
+  const description = creation.failure ? `Could not create ${what}` : `Creating ${what}`
+  const title = creation.failure ? 'Couldn’t start' : 'Creating session'
   const folder = <span className="session-item__cwd">{shortPath(creation.cwd)}</span>
   const state = creation.failure ? (
     <span className="session-state session-state--error">
       <span aria-hidden="true" className="status-dot status-dot--error" />
-      {/* Short enough for a narrow list; its name says what failed. */}
       Failed
     </span>
   ) : (
@@ -213,7 +187,7 @@ function PendingSessionItem({
         <i className="session-creation-dot" />
         <i className="session-creation-dot" />
       </span>
-      {forkedFrom ? 'Forking' : 'Creating'}
+      Creating
     </span>
   )
   const rowRef = useRef<HTMLDivElement>(null)
@@ -247,7 +221,6 @@ function PendingSessionItem({
         ) : (
           <span className="session-item__text">
             <span className="session-item__badges">
-              {forkedFrom ? <GitFork aria-hidden="true" className="session-fork-row-icon" size={14} /> : null}
               <em className="provider-badge">
                 {creation.provider === 'claude' ? 'Claude' : 'Copilot'}
               </em>
@@ -577,26 +550,16 @@ function SortableComputerGroup({
   const { press, keys } = splitRowListeners(listeners)
   const forkRows = groupSessionForks(sessions)
   const ordered = sessionForkDisplayOrder(forkRows)
-  const shown = new Set(ordered.map(sessionKey))
-  const startingForks = startingForksByParent(pendingCreations.filter((creation) =>
-    creation.forkedFrom && shown.has(forkParentKey(creation))))
-  const placements = pendingCreations
-    .filter((creation) => !(creation.forkedFrom && shown.has(forkParentKey(creation))))
-    .map((creation) => ({ creation, anchor: pendingForkAnchor(forkRows, creation.before) }))
+  const placements = pendingCreations.map((creation) => ({ creation, anchor: pendingForkAnchor(forkRows, creation.before) }))
   const startingAtEnd = placements.flatMap(({ anchor, creation }) => anchor ? [] : [creation])
   const positions = new Map<string, number>()
   let position = 0
-  const count = (rows: typeof forkRows) => {
-    for (const { session, children } of rows) {
-      for (const { creation, anchor } of placements) {
-        if (anchor === sessionKey(session)) positions.set(creation.id, position++)
-      }
-      position += 1
-      count(children)
-      for (const creation of startingForks.get(sessionKey(session)) ?? []) positions.set(creation.id, position++)
+  for (const session of ordered) {
+    for (const { creation, anchor } of placements) {
+      if (anchor === sessionKey(session)) positions.set(creation.id, position++)
     }
+    position += 1
   }
-  count(forkRows)
   for (const creation of startingAtEnd) positions.set(creation.id, position++)
   const renderCreation = (creation: PendingSessionCreation) => (
     <PendingSessionItem
@@ -657,9 +620,7 @@ function SortableComputerGroup({
         strategy={verticalListSortingStrategy}
       >
         <div className="computer-session-group__sessions">
-          <SessionForkRows rows={forkRows}
-            renderStartingForks={(session) => (startingForks.get(sessionKey(session)) ?? []).map(renderCreation)}
-            renderRow={(session) => (
+          <SessionForkRows rows={forkRows} renderRow={(session) => (
             <>
               {placements.flatMap(({ anchor, creation }) => anchor === sessionKey(session) ? [renderCreation(creation)] : [])}
               <SortableSessionItem
@@ -869,7 +830,6 @@ function SessionCategorySectionView({
   reorderDisabled,
   sorting,
   categoryActions,
-  startingForks = [],
   ...actions
 }: SessionActions & {
   section: SessionCategorySection
@@ -882,11 +842,8 @@ function SessionCategorySectionView({
   reorderDisabled: boolean
   sorting: boolean
   categoryActions: SessionCategoryActions
-  /** Forks still starting whose parent this section lists. */
-  startingForks?: PendingSessionCreation[]
 }) {
   const { category } = section
-  const forksByParent = startingForksByParent(startingForks)
   const listId = useId()
   const start = categoryNewSession(section.latest, computers)
   // A session dropped anywhere on the category, header included, goes into it.
@@ -983,18 +940,7 @@ function SessionCategorySectionView({
       </header>
       <div className="session-category__sessions" id={listId}>
         <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
-          <SessionForkRows rows={forkRows}
-            renderStartingForks={(session) => (forksByParent.get(sessionKey(session)) ?? []).map((creation) => (
-              <PendingSessionItem
-                computerName={computers.get(creation.computerId)?.name ?? creation.computerId}
-                creation={creation}
-                key={creation.id}
-                onSelect={actions.onSelectPendingCreation}
-                position={startingForks.indexOf(creation)}
-                selected={creation.id === selectedKey}
-              />
-            ))}
-            renderRow={(session) => {
+          <SessionForkRows rows={forkRows} renderRow={(session) => {
             const computer = computers.get(session.computerId)
             return (
               <SortableSessionItem
@@ -1106,18 +1052,6 @@ export function SessionNavigation({
   const restoredScrollRef = useRef(false)
   const { groups, counts, shown, filtering, reorderDisabled } = view
   const computers = new Map(groups.map(({ computer }) => [computer.id, computer]))
-  // A starting fork goes under its parent, in the category that lists the parent.
-  const forksInCategories = new Map<string, PendingSessionCreation[]>()
-  const forksListedInCategories = new Set<string>()
-  if (categoryActions && !loading) {
-    for (const section of view.categories) {
-      const listed = new Set(section.sessions.map(sessionKey))
-      const forks = pendingCreations.filter((creation) =>
-        creation.forkedFrom && !forksListedInCategories.has(creation.id) && listed.has(forkParentKey(creation)))
-      for (const creation of forks) forksListedInCategories.add(creation.id)
-      if (forks.length) forksInCategories.set(section.category.id, forks)
-    }
-  }
   const filters: { id: SessionFilter; label: string; count: number }[] = [
     { id: 'all', label: 'All', count: counts.all },
     { id: 'attention', label: 'Needs you', count: counts.attention },
@@ -1376,7 +1310,6 @@ export function SessionNavigation({
           <div className="session-categories">
             {view.categories.map((section, position) => (
               <SessionCategorySectionView
-                startingForks={forksInCategories.get(section.category.id)}
                 {...actions}
                 backgroundTasks={backgroundTasks}
                 categoryActions={categoryActions}
@@ -1420,7 +1353,7 @@ export function SessionNavigation({
                 sorting={sort !== 'custom'}
                 key={group.computer.id}
                 pendingCreations={pendingCreations.filter(
-                  (creation) => creation.computerId === group.computer.id && !forksListedInCategories.has(creation.id),
+                  (creation) => creation.computerId === group.computer.id,
                 )}
                 selectedKey={selectedKey}
                 sessions={group.sessions}

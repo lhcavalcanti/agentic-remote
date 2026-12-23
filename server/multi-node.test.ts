@@ -2643,35 +2643,6 @@ describe('multi-node hub', () => {
     }
   })
 
-  it('refuses a fork context size or launch identity for a computer that does not take them', async () => {
-    const service = new FakeSessionService(session('parent', 'Original'))
-    const fork = vi.spyOn(service, 'forkManagedSession')
-    const { app, identity } = await buildApp({
-      dataDirectory: await temporaryDirectory('agentic-remote-fork-capability'),
-      logger: false, role: 'hub', service,
-    })
-    const url = `/api/computers/${identity.info.id}/sessions/parent/fork`
-    try {
-      const sized = await app.inject({ method: 'POST', url, payload: { workspace: 'same-folder', contextTier: 'long_context' } })
-      expect(sized.statusCode, sized.body).toBe(409)
-      expect(sized.json().error).toMatch(/^Update .+ to choose a fork’s context size\.$/)
-      const launched = await app.inject({ method: 'POST', url, payload: { workspace: 'same-folder', launchId: 'fork-launch-1' } })
-      expect(launched.statusCode, launched.body).toBe(409)
-      expect(fork).not.toHaveBeenCalled()
-
-      vi.spyOn(service, 'providers').mockReturnValue(service.providers().map((provider) => ({
-        ...provider, supportsForkContextTier: true, supportsForkLaunchIdentity: true,
-      })))
-      const accepted = await app.inject({
-        method: 'POST', url, payload: { workspace: 'same-folder', contextTier: 'long_context', launchId: 'fork-launch-1' },
-      })
-      expect(accepted.statusCode, accepted.body).toBe(201)
-      expect(fork).toHaveBeenCalledWith('parent', { workspace: 'same-folder', contextTier: 'long_context', launchId: 'fork-launch-1' })
-    } finally {
-      await app.close()
-    }
-  })
-
   it('seats a fork in its parent’s existing category without removing the parent', async () => {
     const service = new FakeSessionService(session('parent', 'Original'))
     const { app, identity } = await buildApp({

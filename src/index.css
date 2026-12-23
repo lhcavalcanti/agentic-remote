@@ -2391,11 +2391,6 @@ button {
   cursor: wait;
 }
 
-/* The accent alone is under 4.5:1 on the row's tint in Light. */
-.app-shell[data-appearance='light'] .session-item--creating .session-state--running {
-  color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
-}
-
 /* The row opens the session it stands for, starting or not. */
 .session-item--creating > .session-item__open {
   grid-column: 1 / -1;
@@ -3072,6 +3067,22 @@ button {
 .mermaid-diagram svg {
   max-width: 100%;
   height: auto;
+}
+
+/* A node's hover text, which Mermaid appends to the page with a fixed pale
+   fill of its own and no text colour, so the text inherited the dark theme's
+   light one. Its left edge is placed at the node's centre: centred on it
+   rather than squeezed against the edge of the page, which MermaidDiagram
+   then keeps it inside. */
+.mermaidTooltip {
+  width: max-content;
+  max-width: 200px;
+  overflow-wrap: anywhere;
+  translate: -50% 0;
+  border: 1px solid var(--border-strong) !important;
+  background: var(--panel-soft) !important;
+  box-shadow: var(--shadow-popover);
+  color: var(--text);
 }
 
 /* A diagram that will not parse yet — half-written, or still streaming — is

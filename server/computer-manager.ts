@@ -1490,16 +1490,10 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     computerId: string, sessionId: string, input: ForkSessionInput, assertActive?: () => void,
   ): Promise<ManagedSession> {
     const computer = this.requireComputer(computerId)
-    const copilot = computer.providers?.find(({ id, available, supportsSessionFork }) =>
-      id === 'copilot' && available && supportsSessionFork)
-    if (!copilot) {
+    if (!computer.providers?.some(({ id, available, supportsSessionFork }) =>
+      id === 'copilot' && available && supportsSessionFork)) {
       throw Object.assign(new Error('Update the owning computer before forking a session.'), { statusCode: 501 })
     }
-    // An older owner refuses fields it does not know, so it is never sent them.
-    if (input.contextTier !== undefined && !copilot.supportsForkContextTier) {
-      throw Object.assign(new Error(`Update ${computer.name} to choose a fork’s context size.`), { statusCode: 409 })
-    }
-    if (input.launchId !== undefined && !copilot.supportsForkLaunchIdentity) throw updateComputerForLaunchIdentity()
     const assertPairing = captureSessionCreationPairing(this, computerId)
     const guard = () => { assertPairing(); assertActive?.() }
     guard()

@@ -642,7 +642,7 @@
       padding-inline-start: var(--space-2);
     }
 
-    :root[data-ui="v2"] .session-fork-children > :is(.session-item, .session-fork-starting)::after {
+    :root[data-ui="v2"] .session-fork-children > .session-item::after {
       width: var(--space-2);
     }
   }

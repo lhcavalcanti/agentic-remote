@@ -696,8 +696,6 @@ const HUB_LAST_OPENED_WAIT_MS = 1_500
 // How long looking at a session waits for the hub to show it unread. Its mark
 // follows the session event within moments; a first snapshot can take longer.
 const READ_INTENT_MS = 15_000
-// Reads of the hub's session order after a failed one, 1, 2, 4, and 8 s apart.
-const HUB_ORDER_READ_RETRIES = 4
 
 function clampSidebarWidth(value: number): number {
   return Math.min(Math.max(Math.round(value), SIDEBAR_WIDTH_MIN), SIDEBAR_WIDTH_MAX)
@@ -1524,18 +1522,6 @@ const defaultStatusline: StatuslineSettings = {
 
 const timelineBottomThreshold = 48
 const keyboardFocusGapMs = 200
-// How long a fork listed before the hub answered keeps to its parent's category.
-const forkCategoryHoldMs = 2_000
-
-/** Whether a hub order lists the session `computerId:sessionId`. */
-function hubOrderLists(order: Record<string, readonly string[]>, key: string) {
-  return order[key.slice(0, key.indexOf(':'))]?.includes(key) === true
-}
-
-/** What a start is called before it exists: a fork already has its name. */
-function startTitle(start: PendingSessionCreation) {
-  return start.forkedFrom && start.title ? start.title : 'New session'
-}
 
 /** Drops the side questions of the sessions `gone` names. */
 function withoutSideQuestions(gone: (key: string) => boolean) {
@@ -4696,6 +4682,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
+  const [forkPending, setForkPending] = useState(false)
+  const forkPendingRef = useRef(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -5186,20 +5174,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   sessionOrderRevisionRef.current = sessionOrderRevision
   // The last order the hub confirmed, which is what a refused drag returns to.
   const acknowledgedSessionOrderRef = useRef(sessionOrder)
-  // Work that needs the hub to list a session, such as placing it in a
-  // category, waiting for the order that does.
-  const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: (reason: string) => void }>>())
   const applySessionOrderSnapshot = useCallback(
     (snapshot: SessionOrderSnapshot) => {
       // An older revision is a late delivery, not a correction.
       if (snapshot.revision < sessionOrderRevisionRef.current) return
       sessionOrderRevisionRef.current = snapshot.revision
       acknowledgedSessionOrderRef.current = snapshot.order
-      for (const [key, waiters] of sessionOrderWaitersRef.current) {
-        if (!hubOrderLists(snapshot.order, key)) continue
-        sessionOrderWaitersRef.current.delete(key)
-        for (const waiter of waiters) waiter.apply()
-      }
       setSessionOrderRevision(snapshot.revision)
       setSessionOrder(snapshot.order)
       // A hub that predates hiding sends neither field.
@@ -5402,29 +5382,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     started?: (session: ManagedSession) => void
     /** What was open before it, for Discard to go back to. */
     previousKey?: string
-    /** Recognizes it in the list when it has no launch identity. */
-    listedAs?: (session: ManagedSession) => boolean
-    /** Whether a lost answer left it unknown whether it was made. */
-    unsure?: () => boolean
-    /** The session it became, once that is known. */
-    settledKey?: string
     inFlight: boolean
-    /** Whether its request is out, rather than waiting its turn on the computer. */
-    sending?: boolean
-    /** Lets the next start on its computer go, once this one is known to be made. */
-    release?: () => void
     retired?: boolean
   }>())
-  // Sessions a start has become, so no other start takes them as its own.
-  const claimedStartSessionsRef = useRef(new Set<string>())
-  // Forks discarded while they may still be starting: their child, once
-  // listed, is theirs and no later fork's.
-  const orphanedForksRef = useRef<{
-    computerId: string
-    parentId: string
-    listedAs: (session: ManagedSession) => boolean
-  }[]>([])
-  const settleListedStartsRef = useRef(() => {})
   const newSessionOpenRef = useRef(false)
   const backgroundTaskRequestsRef = useRef(new Map<string, { work: Promise<void>; reportFailure: boolean }>())
   // Set from the page returning until the hub answers; see the hub event effect.
@@ -6001,30 +5961,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return keys
   }, [unreadSaves, unreadSessionKeys])
   const markingUnreadKeys = useMemo(() => new Set(unreadSaves.keys()), [unreadSaves])
-  // A fork listed before the hub copies its parent's category into it, by its
-  // parent: it waits there rather than jumping to its computer meanwhile.
-  const [forkCategoryHolds, setForkCategoryHolds] = useState<ReadonlyMap<string, string>>(() => new Map())
   // Each category's sessions in the order the list shows them: its own order
   // under Custom order, and the chosen sort otherwise, as under a computer.
   const categorizedSessions = useMemo(() => {
     const byKey = new Map(sessions.map((session) => [sessionKey(session), session]))
-    const categorized = new Set(sessionCategories.categories.flatMap((category) => category.sessions))
-    const held = [...forkCategoryHolds].filter(([child]) => byKey.has(child) && !categorized.has(child))
-    return sessionCategories.categories.map((category) => {
-      const keys = held.length
-        ? [...category.sessions, ...held.flatMap(([child, parent]) => category.sessions.includes(parent) ? [child] : [])]
-        : category.sessions
-      return {
-        category,
-        sessions: orderSessionLane(
-          keys.flatMap((key) => byKey.get(key) ?? []),
-          keys,
-          sessionSort,
-          backgroundTaskSnapshots,
-        ),
-      }
-    })
-  }, [backgroundTaskSnapshots, forkCategoryHolds, sessionCategories.categories, sessionSort, sessions])
+    return sessionCategories.categories.map((category) => ({
+      category,
+      sessions: orderSessionLane(
+        category.sessions.flatMap((key) => byKey.get(key) ?? []),
+        category.sessions,
+        sessionSort,
+        backgroundTaskSnapshots,
+      ),
+    }))
+  }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
   // A row the keyboard just moved into a collapsed category stays in sight
   // there, focused, until the focus or a press goes somewhere else.
   const [keyboardMovedKey, setKeyboardMovedKeyState] = useState<string>()
@@ -6056,11 +6006,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
     ? readLaterReveal.key : undefined
-  // A starting fork shows under its parent, so an open one keeps its parent in sight.
-  const openStart = pendingSessionCreations.find((creation) => creation.id === selectedKey)
-  const listedOpenKey = openStart?.forkedFrom
-    ? sessionKey({ computerId: openStart.computerId, id: openStart.forkedFrom.sessionId })
-    : selectedKey
   const navigationView = useMemo(
     () => sessionNavigationView(
       orderedComputers,
@@ -6072,7 +6017,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       listedUnreadKeys,
       {
         categories: categorizedSessions,
-        selectedKey: listedOpenKey,
+        selectedKey,
         revealedKey: revealedReadLaterKey,
         keptKey: keyboardMovedKey,
         collapsedShows: sessionCategories.collapsedShows,
@@ -6088,7 +6033,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       showHiddenSessions,
       listedUnreadKeys,
       categorizedSessions,
-      listedOpenKey,
+      selectedKey,
       revealedReadLaterKey,
       keyboardMovedKey,
       sessionCategories.collapsedShows,
@@ -6097,18 +6042,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A pending row stands where its session will appear, so finishing the
   // creation does not move it.
   const placedSessionCreations = useMemo(
-    () => orderedComputers.flatMap((computer): StartingSession[] => {
-      const starting = pendingSessionCreations.filter((creation) => creation.computerId === computer.id)
-      // A fork is listed under its parent rather than in the computer's order.
-      const forks = starting.filter((creation) => creation.forkedFrom)
-      const creations = starting.filter((creation) => !creation.forkedFrom)
-      if (!creations.length) return forks
+    () => orderedComputers.flatMap((computer) => {
+      const creations = pendingSessionCreations.filter(
+        (creation) => creation.computerId === computer.id,
+      )
+      if (!creations.length) return []
       const shown = new Set(
         navigationView.groups
           .find((group) => group.computer.id === computer.id)
           ?.sessions.map(sessionKey),
       )
-      return [...pendingSessionPlacements(
+      return pendingSessionPlacements(
         sessions.filter((session) => session.computerId === computer.id),
         creations,
         sessionOrder[computer.id] || [],
@@ -6119,7 +6063,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return creation
           ? [{ ...creation, before: followers.find((key) => shown.has(key)) }]
           : []
-      }), ...forks]
+      })
     }),
     [
       backgroundTaskSnapshots,
@@ -6131,9 +6075,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       sessions,
     ],
   )
-  // The owner can list what it started before answering, and its answer can be
-  // lost: the listed session is the start's either way.
-  useLayoutEffect(() => settleListedStartsRef.current(), [pendingSessionCreations, sessions])
   const selected = useMemo(
     () => sessions.find((session) => sessionKey(session) === selectedKey),
     [selectedKey, sessions],
@@ -6157,7 +6098,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       cwd: selectedStart.cwd,
       provider: selectedStart.provider,
       executionMode: selectedStart.executionMode,
-      title: startTitle(selectedStart),
+      title: 'New session',
       status: 'idle',
       updatedAt: new Date(selectedStart.startedAt).toISOString(),
       messages: [],
@@ -12174,78 +12115,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function closeForkSession() {
-    setForkRequest(undefined)
+    if (!forkPendingRef.current) setForkRequest(undefined)
   }
 
-  /** Starts the fork in the background; the reader stays where Fork was opened. */
-  function submitSessionFork(input: ForkSessionInput) {
-    if (!forkRequest) return
+  async function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest || forkPendingRef.current) return
     const { parent, computer } = forkRequest
-    setForkRequest(undefined)
-    const copilot = computerProviders(computer).find((provider) => provider.id === 'copilot')
-    const launchIdentity = copilot?.supportsForkLaunchIdentity === true
-    // Without a launch identity, its fork is the parent's fork that was not
-    // there when it was sent, looked for only while it is being sent or after
-    // a failure that does not say whether it was made.
-    let earlier: ReadonlySet<string> | undefined
-    let sending = false
-    let uncertain = false
-    const isParentFork = (session: ManagedSession) =>
-      session.computerId === computer.id && session.forkedFrom?.sessionId === parent.id
-    // A child with a launch identity was sent once the computer kept them, so it is another fork's.
-    const listedAs = (session: ManagedSession) =>
-      (sending || uncertain) && earlier !== undefined && isParentFork(session) && !session.launchId &&
-      !earlier.has(sessionKey(session))
-    startSessionCreation(
-      {
-        computerId: computer.id,
-        cwd: parent.cwd,
-        executionMode: parent.executionMode,
-        provider: 'copilot',
-        lifecycleGeneration: computer.lifecycleGeneration,
-        title: input.title,
-        forkedFrom: { sessionId: parent.id, title: parent.title },
-      },
-      async ({ launchId, expectedLifecycleGeneration }) => {
-        const send = () => forkSession(
-          computer.id, parent.id, { ...input, ...(launchId ? { launchId } : {}) }, expectedLifecycleGeneration,
-        )
-        if (launchIdentity) return send()
-        if (uncertain) {
-          // Nothing tells a second fork from the first, so it is only looked for.
-          const made = (await listSessionListing()).sessions.find((session) =>
-            listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
-          if (made) return made
-          throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
-            parent.title} once it is ready, and the parent can be forked again then.`)
-        }
-        // Nor this one from a sibling that may still be starting, discarded
-        // or not: whichever child came first would be taken as this one's.
-        const unsureSibling = pendingSessionCreationsRef.current.some((start) =>
-          start.computerId === computer.id && start.forkedFrom?.sessionId === parent.id &&
-          sessionStartRequests.current.get(start.id)?.unsure?.() === true) ||
-          orphanedForksRef.current.some((orphan) => orphan.computerId === computer.id && orphan.parentId === parent.id)
-        if (unsureSibling) {
-          throw new Error(`Another fork of ${parent.title} may still be starting on ${
-            computer.name}. Wait for it to appear, then try again.`)
-        }
-        earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
-        sending = true
-        try {
-          return await send()
-        } catch (caught) {
-          // Only a refusal says nothing was made; a 409 can come after the fork.
-          const refused = caught instanceof SubmissionError &&
-            caught.statusCode >= 400 && caught.statusCode < 500 && caught.statusCode !== 409
-          if (!refused) uncertain = true
-          throw caught
-        } finally {
-          sending = false
-        }
-      },
-      undefined,
-      { background: true, launchIdentity, ...(launchIdentity ? {} : { listedAs, unsure: () => uncertain }) },
-    )
+    const isCurrentComputer = () => computersRef.current.some((current) =>
+      current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
+      current.registrationId === computer.registrationId)
+    if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
+    forkPendingRef.current = true
+    setForkPending(true)
+    try {
+      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
+      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
+      sessionsRef.current = upsertSession(sessionsRef.current, child)
+      setSessions((current) => upsertSession(current, child))
+      setForkRequest(undefined)
+      selectSession(child)
+    } finally {
+      forkPendingRef.current = false
+      setForkPending(false)
+    }
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -12521,25 +12413,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure' | 'launchId'> & { lifecycleGeneration?: string },
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
     request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
-    options: {
-      /** Leaves the reader where they are instead of opening the start. */
-      background?: boolean
-      /** Whether the request takes a launch identity; by default, whether a new session does. */
-      launchIdentity?: boolean
-      /** Recognizes the session in the list when it has no launch identity. */
-      listedAs?: (session: ManagedSession) => boolean
-      /** Whether a lost answer left it unknown whether the session was made. */
-      unsure?: () => boolean
-    } = {},
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
     const computer = computersRef.current.find((entry) => entry.id === creation.computerId)
     // Only a computer that keeps launch identities is sent one; any other refuses it.
-    const launchId = (options.launchIdentity ?? computerProviders(computer).find((entry) => entry.id === creation.provider)
-      ?.supportsLaunchIdentity === true) ? newLaunchId() : undefined
+    const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
+      ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
       pairing: {
         computerId: creation.computerId,
@@ -12550,20 +12432,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       launchId,
       started,
       previousKey: selectedKeyStateRef.current,
-      listedAs: launchId ? undefined : options.listedAs,
-      unsure: launchId ? undefined : options.unsure,
       inFlight: false,
     })
     const computerName = computer?.name ?? creation.computerId
     setPendingSessionCreations((current) => [
       ...current,
-      { ...creation, id, computerName, startedAt: Date.now(), ...(launchId ? { launchId } : {}) },
+      { ...creation, id, computerName, startedAt: Date.now() },
     ])
     setSessionCreationError(undefined)
-    if (!options.background) {
-      closeNewSession()
-      openPendingSession(id)
-    }
+    closeNewSession()
+    openPendingSession(id)
     void sendSessionCreation(id)
   }
 
@@ -12578,7 +12456,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const finished = new Promise<void>((resolve) => {
       finish = resolve
     })
-    entry.release = finish
     const queued = turn.then(() => finished)
     sessionCreationQueues.current.set(computerId, queued)
     void queued.then(() => {
@@ -12594,7 +12471,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     try {
       await turn
       assertPairingCurrent()
-      entry.sending = true
       const session = await entry.request({
         launchId: entry.launchId, expectedLifecycleGeneration: lifecycleGeneration, assertPairingCurrent,
       })
@@ -12608,65 +12484,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       else sessionCreationFailed(id, caught instanceof Error ? caught.message : String(caught))
     } finally {
       entry.inFlight = false
-      entry.sending = false
-      if (entry.settledKey) releaseForkCategoryHold(entry.settledKey)
       finish()
     }
   }
 
-  /** Takes a listed session as the start it is, when that start has not heard so itself. */
-  function settleListedStarts() {
-    // A discarded fork's child is claimed for no start.
-    orphanedForksRef.current = orphanedForksRef.current.filter((orphan) => {
-      const listed = sessionsRef.current.find((session) =>
-        session.computerId === orphan.computerId &&
-        !claimedStartSessionsRef.current.has(sessionKey(session)) && orphan.listedAs(session))
-      if (listed) claimedStartSessionsRef.current.add(sessionKey(listed))
-      return !listed
-    })
-    // A start whose request is out has the first claim on what is listed; one
-    // still waiting its turn cannot have made anything yet.
-    const starts = [...pendingSessionCreationsRef.current].sort((a, b) =>
-      Number(sessionStartRequests.current.get(b.id)?.sending === true) -
-      Number(sessionStartRequests.current.get(a.id)?.sending === true))
-    for (const creation of starts) {
-      const entry = sessionStartRequests.current.get(creation.id)
-      if (!entry || entry.retired || (!entry.launchId && !entry.listedAs)) continue
-      const listed = sessionsRef.current.find((session) =>
-        session.computerId === creation.computerId &&
-        !claimedStartSessionsRef.current.has(sessionKey(session)) &&
-        (entry.launchId ? session.launchId === entry.launchId : entry.listedAs!(session)))
-      if (!listed) continue
-      sessionCreated(creation.id, listed)
-      entry.started?.(listed)
-    }
-  }
-  settleListedStartsRef.current = settleListedStarts
-
-  /** Lets a fork go where its categories put it, once the hub has had time to copy its parent's. */
-  function releaseForkCategoryHold(key: string) {
-    window.setTimeout(() => setForkCategoryHolds((current) => {
-      if (!current.has(key)) return current
-      const next = new Map(current)
-      next.delete(key)
-      return next
-    }), forkCategoryHoldMs)
-  }
-
   function sessionCreated(id: string, session: ManagedSession) {
     const key = sessionKey(session)
-    const entry = sessionStartRequests.current.get(id)
-    claimedStartSessionsRef.current.add(key)
-    // Made, though its answer may still be on its way: the next start need not wait for it.
-    entry?.release?.()
-    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
-    if (forkedFrom) {
-      announceCategory(`${session.title} is ready`)
-      const parentKey = sessionKey({ computerId: session.computerId, id: forkedFrom.sessionId })
-      setForkCategoryHolds((current) => new Map(current).set(key, parentKey))
-      if (entry?.inFlight) entry.settledKey = key
-      else releaseForkCategoryHold(key)
-    }
     sessionStartRequests.current.delete(id)
     setPendingSessionCreations((current) =>
       current.filter((pending) => pending.id !== id),
@@ -12684,12 +12507,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       selectedKeyStateRef.current = key
       setSelectedKey(key)
       rememberOpenedSession(key)
-      // Focus lost to the page, by Try again before the start's composer had
-      // it, or meant for the start goes to the session it became.
-      const active = document.activeElement
-      if (!active || active === document.body || active === composerRef.current) {
-        window.requestAnimationFrame(() => focusComposer(key))
-      }
     }
   }
 
@@ -12699,12 +12516,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
-    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
-    if (forkedFrom) {
-      // A fork's row keeps the reason; it is said politely wherever the reader is.
-      if (selectedKeyStateRef.current !== id) announceCategory(`Couldn’t fork ${forkedFrom.title}: ${message}`)
-      return
-    }
     // Its own view says why; anywhere else it is said where the reader is.
     if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
       setSessionCreationError(message)
@@ -12736,8 +12547,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     )
     setSessionCreationError(undefined)
-    // Try again goes as it is pressed; what is written next goes to the start.
-    if (selectedKeyStateRef.current === id) window.requestAnimationFrame(() => focusComposer(id))
     void sendSessionCreation(id)
   }
 
@@ -12746,12 +12555,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const entry = sessionStartRequests.current.get(id)
     if (!entry || entry.inFlight) return
     sessionStartRequests.current.delete(id)
-    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
-    if (forkedFrom && entry.listedAs && entry.unsure?.()) {
-      orphanedForksRef.current.push({
-        computerId: entry.pairing.computerId, parentId: forkedFrom.sessionId, listedAs: entry.listedAs,
-      })
-    }
     setPendingSessionCreations((current) =>
       current.filter((pending) => pending.id !== id),
     )
@@ -12778,8 +12581,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     selectedKeyStateRef.current = back
     setSelectedKey(back)
-    // Discard goes as it is pressed; the reader is back where they write.
-    window.requestAnimationFrame(() => focusComposer(back))
   }
 
   /** A session opened again, from Open previous or Recently closed, and shown. */
@@ -15620,9 +15421,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const terminalBacked = newSessionBackend !== 'sdk' &&
       computerProviders(computer).find((entry) => entry.id === provider)?.terminalBacked === true
     const runtime = defaultRuntimes[provider]
-    // The hub answers once it has seated the session in its order or given
-    // up, so after its answer there is nothing more to wait for.
-    let answered: string | undefined
     startSessionCreation(
       {
         computerId: computer.id,
@@ -15639,7 +15437,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : undefined
         assertPairingCurrent()
         const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
-        const created = await createSession(computer.id, {
+        return createSession(computer.id, {
           cwd,
           provider,
           terminalBacked,
@@ -15647,69 +15445,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ...newSessionRuntimeInput(runtime, models),
           ...(launchId ? { launchId } : {}),
         }, ...pairingArgument)
-        answered = sessionKey(created)
-        confirmHubOrder(answered)
-        return created
       },
-      // The hub places only a session its order lists, and a session the
-      // socket announces may reach this browser before the hub has seated it.
-      (session) => whenHubOrders(sessionKey(session), {
-        apply: () => changeCategories(
-          { type: 'move', sessions: [sessionKey(session)], categoryId },
-          `Could not put ${session.title} in ${category.name}`,
-          `Started ${session.title} in ${category.name}`,
-        ),
-        // Said where the reader is, without a move the hub would refuse.
-        refused: (reason) => {
-          setSidebarOpen(false)
-          setError(`Could not put ${session.title} in ${category.name}: ${reason}`)
-        },
-      }, answered === sessionKey(session)),
+      (session) => changeCategories(
+        { type: 'move', sessions: [sessionKey(session)], categoryId },
+        `Could not put ${session.title} in ${category.name}`,
+        `Started ${session.title} in ${category.name}`,
+      ),
     )
-  }
-
-  /**
-   * Runs `apply` once the hub's order lists `key`, however long the hub takes:
-   * it refuses to place a session its order does not list. Once the hub has
-   * `answered`, it has seated the session or given up, so its order is read
-   * to tell which.
-   */
-  function whenHubOrders(
-    key: string,
-    waiter: { apply: () => void; refused: (reason: string) => void },
-    answered: boolean,
-  ) {
-    if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
-      waiter.apply()
-      return
-    }
-    sessionOrderWaitersRef.current.set(key, [...(sessionOrderWaitersRef.current.get(key) ?? []), waiter])
-    if (answered) confirmHubOrder(key)
-  }
-
-  /**
-   * Settles what waits for `key` from the hub's own order, once the hub has
-   * answered for it. An order that cannot be read rules nothing out: what
-   * waits keeps waiting for the hub's next update, and the order is read
-   * again a few times.
-   */
-  function confirmHubOrder(key: string, attempt = 0) {
-    if (!sessionOrderWaitersRef.current.has(key)) return
-    const settle = (run: (waiter: { apply: () => void; refused: (reason: string) => void }) => void) => {
-      const waiters = sessionOrderWaitersRef.current.get(key)
-      sessionOrderWaitersRef.current.delete(key)
-      for (const waiter of waiters ?? []) run(waiter)
-    }
-    fetchSessionOrder().then((snapshot) => {
-      applySessionOrderSnapshot(snapshot)
-      // A snapshot no newer than the one shown settles nothing by itself.
-      if (hubOrderLists(snapshot.order, key)) settle((waiter) => waiter.apply())
-      else settle((waiter) => waiter.refused('The hub could not add it to the session list. Reload the session list, then move it.'))
-    }, () => {
-      if (attempt < HUB_ORDER_READ_RETRIES) {
-        window.setTimeout(() => confirmHubOrder(key, attempt + 1), 1_000 * 2 ** attempt)
-      }
-    })
   }
 
   /**
@@ -16432,10 +16174,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
       : selectedHeaderPresentation ?? (selectedStart?.failure
         ? { state: 'error', label: 'Failed', description: undefined }
-        : { state: 'running', label: selectedStart?.forkedFrom ? 'Forking' : 'Creating', description: undefined })
+        : { state: 'running', label: 'Creating', description: undefined })
   ) : null
   const headerBadgeClass = headerPresentation ? `session-state session-state--${headerPresentation.state}` : ''
-  const titleText = selected?.title || (selectedStart ? startTitle(selectedStart) : 'Agentic Remote')
+  const titleText = selected?.title || (selectedStart ? 'New session' : 'Agentic Remote')
   const headerTitle = (
     <strong>
       {selected ? (
@@ -18005,9 +17747,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} onSubmit={submitSessionFork} onClose={closeForkSession}
-          contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
-            ?.supportsForkContextTier === true} />
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}

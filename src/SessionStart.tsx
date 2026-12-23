@@ -62,12 +62,7 @@ export function SessionStart({
   }, [start.failure, start.startedAt])
   const seconds = elapsedSeconds(start.startedAt, now)
   const mode = executionModeName(start.executionMode)
-  const fork = start.forkedFrom
-  const what = fork ? (
-    <>
-      A fork of <strong>{fork.title}</strong>
-    </>
-  ) : (
+  const what = (
     <>
       <strong>{providerName(start.provider)}</strong>
       {mode ? ` in ${mode}` : ''}
@@ -83,19 +78,18 @@ export function SessionStart({
     : keptLine(held, drafted)
   return (
     <section
-      aria-label={fork ? 'Fork' : 'New session'}
+      aria-label="New session"
       className={`session-start session-start--tone-${computerTone(start.computerId)}${
         start.failure ? ' session-start--failed' : ''
       }`}
     >
       {start.failure ? (
         <>
-          {/* A fork runs in the background, so its failure is said politely. */}
-          <div className="session-start__state" role={fork ? 'status' : announceFailure ? 'alert' : undefined}>
+          <div className="session-start__state" role={announceFailure ? 'alert' : undefined}>
             <span aria-hidden="true" className="session-start__mark">
               <CircleAlert size={22} />
             </span>
-            <h2>{fork ? 'Couldn’t start the fork' : 'Couldn’t start the session'}</h2>
+            <h2>Couldn’t start the session</h2>
             <p>{what} could not start {where}</p>
             <p className="session-start__error">{start.failure}</p>
           </div>
@@ -117,7 +111,7 @@ export function SessionStart({
               <i />
               <i />
             </span>
-            <h2 id={headingId}>{fork ? 'Starting fork' : 'Starting session'}</h2>
+            <h2 id={headingId}>Starting session</h2>
             <p>{what} is starting {where}</p>
           </div>
           {/* Outside the status, so the seconds are not read out as they pass. */}

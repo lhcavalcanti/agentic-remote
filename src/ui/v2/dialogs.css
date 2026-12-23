@@ -4,11 +4,6 @@
   backdrop-filter: none;
 }
 
-/* An inert toast must not visually cover a live action beneath it. */
-:root[data-ui="v2"] .update-toast:is([inert], [inert] *) {
-  visibility: hidden;
-}
-
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) {
   /* The demo's bare strong border falls below 3:1 on form controls. */
   --dialog-control-border: color-mix(in srgb, var(--text) 25%, var(--border-strong));

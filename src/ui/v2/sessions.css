@@ -588,7 +588,7 @@
   top: calc(100% + var(--space-1));
   right: max(var(--space-2), var(--app-safe-area-right));
   max-height: max(0px, calc(var(--visual-viewport-height, 100dvh) - 100% -
-    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), var(--v2-phone-nav-inset, 0px))));
+    var(--space-1) - max(var(--space-2), var(--app-safe-area-bottom), calc(var(--v2-phone-nav-space, 0px) + var(--bottom-notices-height, 0px)))));
 }
 
 :root[data-ui="v2"] .conversation-header .session-actions__panel > .session-action {

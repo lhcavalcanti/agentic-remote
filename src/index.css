@@ -2911,7 +2911,7 @@ button {
   max-height: calc(
     var(--visual-viewport-height, 100dvh) -
     var(--app-content-safe-area-top) -
-    max(16px, env(safe-area-inset-bottom)) - 80px
+    max(16px, env(safe-area-inset-bottom), var(--bottom-notices-band, 0px)) - 80px
   );
   padding: 6px;
   overflow-y: auto;
@@ -6041,13 +6041,80 @@ button {
   }
 }
 
-.update-toast {
-  position: fixed;
+/* The update or settings notice, with a refused move above it. Placed in the
+   shell, which on a phone ends at the keyboard. */
+.bottom-notices {
+  position: absolute;
   z-index: 40;
   right: max(16px, env(safe-area-inset-right));
-  bottom: max(16px, env(safe-area-inset-bottom));
+  bottom: var(--bottom-notices-offset);
   display: flex;
   max-width: min(420px, calc(100vw - 32px));
+  flex-direction: column-reverse;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+/* While the notices show, every pane ends above them: none of its controls,
+   nor the focus, is ever under one. */
+.app-shell {
+  --bottom-notices-offset: max(16px, env(safe-area-inset-bottom));
+  --bottom-notices-band: 0px;
+}
+
+.app-shell--bottom-notices {
+  --bottom-notices-band: calc(var(--bottom-notices-offset) + var(--bottom-notices-height) + 8px);
+}
+
+/* Hidden too, so a dialog's controls are never under a notice. */
+.bottom-notices[inert] {
+  visibility: hidden;
+}
+
+/* Oracle over the app ends above the notices. A border, outside its
+   scrollport, keeps its surface under them. */
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) {
+  border-bottom: var(--bottom-notices-band) solid transparent;
+}
+
+/* Its contents lay out in the panel itself, except while the notices show:
+   then, too short for the composer, they scroll to it. The panel does not,
+   or its scrollport would clip the resize handle's outer half. */
+.manager-panel__body {
+  display: contents;
+}
+
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body {
+  display: flex;
+  min-height: 0;
+  flex: 1 1 auto;
+  flex-direction: column;
+  overflow-y: auto;
+}
+
+/* Its transcript keeps a few lines rather than fold away beneath what it
+   holds, which would then run into the message box. */
+.app-shell--bottom-notices > .manager-panel:not(.manager-panel--docked) > .manager-panel__body > .manager-transcript-frame {
+  min-height: 96px;
+}
+
+@media (min-width: 961px) {
+  .app-shell--notices-over-workspace > .workspace,
+  .app-shell--notices-over-oracle > .manager-panel--docked {
+    height: calc(100% - var(--bottom-notices-band));
+  }
+
+  /* The list keeps its height, so the rail inside it still reaches the
+     window's bottom; its content ends above the notices instead. */
+  .app-shell--notices-over-sidebar > .sidebar {
+    padding-bottom: var(--bottom-notices-band);
+    scroll-padding-bottom: var(--bottom-notices-band);
+  }
+}
+
+.update-toast {
+  display: flex;
+  max-width: 100%;
   min-width: 0;
   align-items: center;
   gap: 14px;
@@ -9846,11 +9913,33 @@ button {
     grid-template-columns: 1fr;
   }
 
-  .update-toast {
+  .app-shell {
+    --bottom-notices-offset: max(8px, env(safe-area-inset-bottom));
+  }
+
+  .bottom-notices {
     right: max(8px, env(safe-area-inset-right));
-    bottom: max(8px, env(safe-area-inset-bottom));
     left: max(8px, env(safe-area-inset-left));
     max-width: none;
+    align-items: stretch;
+  }
+
+  /* Each layer of a phone ends above the notices, keeping its surface under
+     them. The list scrolls, so a border, outside its scrollport, does that. */
+  .app-shell--bottom-notices > .workspace {
+    height: calc(100% - var(--bottom-notices-band));
+  }
+
+  /* Too short for the conversation, as on a phone on its side, it scrolls
+     rather than clip the message box. Its timeline keeps room for the dock
+     of Oracle's bubble, which would otherwise ride up under the header. */
+  .app-shell--bottom-notices > .workspace .conversation {
+    grid-template-rows: auto auto minmax(64px, 1fr) auto minmax(0, auto);
+    overflow-y: auto;
+  }
+
+  .app-shell--bottom-notices > .sidebar {
+    border-bottom: var(--bottom-notices-band) solid transparent;
   }
 }
 
@@ -9908,7 +9997,7 @@ button {
     }
   }
 
-  .app-shell--fills-screen > :is(.manager-panel, .update-toast) {
+  .app-shell--fills-screen > .manager-panel {
     position: absolute;
   }
 }

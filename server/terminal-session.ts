@@ -2221,7 +2221,7 @@ export class TmuxTerminalSessionController
       }
       const controls = terminalBottomControlRegion(terminalControlLines(pane))
       const overlay = hasDismissibleTerminalOverlay(controls)
-      const working = terminalControlsShowWork(controls.rows)
+      const working = terminalControlsOfferInterrupt(controls.rows)
       const form = parseTerminalFormPrompt(pane)
       const formFooter = terminalFormFooterStart(controls.rows)
       const boxedFormFooter = formFooter !== undefined && (controls.framed ||
@@ -3979,6 +3979,8 @@ interface CopilotBusyRow {
   kind: 'working' | 'background'
   /** The status after the spinner as drawn, cut to fit; none without a spinner. */
   status?: string
+  /** Copilot draws no interrupt key on its wait for background shells. */
+  keyless?: true
 }
 
 /**
@@ -4051,7 +4053,9 @@ function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
   if (hints && !(hints.endsWith('·') && isFooterHintSequence(hints.slice(0, -1), true))) {
     return undefined
   }
-  const words = row.slice(spinner + 1).split(' ').filter(Boolean)
+  const after = row.slice(spinner + 1)
+  if (FOOTER_QUESTION.test(after)) return undefined
+  const words = after.split(' ').filter(Boolean)
   for (let at = words.length; at >= 0; at -= 1) {
     const model = words.slice(at).join(' ')
     if (model && !isFooterModelHint(model) && !isFooterReasoningModel(model)) continue
@@ -4062,8 +4066,7 @@ function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
       if (!FOOTER_QUEUE_KEYS.some((hint) => hint.startsWith(queue))) continue
       status = status.slice(0, queueAt).trim().replace(/\s*·$/u, '')
     }
-    if (FOOTER_QUESTION.test(status)) continue
-    const wait = { kind: 'working' as const, status }
+    const wait = { kind: 'working' as const, status, keyless: true as const }
     const shown = busyRowStatus(wait)
     if (shown && BACKGROUND_SHELLS_STATUS.startsWith(shown)) return wait
   }
@@ -4662,6 +4665,18 @@ function terminalControlsShowWork(rows: readonly string[]): boolean {
   const controls = rows.slice(-6)
   return /esc\s+(?:interrupt|edit\s+prompt)/i.test(controls.join(' ')) ||
     controls.some((line) => copilotBusyRow(line) === 'working')
+}
+
+// Work Copilot offers its interrupt key for. Its keyless wait for background
+// shells is left to the event log: at a prompt no turn holds, Ctrl+C clears a
+// draft or starts quitting.
+function terminalControlsOfferInterrupt(rows: readonly string[]): boolean {
+  const controls = rows.slice(-6)
+  return /esc\s+(?:interrupt|edit\s+prompt)/i.test(controls.join(' ')) ||
+    controls.some((line) => {
+      const row = parseCopilotBusyRow(line)
+      return row?.kind === 'working' && !row.keyless
+    })
 }
 
 /**

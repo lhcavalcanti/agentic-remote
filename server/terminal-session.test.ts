@@ -717,6 +717,49 @@ describe('TmuxTerminalSessionController', () => {
     expect(turnOpen).toHaveBeenCalledTimes(1)
   }, 15_000)
 
+  // Copilot 1.0.123 offers no interrupt key while it only waits for background
+  // shells, so Stop leaves that wait, and any draft beside it, to the event log.
+  const keylessShellsWait = (draft: string, footer: string) => [
+    ' /work/project                                      Session: 0 AIC used',
+    '────────────────────────────────────────────────────────────',
+    `❯${draft ? ` ${draft}` : ''}`,
+    '────────────────────────────────────────────────────────────',
+    footer,
+  ].join('\n')
+  const keylessShellsWaits = [
+    ['an empty prompt', '', ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)'],
+    ['a draft', 'Keep this native draft', ' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)'],
+  ] as const
+
+  it.each(keylessShellsWaits)('presses nothing for the keyless wait for background shells beside %s while no turn is open', async (_name, draft, footer) => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait(draft, footer))
+    const turnOpen = vi.fn(async () => false)
+
+    await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
+    expect(turnOpen).toHaveBeenCalledTimes(1)
+  }, 15_000)
+
+  it('interrupts the keyless wait for background shells while the event log has a turn open', async () => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait('', keylessShellsWaits[0][2]))
+    const turnOpen = vi.fn(async () => true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+      const interrupted = await eventually(
+        () => readFile(output, 'utf8'),
+        (receipt) => JSON.parse(receipt).keys === '\u0003',
+      )
+      expect(JSON.parse(interrupted).keys).toBe('\u0003')
+      expect(turnOpen).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  }, 15_000)
+
   async function probeFixture(script: string) {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-probe-'))
     directories.push(directory)
@@ -1366,6 +1409,8 @@ process.stdin.on('data', () => undefined)
       ' ● Waiting for background shells?   Claude Opus 5.5 · Max · (58%)',
       ' Shell · Allow All · ● Waiting for background shells   Claude Opus 5.5 · Max · (58%)',
       ' ● Waiting for background shells · 15s   Delete the folder? · y/n',
+      ' ● Waiting for background shells · 15s   Claude Opus 5.5 [y/n]',
+      ' ● Waiting for background shells · 15s   GPT-6.1 Sol (yes/no)',
     ])('reads no wait in a keyless row naming anything else: %s', (footer) => {
       expect(terminalMayBeWaitingForBackgroundShells(pane(footer))).toBe(false)
       expect(isTerminalAgentWorking(pane(footer))).toBe(false)

@@ -228,7 +228,25 @@ describe('MermaidDiagram', () => {
     expect(description?.textContent).toBe('Open the notes')
   })
 
-  it('puts away the tooltip of a hovered diagram that is replaced', async () => {
+  it('describes any tooltip group by the text its tooltip shows', async () => {
+    // Class diagrams put the tooltip on a group of their own, and Mermaid
+    // shows a title as markup, entities and all.
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g id="classId-A" title="R&amp;amp;D &lt;b&gt;notes&lt;/b&gt;"><text>A</text></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'classDiagram\n class A'} />)
+    await waitFor(() => expect(container.querySelector('g[title]')).not.toBeNull())
+
+    const group = container.querySelector('g[title]')!
+    const description = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('R&D notes')
+  })
+
+  it.each([
+    ['a flowchart node', '<svg><g class="node" title="Tip"></g></svg>'],
+    ['a class diagram group', '<svg><g id="classId-A" title="Tip"></g></svg>'],
+  ])('puts away the tooltip of %s whose diagram is replaced while hovered', async (_, svg) => {
     // As Mermaid does: the node's own listeners show the tooltip and hide it
     // again when the pointer leaves, which a node taken out from under the
     // pointer never reports.
@@ -236,16 +254,16 @@ describe('MermaidDiagram', () => {
     tooltip.className = 'mermaidTooltip'
     const bindFunctions = (element: Element) => {
       document.body.append(tooltip)
-      for (const node of element.querySelectorAll('g.node')) {
+      for (const node of element.querySelectorAll('g[title]')) {
         node.addEventListener('mouseover', () => { tooltip.style.opacity = '0.9' })
         node.addEventListener('mouseout', () => { tooltip.style.opacity = '0' })
       }
     }
-    render_.mockResolvedValue({ svg: '<svg><g class="node"></g></svg>', bindFunctions })
+    render_.mockResolvedValue({ svg, bindFunctions })
     const { container, rerender } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
     await waitFor(() => expect(tooltip.isConnected).toBe(true))
     try {
-      container.querySelector('g.node')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      container.querySelector('g[title]')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
       expect(tooltip.style.opacity).toBe('0.9')
 
       rerender(<MermaidDiagram source={'graph TD; A-->C;'} />)

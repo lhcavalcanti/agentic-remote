@@ -35,15 +35,24 @@ const BIND_TIMEOUT_MS = 2_000
 const TOOLTIP_MARGIN = 8
 
 /**
+ * The groups Mermaid shows a tooltip for: flowchart and state nodes, and the
+ * groups class diagrams draw, hand-drawn ones included.
+ */
+const TOOLTIP_GROUP = 'g[title]'
+
+/**
  * Gives each node with a tooltip that text as its description, since the
  * tooltip itself is pointer-only and hidden from assistive technology. A
  * linked node is described on its link, the element that takes focus.
  */
 function describeTooltipNodes(element: Element) {
-  element.querySelectorAll('g.node[title]').forEach((node, index) => {
+  element.querySelectorAll(TOOLTIP_GROUP).forEach((node, index) => {
     const description = document.createElementNS('http://www.w3.org/2000/svg', 'desc')
     description.id = `${node.closest('svg')?.id ?? 'mermaid'}-tooltip-${index}`
-    description.textContent = node.getAttribute('title')
+    // Mermaid shows the title as markup; an inert document reads it as text.
+    description.textContent =
+      new DOMParser().parseFromString(node.getAttribute('title') ?? '', 'text/html').body
+        .textContent
     node.prepend(description)
     ;(node.closest('a') ?? node).setAttribute('aria-describedby', description.id)
   })
@@ -193,7 +202,7 @@ export function MermaidDiagram({ source }: { source: string }) {
     }
     let hovered: Element | null = null
     const over = (event: Event) => {
-      hovered = event.target instanceof Element ? event.target.closest('g.node') : null
+      hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
       // Mermaid places the tooltip in the node's own listener, which runs first.
       keepTooltipInView()
     }

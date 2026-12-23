@@ -322,6 +322,35 @@ for (const appearance of ['graphite', 'light'] as const) {
   })
 }
 
+test('a hand-drawn class diagram node is described by the text its tooltip shows', async ({ page }, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const content = [
+    '# Model',
+    '',
+    '```mermaid',
+    '---',
+    'config:',
+    '  look: handDrawn',
+    '---',
+    'classDiagram',
+    '  class Animal',
+    '  click Animal href "https://example.com/animal" "R&amp;D notes"',
+    '```',
+    '',
+  ].join('\n')
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked' })
+  await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
+  try {
+    await page.goto('/')
+    const described = page.locator('.workspace-preview__content .mermaid-diagram [aria-describedby]')
+    await expect(described).toHaveCount(1, { timeout: 30_000 })
+    await expect(described).toHaveAccessibleDescription('R&D notes')
+  } finally {
+    fixture.assertHealthy()
+  }
+})
+
 test('a tooltip by the right edge keeps its width inside the viewport', async ({ page }, testInfo) => {
   test.setTimeout(60_000)
   await page.setViewportSize({ width: 1440, height: 900 })

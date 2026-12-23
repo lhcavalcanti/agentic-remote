@@ -885,9 +885,33 @@ test.describe('on a short phone with the notices stacked', () => {
         await expectClearOfNotices(page, category, `${(await category.innerText()).split('\n')[0]} in Settings`, true)
       }
       await screenshot(page, 'short-phone-v2-settings')
+      // A swipe over a category scrolls the page; nothing inside holds it.
+      const navigation = page.locator('.v2-settings-page .settings-navigation')
+      await categories.first().scrollIntoViewIfNeeded()
+      const before = await navigation.evaluate((element) => element.scrollTop)
+      const cdp = await page.context().newCDPSession(page)
+      const swipeUp = async (box: Box, x: number) => {
+        const y = Math.round(box.y + box.height / 2)
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+        for (let step = 1; step <= 10; step += 1) {
+          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 6 * step }] })
+        }
+        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+      }
+      const first = await bounds(categories.first())
+      await swipeUp(first, Math.round(first.x + first.width / 2))
+      await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category' })
+        .toBeGreaterThan(before)
       await page.locator('.v2-settings-page .settings-navigation').getByRole('button', { name: /^App/ }).click()
-      await expectClearOfNotices(page, page.getByRole('button', { name: 'All settings', exact: true }), 'All settings', true)
+      const back = page.getByRole('button', { name: 'All settings', exact: true })
+      await expectClearOfNotices(page, back, 'All settings', true)
       await screenshot(page, 'short-phone-v2-settings-app')
+      // So does a swipe over a category's settings.
+      const onPage = await navigation.evaluate((element) => element.scrollTop)
+      const backBox = await bounds(back)
+      await swipeUp(backBox, Math.round(backBox.x + backBox.width + 40))
+      await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category\'s settings' })
+        .toBeGreaterThan(onPage)
     } finally {
       fixture.assertHealthy()
     }

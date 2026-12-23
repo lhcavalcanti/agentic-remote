@@ -12190,8 +12190,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let uncertain = false
     const isParentFork = (session: ManagedSession) =>
       session.computerId === computer.id && session.forkedFrom?.sessionId === parent.id
+    // A child with a launch identity was sent once the computer kept them, so it is another fork's.
     const listedAs = (session: ManagedSession) =>
-      (sending || uncertain) && earlier !== undefined && isParentFork(session) && !earlier.has(sessionKey(session))
+      (sending || uncertain) && earlier !== undefined && isParentFork(session) && !session.launchId &&
+      !earlier.has(sessionKey(session))
     startSessionCreation(
       {
         computerId: computer.id,
@@ -12213,19 +12215,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
           if (made) return made
           throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
-            parent.title} once it is ready; discard this to fork again.`)
+            parent.title} once it is ready, and the parent can be forked again then.`)
         }
-        // Nor this one from a sibling that may still be starting: whichever
-        // child came first would be taken as this one's.
+        // Nor this one from a sibling that may still be starting, discarded
+        // or not: whichever child came first would be taken as this one's.
         const unsureSibling = pendingSessionCreationsRef.current.some((start) =>
           start.computerId === computer.id && start.forkedFrom?.sessionId === parent.id &&
-          sessionStartRequests.current.get(start.id)?.unsure?.() === true)
+          sessionStartRequests.current.get(start.id)?.unsure?.() === true) ||
+          orphanedForksRef.current.some((orphan) => orphan.computerId === computer.id && orphan.parentId === parent.id)
         if (unsureSibling) {
-          throw new Error(`Another fork of ${parent.title} may still be starting on ${
-            computer.name}. Wait for it to appear, or discard it, then try again.`)
-        }
-        if (orphanedForksRef.current.some((orphan) =>
-          orphan.computerId === computer.id && orphan.parentId === parent.id)) {
           throw new Error(`Another fork of ${parent.title} may still be starting on ${
             computer.name}. Wait for it to appear, then try again.`)
         }
@@ -15620,6 +15618,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const terminalBacked = newSessionBackend !== 'sdk' &&
       computerProviders(computer).find((entry) => entry.id === provider)?.terminalBacked === true
     const runtime = defaultRuntimes[provider]
+    // The hub answers once it has seated the session in its order or given
+    // up, so after its answer there is nothing more to wait for.
+    let answered: string | undefined
     startSessionCreation(
       {
         computerId: computer.id,
@@ -15636,7 +15637,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : undefined
         assertPairingCurrent()
         const pairingArgument: [generation?: string] = expectedLifecycleGeneration === undefined ? [] : [expectedLifecycleGeneration]
-        return createSession(computer.id, {
+        const created = await createSession(computer.id, {
           cwd,
           provider,
           terminalBacked,
@@ -15644,27 +15645,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ...newSessionRuntimeInput(runtime, models),
           ...(launchId ? { launchId } : {}),
         }, ...pairingArgument)
+        answered = sessionKey(created)
+        stopWaitingForHubOrder(answered)
+        return created
       },
       // The hub places only a session its order lists, and a session the
       // socket announces may reach this browser before the hub has seated it.
+      // A seat it could not save is then refused with the reason.
       (session) => whenHubOrders(sessionKey(session), () => changeCategories(
         { type: 'move', sessions: [sessionKey(session)], categoryId },
         `Could not put ${session.title} in ${category.name}`,
         `Started ${session.title} in ${category.name}`,
-      )),
+      ), () => answered === sessionKey(session)),
     )
   }
 
   /**
    * Runs `apply` once the hub's order lists `key`, however long the hub takes:
-   * it refuses to place a session its order does not list.
+   * it refuses to place a session its order does not list. Once `answered`,
+   * the hub has seated it or given up, so `apply` runs at once.
    */
-  function whenHubOrders(key: string, apply: () => void) {
-    if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
+  function whenHubOrders(key: string, apply: () => void, answered?: () => boolean) {
+    if (answered?.() || hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
       apply()
       return
     }
     sessionOrderWaitersRef.current.set(key, [...(sessionOrderWaitersRef.current.get(key) ?? []), apply])
+  }
+
+  function stopWaitingForHubOrder(key: string) {
+    const waiters = sessionOrderWaitersRef.current.get(key)
+    sessionOrderWaitersRef.current.delete(key)
+    for (const waiter of waiters ?? []) waiter()
   }
 
   /**

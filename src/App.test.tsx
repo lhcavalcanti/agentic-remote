@@ -16503,7 +16503,10 @@ describe('App', () => {
         fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
         fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
         const main = within(screen.getByRole('main'))
-        await waitFor(() => expect(main.getByText(/may still be starting/)).toBeVisible())
+        // Discarding it would not free the parent: its child is still its own.
+        await waitFor(() => expect(main.getByText(
+          'This fork may still be starting on development. It appears under Project chat once it is ready, and the parent can be forked again then.',
+        )).toBeVisible())
         expect(forkSession).toHaveBeenCalledOnce()
 
         emit({ type: 'session.upserted', session: fork() })
@@ -16544,7 +16547,7 @@ describe('App', () => {
         fireEvent.click(within(forks().getAllByRole('status', { name: /^Could not fork/ })[1]).getByRole('button'))
         const main = within(screen.getByRole('main'))
         expect(main.getByText(
-          'Another fork of Project chat may still be starting on development. Wait for it to appear, or discard it, then try again.',
+          'Another fork of Project chat may still be starting on development. Wait for it to appear, then try again.',
         )).toBeVisible()
         fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'For the second fork' } })
 
@@ -16565,6 +16568,28 @@ describe('App', () => {
         await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
           .toHaveAttribute('aria-current', 'page'))
         expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+      })
+
+      it('lets a fork sent with a launch identity, once the computer keeps them, take its own child', async () => {
+        const lost = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        await lost.fail('The connection was lost.')
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+
+        // The computer is updated and now keeps launch identities.
+        emit({ type: 'computer.updated', computer: forkComputer })
+        slowFork()
+        await forkFromHeader('Second fork')
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        const [, [, , input]] = vi.mocked(forkSession).mock.calls
+        expect(input.launchId).toEqual(expect.any(String))
+        emit({ type: 'session.upserted', session: fork({ id: 'fork-2', title: 'Second fork', launchId: input.launchId }) })
+        await waitFor(() => expect(forks().queryByRole('status')).toBeNull())
+        expect(forks().getByRole('button', { name: /^Second fork,/ })).toBeVisible()
       })
 
       it('never gives a discarded fork’s late child to the next fork of the parent', async () => {
@@ -27538,6 +27563,51 @@ describe('App', () => {
         })
         expect(within(screen.getByRole('main')).queryByText(/Could not put Started in Homelab/)).toBeNull()
         expect(saveSessionCategoryChange).toHaveBeenCalledOnce()
+      })
+
+      it('says why a started session is not in the category when the hub could not order it', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        const place = vi.mocked(saveSessionCategoryChange).getMockImplementation()!
+        vi.mocked(saveSessionCategoryChange).mockImplementation(async (revision, change) => {
+          if (change.type === 'move' && change.sessions.some((entry) =>
+            !Object.values(hubSessionOrder.order).some((lane) => lane.includes(entry)))) {
+            throw new SubmissionError(`Session ${change.sessions[0]} is not in the session list; reload the session list`, 409)
+          }
+          return place(revision, change)
+        })
+
+        // Nor can the order be saved from here.
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The hub answers only once it has seated the session or given up;
+        // this one could not save the seat.
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(saveSessionCategoryChange).toHaveBeenCalledOnce())
+        expect(await within(screen.getByRole('main')).findByText(
+          'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',
+        )).toBeVisible()
       })
 
       it('starts it with the model, mode, and backend New session uses', async () => {

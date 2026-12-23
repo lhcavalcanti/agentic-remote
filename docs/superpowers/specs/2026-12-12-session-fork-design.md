@@ -40,11 +40,13 @@ current turn, and does not interrupt the parent.
   again** only looks for it in the session list and never forks again. A start
   whose request is out is matched before one still waiting its turn. While a
   fork may still be starting there, another fork of the same parent is not
-  sent: it fails, asking to wait for the first or discard it, so a late child
+  sent: it fails, asking to wait for the first to appear, so a late child
   can never be taken as the wrong fork's. A fork discarded while it may still
   be starting leaves a claim on its child: once listed, the child is its own
   row and no later fork's, and until then another fork of that parent there
-  fails, asking to wait for it. A start found in the list releases its turn
+  fails the same way. A child carrying a launch identity is never matched
+  like this, so a node updated meanwhile cannot have a newer fork's child
+  claimed by an older one. A start found in the list releases its turn
   in the creation queue at once, so a hung response holds up nothing behind
   it. An open starting fork keeps its parent in sight in a closed category,
   so its row stays with its parent. A starting or failed row's accessible

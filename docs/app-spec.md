@@ -223,7 +223,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   pending row, and selection as a session the sheet starts, and put the session
   in the category once it exists and the hub's session order lists it,
   however long that takes, including when the session is listed before its
-  response and after Try again. It MUST be
+  response and after Try again. Once the hub has answered, which it does after
+  seating the session or failing to, the move MUST be made, so a seat it could
+  not save is refused with the reason rather than waited on. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it
@@ -710,10 +712,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   matched before one still waiting its turn. Nothing there tells one fork of
   a parent from another, so while such a fork may still be starting, another
   fork of the same parent MUST NOT be sent: it fails, saying to wait for the
-  first to appear or discard it, and **Try again** sends it once nothing is
-  uncertain. A fork discarded while it may still be starting MUST keep its
-  child, once listed, from being taken as a later fork's: until it appears,
-  another fork of that parent there fails, saying to wait for it. Readiness and
+  first to appear, and **Try again** sends it once nothing is uncertain. A
+  fork discarded while it may still be starting MUST keep its child, once
+  listed, from being taken as a later fork's, so until it appears another fork
+  of that parent there fails the same way; no message MAY suggest discarding
+  as a way to fork again. A child carrying a launch identity MUST never be
+  matched this way. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, marked **Failed** while its name says it could
   not fork, which opens the starting view with **Try again** and **Discard**.

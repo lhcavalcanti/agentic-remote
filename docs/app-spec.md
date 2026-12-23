@@ -715,7 +715,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that category meanwhile, until the hub's categories hold it or the reader
   moves it, and a drop treats it as there; where the hub then keeps it MUST
   NOT be overridden, nor by a retried fork, as the hub copies a parent's
-  category into a fork only once and never over a browser's move. An open
+  category into a fork only once, across restarts, and never over a browser's
+  move. An open
   starting fork keeps its parent in sight in a closed category, so its row
   stays there. Without a fork launch identity nothing tells one fork's child
   from another's, even across browser tabs, so a fork there MUST NOT start in

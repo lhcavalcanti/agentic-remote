@@ -10188,24 +10188,50 @@ describe('AgentService deletion', () => {
     const steerSend = (sessionId: string, content: string) =>
       [sessionId, content, false, { allowDuringAgentExecution: true }]
 
+    // A runnable steer re-arms its look in 250 ms; anything else waits 750 ms
+    // or for the watcher. Tests read the delay of the retry timer the service
+    // armed, so the fast path is proved without a wall-clock bound that a
+    // loaded host can miss; deliveries then get the usual 10 s.
+    const STEER_RETRY_MS = 250
+    const delivered = { interval: 25, timeout: 10_000 }
+    function retryDelays() {
+      const arm = vi.spyOn(globalThis, 'setTimeout')
+      return {
+        /** Marks a point; `armed` then ignores timers armed before it. */
+        mark: () => arm.mock.calls.length,
+        armed(service: AgentService, sessionId: string, since = 0) {
+          const timer = (
+            Reflect.get(service, 'terminalQueueRetryTimers') as Map<string, NodeJS.Timeout>
+          ).get(sessionId)
+          const index = timer === undefined
+            ? -1
+            : arm.mock.results.findIndex((result) => result.value === timer)
+          return index < since ? undefined : arm.mock.calls[index]?.[1]
+        },
+        restore: () => arm.mockRestore(),
+      }
+    }
+
     it('marks it as a steer and types it into the turn once the composer is back', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const { service, terminal, pane, errors, sessionId, client } = await busyTerminal([
         () => { throw notReady() },
         () => true,
       ])
+      const retry = retryDelays()
       try {
         const sent = await service.sendMessage(sessionId, 'Steer when you can')
         expect(sent.queuedPrompts).toMatchObject([{ content: 'Steer when you can', steer: true }])
         // Still no composer: nothing more is typed.
         await new Promise((resolve) => setTimeout(resolve, 100))
         expect(terminal.send).toHaveBeenCalledTimes(1)
+        await vi.waitFor(
+          () => expect(retry.armed(service, sessionId)).toBe(STEER_RETRY_MS),
+          delivered,
+        )
 
         pane.current = composerBack
-        await vi.waitFor(
-          () => expect(terminal.send).toHaveBeenCalledTimes(2),
-          { interval: 25, timeout: 350 },
-        )
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), delivered)
         expect(terminal.send.mock.calls[1]).toEqual(steerSend(sessionId, 'Steer when you can'))
         expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
         await vi.waitFor(() => {
@@ -10223,6 +10249,7 @@ describe('AgentService deletion', () => {
       } finally {
         warn.mockRestore()
         await service.stop()
+        retry.restore()
       }
     })
 
@@ -10485,6 +10512,7 @@ describe('AgentService deletion', () => {
           createdAt: new Date().toISOString(),
           steer: true,
         }
+        const retry = retryDelays()
         try {
           await service.store.update(sessionId, (session) => {
             session.queuedPrompts = action === 'edit' ? [steer] : [ordinary, steer]
@@ -10499,6 +10527,7 @@ describe('AgentService deletion', () => {
               : undefined
           })
 
+          const mutated = retry.mark()
           if (action === 'remove') {
             await service.removeQueuedPrompt(sessionId, ordinary.id)
           } else if (action === 'reorder') {
@@ -10507,11 +10536,7 @@ describe('AgentService deletion', () => {
             await service.updateQueuedPrompt(sessionId, steer.id, 'Edited steer')
           }
 
-          const timers = Reflect.get(
-            service,
-            'terminalQueueRetryTimers',
-          ) as Map<string, NodeJS.Timeout>
-          expect(timers.has(sessionId)).toBe(true)
+          expect(retry.armed(service, sessionId, mutated)).toBe(STEER_RETRY_MS)
 
           pane.current = composerBack
           await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledWith(
@@ -10519,9 +10544,10 @@ describe('AgentService deletion', () => {
             action === 'edit' ? 'Edited steer' : 'Retained steer',
             false,
             { allowDuringAgentExecution: true },
-          ), { interval: 25, timeout: 350 })
+          ), delivered)
         } finally {
           await service.stop()
+          retry.restore()
         }
       },
     )
@@ -10533,29 +10559,30 @@ describe('AgentService deletion', () => {
         () => { throw notReady() },
         () => true,
       ])
-      Object.assign(terminal, {
-        sending: vi.fn(() => sending.current),
-      })
+      const probe = vi.fn(() => sending.current)
+      Object.assign(terminal, { sending: probe })
+      const retry = retryDelays()
       try {
         await service.sendMessage(sessionId, 'Steer after the other send')
         pane.current = composerBack
+        const overlap = retry.mark()
         sending.current = true
 
-        await new Promise((resolve) => setTimeout(resolve, 300))
-        const timers = Reflect.get(
-          service,
-          'terminalQueueRetryTimers',
-        ) as Map<string, NodeJS.Timeout>
-        expect(timers.has(sessionId)).toBe(true)
+        // A wake has found the other send in progress and armed a new look.
+        await vi.waitFor(() => expect(probe.mock.results).toContainEqual(
+          { type: 'return', value: true },
+        ), delivered)
+        await vi.waitFor(
+          () => expect(retry.armed(service, sessionId, overlap)).toBe(STEER_RETRY_MS),
+          delivered,
+        )
 
         sending.current = false
-        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), {
-          interval: 25,
-          timeout: 350,
-        })
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), delivered)
       } finally {
         warn.mockRestore()
         await service.stop()
+        retry.restore()
       }
     })
 
@@ -10574,6 +10601,15 @@ describe('AgentService deletion', () => {
         const phaseGate = new Promise<void>((resolve) => { releasePhase = resolve })
         let restorePersistence: (() => void) | undefined
         let second: Promise<unknown> | undefined
+        const retry = retryDelays()
+        const timers = Reflect.get(
+          service,
+          'terminalQueueRetryTimers',
+        ) as Map<string, NodeJS.Timeout>
+        const wake = vi.spyOn(
+          service as unknown as { wakeTerminalQueue: (id: string) => void },
+          'wakeTerminalQueue',
+        )
         try {
           await service.sendMessage(sessionId, 'First retained steer')
 
@@ -10593,25 +10629,28 @@ describe('AgentService deletion', () => {
             restorePersistence = () => spy.mockRestore()
           }
 
+          const wakes = wake.mock.calls.length
           second = service.sendMessage(sessionId, 'Second retained steer')
           await enteredPhase
-          await new Promise((resolve) => setTimeout(resolve, 300))
-
-          const timers = Reflect.get(
-            service,
-            'terminalQueueRetryTimers',
-          ) as Map<string, NodeJS.Timeout>
+          // The retained head's wake comes due inside that phase, and the
+          // session keeps a retry timer while the wake waits its turn.
+          await vi.waitFor(
+            () => expect(wake.mock.calls.length).toBeGreaterThan(wakes),
+            delivered,
+          )
           expect(timers.has(sessionId)).toBe(true)
 
+          const released = retry.mark()
           releasePhase()
           await second
           restorePersistence?.()
           restorePersistence = undefined
+          await vi.waitFor(
+            () => expect(retry.armed(service, sessionId, released)).toBe(STEER_RETRY_MS),
+            delivered,
+          )
           pane.current = composerBack
-          await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(3), {
-            interval: 25,
-            timeout: 1_000,
-          })
+          await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(3), delivered)
           expect(terminal.send.mock.calls.slice(1)).toEqual([
             steerSend(sessionId, 'First retained steer'),
             steerSend(sessionId, 'Second retained steer'),
@@ -10622,6 +10661,8 @@ describe('AgentService deletion', () => {
           await second?.catch(() => undefined)
           warn.mockRestore()
           await service.stop()
+          wake.mockRestore()
+          retry.restore()
         }
       },
     )
@@ -10700,6 +10741,7 @@ describe('AgentService deletion', () => {
         async () => 'events-1',
         terminal,
       )
+      const retry = retryDelays()
       try {
         await service.start()
         expect(terminal.send).not.toHaveBeenCalled()
@@ -10711,14 +10753,12 @@ describe('AgentService deletion', () => {
           claim: (
             Reflect.get(service, 'pendingTerminalQueueClaims') as Map<string, unknown>
           ).has(sessionId),
-          timer: (
-            Reflect.get(service, 'terminalQueueRetryTimers') as Map<string, NodeJS.Timeout>
-          ).has(sessionId),
+          retryMs: retry.armed(service, sessionId),
         }).toEqual({
           status: 'running',
           startup: true,
           claim: true,
-          timer: true,
+          retryMs: STEER_RETRY_MS,
         })
 
         currentPane = composerBack
@@ -10729,10 +10769,11 @@ describe('AgentService deletion', () => {
             false,
             { allowDuringAgentExecution: true },
           ),
-          { interval: 25, timeout: 350 },
+          delivered,
         )
       } finally {
         await service.stop()
+        retry.restore()
       }
     })
 

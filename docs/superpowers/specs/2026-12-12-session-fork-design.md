@@ -23,7 +23,9 @@ current turn, and does not interrupt the parent.
 - **Fork** starts the child in the background (#1022), through the same
   per-computer creation queue as New session, and the reader stays where they
   were; focus returns to where Fork was opened. A starting row is nested under
-  its parent among that parent's forks, then becomes the child's row, whether
+  its parent among that parent's forks, after the forks the parent had when it
+  was asked for and before any made later (it records their ids), so a failed
+  row keeps its place as a later fork becomes ready. It then becomes the child's row, whether
   the child or the response arrives first; a child listed before a lost
   response settles the start rather than failing it. A child listed before
   the hub copies its parent's category stays under its parent in that category
@@ -38,13 +40,15 @@ current turn, and does not interrupt the parent.
   sent or after a failure other than a refusal (a 4xx other than 409). Nothing
   tells a second fork from the first there, so after such a failure **Try
   again** only looks for it in the session list and never forks again. A start
-  whose request is out is matched before one still waiting its turn. While a
-  fork may still be starting there, another fork of the same parent is not
-  sent: it fails, asking to wait for the first to appear, so a late child
-  can never be taken as the wrong fork's. A fork discarded while it may still
-  be starting leaves a claim on its child: once listed, the child is its own
-  row and no later fork's, and until then another fork of that parent there
-  fails the same way. A child carrying a launch identity is never matched
+  whose request is out is matched before one still waiting its turn. A listed
+  child is matched only while exactly one fork of the parent there may have
+  made it (one being sent, one whose answer was lost, or a discarded one
+  whose child is still due); otherwise each fork takes only the child its own
+  answer names, and **Try again** does not look, so a late child can never be
+  taken as the wrong fork's. Further forks of the parent are still sent, so a
+  fork that failed having made nothing never holds up the next. A fork
+  discarded while it may still be starting leaves a claim on its child: once
+  listed, the child is its own row and no later fork's. A child carrying a launch identity is never matched
   like this, so a node updated meanwhile cannot have a newer fork's child
   claimed by an older one. A start found in the list releases its turn
   in the creation queue at once, so a hung response holds up nothing behind

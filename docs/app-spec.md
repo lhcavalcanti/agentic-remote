@@ -225,9 +225,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   however long that takes, including when the session is listed before its
   response and after Try again. Once the hub has answered, which it does after
   seating the session or failing to, the browser MUST read the hub's order: a
-  seat the hub could not save is reported with the reason rather than waited
-  on, and without sending a move the hub would refuse, so category changes
-  queued behind it still go through. An order it cannot read rules nothing
+  seat the hub could not save is reported rather than waited on, saying the
+  session started but is not in the category and to choose **Refresh sessions
+  and Oracle**, then move it there, and without sending a move the hub would
+  refuse, so category changes queued behind it still go through. An order it cannot read rules nothing
   out: the move MUST still wait for the hub's next order, which the browser
   reads again a few times. It MUST be
   disabled, saying why, while the category lists no session,
@@ -702,7 +703,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - **Fork session…** MUST start the fork the same way, in the background: the
   dialog closes at once and the reader stays where Fork was opened, with focus
   returned there. Its starting row MUST stand under its parent among that
-  parent's forks, named by the fork and saying which session it forks, and MUST
+  parent's forks, after those there when it was asked for and before any made
+  later, so no row moves as another becomes ready, named by the fork and saying which session it forks, and MUST
   become the fork's own row, never a second one, whether the session or the
   response arrives first; a fork listed before its response, or whose
   response is lost, MUST be taken as made rather than reported as failed. A
@@ -714,14 +716,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   not say whether it was made; after such a failure **Try again** MUST only
   look for it, never fork again, and a start whose request is out MUST be
   matched before one still waiting its turn. Nothing there tells one fork of
-  a parent from another, so while such a fork may still be starting, another
-  fork of the same parent MUST NOT be sent: it fails, saying to wait for the
-  first to appear, and **Try again** sends it once nothing is uncertain. A
-  fork discarded while it may still be starting MUST keep its child, once
-  listed, from being taken as a later fork's, so until it appears another fork
-  of that parent there fails the same way; no message MAY suggest discarding
-  as a way to fork again. A child carrying a launch identity MUST never be
-  matched this way. Readiness and
+  a parent from another, so a listed child MUST be taken as a fork's only
+  while that fork is the one fork of the parent there that may have made it;
+  otherwise each fork takes only the child its own answer names, and **Try
+  again** does not look. Another fork of the parent MUST still be sent, so a
+  fork that failed having made nothing, or was discarded, never holds up the
+  next. A fork discarded while it may still be starting MUST keep its child,
+  once listed, from being taken as a later fork's. A child carrying a launch
+  identity MUST never be matched this way. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, marked **Failed** while its name says it could
   not fork, which opens the starting view with **Try again** and **Discard**.

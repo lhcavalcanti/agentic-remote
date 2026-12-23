@@ -327,6 +327,7 @@ describe('issuer step tracing and pre-checks', () => {
     ['tunnel', reply({ tunnel: { ...details, isPublic: true } }), 'mismatch'],
     ['acl', 'echo malformed', 'output'],
     ['port-acl', 'exit 3', 'exit'],
+    ['port-acl', 'kill -TERM $$', 'exit'],
   ] as const)('reports a failed %s check with a fixed category (%#)', async (step, body, category) => {
     const field = { account: 'account', tunnel: 'show', acl: 'acl', 'port-acl': 'port' }[step]
     const { steps, trace } = recorder()

@@ -208,7 +208,7 @@ function runCommand(file: string, args: string[], input?: Buffer): Promise<Buffe
         fail(!error ? 'output'
           : error.killed ? 'timeout'
           : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output'
-          : typeof code === 'number' ? 'exit'
+          : typeof code === 'number' || error.signal ? 'exit'
           : 'io')
       } else if (userStatus && !stdout.length) {
         accept(stderr)

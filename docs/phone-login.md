@@ -177,7 +177,7 @@ names, tunnel ids or paths.
 | `issuer-started` | `attempt` | The approval was spent and the grant began. |
 | `connection-closed` | `attempt`, `ms`, `responded` | The request's connection ended before a complete response (browser, relay or network); `ms` counts from `received`. |
 | `failed` | `attempt`, `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
-| `response` | `attempt`, `status` | A response was delivered. |
+| `response` | `attempt`, `status` | The status the hub sent. It does not confirm that the relay or the phone received it. |
 
 `attempt` is a random 16-hex-digit id created with each login attempt. It
 only groups that attempt's lines, so overlapping attempts can be told apart.
@@ -195,7 +195,9 @@ attempt that expired stops before its next CLI call with `deadline`. A
 pre-check step's `ms` excludes its wait for the CLI, so an approval's
 `precheck-wait` can be longer than its own pre-check steps.
 `outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
-`deadline`, `closed`, `io` or `internal`.
+`deadline`, `closed`, `io` or `internal`. `timeout` means the hub killed a CLI
+call at its time or output limit; `exit` means the CLI exited with an error or was ended by
+a signal the hub did not send.
 
 A `connection-closed` line with `responded: false` followed by `failed` with
 `category: "closed"` (step `liveness` or `final-liveness`) means the request's
@@ -204,9 +206,13 @@ browser, the tunnel relay and the network all look the same.
 
 A `response` `403` has one of two causes:
 
-- **Spent approval.** `received`, `refused` with `reason: "unknown-approval"`,
-  then `response` `403`. Shortly after another request for the same approval
-  (`issuer-started`), this is a resubmission such as a second tap.
+- **Unknown approval.** `received`, `refused` with
+  `reason: "unknown-approval"`, then `response` `403`. The hub does not hold
+  the submitted approval: it was already spent, it expired, or this hub never
+  issued it. The line alone does not show which, nor that a second tap sent
+  it. A `refused` line carries no `attempt`, so it cannot be tied to an
+  earlier `issuer-started` when attempts interleave; only timing and the phone
+  user's account of the attempt suggest a resubmission.
 - **Origin policy.** `received` directly followed by `response` `403`, with no
   `refused` line: the hub's origin or Host policy refused the request before
   the phone-login route read it. Check the tunnel origin in the hub's allowed

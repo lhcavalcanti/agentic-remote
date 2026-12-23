@@ -2584,6 +2584,32 @@ computer. See [the design](design/speech-to-text-models.md).
   including break tags with attributes, MUST remain inert; raw HTML parsing
   MUST NOT be enabled. Code fences, inline code, escaped tags, and Source mode
   MUST retain their original text.
+- Mermaid diagrams: every `mermaid` fence the app renders, in conversation
+  messages and documents alike, MUST show a framed viewer matching the native
+  apps. Its header has the label Mermaid, a Preview / Source toggle, Zoom out
+  and Zoom in in 25% steps from 50% to 300% with the percent as status text
+  (each button disabled at its bound, and both hidden in Source), Copy source,
+  and Expand. Copy source MUST copy the exact fence text and announce Copied or
+  Copy failed politely. Expand MUST open a full-viewport dialog with its own
+  Preview, Source, zoom, and copy controls; Escape or Close MUST return focus
+  to Expand, and Tab MUST reach the diagram's own links before wrapping. The
+  selected view MUST be marked at 3:1 against its track. In the phone layout
+  (960 px wide or less) the inline header MUST stay in one row, as in the
+  native apps: no label, a single Show source toggle, and the percent and copy
+  status kept for screen readers only, with the Copy button's icon showing
+  how a copy went. An inline frame MUST stay under half the screen's height
+  (480 px at most), so a swipe over it can still scroll the conversation; at
+  100% the diagram fits the frame's height and, on desktop, its width, while
+  in the phone layout it keeps its natural width so text stays legible and
+  scrolls sideways. A
+  zoomed diagram MUST stay a crisp SVG that scrolls inside its frame without
+  clipping; a sideways swipe over it MUST NOT open the Sessions drawer; the
+  frame MUST be reachable by keyboard to scroll it, and the header tools MUST
+  wrap rather than clip in a narrow frame. Until the first drawing is done the
+  frame holds a fixed-height Preparing Mermaid placeholder. Diagrams follow
+  the Graphite or Light appearance. A diagram that cannot be drawn MUST show
+  its source with a note, and zoom stays unavailable. Rendering MUST keep
+  Mermaid's strict security level and load Mermaid only when a diagram appears.
 - The document outline MUST remain Markdown-only and keyboard-accessible
   without pushing document content away.
   Repeated headings, colliding slugs, and reference headings MUST navigate to

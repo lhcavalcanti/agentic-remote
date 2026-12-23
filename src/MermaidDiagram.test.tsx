@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import '@testing-library/jest-dom/vitest'
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MermaidDiagram } from './MermaidDiagram.js'
 
@@ -206,3 +207,428 @@ describe('MermaidDiagram', () => {
   })
 
 })
+
+describe('Mermaid viewer', () => {
+  const originalClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+  const source = 'graph TD; A-->B;'
+
+  beforeEach(() => {
+    render_.mockReset()
+    mermaidModule.default.initialize = vi.fn()
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}" viewBox="0 0 200 100" style="max-width: 200px;"><title>Flow</title><use href="#${id}-marker"/></svg>`,
+    }))
+  })
+
+  afterEach(() => {
+    cleanup()
+    delete document.documentElement.dataset.appearance
+    if (originalClipboard) Object.defineProperty(navigator, 'clipboard', originalClipboard)
+    else Reflect.deleteProperty(navigator, 'clipboard')
+  })
+
+  async function drawn() {
+    const view = render(<MermaidDiagram source={source} />)
+    await waitFor(() => expect(view.container.querySelector('.mermaid-diagram svg')).not.toBeNull())
+    return view
+  }
+
+  it('switches between the drawing and its source', async () => {
+    const { container } = await drawn()
+    const preview = screen.getByRole('button', { name: 'Preview' })
+    const sourceButton = screen.getByRole('button', { name: 'Source' })
+    expect(preview).toHaveAttribute('aria-pressed', 'true')
+    expect(sourceButton).toHaveAttribute('aria-pressed', 'false')
+    expect(screen.getByRole('group', { name: 'Mermaid view' })).toContainElement(preview)
+
+    fireEvent.click(sourceButton)
+    expect(sourceButton).toHaveAttribute('aria-pressed', 'true')
+    // Kept in the document, hidden, so whatever it bound stays bound.
+    expect(container.querySelector('.mermaid-diagram')).not.toBeVisible()
+    expect(container.querySelector('.mermaid-source')?.textContent).toBe(source)
+    // Zoom only applies to the drawing.
+    expect(screen.queryByRole('button', { name: 'Zoom in' })).toBeNull()
+
+    fireEvent.click(preview)
+    expect(container.querySelector('.mermaid-diagram')).toBeVisible()
+  })
+
+  it('switches from a compact header with one Source toggle', async () => {
+    // A phone's header has room for one icon toggle, as the native apps have.
+    const { container } = await drawn()
+    const toggle = screen.getByRole('button', { name: 'Show source' })
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('button', { name: 'Source' })).toHaveAttribute('aria-pressed', 'true')
+    expect(container.querySelector('.mermaid-source')?.textContent).toBe(source)
+
+    fireEvent.click(toggle)
+    expect(toggle).toHaveAttribute('aria-pressed', 'false')
+    expect(container.querySelector('.mermaid-diagram')).toBeVisible()
+  })
+
+  it('holds its place while the first drawing is on its way', async () => {
+    // The source, shown first and then replaced by a drawing of another
+    // height, made the page jump under the reader.
+    let fail: (error: Error) => void = () => {}
+    render_.mockImplementation(() => new Promise((_, reject) => { fail = reject }))
+    const { container } = render(<MermaidDiagram source={source} />)
+    expect(screen.getByText('Preparing Mermaid…')).toBeVisible()
+    await waitFor(() => expect(render_).toHaveBeenCalled())
+    expect(screen.getByText('Preparing Mermaid…')).toBeVisible()
+    expect(container.querySelector('.mermaid-source')).toBeNull()
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled()
+
+    // Asked for, the source is still there.
+    fireEvent.click(screen.getByRole('button', { name: 'Source' }))
+    expect(container.querySelector('.mermaid-source')?.textContent).toBe(source)
+    fireEvent.click(screen.getByRole('button', { name: 'Preview' }))
+
+    // Only a failed attempt shows the source in its place.
+    act(() => fail(new Error('Parse error')))
+    expect(await screen.findByText('Preview unavailable. Showing the source.')).toBeVisible()
+    expect(screen.queryByText('Preparing Mermaid…')).toBeNull()
+  })
+
+  it('zooms in 25% steps between 50% and 300%', async () => {
+    const { container } = await drawn()
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' })
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
+    const level = screen.getByRole('status', { name: 'Zoom level' })
+    expect(level).toHaveTextContent('100%')
+
+    for (let step = 0; step < 8; step += 1) fireEvent.click(zoomIn)
+    expect(level).toHaveTextContent('300%')
+    expect(zoomIn).toBeDisabled()
+    const host = container.querySelector<HTMLElement>('.mermaid-diagram')!
+    expect(host.style.getPropertyValue('--mermaid-zoom')).toBe('3')
+
+    for (let step = 0; step < 10; step += 1) fireEvent.click(zoomOut)
+    expect(level).toHaveTextContent('50%')
+    expect(zoomOut).toBeDisabled()
+    expect(zoomIn).toBeEnabled()
+    expect(host.style.getPropertyValue('--mermaid-zoom')).toBe('0.5')
+  })
+
+  it('cannot zoom a diagram that has not been drawn', async () => {
+    render_.mockRejectedValue(new Error('Parse error'))
+    render(<MermaidDiagram source="graph TD; A--" />)
+    expect(await screen.findByText('Preview unavailable. Showing the source.')).toBeVisible()
+    expect(screen.getByRole('button', { name: 'Zoom in' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Zoom out' })).toBeDisabled()
+  })
+
+  it('copies the source and says so politely', async () => {
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await drawn()
+    fireEvent.click(screen.getByRole('button', { name: 'Copy source' }))
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith(source))
+    const announcement = await screen.findByText('Copied')
+    expect(announcement.closest('[aria-live="polite"]')).not.toBeNull()
+  })
+
+  it('says when the source could not be copied', async () => {
+    const writeText = vi.fn().mockRejectedValue(new Error('denied'))
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    await drawn()
+    const copy = screen.getByRole('button', { name: 'Copy source' })
+    const idle = copy.innerHTML
+    fireEvent.click(copy)
+    expect(await screen.findByText('Copy failed')).toBeVisible()
+    // The button shows it as well, for a phone's compact header, where the
+    // words are left to screen readers.
+    expect(copy.innerHTML).not.toBe(idle)
+  })
+
+  it('expands into a dialog with its own controls and returns focus on Escape', async () => {
+    const { container } = await drawn()
+    const inlineId = container.querySelector('.mermaid-diagram svg')!.id
+    const expand = screen.getByRole('button', { name: 'Expand diagram' })
+    expand.focus()
+    fireEvent.click(expand)
+
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    expect(dialog.querySelector('.mermaid-diagram svg')).not.toBeNull()
+    // The expanded copy is drawn under ids of its own, so the two never collide.
+    const copy = dialog.querySelector('.mermaid-diagram svg')!
+    expect(copy.id).not.toBe(inlineId)
+    expect(copy.querySelector('use')?.getAttribute('href')).toBe(`#${copy.id}-marker`)
+    expect(document.querySelectorAll(`[id="${inlineId}"]`)).toHaveLength(1)
+    const controls = within(dialog)
+    expect(controls.getByRole('status', { name: 'Zoom level' })).toHaveTextContent('100%')
+    fireEvent.click(controls.getByRole('button', { name: 'Zoom in' }))
+    expect(controls.getByRole('status', { name: 'Zoom level' })).toHaveTextContent('125%')
+    // Zooming the expanded copy leaves the inline one as it was.
+    expect(screen.getAllByRole('status', { name: 'Zoom level' })[0]).toHaveTextContent('100%')
+    expect(controls.queryByRole('button', { name: 'Expand diagram' })).toBeNull()
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    act(() => {
+      controls.getByRole('button', { name: 'Zoom in' }).dispatchEvent(escape)
+    })
+    // Answered here, so the app does not also put away whatever is beneath.
+    expect(escape.defaultPrevented).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(expand).toHaveFocus()
+  })
+
+  it('closes the expanded viewer on Escape when the focus has left it', async () => {
+    // A zoom button that disables itself at its bound drops the focus to the
+    // body; Escape from there must still close this dialog, not what is under it.
+    await drawn()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    ;(document.activeElement as HTMLElement | null)?.blur()
+
+    const escape = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })
+    act(() => {
+      document.body.dispatchEvent(escape)
+    })
+    expect(escape.defaultPrevented).toBe(true)
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  })
+
+  it('keeps the focus on the zoom controls when one reaches its bound', async () => {
+    await drawn()
+    const zoomIn = screen.getByRole('button', { name: 'Zoom in' })
+    const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
+    zoomIn.focus()
+    for (let step = 0; step < 8; step += 1) fireEvent.click(zoomIn)
+    expect(zoomIn).toBeDisabled()
+    expect(zoomOut).toHaveFocus()
+    for (let step = 0; step < 10; step += 1) fireEvent.click(zoomOut)
+    expect(zoomOut).toBeDisabled()
+    expect(zoomIn).toHaveFocus()
+  })
+
+  it('lets the keyboard reach the drawing to scroll it', async () => {
+    await drawn()
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    const canvas = within(dialog).getByRole('group', { name: 'Scrollable diagram' })
+    expect(canvas).toHaveAttribute('tabindex', '0')
+    expect(canvas.querySelector('.mermaid-diagram svg')).not.toBeNull()
+  })
+
+  it('copies without the Clipboard API, as over plain HTTP', async () => {
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined })
+    const execCommand = vi.fn(() => true)
+    Object.defineProperty(document, 'execCommand', { configurable: true, value: execCommand })
+    try {
+      await drawn()
+      fireEvent.click(screen.getByRole('button', { name: 'Copy source' }))
+      expect(await screen.findByText('Copied')).toBeVisible()
+      expect(execCommand).toHaveBeenCalledWith('copy')
+    } finally {
+      Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
+  it('binds the interactions of the expanded copy as well', async () => {
+    // Tooltips and links are attached by Mermaid per drawing; the expanded
+    // copy is drawn under ids of its own and needs its own.
+    const bound: Element[] = []
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}"><title>Flow</title></svg>`,
+      bindFunctions: (element: Element) => bound.push(element),
+    }))
+    await drawn()
+    await waitFor(() => expect(bound).toHaveLength(1))
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    await waitFor(() => expect(bound.some((element) => dialog.contains(element))).toBe(true))
+    const svg = dialog.querySelector('.mermaid-diagram svg')!
+    expect(document.querySelectorAll(`[id="${svg.id}"]`)).toHaveLength(1)
+  })
+
+  // Mermaid's tooltip: one page-level element that a node's mouseover fades in
+  // and its mouseout fades out. As with d3, each fade lands after its event and
+  // only then cancels the fades started before it. Only a node with a title
+  // has a tooltip; one without is passed over.
+  function fadingTooltips({
+    nodes = '<g class="node" title="A tip"><text>A</text></g><g class="node"><text>B</text></g>',
+    selector = 'g.node',
+  } = {}) {
+    const pending = new Set<ReturnType<typeof setTimeout>>()
+    const fade = (tooltip: HTMLElement, opacity: string, ms: number) => {
+      const earlier = [...pending]
+      const timer = setTimeout(() => {
+        for (const older of earlier) {
+          clearTimeout(older)
+          pending.delete(older)
+        }
+        pending.delete(timer)
+        tooltip.style.opacity = opacity
+      }, ms)
+      pending.add(timer)
+    }
+    render_.mockImplementation(async (id: string) => ({
+      svg: `<svg id="${id}">${nodes}</svg>`,
+      bindFunctions: (element: Element) => {
+        let tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
+        if (!tooltip) {
+          tooltip = document.createElement('div')
+          tooltip.className = 'mermaidTooltip'
+          tooltip.style.opacity = '0'
+          document.body.append(tooltip)
+        }
+        const shared = tooltip
+        for (const node of element.querySelectorAll(selector)) {
+          node.addEventListener('mouseover', () => {
+            if (!node.hasAttribute('title')) return
+            fade(shared, '0.9', 30)
+            shared.textContent = node.getAttribute('title')
+            node.classList.add('hover')
+          })
+          node.addEventListener('mouseout', () => {
+            fade(shared, '0', 100)
+            node.classList.remove('hover')
+          })
+        }
+      },
+    }))
+    return () => {
+      for (const timer of pending) clearTimeout(timer)
+      document.querySelector('.mermaidTooltip')?.remove()
+    }
+  }
+
+  const tooltipShown = () => {
+    const tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')!
+    return tooltip.style.opacity !== '0' && tooltip.style.visibility !== 'hidden'
+  }
+  const pause = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+
+  async function hoverExpanded() {
+    fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    await waitFor(() => {
+      const node = dialog.querySelector('g[title]')!
+      fireEvent.mouseOver(node)
+      expect(node).toHaveClass('hover')
+    })
+  }
+
+  async function closeExpanded() {
+    fireEvent.keyDown(document.body, { key: 'Escape' })
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+  }
+
+  it('puts away a tooltip the expanded copy was showing when it closes', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+
+      await closeExpanded()
+      expect(tooltipShown()).toBe(false)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('puts away at once a tooltip still fading in when the expanded copy closes', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+
+      await closeExpanded()
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('shows tooltips again once a diagram node is hovered after closing', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+      await pause(150)
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g[title]')!)
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps a put-away tooltip hidden while the pointer crosses a node without one', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g:not([title])')!)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps a put-away tooltip hidden over a titled node Mermaid gave no tooltip', async () => {
+    // A hand-drawn flowchart node: titled, but flowcharts bind only g.node.
+    const restore = fadingTooltips({
+      nodes: '<g class="node" title="A tip"><text>A</text></g><g class="rough-node" title="B tip"><text>B</text></g>',
+    })
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g.rough-node')!)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('shows a hand-drawn diagram\'s tooltips again after the expanded copy closes', async () => {
+    const restore = fadingTooltips({
+      nodes: '<g class="rough-node" title="A tip"><text>A</text></g>',
+      selector: 'g.node, g.rough-node',
+    })
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+      await pause(150)
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g[title]')!)
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+    } finally {
+      restore()
+    }
+  })
+
+  it('returns focus to Expand when the dialog is closed', async () => {
+    await drawn()
+    const expand = screen.getByRole('button', { name: 'Expand diagram' })
+    fireEvent.click(expand)
+    const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(expand).toHaveFocus()
+  })
+
+  it('draws in the light theme under the Light appearance', async () => {
+    document.documentElement.dataset.appearance = 'light'
+    await drawn()
+    expect(mermaidModule.default.initialize).toHaveBeenCalledWith(
+      expect.objectContaining({ theme: 'default', securityLevel: 'strict' }),
+    )
+  })
+})
+

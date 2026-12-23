@@ -128,6 +128,23 @@ describe('SessionCategoryStore', () => {
       .toEqual(['hub:a', 'hub:new'])
   })
 
+  it('puts a fork in its parent\'s category once, and never back after a browser placed it', async () => {
+    const { store: categories } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    const inherited = await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(inherited.categories[0].sessions).toEqual(['hub:parent', 'hub:fork'])
+
+    await categories.change(inherited.revision, { type: 'move', sessions: ['hub:fork'], categoryId: null }, everyone)
+    // A launch-identity retry of the same fork answers with it again.
+    const replayed = await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(replayed.categories[0].sessions).toEqual(['hub:parent'])
+
+    // Taken out before the hub copied its parent's category, it stays out too.
+    await categories.change(replayed.revision, { type: 'move', sessions: ['hub:early'], categoryId: null }, everyone)
+    const early = await categories.inheritForkCategory('hub', 'parent', 'early', everyone)
+    expect(early.categories[0].sessions).toEqual(['hub:parent'])
+  })
+
   it('never places a session it discovers', async () => {
     const { store: categories } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:a'] }, everyone)

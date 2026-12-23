@@ -144,6 +144,12 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
   private departedSessions = new Map<string, true>()
   private departedComputers = new Map<string, true>()
   /**
+   * Sessions whose place is settled for a fork: copied from its parent once, or
+   * chosen in a browser. A retried fork answers with the same session again,
+   * and copying the parent's category then would undo a browser's move.
+   */
+  private placedForks = new Map<string, true>()
+  /**
    * Places that plain removals took. A node that predates replacement links
    * reports a clear as a plain removal before its response names the
    * successor, which then takes the place. Only that response comes back for
@@ -246,6 +252,9 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
         if (error instanceof SessionCategoryRefusal) throw refused(error.message, error.statusCode)
         throw error
       }
+      if (change.type === 'move' || change.type === 'create') {
+        for (const member of change.sessions ?? []) remember(this.placedForks, member, true, DEPARTED_LIMIT)
+      }
       if (next === state.categories) return false
       state.categories = next
       for (const member of placed) delete state.closed[member]
@@ -303,9 +312,11 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     return this.lifecycle((state) => {
       if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
           this.departedSessions.has(parent) || this.departedSessions.has(child) ||
+          this.placedForks.has(child) ||
           state.categories.some(({ sessions }) => sessions.includes(child))) return false
       const category = state.categories.find(({ sessions }) => sessions.includes(parent))
       if (!category) return false
+      remember(this.placedForks, child, true, DEPARTED_LIMIT)
       state.categories = applySessionCategoryChange(state.categories, {
         type: 'move', categoryId: category.id, sessions: [child],
       })

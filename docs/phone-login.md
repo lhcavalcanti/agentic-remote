@@ -149,6 +149,76 @@ The hub checks account, tunnel, port, ACLs and executable before and after
 requesting a `connect` grant. It never signs in, changes ACLs or requests
 additional scopes. Microsoft controls the grant’s lifetime.
 
+Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
+read-only pre-checks begin as soon as the phone's proof verifies and run
+while the Continue page is open. **Continue** then waits for their result,
+re-pins the profile and executable, requests the grant and repeats every
+check in full before answering. The hub runs one CLI call at a time across
+all attempts. A submitted approval goes first: pre-checks for a confirmation
+that was dismissed but has not expired wait between their CLI calls until no
+approval is running. The page allows only its own hash-pinned script: on submit it
+disables the button and shows **Connecting…**, so a second tap cannot cancel
+the first request. Without the script the form still submits once. Keep the
+page open; a closed request never delivers a grant and the approval stays
+spent, so start a fresh Login.
+
+## Tracing a failed approval
+
+The hub logs each approval as `event: "phone-login.approval"` lines with only
+fixed names, durations in milliseconds and a fixed category. It never logs
+URLs, bodies, state, approvals, proofs, nonces, tokens, CLI output, account
+names, tunnel ids or paths.
+
+| `stage` | Fields | Meaning |
+|---|---|---|
+| `received` | | A Continue POST arrived. |
+| `refused` | `reason` | The hub does not hold the submitted approval: `unknown-approval` (already spent, expired or never issued). |
+| `issuer-step` | `attempt`, `step`, `ms`, `outcome` | One issuer step finished. |
+| `issuer-started` | `attempt` | The approval was spent and the grant began. |
+| `connection-closed` | `attempt`, `ms`, `responded` | The request's connection ended before a complete response (browser, relay or network); `ms` counts from `received`. |
+| `failed` | `attempt`, `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
+| `response` | `attempt`, `status` | The status the hub sent. It does not confirm that the relay or the phone received it. |
+
+`attempt` is a random 16-hex-digit id created with each login attempt. It
+only groups that attempt's lines, so overlapping attempts can be told apart.
+It is not derived from the state, approval, proof or grant and is never sent
+to the browser or the phone. A `received` line never has it, and the
+`connection-closed` and `response` lines have it only once the request was
+matched to an attempt.
+
+Pre-check steps start from the confirm page: `profile`, `cli`, `account`,
+`tunnel`, `acl` and `port-acl`. Continue then runs `issue-profile` (which can
+finish while the pre-checks are still running), `precheck-wait`, `issue-cli`,
+`liveness`, `token`, `recheck-account`, `recheck-tunnel`, `recheck-acl`,
+`recheck-port-acl`, `recheck-cli` and `final-liveness`. A pre-check for an
+attempt that expired stops before its next CLI call with `deadline`. A
+pre-check step's `ms` excludes its wait for the CLI, so an approval's
+`precheck-wait` can be longer than its own pre-check steps.
+`outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
+`deadline`, `closed`, `io` or `internal`. `timeout` means the hub killed a CLI
+call at its time limit. `output` covers CLI output the hub rejects, including
+output over its size limit. `exit` means the CLI exited with an error or was
+ended by a signal the hub did not send.
+
+A `connection-closed` line with `responded: false` followed by `failed` with
+`category: "closed"` (step `liveness` or `final-liveness`) means the request's
+connection ended before the hub answered. It does not say who closed it: the
+browser, the tunnel relay and the network all look the same.
+
+A `response` `403` has one of two causes:
+
+- **Unknown approval.** `received`, `refused` with
+  `reason: "unknown-approval"`, then `response` `403`. The hub does not hold
+  the submitted approval: it was already spent, it expired, or this hub never
+  issued it. The line alone does not show which, nor that a second tap sent
+  it. A `refused` line carries no `attempt`, so it cannot be tied to an
+  earlier `issuer-started` when attempts interleave; only timing and the phone
+  user's account of the attempt suggest a resubmission.
+- **Origin policy.** `received` directly followed by `response` `403`, with no
+  `refused` line: the hub's origin or Host policy refused the request before
+  the phone-login route read it. Check the tunnel origin in the hub's allowed
+  origins.
+
 ## Revoke / roll back
 
 Remove the operator profile to stop new grants, remove the drop-in, then

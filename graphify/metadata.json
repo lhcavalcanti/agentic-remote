@@ -1993,8 +1993,8 @@
     "server/session-admissions.ts": "0ac22f65f3354bac38062156f3ca77b568d3f7a7c9c469e843049e84c9de2a3e",
     "server/session-category-routes.test.ts": "4180f8e5eeea4921ff4625ceda43801971c6ce5e98828c0b3193d23f4e18cb5d",
     "server/session-category-routes.ts": "acf1939d5f8dd8aa56354b600b0da12b02cfb199ba01ea33ca9c59322c55ec73",
-    "server/session-category-store.test.ts": "8d79ffb9321e9b53bed7661a52f0cd21ca2fa82d070f77ec8fa8286efb133d2b",
-    "server/session-category-store.ts": "5d43c796b3fb5969f68af31b4741b185958648a75ea19374dd80a14ff3e30088",
+    "server/session-category-store.test.ts": "375c20c42dab963857a98b6a490742e0c96b592ab7e65ed01d26530d292b123e",
+    "server/session-category-store.ts": "be145d589400f5c62a77e1a345867014c30942b2a15d0a66269898e0c44c5f3c",
     "server/session-clear-transcript.test.ts": "bb73bb871f2d405beaf3273397bc26e826c688773bb2b5e22fe4968c9390ecc1",
     "server/session-directory.test.ts": "2aaf8033014c572bf4d1e55d0e530db80066311faf50047f9471d4b369a257df",
     "server/session-directory.ts": "0fbc02dbe1e2810dc218f9296dcd03f2d9577fac78080a4fc1a4b1bd4dbdfdce",
@@ -2969,13 +2969,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "7367069848f75d4cebd6217f9fa0951add6cf14ba3108b154be0511a543e6a7d",
+    "GRAPH_REPORT.md": "9e5763f9f930ae75e58085e10389c381b79f2ce890f3486bc6e78fd1f0ad9c10",
     "communities.json": "d8e38cda7f6c082785dd7f3b35f3b73486e1755b32bb9907a66109c34fa5d71b",
-    "graph.html": "7e6fbf614539edfd762114e7774e62b94c8f5f5f0a6a435ba8c19d3e991402b7",
-    "graph.json": "e07fb7855ef6714e5f6e820e617df59a3561630e656e4e3ecb77551ed43f15a1"
+    "graph.html": "c42ad1391bfd8c404074b538c8a37ae8a6dacf1d71a8667edf53713015ebfb82",
+    "graph.json": "2f3a2b0d09f450e09dbe6d67e20ca2bf91619b64c339e46dead3b48b5199dc6e"
   },
   "schema_version": 1,
-  "source_commit": "a3fe627eaf2157ad59413371eed5e3834f581698",
-  "source_fingerprint": "af847858a06d40d1bd2f7961072ffc7b3433028bd7430993eef3daf747acbce3",
+  "source_commit": "748310fce20f2c46cf6128710d883f272ea3bc1d",
+  "source_fingerprint": "4eaf2fdab13cf8fbb92b7a7d1cb7bedf51f8010990aebb7dee1ec10726d94a29",
   "working_tree_changes": []
 }

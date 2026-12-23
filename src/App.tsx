@@ -5193,12 +5193,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Work that needs the hub to list a session, such as placing it in a
   // category, waiting for the order that does.
   const sessionOrderWaitersRef = useRef(new Map<string, Array<{ apply: () => void; refused: () => void }>>())
-  // Of those, the ones the hub has answered for: it has seated them or given
-  // up, so an order read from it since that leaves one out settles it.
-  const answeredOrderKeysRef = useRef(new Set<string>())
-  /** Settles what waits on answered sessions against the hub's latest order, after a read of it. */
-  const settleAnsweredOrderWaiters = useCallback(() => {
-    for (const key of answeredOrderKeysRef.current) {
+  // Of those, the ones the hub has answered for, by how many reads of its
+  // order had started then: it has seated them or given up, so an order read
+  // started since that leaves one out settles it. One started earlier may
+  // predate the seat.
+  const answeredOrderKeysRef = useRef(new Map<string, number>())
+  const orderReadsStartedRef = useRef(0)
+  /** Settles what waits on answered sessions against the hub's latest order, after the read numbered `read`. */
+  const settleAnsweredOrderWaiters = useCallback((read: number) => {
+    for (const [key, answeredAt] of answeredOrderKeysRef.current) {
+      if (answeredAt >= read) continue
       answeredOrderKeysRef.current.delete(key)
       const waiters = sessionOrderWaitersRef.current.get(key)
       sessionOrderWaitersRef.current.delete(key)
@@ -7997,6 +8001,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // agentic-remote:session-order any more. The existing value is read once at
   // startup and offered to an empty hub as a bootstrap.
   const syncSessionOrder = useCallback(async () => {
+    const read = ++orderReadsStartedRef.current
     try {
       let snapshot = await fetchSessionOrder()
       // Discovery appends on its own, so a non-empty hub order is not proof a
@@ -8011,7 +8016,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       }
       applySessionOrderSnapshot(snapshot)
-      settleAnsweredOrderWaiters()
+      settleAnsweredOrderWaiters(read)
     } catch {
       // Rendering falls back to the order this browser already held. The next
       // committed change or reconnect replaces it.
@@ -15690,13 +15695,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   function confirmHubOrder(key: string, attempt = 0) {
     if (!sessionOrderWaitersRef.current.has(key)) return
-    // Any read from now on settles it, this one or a later one if these fail.
-    answeredOrderKeysRef.current.add(key)
+    // Any read started from now on settles it, this one or a later one if these fail.
+    if (!answeredOrderKeysRef.current.has(key)) answeredOrderKeysRef.current.set(key, orderReadsStartedRef.current)
+    const read = ++orderReadsStartedRef.current
     fetchSessionOrder().then((snapshot) => {
       applySessionOrderSnapshot(snapshot)
       // Against the latest order the hub has acknowledged: a late read of an
       // older one may list a session a newer update has since taken out.
-      settleAnsweredOrderWaiters()
+      settleAnsweredOrderWaiters(read)
     }, () => {
       if (attempt < HUB_ORDER_READ_RETRIES) {
         window.setTimeout(() => confirmHubOrder(key, attempt + 1), 1_000 * 2 ** attempt)

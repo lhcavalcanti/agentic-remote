@@ -83,12 +83,47 @@ async function live(current: Liveness) {
 }
 
 // Whether the Dev Tunnels CLI tolerates concurrent use of its login store is
-// undocumented, so every invocation in this process runs one at a time.
-let cliQueue: Promise<unknown> = Promise.resolve()
-function exclusive<T>(operation: () => Promise<T>): Promise<T> {
-  const result = cliQueue.then(operation)
-  cliQueue = result.catch(() => {})
-  return result
+// undocumented, so every invocation in this process runs one at a time. A
+// submitted approval's work goes first; background pre-checks wait while any
+// approval runs; otherwise the earliest-started chain continues.
+type Waiter = { order: number; urgent: () => boolean; start: () => void }
+const waiters: Waiter[] = []
+let cliBusy = false
+let approvals = 0
+let chains = 0
+
+function dispatch() {
+  if (cliBusy) return
+  const urgent = waiters.filter(waiter => waiter.urgent())
+  const eligible = urgent.length || approvals ? urgent : waiters
+  const next = eligible.reduce<Waiter | undefined>((first, waiter) => !first || waiter.order < first.order ? waiter : first, undefined)
+  if (!next) return
+  waiters.splice(waiters.indexOf(next), 1)
+  cliBusy = true
+  next.start()
+}
+
+function exclusive<T>(operation: () => Promise<T>,
+  { order = ++chains, urgent = () => true }: { order?: number; urgent?: () => boolean } = {}): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    waiters.push({ order, urgent, start: () => {
+      void Promise.resolve().then(operation).then(resolve, reject).finally(() => {
+        cliBusy = false
+        dispatch()
+      })
+    } })
+    dispatch()
+  })
+}
+
+async function approving<T>(operation: () => Promise<T>): Promise<T> {
+  approvals += 1
+  try {
+    return await operation()
+  } finally {
+    approvals -= 1
+    dispatch()
+  }
 }
 
 // Never surface a parser, subprocess or filesystem diagnostic to the caller;
@@ -173,7 +208,7 @@ function runCommand(file: string, args: string[], input?: Buffer): Promise<Buffe
         fail(!error ? 'output'
           : error.killed ? 'timeout'
           : code === 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' ? 'output'
-          : typeof code === 'number' ? 'exit'
+          : typeof code === 'number' || error.signal ? 'exit'
           : 'io')
       } else if (userStatus && !stdout.length) {
         accept(stderr)
@@ -213,10 +248,13 @@ const accessRechecks: AccessSteps = {
   account: 'recheck-account', tunnel: 'recheck-tunnel', acl: 'recheck-acl', 'port-acl': 'recheck-port-acl',
 }
 
-async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, names = accessSteps, ready = () => {}) {
+// Runs one named check; a pre-check takes a separate CLI turn for each.
+type Turn = <T>(name: PhoneLoginStep, body: () => Promise<T>) => Promise<T>
+
+async function checkAccess(profile: PhoneGrantProfile, names = accessSteps, turn: Turn = (_name, body) => body()) {
   const { id, port, cluster, qualified } = tunnelFor(profile.origin)
-  const run = (...args: string[]) => { ready(); return query(profile.cliPath, args) }
-  await step(trace, names.account, async () => {
+  const run = (...args: string[]) => query(profile.cliPath, args)
+  await turn(names.account, async () => {
     const identity = account.parse(await run('user', 'show'))
     requireValid(identity.provider === profile.provider && identity.username === profile.username)
   })
@@ -231,14 +269,14 @@ async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, 
   const singlePort = z.object({
     ...metadata, portNumber: z.literal(Number(port)), protocol: z.string().regex(/^(http|https|auto)$/i),
   })
-  await step(trace, names.tunnel, async () => {
+  await turn(names.tunnel, async () => {
     z.object({
       tunnel: z.object({ ...metadata, tunnelId: z.literal(qualified), ports: z.tuple([singlePort]) }),
     }).parse(await run('show', qualified))
   })
   const acl = z.object({ ...metadata, accessControlEntries: denyOnly, portNumber: z.never().optional() })
-  await step(trace, names.acl, async () => { acl.parse(await run('access', 'list', qualified)) })
-  await step(trace, names['port-acl'], async () => {
+  await turn(names.acl, async () => { acl.parse(await run('access', 'list', qualified)) })
+  await turn(names['port-acl'], async () => {
     acl.extend({ portNumber: z.literal(Number(port)).optional() })
       .parse(await run('access', 'list', qualified, '--port-number', port))
   })
@@ -251,16 +289,20 @@ async function checkAccess(profile: PhoneGrantProfile, trace?: PhoneLoginTrace, 
  * start as soon as the device proof verifies.
  */
 export function precheckPhoneGrant(profile: PhoneGrantProfile, trace?: PhoneLoginTrace,
-  pending?: () => boolean): Promise<void> {
-  // Work for an expired or abandoned attempt stops before its next CLI call,
-  // so it cannot hold the queue ahead of a fresh Continue.
+  pending?: () => boolean, claimed: () => boolean = () => true): Promise<void> {
+  // Work for an expired or abandoned attempt stops before its next CLI call.
   const ready = () => requireValid(!pending || pending(), 'deadline')
-  return guarded(() => exclusive(async () => {
+  // Each step takes its own CLI turn, so a submitted approval runs ahead of
+  // background pre-checks for an attempt that is not `claimed`.
+  const order = ++chains
+  const turn: Turn = (name, body) =>
+    exclusive(() => step(trace, name, async () => { ready(); return body() }), { order, urgent: claimed })
+  return guarded(async () => {
     const pinned = cliProfile.parse(profile)
     tunnelFor(pinned.origin)
-    await step(trace, 'cli', async () => { ready(); await checkCli(pinned) })
-    await checkAccess(pinned, trace, accessSteps, ready)
-  }))
+    await turn('cli', () => checkCli(pinned))
+    await checkAccess(pinned, accessSteps, turn)
+  })
 }
 
 /**
@@ -271,7 +313,7 @@ export function precheckPhoneGrant(profile: PhoneGrantProfile, trace?: PhoneLogi
  */
 export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Liveness,
   { trace, prechecked }: { trace?: PhoneLoginTrace; prechecked?: Promise<void> } = {}): Promise<string> {
-  return guarded(async () => {
+  return guarded(() => approving(async () => {
     const pinned = cliProfile.parse(profile)
     const { qualified } = tunnelFor(pinned.origin)
     if (prechecked) await step(trace, 'precheck-wait', () => prechecked)
@@ -282,11 +324,11 @@ export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Livenes
       if (current) await step(trace, 'liveness', () => live(current))
       const { token } = await step(trace, 'token', async () =>
         connect.parse(await query(pinned.cliPath, ['token', qualified, '--scopes', 'connect'])))
-      await checkAccess(pinned, trace, accessRechecks)
+      await checkAccess(pinned, accessRechecks, (name, body) => step(trace, name, body))
       await step(trace, 'recheck-cli', () => checkCli(pinned))
       return token
     })
-  })
+  }))
 }
 
 const creds = '/usr/bin/systemd-creds'
@@ -384,22 +426,24 @@ export async function loadPhoneLoginIssuer(): Promise<PhoneLoginIssuer | undefin
     return {
       origin, deviceKey, issuerKey,
       prepare: (trace, pending) => {
+        let used = false
         const prechecked = guarded(async () => {
           await step(trace, 'profile', unchanged)
-          await precheckPhoneGrant(profile, trace, pending)
+          await precheckPhoneGrant(profile, trace, pending, () => used)
         })
         // Awaited by issue; an abandoned attempt must not raise an unhandled rejection.
         prechecked.catch(() => {})
-        let used = false
         return {
           issue: (current) => guarded(async () => {
             requireValid(!used)
             used = true
-            await step(trace, 'issue-profile', unchanged)
-            const stillApproved = async () => await readProfile(path) === original ? current() : 'mismatch'
-            const grant = await verifiedPhoneGrant(profile, stillApproved, { trace, prechecked })
-            await step(trace, 'final-liveness', () => live(stillApproved))
-            return grant
+            return approving(async () => {
+              await step(trace, 'issue-profile', unchanged)
+              const stillApproved = async () => await readProfile(path) === original ? current() : 'mismatch'
+              const grant = await verifiedPhoneGrant(profile, stillApproved, { trace, prechecked })
+              await step(trace, 'final-liveness', () => live(stillApproved))
+              return grant
+            })
           }),
         }
       },

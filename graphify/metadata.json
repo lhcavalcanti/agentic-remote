@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 374,
+  "communities": 382,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45436,
+  "edges": 45447,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1334,7 +1334,7 @@
     "docs/operations.md": "2cd1e972d7588f9ac0c7f54e14265cd17ab1782027aad6abcb3dcb4729517d55",
     "docs/oracle-conversation.md": "515ad95c5efb896dbe6ce909c79425a473026bb2135f40f685451d179a94974b",
     "docs/oracle.md": "b1efe7581350c9c29befa9540fc65b971496aec096bdb9ebf6fbf3dec3acfc78",
-    "docs/phone-login.md": "d89d071ac973851efecace17dcaa888c71288d5537583586a801991bb22654aa",
+    "docs/phone-login.md": "435a2e8a6596d2c5a3975cce93983d9f4344faf425786260e6dc06e5900b291a",
     "docs/provider-compatibility.md": "7932c6b28e7fad6dd2621d0680370c23531d2eeb1278b25f0a1b4de1e2d8282e",
     "docs/sdk-architecture-roadmap.md": "e6e3fa7e2112fcb65cbea5ab8cb431f267fcad276bb36dd38b31e15927a9af1e",
     "docs/session-knowledge-api.md": "63b93377e1b385100bad2cbf5ddc063ed0e549100d04119b50b73989f8376bcc",
@@ -1387,7 +1387,7 @@
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
-    "e2e/phone-login-continue.pw.ts": "22f934a3e6bad97fae3e1851b543d057b85cda18461b10f4eb28904f53caaf0c",
+    "e2e/phone-login-continue.pw.ts": "df8728bf8c447068532866d0d806a1a7bf48fffafd707e974f0f466bfe74bc11",
     "e2e/pwa-update.pw.ts": "3eb2d139e1425c35d5aada846885896fba4ef336a9cd265eb324bd4441cf64bc",
     "e2e/recently-closed.pw.ts": "35e9f459b1803c2461ffe370413d5da460425f9be5cb73ffbc5a533d451cd036",
     "e2e/render-workspace-gifs.ts": "94bc45412aa8d0dc77dbe9e013bcce86c22abd1a04fff645e7c2ec6c8bab87ae",
@@ -1700,7 +1700,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "08f0504659caf4e3f7bb8a29448a97c93861c629cbae11e51fe13249e3ed4300",
+    "package.json": "b9bd64182e6c189c2699c4ee5f695ca944959216a68aa81d869dce3cba9ccb9a",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "86903ed2c34d150f65872ab22b10277b45f9d08c3fe38d30e7623d8559f4ce28",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -1928,11 +1928,11 @@
     "server/parakeet-worker.test.ts": "4fbeffdc5f3160d7d1ca7af70334e53a690c9be1de431267587cb4dd44beb2f4",
     "server/parakeet-worker.ts": "5aa456019261bf29a6716f31b2f3b79fd63b55edfa49b5e5bcb6d1d3d56d6b64",
     "server/paths.ts": "11789bf5288ae72e1ce71a17f75b02c1432912d9dc5c5b859f0d1855100b2c14",
-    "server/phone-login-issuer.test.ts": "d0f65e61e424ade8f7abc76a8d51e08c6081f8d5e7d0a4469e894e2dd34a3b87",
-    "server/phone-login-issuer.ts": "e6ac014230d4fc5c5af89abf31f242a7161e111039ac46eed699a029a2d1a55b",
+    "server/phone-login-issuer.test.ts": "8fba0611bee3dc75bd07f6fc7a8385c83cf3116a693a2187ac4bc94cfbcc16b8",
+    "server/phone-login-issuer.ts": "26c0255fdea2646b4d0d2fa98fc0d22cbf9b2af8ccaa86ff33ff853ac752f9a6",
     "server/phone-login-setup.ts": "45861383b7d52f58cb8a695464ca2fbef3664a334dd804527851eafeef693aea",
-    "server/phone-login.test.ts": "103da05b5dc584efec5f165f23aa3e24536a8b53115e82daa2ec4e4548b78faa",
-    "server/phone-login.ts": "f269ef919418dff962f09ef80465a6a4220cb915175e12ba96b6bc35295b86ac",
+    "server/phone-login.test.ts": "dc2f906b51350e71c9794b52bd11d633adbdaab6c32d307ca5666d706cbfeccb",
+    "server/phone-login.ts": "715087f658b85d922cf292854fa85f82a1f722a29ce780365663c90acea28d78",
     "server/plan-approval.ts": "38cbb1ea0361fb449961a43395c9632b56f15868226c1476fcd3e7905996ca40",
     "server/projection-test-helpers.ts": "9a6fb93727a17adf5fe42592bcf2cc5a5df0f15785b4589d63a3367ac8a2c1b3",
     "server/promotion-monitor.test.ts": "22faddab46cd6c40cd0cfd1bc6bf1bc3c1487685fb8127145966151eaac489ce",
@@ -2179,8 +2179,8 @@
     "shared/transcription-models.ts": "9b0f9429703f900ab6d9f4a3b7331a40bb3a7af71218a0ae4ec9cf625eba151a",
     "shell/README.md": "dcf5503d5d63d96141b16af9cf196462b2c04ceabfd96332bac5ee497e38afc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "e4593ea9fcd95673b37b5896b45e79653415dcde7f57fc8cabe15d8af5f30a06",
-    "shell/src-tauri/Cargo.toml": "4821a024f37abaeb505ef15bff0fc48abcc9cec90618d667d10643f4e65b2769",
+    "shell/package.json": "de6efaeae357b307363f824c860e9a32456665da6e9e9b5cd0dedf2b4a485754",
+    "shell/src-tauri/Cargo.toml": "41487a37464d6f2543bfd0b2d943ceff365a9a3d70211d445cd942e3001bc1d2",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -2188,7 +2188,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "e5a8dcfa36a4324355fc6e9377a0b56eaa28f0183948aaedfcbc5eabbbfff2d9",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "d233bec30d86096cc4b514fb4c7f16f029dcc1ebcb4f58c09af0a359c4d51b95",
+    "shell/src-tauri/tauri.conf.json": "399213a59b876301029cd816946d6541495eb7079ae4dfb22f528201d3617bcb",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -2523,7 +2523,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15721,
+  "nodes": 15727,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2967,18 +2967,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "ea806569b546ae1c2f89335de8b90d800f5048f8dd1f38a750b0f8939062ce1d",
-    "communities.json": "49e4f2c714a50490e14964025ddbf05e000ed5d839a12798be5f7abc82e27e39",
-    "graph.html": "a6e02ed855c83b3250b56352156a79ea0e33efe89c5888077cfe053b2a5f6885",
-    "graph.json": "15a6c7b205a29af7582598c9e437eae5042a72b8b707496744d4cb323db7335e"
+    "GRAPH_REPORT.md": "9852b54decde4a3f0b468a7806e6a58b396f20cd261e0b14fadf67831d30b647",
+    "communities.json": "64c6ec16a3eaf0f1ba4636a108749891a90eb5eede25fbeb8e59e2114d72155d",
+    "graph.html": "47e1cd5b1459a4bb6dbea0082acc3e302024059affbc3853a2caf6b76dbf59ca",
+    "graph.json": "81fde68d405412036bfd0003cdc699d27c07cf09afda4249d2b8135b423d1821"
   },
   "schema_version": 1,
-  "source_commit": "c5fa6c241263afb8942136165e838d2ab40fcbda",
-  "source_fingerprint": "f58a86b2bd4a404bd3375161e009b0abf996dffdbc7194a32f68bf42eef72b40",
+  "source_commit": "0ad141164c285eb512d71e2c837edbeb2ca09b54",
+  "source_fingerprint": "678d26ea3d0aee5ed3a9c6de342570047f700cf787009903034761ec9299b283",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "docs/phone-login.md"
   ]
 }

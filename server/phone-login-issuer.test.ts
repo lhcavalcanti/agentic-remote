@@ -10,8 +10,8 @@ import Fastify from 'fastify'
 import { registerPhoneLogin } from './phone-login.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  checkPhoneCredentials, loadPhoneLoginIssuer, precheckPhoneGrant, preflightPhoneLogin, provisionPhoneLoginKey, verifiedPhoneGrant,
-  type PhoneGrantProfile, type PhoneLoginTrace,
+  checkPhoneCredentials, loadPhoneLoginIssuer, phoneLoginCategories, phoneLoginSteps, precheckPhoneGrant, preflightPhoneLogin,
+  provisionPhoneLoginKey, verifiedPhoneGrant, type PhoneGrantProfile, type PhoneLoginTrace,
 } from './phone-login-issuer.js'
 
 // Exercise real child processes, but never use a system Dev Tunnels installation,
@@ -306,7 +306,18 @@ describe('trusted Dev Tunnels CLI', () => {
       await expect(result).rejects.toThrow(/^Phone login unavailable$/)
       expect(fixture.calls).toEqual([...checks, grant])
       expect(steps.at(-1)).toEqual(['token', expect.any(Number), category])
-      expect(JSON.stringify(steps)).not.toMatch(/synthetic|fixture\.only|Tunnel not found|test-work|1\.00:00|2025/)
+      // Only a fixed step name, a duration and a fixed outcome per line; a
+      // pattern over the whole trace could match digits of a duration.
+      for (const line of steps) {
+        expect(line).toEqual([expect.any(String), expect.any(Number), expect.any(String)])
+        expect(phoneLoginSteps).toContain(line[0])
+        expect(Number.isFinite(line[1])).toBe(true)
+        expect(['ok', ...phoneLoginCategories]).toContain(line[2])
+      }
+      const trace = JSON.stringify(steps)
+      for (const output of [marker, full.tunneldId, full.lifeTime, full.expiration, 'Tunnel not found']) {
+        expect(trace).not.toContain(output)
+      }
     })
   })
 

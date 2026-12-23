@@ -15780,11 +15780,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
     const categories = sessionCategories.categories
-    const from = sessionCategoryOf(categories, draggedKey)
+    // A fork waiting by its parent is in its parent's category as far as a drop is concerned.
+    const shownIn = (key: string) => {
+      const held = forkCategoryHolds.get(key)
+      return sessionCategoryOf(categories, key) ?? (held ? sessionCategoryOf(categories, held) : undefined)
+    }
+    const from = shownIn(draggedKey)
     const overKey = overId.startsWith('session:') ? overId.slice('session:'.length) : undefined
     const target = overId.startsWith('category:')
       ? categories.find((category) => `category:${category.id}` === overId)
-      : overKey ? sessionCategoryOf(categories, overKey) : undefined
+      : overKey ? shownIn(overKey) : undefined
     if (target) {
       const rest = target.sessions.filter((key) => key !== draggedKey)
       const at = overKey ? rest.indexOf(overKey) : -1

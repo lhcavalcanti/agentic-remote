@@ -16357,6 +16357,24 @@ describe('App', () => {
       expect(screen.getByLabelText('Message')).toHaveFocus()
     })
 
+    it('keeps a failed fork in its place when the next fork of the parent becomes ready', async () => {
+      const failing = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork 2\),/ })
+      const failed = forks().getByRole('status', { name: 'Could not fork Project chat as Project chat (fork) on development' })
+      expect(failed.compareDocumentPosition(ready) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('leaves the reader writing to a fork that Try again starts at once', async () => {
       const failing = slowFork()
       vi.mocked(forkSession).mockImplementationOnce(async (_computerId, _sessionId, input) =>

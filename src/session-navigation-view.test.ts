@@ -6,6 +6,7 @@ import {
   forkAncestorOf,
   groupSessionForks,
   pendingForkAnchor,
+  placeStartingForks,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -49,6 +50,17 @@ describe('fork groups for visible Sessions rows', () => {
     // Searching or closing can remove the parent from this view.
     expect(groupSessionForks([lookalike, firstFork])).toEqual([
       { session: lookalike, children: [] }, { session: firstFork, children: [] },
+    ])
+  })
+
+  it('places a starting fork before the forks of its parent made after it was asked for', () => {
+    const older = { session: child('older', first), children: [] }
+    const newer = { session: child('newer', first), children: [] }
+    const failed = { id: 'failed', forksBefore: ['older'] }
+    const unknown = { id: 'unknown' }
+    const waiting = { id: 'waiting', forksBefore: ['older', 'newer'] }
+    expect(placeStartingForks([older, newer], [failed, unknown, waiting])).toEqual([
+      { row: older }, { starting: failed }, { row: newer }, { starting: unknown }, { starting: waiting },
     ])
   })
 

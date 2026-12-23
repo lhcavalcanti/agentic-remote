@@ -12207,6 +12207,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         lifecycleGeneration: computer.lifecycleGeneration,
         title: input.title,
         forkedFrom: { sessionId: parent.id, title: parent.title },
+        forksBefore: sessionsRef.current.filter(isParentFork).map((session) => session.id),
       },
       async ({ launchId, expectedLifecycleGeneration }) => {
         const send = () => forkSession(

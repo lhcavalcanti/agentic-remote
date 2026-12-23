@@ -51,6 +51,7 @@ import {
   categoryNewSession,
   groupSessionForks,
   pendingForkAnchor,
+  placeStartingForks,
   sessionForkDisplayOrder,
   type SessionCategorySection,
   type SessionFilter,
@@ -79,6 +80,8 @@ export type PendingSessionCreation = Pick<
   forkedFrom?: Pick<NonNullable<ManagedSession['forkedFrom']>, 'sessionId' | 'title'>
   /** Sent with the request, so the session it becomes is recognized when listed first. */
   launchId?: string
+  /** For a fork, the ids of its parent's forks when it was asked for: it is listed after them. */
+  forksBefore?: readonly string[]
 }
 
 const sessionListScrollStorageKey = 'agentic-remote:session-list-scroll-v1'
@@ -592,8 +595,10 @@ function SortableComputerGroup({
         if (anchor === sessionKey(session)) positions.set(creation.id, position++)
       }
       position += 1
-      count(children)
-      for (const creation of startingForks.get(sessionKey(session)) ?? []) positions.set(creation.id, position++)
+      for (const entry of placeStartingForks(children, startingForks.get(sessionKey(session)) ?? [])) {
+        if ('row' in entry) count([entry.row])
+        else positions.set(entry.starting.id, position++)
+      }
     }
   }
   count(forkRows)
@@ -658,7 +663,8 @@ function SortableComputerGroup({
       >
         <div className="computer-session-group__sessions">
           <SessionForkRows rows={forkRows}
-            renderStartingForks={(session) => (startingForks.get(sessionKey(session)) ?? []).map(renderCreation)}
+            renderStartingFork={renderCreation}
+            startingForks={(session) => startingForks.get(sessionKey(session)) ?? []}
             renderRow={(session) => (
             <>
               {placements.flatMap(({ anchor, creation }) => anchor === sessionKey(session) ? [renderCreation(creation)] : [])}
@@ -984,7 +990,8 @@ function SessionCategorySectionView({
       <div className="session-category__sessions" id={listId}>
         <SortableContext items={rowIds} strategy={verticalListSortingStrategy}>
           <SessionForkRows rows={forkRows}
-            renderStartingForks={(session) => (forksByParent.get(sessionKey(session)) ?? []).map((creation) => (
+            startingForks={(session) => forksByParent.get(sessionKey(session)) ?? []}
+            renderStartingFork={(creation) => (
               <PendingSessionItem
                 computerName={computers.get(creation.computerId)?.name ?? creation.computerId}
                 creation={creation}
@@ -993,7 +1000,7 @@ function SessionCategorySectionView({
                 position={startingForks.indexOf(creation)}
                 selected={creation.id === selectedKey}
               />
-            ))}
+            )}
             renderRow={(session) => {
             const computer = computers.get(session.computerId)
             return (

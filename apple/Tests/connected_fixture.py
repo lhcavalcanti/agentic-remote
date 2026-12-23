@@ -152,6 +152,8 @@ def anchor_messages(step):
                       (reference, ["Map", "Map"]),
                       (instructions, [server, fence, "Use the bold map."]),
                       (instructions, ["Intro", fence, server]),
+                      (instructions, [server, fence, server]),
+                      (instructions, [server, fence, server + " More."]),
                       (route, ["Intro", fence, shorter, c]),
                       (route, [shorter, fence, shorter, c])])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]

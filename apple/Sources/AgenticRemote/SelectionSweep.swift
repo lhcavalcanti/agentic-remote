@@ -1573,6 +1573,7 @@ extension ConnectedSweep {
             for (scenario, block, text, keep) in [
                 ("reference append", 1, "Map", true), ("reference rewrite", 1, "Map", false),
                 ("similar in place", 2, "Use the old map.", true), ("server moved", 2, "Use the old map.", false),
+                ("server copied", 2, "Use the old map.", false), ("server continued", 2, "Use the old map.", false),
                 ("shorter moved", 2, "Trail north.", false), ("shorter in place", 2, "Trail north.", true)
             ] {
                 for bare in [true, false] {
@@ -1663,6 +1664,8 @@ extension ConnectedSweep {
         require(retained([grown, owner], [grown, grown]), "unchanged earlier paragraph blocked a stream")
         require(retained(["Trail east", "Trail **east"], ["Trail east", "Trail **east** More"]),
                 "completing Markdown in place lost a streaming click")
+        require(retained(["Use the", "Use the old map."], ["Use the", "Use the build server."]),
+                "a prefix shared by both texts blocked an edit")
         let duplicate = prefix + [owner, owner, fence]
         let insertion = prefix + [owner, fence, owner, fence]
         let deletionAndAppend = Array(duplicate.prefix(prefix.count)) + duplicate.dropFirst(prefix.count + 1) + [owner, fence]

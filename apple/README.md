@@ -117,8 +117,8 @@ table cell leaves its selected text intact.
 If a refresh removes the anchor or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
 Resolving a Markdown link elsewhere or editing text after the click can
-preserve a Shift-click anchor. If a missing paragraph better matches the
-new text or a duplicate could have moved into its place, select again.
+preserve a Shift-click anchor. If another paragraph replaces the clicked
+one, even if the original copy is still visible, select again.
 An insertion that preserves the clicked paragraph and its surrounding
 text in order keeps the anchor, even if deleting and repeating text
 could look identical.

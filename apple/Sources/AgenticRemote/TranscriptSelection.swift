@@ -160,6 +160,10 @@ enum TranscriptSource {
             var adjacent = true
             for i in (0..<original.id).reversed() {
                 let old = previous.blocks[i], new = next.blocks[i]
+                // A distinct paragraph can be copied without moving. It must
+                // match past the edit and appear in full, not just share a prefix.
+                let suppliesEdit = matchesEdit(old)
+                if suppliesEdit && rendered.utf8.starts(with: String(old.text.characters).utf8) { return false }
                 if matchesClick(old) {
                     if !adjacent && sameText(old) { continue }
                 } else {
@@ -169,7 +173,7 @@ enum TranscriptSource {
                         adjacent = false
                         continue
                     }
-                    if !matchesEdit(old) { continue }
+                    if !suppliesEdit { continue }
                 }
                 guard peer(new), String(new.text.characters).utf8.starts(with: String(old.text.characters).utf8)
                 else { return false }

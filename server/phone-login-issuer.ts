@@ -236,10 +236,18 @@ async function query(cli: string, args: string[]): Promise<unknown> {
 
 const denyOnly = z.array(z.object({ isDeny: z.literal(true) }))
 const account = z.object({ status: z.string().regex(/^logged in$/i), provider: z.string(), username: z.string() })
-const connect = z.strictObject({
+// `devtunnel token --scopes connect --json`. Current CLIs (seen in 1.0.1435 and
+// 1.0.2214) also print the tunnel (spelled `tunneldId`), a port list, lifetime
+// and expiry; any it sends must name exactly the configured tunnel and port.
+// Only the token leaves this function.
+const connectFor = (qualified: string, port: string) => z.strictObject({
   token: z.string().min(1).max(16384).regex(/^[A-Za-z0-9._~+/-]+=*$/),
   scope: z.literal('connect').optional(),
   scopes: z.tuple([z.literal('connect')]).optional(),
+  tunneldId: z.literal(qualified).optional(),
+  ports: z.union([z.tuple([]), z.tuple([z.union([z.literal(Number(port)), z.literal(port)])])]).optional(),
+  lifeTime: z.string().max(64).optional(),
+  expiration: z.string().max(64).optional(),
 })
 
 type AccessSteps = Record<'account' | 'tunnel' | 'acl' | 'port-acl', PhoneLoginStep>
@@ -315,7 +323,7 @@ export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Livenes
   { trace, prechecked }: { trace?: PhoneLoginTrace; prechecked?: Promise<void> } = {}): Promise<string> {
   return guarded(() => approving(async () => {
     const pinned = cliProfile.parse(profile)
-    const { qualified } = tunnelFor(pinned.origin)
+    const { qualified, port } = tunnelFor(pinned.origin)
     if (prechecked) await step(trace, 'precheck-wait', () => prechecked)
     else await precheckPhoneGrant(pinned, trace)
     return exclusive(async () => {
@@ -323,7 +331,7 @@ export function verifiedPhoneGrant(profile: PhoneGrantProfile, current?: Livenes
       if (prechecked) await step(trace, 'issue-cli', () => checkCli(pinned))
       if (current) await step(trace, 'liveness', () => live(current))
       const { token } = await step(trace, 'token', async () =>
-        connect.parse(await query(pinned.cliPath, ['token', qualified, '--scopes', 'connect'])))
+        connectFor(qualified, port).parse(await query(pinned.cliPath, ['token', qualified, '--scopes', 'connect'])))
       await checkAccess(pinned, accessRechecks, (name, body) => step(trace, name, body))
       await step(trace, 'recheck-cli', () => checkCli(pinned))
       return token

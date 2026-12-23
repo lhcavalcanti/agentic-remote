@@ -16426,7 +16426,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
     })
 
-    it.each([false, true])('heads an opened fork with its name while it starts and once it failed (UI v2 %s)', async (uiV2) => {
+    it.each([false, true])('heads an opened fork with its name and state while it starts and once it failed (UI v2 %s)', async (uiV2) => {
       seedHubSettings({ previewFeatures: { uiV2 } })
       const failing = slowFork()
       render(<App />)
@@ -16437,12 +16437,12 @@ describe('App', () => {
       const title = () => document.querySelector('.conversation-header__title')
       expect(title()).toHaveTextContent('Project chat (fork)')
       expect(title()).not.toHaveTextContent('New session')
-      if (uiV2) expect(title()).toHaveTextContent('Forking')
+      expect(title()).toHaveTextContent('Forking')
 
       await failing.fail('Fork refused.')
       expect(title()).toHaveTextContent('Project chat (fork)')
       expect(title()).not.toHaveTextContent('New session')
-      if (uiV2) expect(title()).toHaveTextContent('Failed')
+      expect(title()).toHaveTextContent('Failed')
     })
 
     const emit = (event: unknown) => act(() => {

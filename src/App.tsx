@@ -16396,13 +16396,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
     : null
+  const startPresentation = selectedStart?.failure
+    ? { state: 'error', label: 'Failed', description: undefined }
+    : { state: 'running', label: selectedStart?.forkedFrom ? 'Forking' : 'Creating', description: undefined }
+  // Classic heads only a start with its state; a session's shows in its row.
   const headerPresentation = headerSession ? (
     headerSessionArchived && selected
       ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
-      : selectedHeaderPresentation ?? (selectedStart?.failure
-        ? { state: 'error', label: 'Failed', description: undefined }
-        : { state: 'running', label: selectedStart?.forkedFrom ? 'Forking' : 'Creating', description: undefined })
-  ) : null
+      : selectedHeaderPresentation ?? startPresentation
+  ) : selectedStart && !selected ? startPresentation : null
   const headerBadgeClass = headerPresentation ? `session-state session-state--${headerPresentation.state}` : ''
   const titleText = selected?.title || (selectedStart ? startTitle(selectedStart) : 'Agentic Remote')
   const headerTitle = (
@@ -17014,7 +17016,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             ) : (
               <span>Ready when you are</span>
             )}
-            {headerPresentation ? (
+            {uiV2 && headerPresentation ? (
               <span aria-hidden="true" className="conversation-header__state-space">
                 <span className={headerBadgeClass} data-label={headerPresentation.label}>
                   <span className="status-dot" />

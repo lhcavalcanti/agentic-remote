@@ -261,18 +261,21 @@ function useMermaidDrawing(source: string) {
   return { current, failed, host }
 }
 
-// Mermaid shows a tooltip only for an element with a title -- a flowchart or
-// state node, hand-drawn ones included, or any class-diagram group -- and
-// marks it .hover once the tooltip's fade has started.
-const TOOLTIP_OWNER = 'g[title]'
-
-// Undoes ExpandedMermaid's hiding before Mermaid's own mouseover shows a
-// tooltip again; one shared listener however often a dialog closes.
-function revealMermaidTooltips(event: MouseEvent) {
-  if (!(event.target instanceof Element) || !event.target.closest(TOOLTIP_OWNER)) return
-  document.removeEventListener('mouseover', revealMermaidTooltips, true)
-  for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
-    tooltip.style.removeProperty('visibility')
+// Hides Mermaid's page-level tooltips until Mermaid next shows one, which it
+// does by writing the tooltip's content; that alone tells which elements it
+// gave tooltips to. One watch, however often a dialog closes.
+let tooltipWatch: MutationObserver | undefined
+function hideMermaidTooltips() {
+  tooltipWatch?.disconnect()
+  const tooltips = [...document.querySelectorAll<HTMLElement>('.mermaidTooltip')]
+  for (const tooltip of tooltips) tooltip.style.visibility = 'hidden'
+  tooltipWatch = new MutationObserver(() => {
+    tooltipWatch?.disconnect()
+    tooltipWatch = undefined
+    for (const tooltip of tooltips) tooltip.style.removeProperty('visibility')
+  })
+  for (const tooltip of tooltips) {
+    tooltipWatch.observe(tooltip, { childList: true, characterData: true, subtree: true })
   }
 }
 
@@ -297,19 +300,16 @@ function ExpandedMermaid({
   // node Mermaid marked .hover: where the bundle has dropped d3's transitions
   // any mouseout would throw. That fade-out starts a tick later, while the
   // fade-in can still raise the opacity, so the tooltip is also hidden outright
-  // until a node with a tooltip is hovered.
+  // until Mermaid shows it again.
   const drawing = useRef<HTMLDivElement | null>(null)
   useLayoutEffect(() => {
     drawing.current = own.host.current
   })
   useLayoutEffect(() => () => {
-    for (const node of drawing.current?.querySelectorAll(`${TOOLTIP_OWNER}.hover`) ?? []) {
+    for (const node of drawing.current?.querySelectorAll('g.hover') ?? []) {
       node.dispatchEvent(new MouseEvent('mouseout', { bubbles: true }))
     }
-    for (const tooltip of document.querySelectorAll<HTMLElement>('.mermaidTooltip')) {
-      tooltip.style.visibility = 'hidden'
-    }
-    document.addEventListener('mouseover', revealMermaidTooltips, true)
+    hideMermaidTooltips()
   }, [])
 
   // Answered on the document, wherever the focus is -- a zoom button that

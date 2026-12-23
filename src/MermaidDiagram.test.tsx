@@ -436,6 +436,7 @@ describe('Mermaid viewer', () => {
           node.addEventListener('mouseover', () => {
             if (!node.hasAttribute('title')) return
             fade(shared, '0.9', 30)
+            shared.textContent = node.getAttribute('title')
             node.classList.add('hover')
           })
           node.addEventListener('mouseout', () => {
@@ -525,6 +526,24 @@ describe('Mermaid viewer', () => {
       await closeExpanded()
 
       fireEvent.mouseOver(document.querySelector('.mermaid-viewer g:not([title])')!)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('keeps a put-away tooltip hidden over a titled node Mermaid gave no tooltip', async () => {
+    // A hand-drawn flowchart node: titled, but flowcharts bind only g.node.
+    const restore = fadingTooltips({
+      nodes: '<g class="node" title="A tip"><text>A</text></g><g class="rough-node" title="B tip"><text>B</text></g>',
+    })
+    try {
+      await drawn()
+      await hoverExpanded()
+      await closeExpanded()
+
+      fireEvent.mouseOver(document.querySelector('.mermaid-viewer g.rough-node')!)
       await pause(60)
       expect(tooltipShown()).toBe(false)
     } finally {

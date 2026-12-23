@@ -7816,25 +7816,36 @@ describe('AgentService deletion', () => {
       async () => `events-${events.length}-${events.at(-1)?.id}`,
       terminal,
     )
-    const realWait = () => new Promise((resolve) => setTimeout(resolve, 30))
+    // Waits in real time, however loaded the host, for the wake that last
+    // fired to finish, without moving the fake clock (vi.waitFor would).
+    const settled = async () => {
+      const deadline = performance.now() + 10_000
+      while (service['transcriptWake'] || service['transcriptSessionSyncs'].size > 0) {
+        if (performance.now() > deadline) throw new Error('The transcript wake did not settle')
+        await new Promise((resolve) => setTimeout(resolve, 5))
+      }
+    }
     try {
       await service.start()
       await vi.advanceTimersByTimeAsync(800)
       await service.refreshTranscripts()
+      await settled()
+      // A session this costly to take in keeps the watcher's pace, so only
+      // the message still awaited lets a wake take it in again sooner.
+      vi.spyOn(service, 'transcriptPace').mockReturnValue(750)
       await service.sendMessage(sessionId, 'quick follow-up')
-      // The unrelated change is taken in first...
-      await vi.advanceTimersByTimeAsync(150)
-      await realWait()
-      // ...and the message lands just after it, inside the watcher's interval.
+      // The unrelated change is taken in first, by one wake...
+      await vi.advanceTimersByTimeAsync(100)
+      await settled()
+      expect(service['eventLogVersions'].get(sessionId)).toBe('events-2-info-1')
+      // ...and the message lands just after it: the very next wake, well
+      // inside the watcher's interval, takes it in.
       events = [...events, ...logged([{
         type: 'user.message', id: 'user-2', parentId: 'info-1',
         timestamp: new Date().toISOString(), data: { content: 'quick follow-up' },
       }])]
-      await vi.advanceTimersByTimeAsync(150)
-      for (let attempt = 0; attempt < 50; attempt += 1) {
-        if (store.get(sessionId)?.messages.some((message) => message.content === 'quick follow-up')) break
-        await realWait()
-      }
+      await vi.advanceTimersByTimeAsync(100)
+      await settled()
       expect(store.get(sessionId)?.messages.at(-1)).toMatchObject({
         role: 'user', content: 'quick follow-up',
       })

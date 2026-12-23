@@ -24,8 +24,9 @@ current turn, and does not interrupt the parent.
   per-computer creation queue as New session, and the reader stays where they
   were; focus returns to where Fork was opened. A starting row is nested under
   its parent among that parent's forks, after the forks the parent had when it
-  was asked for and before any made later (it records their ids), so a failed
-  row keeps its place as a later fork becomes ready. It then becomes the child's row, whether
+  was asked for and before any made later (it records their ids, adding each
+  fork asked for before it as that one becomes ready), so no row moves as
+  another fork becomes ready or fails. It then becomes the child's row, whether
   the child or the response arrives first; a child listed before a lost
   response settles the start rather than failing it. A child listed before
   the hub copies its parent's category stays under its parent in that category
@@ -48,7 +49,10 @@ current turn, and does not interrupt the parent.
   taken as the wrong fork's. Further forks of the parent are still sent, so a
   fork that failed having made nothing never holds up the next. A fork
   discarded while it may still be starting leaves a claim on its child: once
-  listed, the child is its own row and no later fork's. A child carrying a launch identity is never matched
+  listed, the child is its own row and no later fork's. Discarded forks' claims
+  are interchangeable, so they are taken whenever no fork of the parent there
+  is still being sent or unsure, and a later fork whose answer is lost can
+  again be found in the list. A child carrying a launch identity is never matched
   like this, so a node updated meanwhile cannot have a newer fork's child
   claimed by an older one. A start found in the list releases its turn
   in the creation queue at once, so a hung response holds up nothing behind

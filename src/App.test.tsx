@@ -16285,6 +16285,22 @@ describe('App', () => {
       expect(parentRow()).toHaveAttribute('aria-current', 'page')
     })
 
+    it('keeps a fork that becomes ready above a later one still starting', async () => {
+      const first = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+
+      await first.finish(fork({ id: 'fork-1', launchId: firstInput.launchId }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork\),/ })
+      const starting = forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork 2) on development' })
+      expect(ready.compareDocumentPosition(starting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
     it('sends the next fork once the first is listed, though the first one’s answer hangs', async () => {
       const first = slowFork()
       const second = slowFork()
@@ -16663,6 +16679,32 @@ describe('App', () => {
         await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
           .toHaveAttribute('aria-current', 'page'))
         expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+      })
+
+      it('finds a later lost fork once discarded forks have taken the children they may have made', async () => {
+        for (const title of ['Project chat (fork)', 'Second fork']) {
+          const lost = slowFork()
+          await (title === 'Project chat (fork)' ? (render(<App />), screen.findByLabelText('Message')) : undefined)
+          await forkFromHeader(title)
+          await waitFor(() => expect(forks().getByRole('status', { name: new RegExp(`^Forking Project chat as ${title.replace(/[()]/g, '\\$&')} `) })).toBeVisible())
+          await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(title === 'Second fork' ? 2 : 1))
+          await lost.fail('The connection was lost.')
+        }
+        emit({ type: 'session.upserted', session: fork() })
+        emit({ type: 'session.upserted', session: fork({ id: 'fork-2', title: 'Second fork' }) })
+        for (const title of ['Project chat (fork)', 'Second fork']) {
+          fireEvent.click(within(forks().getByRole('status', { name: `Could not fork Project chat as ${title} on development` })).getByRole('button'))
+          fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+        }
+        expect(forks().queryByRole('status')).toBeNull()
+
+        const third = slowFork()
+        await forkFromHeader('Third fork')
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(3))
+        await third.fail('The connection was lost.')
+        emit({ type: 'session.upserted', session: fork({ id: 'fork-3', title: 'Third fork' }) })
+        await waitFor(() => expect(forks().queryByRole('status')).toBeNull())
+        expect(forks().getAllByRole('button', { name: /^Third fork,/ })).toHaveLength(1)
       })
 
       it('keeps forking the parent after a fork that made nothing failed and was discarded', async () => {

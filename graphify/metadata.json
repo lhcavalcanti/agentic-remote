@@ -1039,9 +1039,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 368,
+  "communities": 358,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45539,
+  "edges": 45543,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1357,7 +1357,7 @@
     "docs/superpowers/specs/2026-11-05-session-knowledge-api-design.md": "5c227345d0162c5a3f82c1a1ce4426612cc7cb8fa4a87613ed901d2bc524a400",
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "45dae604a890011b2a9d36bca0bd46050e600d8921440e6b398cc3864edff007",
+    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "525a1a43abe9dbe6dc0dc567c8b806abf15d741e118d0b2d750f25103250f559",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -2198,8 +2198,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "7689f2835d8cd6a22b12d94b5e19bd68c21aa97800c2eb8df81227f5b512a534",
-    "src/App.tsx": "ec77312463a055645cd3a7bcefd8ef2d24c910d94b0c5a52b8c3560e3af750b9",
+    "src/App.test.tsx": "169077e3e92cf3aa057f4bb9409462cd4e87fdc384deaf1651b7258ee14033bd",
+    "src/App.tsx": "cb8101b944d84ea424e37946c74e5fa2355c48d35d4f0f7d667bf39459eec3f1",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2525,7 +2525,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15754,
+  "nodes": 15755,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2969,13 +2969,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a1bec042f6bb06348070bd3fe1af5ab0e2a682f0125b0e0aa57bea61de6506f8",
-    "communities.json": "f1c1fba63cc0a514dbac9754c64b4b5dff428e2d9142fa00b07409c8dcb884b9",
-    "graph.html": "07d6bef33dcec483eed0b35af025302e141e0817b7972a75d339d3837e8f2080",
-    "graph.json": "81bffe79bd566da0b78b9fc4bff415da25d01709884c3f1dfb4da4bcfc569053"
+    "GRAPH_REPORT.md": "dd1bd92139524d6bd483112ad526f82cb01db824f13d18a23408e007f0919420",
+    "communities.json": "c714b7dc6b28d23befe96f7d404fc904ad6297faac02fb2909c50c09cbf29cc8",
+    "graph.html": "7c156b8bd01ddeed0f99f743bef08039c24253e62cd9a911af92e8ca5a7d25c0",
+    "graph.json": "06d75de9b751947183f1686ef2aac023e85cd2644b5a654bc61fbb3a88acf3ec"
   },
   "schema_version": 1,
-  "source_commit": "3eebce8d63e03a1c77bf11e2097d0139babc4456",
-  "source_fingerprint": "096949bfdf323a63da41f3de1c19a844f5d7a1b2cadef95f7d7fdbc0885d46be",
+  "source_commit": "9b5fad9945ba06246ade9997582089c5a0af3493",
+  "source_fingerprint": "5a84035975eb10edcb7db50892bb0c71db3ff2989fda67d41bcf31f3c2848e56",
   "working_tree_changes": []
 }

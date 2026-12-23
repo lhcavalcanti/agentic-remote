@@ -687,6 +687,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
+- **Fork session…** MUST offer a **Context size** (#1022) with the context
+  sizes the chosen model has, labelled as in Change model, starting at the
+  parent's while its model is kept and at the model's standard size otherwise,
+  and only where the owning computer advertises `supportsForkContextTier`,
+  keeping the field's place while the models load so the dialog does not grow.
+  A size and model kept as the parent's MUST be left for the computer to carry
+  over rather than sent. A size the model lacks MUST be refused with what to
+  choose instead, and choosing only a size MUST NOT also choose an effort the
+  parent did not have. The hub MUST refuse a context size for a computer that
+  does not advertise the capability, asking for that computer to be updated.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

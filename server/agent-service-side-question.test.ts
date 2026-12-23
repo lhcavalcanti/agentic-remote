@@ -186,6 +186,89 @@ describe('AgentService managed forks', () => {
     }
   })
 
+  function offerModels(main: ReturnType<typeof fakeClient>, longContext: boolean) {
+    main.rpc.models.list = async () => ({
+      models: [{
+        id: 'gpt-5.4', name: 'GPT-5.4', supportedReasoningEfforts: ['high'],
+        capabilities: { limits: { max_prompt_tokens: 1_000_000 } },
+        billing: { tokenPrices: { maxPromptTokens: 200_000, ...(longContext ? { longContext: { maxPromptTokens: 1_000_000 } } : {}) } },
+      }],
+    }) as never
+  }
+
+  it('advertises a fork context size', async () => {
+    const { service } = await fixture()
+    expect(service.providers()[0]).toMatchObject({ supportsForkContextTier: true })
+  })
+
+  it.each(['sdk', 'terminal'] as const)('starts a %s fork with the requested context size', async (backend) => {
+    const { main, service, store, directory, terminal } = await fixture(completed, {}, new Map([['fork-1', completed]]), backend)
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'high', contextTier: 'default', allowAllPermissions: false }
+    })
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
+
+    expect(child.runtime).toMatchObject({ model: 'gpt-5.4', reasoningEffort: 'high', contextTier: 'long_context' })
+    if (backend === 'sdk') {
+      expect(main.resumeSession).toHaveBeenCalledWith('fork-1', expect.objectContaining({
+        model: 'gpt-5.4', reasoningEffort: 'high', contextTier: 'long_context',
+      }))
+    } else {
+      expect(terminal.reopen).toHaveBeenCalledWith('fork-1', directory, 'Source session (fork)', false,
+        expect.objectContaining({ model: 'gpt-5.4', contextTier: 'long_context' }))
+    }
+    expect(store.get('source')?.runtime?.contextTier).toBe('default')
+  })
+
+  it('refuses a context size the model does not offer before copying anything', async () => {
+    const { client, main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, false)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', allowAllPermissions: false }
+    })
+
+    const refused = service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
+
+    await expect(refused).rejects.toMatchObject({
+      statusCode: 400, message: 'GPT-5.4 does not offer the long context size. Choose another size or model.',
+    })
+    expect(client.forkRequests).toEqual([])
+    expect(main.resumeSession).not.toHaveBeenCalled()
+  })
+
+  it('leaves the effort to Copilot when only the context size is chosen and the parent has none', async () => {
+    const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', allowAllPermissions: false }
+    })
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
+
+    expect(child.runtime?.reasoningEffort).toBeUndefined()
+    expect(main.resumeSession).toHaveBeenCalledWith('fork-1', expect.objectContaining({ model: 'gpt-5.4', contextTier: 'long_context' }))
+    expect((vi.mocked(main.resumeSession).mock.calls[0] as unknown[])[1]).not.toHaveProperty('reasoningEffort')
+  })
+
+  it('reads the model catalog once to check a chosen context size', async () => {
+    const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    const catalog = vi.spyOn(main.rpc.models, 'list')
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'high', allowAllPermissions: false }
+    })
+
+    await service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
+
+    expect(catalog).toHaveBeenCalledOnce()
+  })
+
   it('trims a new unfinished turn from the copy and retires only the provisional identity', async () => {
     const { client, service, store, directory } = await fixture(completed, {}, new Map([
       ['fork-1', [...completed, unfinished]], ['fork-2', completed],

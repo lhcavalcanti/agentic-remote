@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "c734f870c0ecc176f3d2bca379c8beb27d10759c",
+  "built_at_commit": "a3fe627eaf2157ad59413371eed5e3834f581698",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -358787,7 +358787,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L480",
+      "source_location": "L487",
       "target": "server_session_category_store_sessioncategorystore_commit",
       "weight": 1.0
     },
@@ -358809,7 +358809,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L456",
+      "source_location": "L463",
       "target": "server_session_category_store_sessioncategorystore_expire",
       "weight": 1.0
     },
@@ -358820,7 +358820,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L448",
+      "source_location": "L455",
       "target": "server_session_category_store_sessioncategorystore_expireplacedforks",
       "weight": 1.0
     },
@@ -358831,7 +358831,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L327",
+      "source_location": "L331",
       "target": "server_session_category_store_sessioncategorystore_inheritforkcategory",
       "weight": 1.0
     },
@@ -358853,7 +358853,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L470",
+      "source_location": "L477",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -358864,7 +358864,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L528",
+      "source_location": "L542",
       "target": "server_session_category_store_sessioncategorystore_persist",
       "weight": 1.0
     },
@@ -358875,7 +358875,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L398",
+      "source_location": "L405",
       "target": "server_session_category_store_sessioncategorystore_removecomputer",
       "weight": 1.0
     },
@@ -358886,7 +358886,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L377",
+      "source_location": "L384",
       "target": "server_session_category_store_sessioncategorystore_removesession",
       "weight": 1.0
     },
@@ -358897,7 +358897,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L423",
+      "source_location": "L430",
       "target": "server_session_category_store_sessioncategorystore_replaced",
       "weight": 1.0
     },
@@ -358908,7 +358908,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L347",
+      "source_location": "L354",
       "target": "server_session_category_store_sessioncategorystore_replacesession",
       "weight": 1.0
     },
@@ -358919,7 +358919,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L365",
+      "source_location": "L372",
       "target": "server_session_category_store_sessioncategorystore_sessionclosed",
       "weight": 1.0
     },
@@ -358930,7 +358930,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L303",
+      "source_location": "L306",
       "target": "server_session_category_store_sessioncategorystore_sessionlisted",
       "weight": 1.0
     },
@@ -358941,7 +358941,7 @@
       "relation": "method",
       "source": "server_session_category_store_sessioncategorystore",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L285",
+      "source_location": "L288",
       "target": "server_session_category_store_sessioncategorystore_setcollapsedshows",
       "weight": 1.0
     },
@@ -359047,7 +359047,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L510",
+      "source_location": "L524",
       "target": "server_session_category_store_refused",
       "weight": 1.0
     },
@@ -359059,7 +359059,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L492",
+      "source_location": "L506",
       "target": "server_session_category_store_samemarks",
       "weight": 1.0
     },
@@ -359071,7 +359071,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L487",
+      "source_location": "L494",
       "target": "server_session_category_store_sessioncategorystore_expire",
       "weight": 1.0
     },
@@ -359083,7 +359083,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L488",
+      "source_location": "L495",
       "target": "server_session_category_store_sessioncategorystore_expireplacedforks",
       "weight": 1.0
     },
@@ -359095,7 +359095,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L494",
+      "source_location": "L508",
       "target": "server_session_category_store_sessioncategorystore_persist",
       "weight": 1.0
     },
@@ -359107,7 +359107,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L492",
+      "source_location": "L506",
       "target": "server_session_category_store_sessioncategorystore_snapshot",
       "weight": 1.0
     },
@@ -359119,7 +359119,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_commit",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L480",
+      "source_location": "L487",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359131,7 +359131,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_inheritforkcategory",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L330",
+      "source_location": "L334",
       "target": "server_session_category_store_key",
       "weight": 1.0
     },
@@ -359143,7 +359143,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_inheritforkcategory",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L332",
+      "source_location": "L336",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -359155,7 +359155,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_inheritforkcategory",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L339",
+      "source_location": "L346",
       "target": "shared_session_categories_applysessioncategorychange",
       "weight": 1.0
     },
@@ -359167,7 +359167,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_inheritforkcategory",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L327",
+      "source_location": "L331",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359227,7 +359227,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_lifecycle",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L472",
+      "source_location": "L479",
       "target": "server_session_category_store_sessioncategorystore_commit",
       "weight": 1.0
     },
@@ -359239,7 +359239,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_lifecycle",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L471",
+      "source_location": "L478",
       "target": "server_session_category_store_sessioncategorystore_snapshot",
       "weight": 1.0
     },
@@ -359251,7 +359251,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_lifecycle",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L470",
+      "source_location": "L477",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359263,7 +359263,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_removecomputer",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L399",
+      "source_location": "L406",
       "target": "server_session_category_store_remember",
       "weight": 1.0
     },
@@ -359275,7 +359275,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_removecomputer",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L401",
+      "source_location": "L408",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -359287,7 +359287,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_removecomputer",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L398",
+      "source_location": "L405",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359299,7 +359299,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_removesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L378",
+      "source_location": "L385",
       "target": "server_session_category_store_key",
       "weight": 1.0
     },
@@ -359311,7 +359311,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_removesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L379",
+      "source_location": "L386",
       "target": "server_session_category_store_remember",
       "weight": 1.0
     },
@@ -359323,7 +359323,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_removesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L380",
+      "source_location": "L387",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -359335,44 +359335,8 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_removesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L377",
+      "source_location": "L384",
       "target": "shared_session_categories_sessioncategoriessnapshot",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_session_category_store_sessioncategorystore_replacesession",
-      "source_file": "server/session-category-store.ts",
-      "source_location": "L353",
-      "target": "server_session_category_store_key",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_session_category_store_sessioncategorystore_replacesession",
-      "source_file": "server/session-category-store.ts",
-      "source_location": "L356",
-      "target": "server_session_category_store_remember",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_session_category_store_sessioncategorystore_replacesession",
-      "source_file": "server/session-category-store.ts",
-      "source_location": "L358",
-      "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
     {
@@ -359384,6 +359348,42 @@
       "source": "server_session_category_store_sessioncategorystore_replacesession",
       "source_file": "server/session-category-store.ts",
       "source_location": "L360",
+      "target": "server_session_category_store_key",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_session_category_store_sessioncategorystore_replacesession",
+      "source_file": "server/session-category-store.ts",
+      "source_location": "L363",
+      "target": "server_session_category_store_remember",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_session_category_store_sessioncategorystore_replacesession",
+      "source_file": "server/session-category-store.ts",
+      "source_location": "L365",
+      "target": "server_session_category_store_sessioncategorystore_lifecycle",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_session_category_store_sessioncategorystore_replacesession",
+      "source_file": "server/session-category-store.ts",
+      "source_location": "L367",
       "target": "server_session_category_store_sessioncategorystore_replaced",
       "weight": 1.0
     },
@@ -359395,7 +359395,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_replacesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L352",
+      "source_location": "L359",
       "target": "server_session_category_store_sessioncategorystore_snapshot",
       "weight": 1.0
     },
@@ -359407,7 +359407,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_replacesession",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L347",
+      "source_location": "L354",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359419,7 +359419,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_sessionclosed",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L366",
+      "source_location": "L373",
       "target": "server_session_category_store_key",
       "weight": 1.0
     },
@@ -359431,7 +359431,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_sessionclosed",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L367",
+      "source_location": "L374",
       "target": "server_session_category_store_remember",
       "weight": 1.0
     },
@@ -359443,7 +359443,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_sessionclosed",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L368",
+      "source_location": "L375",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -359455,32 +359455,8 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_sessionclosed",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L365",
+      "source_location": "L372",
       "target": "shared_session_categories_sessioncategoriessnapshot",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_session_category_store_sessioncategorystore_sessionlisted",
-      "source_file": "server/session-category-store.ts",
-      "source_location": "L308",
-      "target": "server_session_category_store_key",
-      "weight": 1.0
-    },
-    {
-      "_origin": "ast",
-      "confidence": "EXTRACTED",
-      "confidence_score": 1.0,
-      "context": "call",
-      "relation": "calls",
-      "source": "server_session_category_store_sessioncategorystore_sessionlisted",
-      "source_file": "server/session-category-store.ts",
-      "source_location": "L319",
-      "target": "server_session_category_store_remember",
       "weight": 1.0
     },
     {
@@ -359492,6 +359468,30 @@
       "source": "server_session_category_store_sessioncategorystore_sessionlisted",
       "source_file": "server/session-category-store.ts",
       "source_location": "L311",
+      "target": "server_session_category_store_key",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_session_category_store_sessioncategorystore_sessionlisted",
+      "source_file": "server/session-category-store.ts",
+      "source_location": "L323",
+      "target": "server_session_category_store_remember",
+      "weight": 1.0
+    },
+    {
+      "_origin": "ast",
+      "confidence": "EXTRACTED",
+      "confidence_score": 1.0,
+      "context": "call",
+      "relation": "calls",
+      "source": "server_session_category_store_sessioncategorystore_sessionlisted",
+      "source_file": "server/session-category-store.ts",
+      "source_location": "L314",
       "target": "server_session_category_store_sessioncategorystore_lifecycle",
       "weight": 1.0
     },
@@ -359503,7 +359503,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_sessionlisted",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L322",
+      "source_location": "L326",
       "target": "server_session_category_store_sessioncategorystore_replaced",
       "weight": 1.0
     },
@@ -359515,7 +359515,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_sessionlisted",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L303",
+      "source_location": "L306",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -359527,7 +359527,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_setcollapsedshows",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L286",
+      "source_location": "L289",
       "target": "server_session_category_store_refused",
       "weight": 1.0
     },
@@ -359539,7 +359539,7 @@
       "relation": "calls",
       "source": "server_session_category_store_sessioncategorystore_setcollapsedshows",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L287",
+      "source_location": "L290",
       "target": "server_session_category_store_sessioncategorystore_commit",
       "weight": 1.0
     },
@@ -359551,7 +359551,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_setcollapsedshows",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L285",
+      "source_location": "L288",
       "target": "shared_session_categories_collapsedcategoryshows",
       "weight": 1.0
     },
@@ -359563,7 +359563,7 @@
       "relation": "references",
       "source": "server_session_category_store_sessioncategorystore_setcollapsedshows",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L285",
+      "source_location": "L288",
       "target": "shared_session_categories_sessioncategoriessnapshot",
       "weight": 1.0
     },
@@ -658907,7 +658907,7 @@
       "label": ".commit()",
       "norm_label": ".commit()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L480"
+      "source_location": "L487"
     },
     {
       "_callable": true,
@@ -658931,7 +658931,7 @@
       "label": ".expire()",
       "norm_label": ".expire()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L456"
+      "source_location": "L463"
     },
     {
       "_callable": true,
@@ -658943,7 +658943,7 @@
       "label": ".expirePlacedForks()",
       "norm_label": ".expireplacedforks()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L448"
+      "source_location": "L455"
     },
     {
       "_callable": true,
@@ -658955,7 +658955,7 @@
       "label": ".inheritForkCategory()",
       "norm_label": ".inheritforkcategory()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L327"
+      "source_location": "L331"
     },
     {
       "_callable": true,
@@ -658979,7 +658979,7 @@
       "label": ".lifecycle()",
       "norm_label": ".lifecycle()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L470"
+      "source_location": "L477"
     },
     {
       "_callable": true,
@@ -658991,7 +658991,7 @@
       "label": ".persist()",
       "norm_label": ".persist()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L528"
+      "source_location": "L542"
     },
     {
       "_callable": true,
@@ -659003,7 +659003,7 @@
       "label": ".removeComputer()",
       "norm_label": ".removecomputer()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L398"
+      "source_location": "L405"
     },
     {
       "_callable": true,
@@ -659015,7 +659015,7 @@
       "label": ".removeSession()",
       "norm_label": ".removesession()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L377"
+      "source_location": "L384"
     },
     {
       "_callable": true,
@@ -659027,7 +659027,7 @@
       "label": ".replaced()",
       "norm_label": ".replaced()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L423"
+      "source_location": "L430"
     },
     {
       "_callable": true,
@@ -659039,7 +659039,7 @@
       "label": ".replaceSession()",
       "norm_label": ".replacesession()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L347"
+      "source_location": "L354"
     },
     {
       "_callable": true,
@@ -659051,7 +659051,7 @@
       "label": ".sessionClosed()",
       "norm_label": ".sessionclosed()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L365"
+      "source_location": "L372"
     },
     {
       "_callable": true,
@@ -659063,7 +659063,7 @@
       "label": ".sessionListed()",
       "norm_label": ".sessionlisted()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L303"
+      "source_location": "L306"
     },
     {
       "_callable": true,
@@ -659075,7 +659075,7 @@
       "label": ".setCollapsedShows()",
       "norm_label": ".setcollapsedshows()",
       "source_file": "server/session-category-store.ts",
-      "source_location": "L285"
+      "source_location": "L288"
     },
     {
       "_callable": true,

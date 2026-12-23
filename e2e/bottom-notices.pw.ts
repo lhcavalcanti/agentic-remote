@@ -63,6 +63,13 @@ async function expectInSight(control: Locator, name: string, reveal = false) {
   }
   // Whole-pixel scroll offsets may leave a fraction of a pixel out of sight.
   await expect(control, name).toBeInViewport({ ratio: 1 - 1 / (await bounds(control)).height })
+  // Nor may anything of the app's own, such as a sticky heading, cover it.
+  const covered = await control.evaluate((element) => {
+    const { left, top, width, height } = element.getBoundingClientRect()
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+    return !hit || element.contains(hit) || hit.closest('.update-toast') ? undefined : (hit.className || hit.tagName)
+  })
+  expect(covered, `${name} is covered`).toBeUndefined()
 }
 
 /** Presses Tab, at most `limit` times, until `control` has the focus. */
@@ -844,6 +851,27 @@ test.describe('on a short phone with the notices stacked', () => {
     }
   })
 
+  for (const ui of ['classic', 'v2'] as const) test(`keeps the reader's place in Knowledge when the notices go, in ${ui}`, async ({ page }, testInfo) => {
+    const state = createWorkspaceFixtureState()
+    if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+    withReviewsCategory(state)
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked', state })
+    await page.goto(fixture.url)
+    await refuseCategoryMoves(page)
+    try {
+      await stackNotices(page, ui)
+      const last = page.locator('.knowledge-reader').getByText('Continue with the')
+      await last.scrollIntoViewIfNeeded()
+      await expect(last).toBeInViewport()
+      await page.getByRole('button', { name: 'Dismiss category error' }).click()
+      await page.getByRole('button', { name: 'Dismiss update' }).click()
+      await expect(page.locator('.update-toast')).toHaveCount(0)
+      await expect(last, 'the passage read before the notices went').toBeInViewport()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('keeps every Settings category in reach, in v2', async ({ page }, testInfo) => {
     const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2', withReviewsCategory)
     await refuseCategoryMoves(page)
@@ -857,6 +885,9 @@ test.describe('on a short phone with the notices stacked', () => {
         await expectClearOfNotices(page, category, `${(await category.innerText()).split('\n')[0]} in Settings`, true)
       }
       await screenshot(page, 'short-phone-v2-settings')
+      await page.locator('.v2-settings-page .settings-navigation').getByRole('button', { name: /^App/ }).click()
+      await expectClearOfNotices(page, page.getByRole('button', { name: 'All settings', exact: true }), 'All settings', true)
+      await screenshot(page, 'short-phone-v2-settings-app')
     } finally {
       fixture.assertHealthy()
     }

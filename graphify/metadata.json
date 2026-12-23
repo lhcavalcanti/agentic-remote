@@ -1362,7 +1362,7 @@
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
-    "e2e/bottom-notices.pw.ts": "7dacd0dca97f0b37f74bd489099751d30c8480f8cd4d747320c15038f2d8361b",
+    "e2e/bottom-notices.pw.ts": "bf43e1f8235408e862bdc0cfe09dc60fbbb0cc90b102359abc46e8dd51545b34",
     "e2e/capture-screens.test.ts": "15e75b3264384f98f45141c65809c4875328c9465fda8a1d55f93f56fb4ea814",
     "e2e/capture-screens.ts": "f022397c69e26f53bea36023fefc6f4c1bc0b8794541cb72f0e79fc9bc15bf9a",
     "e2e/capture-workbench-review.ts": "6c840015a56518850f0c6dd3711a2248a3fb861bd4fb10fe47fa70b37a1ca5f1",
@@ -2341,7 +2341,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "1cc934bc318b6d974b0d0b53f2b4e4072b1ab46bab69ea0f74ee4b3254c5b18b",
+    "src/index.css": "584f55045d8e341e55f8cdb634f7d26fef9495f0b33ce87d308fe73be8a0618c",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2505,7 +2505,7 @@
     "src/ui/v2/listening-visual.css": "fbc7f07cf44a27ceb3180693b32bade2b5b5ba000c725ed000387e8c7eca150d",
     "src/ui/v2/oracle.css": "9f00dba289b9956613566fe8dcee0521be699a9fe9ea3b95db703b694569389b",
     "src/ui/v2/sessions.css": "0bb3b8c05fbdcac173c6f7074317fcb925e07b28178a7829745f2ac6959c0127",
-    "src/ui/v2/settings.css": "d69ac4786c55ba2a7a9e420a454a16f3fc29ac6960b9ffe76ce6045ba0de2ba7",
+    "src/ui/v2/settings.css": "9654e9e05239796cbad6294626c17299d573182dbddb4008f4312255f5242271",
     "src/ui/v2/shell.css": "f0eb6624302c31685400b94c7526226e224bd36bfa6c81980fc544515b979363",
     "src/use-oracle-attachments.ts": "ce185bc9944cd83bc7fcbb7f8f8c49d01877e4c58e3384685e5c8170baa04873",
     "src/use-oracle-conversation.test.tsx": "6d9d1b1d60ba40e199673af5039372b77db1f9678e8137ddf1af7c5a11d2a8c0",
@@ -2971,18 +2971,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c02a21d64a52012569005e1de48a2aa1200caabf94708ed2696166b2c706a24d",
+    "GRAPH_REPORT.md": "3ffcfe63f63a49155a039025095854f8643a2b522cb31a65a1247c5960608833",
     "communities.json": "9c604ce6dd1e1af4f2b35e85df58404094fa640641a0a468b4697cde615ceb92",
-    "graph.html": "40eaddae7b866f9397d1e74279837df3132d819f007aa983dc5ccf5a08059609",
-    "graph.json": "fac02a30cb6924e3ea8e6883fa5bebeb21341d24d3504e77d273cdcc7837e54a"
+    "graph.html": "4cd65168149cc8d9e25284cda9a01b33b9874374c2487358a58cc60ed9e420e3",
+    "graph.json": "f5136ff7eeb555f146dfbc94c5bf14f4f089bbfbf0778217011c9fd9e36bc50f"
   },
   "schema_version": 1,
-  "source_commit": "cebb69e3e0f4c97c40f2bb6b40895ea6651cbbb2",
-  "source_fingerprint": "c1c6380c1392b8bd17ce33586835ca033795f4ac0cdf575c1debc72fdc6c145a",
+  "source_commit": "ba8aa8640ce2f725185c02bcfb3f54ee5de04b9c",
+  "source_fingerprint": "994453212bbbdae47628e848b140e9365ca8df917a894861c382ce29b7a1fccc",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "e2e/bottom-notices.pw.ts",
-    "src/ManagerAssistant.tsx",
     "src/index.css",
     "src/ui/v2/settings.css"
   ]

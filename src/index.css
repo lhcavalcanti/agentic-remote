@@ -9983,15 +9983,11 @@ button {
     overflow-y: auto;
   }
 
-  /* So does Knowledge's reader, down to its footer's actions; its document
-     keeps a few lines. */
+  /* So does Knowledge's reader, down to its footer's actions. Its document
+     keeps a few lines and scrolls itself, so the reader's place in it stays
+     when the notices go. */
   .app-shell--bottom-notices > .workspace .knowledge-panel__reader {
     overflow-y: auto;
-  }
-
-  .app-shell--bottom-notices > .workspace .knowledge-panel__reader > .knowledge-reader {
-    flex: 1 0 auto;
-    height: auto;
   }
 
   .app-shell--bottom-notices > .workspace .knowledge-reader > .workspace-preview__content {

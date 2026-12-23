@@ -190,7 +190,7 @@ describe('SessionCategoryStore', () => {
     expect(restarted.snapshot().categories[0].sessions).toEqual(['hub:parent'])
   })
 
-  it('keeps a fork\'s place however many sessions are placed after it, until it is removed', async () => {
+  it('keeps a fork\'s place however many sessions are placed after it, until its computer is removed', async () => {
     const { store: categories, file } = await store()
     await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
     await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
@@ -208,6 +208,36 @@ describe('SessionCategoryStore', () => {
     await categories.removeSession('hub', 'fork')
     await categories.removeComputer('hub')
     expect(JSON.parse(await readFile(file, 'utf8')).placedForks).toBeUndefined()
+  })
+
+  it('settles a place only for a session the hub lists, and not for one Clear or Recover replaced', async () => {
+    const { store: categories, file } = await store()
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.change(1, { type: 'move', sessions: ['hub:ghost'], categoryId: null }, (member) => member !== 'hub:ghost')
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.replaceSession('hub', 'fork', 'cleared')
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
+  })
+
+  it('keeps a removed fork\'s place while it can come back, and forgets it once it cannot', async () => {
+    let now = Date.parse('2026-11-01T00:00:00Z')
+    const { store: categories, directory, file } = await store(undefined, () => now)
+    await categories.change(0, { type: 'create', id: 'lab', name: 'Homelab', sessions: ['hub:parent'] }, everyone)
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    await categories.change(categories.snapshot().revision, {
+      type: 'move', sessions: ['hub:fork'], categoryId: null,
+    }, everyone)
+    // A close the hub missed arrives as a removal; the fork is then reopened.
+    await categories.removeSession('hub', 'fork')
+    await categories.sessionListed('hub', 'fork')
+    await categories.inheritForkCategory('hub', 'parent', 'fork', everyone)
+    expect(categories.snapshot().categories[0].sessions).toEqual(['hub:parent'])
+
+    await categories.removeSession('hub', 'fork')
+    now += CLOSED_SESSION_RETENTION_MS + DAY + 1
+    const { store: later } = await store(directory, () => now)
+    await later.change(later.snapshot().revision, { type: 'update', categoryId: 'lab', collapsed: true })
+    expect(Object.keys(JSON.parse(await readFile(file, 'utf8')).placedForks)).toEqual(['hub:parent'])
   })
 
   it('never places a session it discovers', async () => {

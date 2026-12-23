@@ -4682,8 +4682,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
   const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
-  const [forkPending, setForkPending] = useState(false)
-  const forkPendingRef = useRef(false)
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -6042,17 +6040,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // A pending row stands where its session will appear, so finishing the
   // creation does not move it.
   const placedSessionCreations = useMemo(
-    () => orderedComputers.flatMap((computer) => {
-      const creations = pendingSessionCreations.filter(
-        (creation) => creation.computerId === computer.id,
+    () => orderedComputers.flatMap((computer): StartingSession[] => {
+      // The owner can list what it started before answering; that row stands in for the start.
+      const launched = new Set(sessions.flatMap((session) =>
+        session.computerId === computer.id && session.launchId ? [session.launchId] : []))
+      const starting = pendingSessionCreations.filter(
+        (creation) => creation.computerId === computer.id && !(creation.launchId && launched.has(creation.launchId)),
       )
-      if (!creations.length) return []
+      // A fork is listed under its parent rather than in the computer's order.
+      const forks = starting.filter((creation) => creation.forkedFrom)
+      const creations = starting.filter((creation) => !creation.forkedFrom)
+      if (!creations.length) return forks
       const shown = new Set(
         navigationView.groups
           .find((group) => group.computer.id === computer.id)
           ?.sessions.map(sessionKey),
       )
-      return pendingSessionPlacements(
+      return [...pendingSessionPlacements(
         sessions.filter((session) => session.computerId === computer.id),
         creations,
         sessionOrder[computer.id] || [],
@@ -6063,7 +6067,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return creation
           ? [{ ...creation, before: followers.find((key) => shown.has(key)) }]
           : []
-      })
+      }), ...forks]
     }),
     [
       backgroundTaskSnapshots,
@@ -12115,29 +12119,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function closeForkSession() {
-    if (!forkPendingRef.current) setForkRequest(undefined)
+    setForkRequest(undefined)
   }
 
-  async function submitSessionFork(input: ForkSessionInput) {
-    if (!forkRequest || forkPendingRef.current) return
+  /** Starts the fork in the background; the reader stays where Fork was opened. */
+  function submitSessionFork(input: ForkSessionInput) {
+    if (!forkRequest) return
     const { parent, computer } = forkRequest
-    const isCurrentComputer = () => computersRef.current.some((current) =>
-      current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
-      current.registrationId === computer.registrationId)
-    if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
-    forkPendingRef.current = true
-    setForkPending(true)
-    try {
-      const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
-      if (!isCurrentComputer()) throw new Error('The computer changed during the fork. Reload sessions before retrying.')
-      sessionsRef.current = upsertSession(sessionsRef.current, child)
-      setSessions((current) => upsertSession(current, child))
-      setForkRequest(undefined)
-      selectSession(child)
-    } finally {
-      forkPendingRef.current = false
-      setForkPending(false)
-    }
+    setForkRequest(undefined)
+    const copilot = computerProviders(computer).find((provider) => provider.id === 'copilot')
+    startSessionCreation(
+      {
+        computerId: computer.id,
+        cwd: parent.cwd,
+        executionMode: parent.executionMode,
+        provider: 'copilot',
+        lifecycleGeneration: computer.lifecycleGeneration,
+        title: input.title,
+        forkedFrom: { sessionId: parent.id, title: parent.title },
+      },
+      ({ launchId, expectedLifecycleGeneration }) => forkSession(
+        computer.id, parent.id, { ...input, ...(launchId ? { launchId } : {}) }, expectedLifecycleGeneration,
+      ),
+      undefined,
+      { background: true, launchIdentity: copilot?.supportsForkLaunchIdentity === true },
+    )
   }
 
   function updateSideThread(key: string, change: (thread: SideThread) => SideThread) {
@@ -12413,15 +12419,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * session's once it exists, wherever the reader has gone by then.
    */
   function startSessionCreation(
-    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure'> & { lifecycleGeneration?: string },
+    creation: Omit<PendingSessionCreation, 'id' | 'before' | 'failure' | 'launchId'> & { lifecycleGeneration?: string },
     request: SessionStartRequest,
     started?: (session: ManagedSession) => void,
+    options: {
+      /** Leaves the reader where they are instead of opening the start. */
+      background?: boolean
+      /** Whether the request takes a launch identity; by default, whether a new session does. */
+      launchIdentity?: boolean
+    } = {},
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
     const computer = computersRef.current.find((entry) => entry.id === creation.computerId)
     // Only a computer that keeps launch identities is sent one; any other refuses it.
-    const launchId = computerProviders(computer).find((entry) => entry.id === creation.provider)
-      ?.supportsLaunchIdentity === true ? newLaunchId() : undefined
+    const launchId = (options.launchIdentity ?? computerProviders(computer).find((entry) => entry.id === creation.provider)
+      ?.supportsLaunchIdentity === true) ? newLaunchId() : undefined
     sessionStartRequests.current.set(id, {
       pairing: {
         computerId: creation.computerId,
@@ -12437,11 +12449,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const computerName = computer?.name ?? creation.computerId
     setPendingSessionCreations((current) => [
       ...current,
-      { ...creation, id, computerName, startedAt: Date.now() },
+      { ...creation, id, computerName, startedAt: Date.now(), ...(launchId ? { launchId } : {}) },
     ])
     setSessionCreationError(undefined)
-    closeNewSession()
-    openPendingSession(id)
+    if (!options.background) {
+      closeNewSession()
+      openPendingSession(id)
+    }
     void sendSessionCreation(id)
   }
 
@@ -12490,6 +12504,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   function sessionCreated(id: string, session: ManagedSession) {
     const key = sessionKey(session)
+    if (pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom) {
+      announceCategory(`${session.title} is ready`)
+    }
     sessionStartRequests.current.delete(id)
     setPendingSessionCreations((current) =>
       current.filter((pending) => pending.id !== id),
@@ -12516,6 +12533,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         pending.id === id ? { ...pending, failure: message, pairingRetired } : pending,
       ),
     )
+    const forkedFrom = pendingSessionCreationsRef.current.find((pending) => pending.id === id)?.forkedFrom
+    if (forkedFrom) {
+      // A fork's row keeps the reason; it is said politely wherever the reader is.
+      if (selectedKeyStateRef.current !== id) announceCategory(`Couldn’t fork ${forkedFrom.title}: ${message}`)
+      return
+    }
     // Its own view says why; anywhere else it is said where the reader is.
     if (selectedKeyStateRef.current !== id || newSessionOpenRef.current) {
       setSessionCreationError(message)
@@ -17747,7 +17770,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
+        <ForkSessionDialog parent={forkRequest.parent} onSubmit={submitSessionFork} onClose={closeForkSession}
+          contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
+            ?.supportsForkContextTier === true} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}

@@ -2777,6 +2777,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
         supportsSessionFork: true,
+        supportsForkContextTier: true,
+        supportsForkLaunchIdentity: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
       },
@@ -2785,9 +2787,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async forkManagedSession(id: string, input: ForkSessionInput): Promise<SessionDetail> {
     const options = forkSessionSchema.parse(input)
-    const child = await this.runSessionCreation(() => this.serializeLifecycle(id, () =>
-      this.forkManagedSerialized(id, options)))
-    return this.publicSession(child)
+    return this.publicSession(await this.launchCreations.run(this.store, options.launchId, () =>
+      this.runSessionCreation(() => this.serializeLifecycle(id, () => this.forkManagedSerialized(id, options)))))
   }
 
   private async forkManagedSerialized(id: string, options: ForkSessionInput): Promise<SessionDetail> {
@@ -2805,11 +2806,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const model = options.model ?? parent.runtime?.model
     const inherited = model === parent.runtime?.model ? parent.runtime : undefined
     const effort = options.reasoningEffort ?? (isRuntimeReasoningEffort(inherited?.reasoningEffort) ? inherited.reasoningEffort : undefined)
-    const tier = inherited?.contextTier
+    const tier = options.contextTier ?? inherited?.contextTier
     const contextTier = tier === 'default' || tier === 'long_context' ? tier : undefined
-    const selection: Partial<CreationRuntime> = options.model !== undefined || options.reasoningEffort !== undefined
-      ? await this.creationRuntime(model, effort, contextTier) ?? {}
-      : { model, reasoningEffort: effort, contextTier }
+    if (options.contextTier && model) {
+      const offered = (await this.providerRuntimeOptions('copilot')).models.find(({ id }) => id === model)
+      if (offered && !offered.contextTiers.includes(options.contextTier)) {
+        throw new RuntimeConfigurationError(`${offered.name} does not offer the ${
+          options.contextTier === 'long_context' ? 'long' : 'standard'} context size. Choose another size or model.`, 400)
+      }
+    }
+    const selection: Partial<CreationRuntime> =
+      options.model !== undefined || options.reasoningEffort !== undefined || options.contextTier !== undefined
+        ? await this.creationRuntime(model, effort, contextTier) ?? {}
+        : { model, reasoningEffort: effort, contextTier }
     const runtime: SessionRuntimeInfo = { ...selection, allowAllPermissions: false, mode: 'interactive' }
     const cwd = await this.validateSessionDirectory(parent.cwd)
     const deadline = Date.now() + this.sideQuestionTimeoutMs
@@ -2873,6 +2882,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const now = new Date().toISOString()
         const child = await this.store.create({
           id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
+          ...(options.launchId !== undefined ? { launchId: options.launchId } : {}),
           messages: messagesFromHistory(events),
           runtime: runtimeProjectionFromEvents(events, events.length)(runtime, this.modelPromptLimits),
           forkedFrom: { sessionId: id, title: parent.title, forkedAt },

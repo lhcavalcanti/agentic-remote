@@ -687,6 +687,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
+- **Fork session…** MUST start the fork the same way, in the background: the
+  dialog closes at once and the reader stays where Fork was opened, with focus
+  returned there. Its starting row MUST stand under its parent among that
+  parent's forks, named by the fork and saying which session it forks, and MUST
+  become the fork's own row, never a second one, whether the session or the
+  response arrives first. Readiness and failure MUST be announced politely; a
+  failed fork keeps its row, which opens the starting view with **Try again**
+  and **Discard**. The dialog MUST offer the context sizes the chosen model
+  has, starting at the parent's while its model is kept and at the model's
+  standard size otherwise, and only where the owning computer takes a fork's
+  context size. A size the model lacks MUST be refused with what to choose
+  instead.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

@@ -14,7 +14,11 @@
   border-inline-start: 0;
 }
 
-.session-fork-children > .session-item::after {
+.session-fork-starting {
+  position: relative;
+}
+
+.session-fork-children > :is(.session-item, .session-fork-starting)::after {
   content: '';
   position: absolute;
   inset-inline-end: 100%;
@@ -24,7 +28,7 @@
   pointer-events: none;
 }
 
-.session-fork-children .session-fork-children .session-fork-children > .session-item::after {
+.session-fork-children .session-fork-children .session-fork-children > :is(.session-item, .session-fork-starting)::after {
   display: none;
 }
 

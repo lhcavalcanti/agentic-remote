@@ -65,6 +65,7 @@ import {
   clearConversation,
   recoverConversation,
   createSession,
+  forkSession,
   configureRuntime,
   closeSession,
   deleteSession,
@@ -382,6 +383,7 @@ vi.mock('./api', async (importOriginal) => ({
   replaceComputer: vi.fn(),
   removeComputer: vi.fn(),
   createSession: vi.fn(),
+  forkSession: vi.fn(),
   configureRuntime: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
@@ -16148,6 +16150,189 @@ describe('App', () => {
         expect(screen.getByRole('button', { name: 'Attach file or audio recording' })).toBeEnabled(),
       )
       expect(uploadSessionFile).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('forking in the background', () => {
+    const forkComputer: ComputerSummary = {
+      ...computer,
+      providers: computer.providers?.map((provider) => provider.id === 'copilot'
+        ? { ...provider, supportsSessionFork: true, supportsForkContextTier: true, supportsForkLaunchIdentity: true }
+        : provider),
+    }
+    const parent: ManagedSession = {
+      ...session, provider: 'copilot',
+      runtime: { model: 'long-model', reasoningEffort: 'high', contextTier: 'long_context' },
+    }
+
+    function fork(overrides: Partial<ManagedSession> = {}): ManagedSession {
+      return {
+        ...parent, id: 'fork-1', title: 'Project chat (fork)', messages: [], status: 'idle',
+        forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-07-23T00:00:00.000Z' },
+        updatedAt: '2026-07-23T00:00:00.000Z',
+        ...overrides,
+      }
+    }
+
+    /** A fork that answers only when the test says so. */
+    function slowFork() {
+      let finish!: (created: ManagedSession) => void
+      let fail!: (error: Error) => void
+      vi.mocked(forkSession).mockReturnValueOnce(new Promise((resolve, reject) => {
+        finish = resolve
+        fail = reject
+      }))
+      return {
+        finish: (created: ManagedSession) => act(async () => {
+          finish(created)
+          await Promise.resolve()
+        }),
+        fail: (message: string) => act(async () => {
+          fail(new Error(message))
+          await Promise.resolve()
+        }),
+      }
+    }
+
+    beforeEach(() => {
+      vi.mocked(listComputers).mockResolvedValue([forkComputer])
+      vi.mocked(listSessions).mockResolvedValue([parent])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === parent.id ? parent : fork({ id }))
+      vi.mocked(getProviderRuntimeOptions).mockResolvedValue({
+        models: [{
+          id: 'long-model', name: 'Long model', reasoningEfforts: ['medium', 'high'],
+          contextTiers: ['default', 'long_context'], contextTokenLimits: { default: 200_000, long_context: 1_000_000 },
+        }],
+      })
+    })
+
+    async function forkFromHeader() {
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      await dialog.findByRole('combobox', { name: 'Context size' })
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+    }
+
+    const parentRow = () => screen.getByRole('button', { name: /^Project chat,/ })
+    const forks = () => within(screen.getByRole('group', { name: 'Forks of Project chat' }))
+    const announced = () => document.querySelector('.session-category-announcement')
+
+    it('closes at once, keeps the parent open, and lists the fork under it until it is ready', async () => {
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+
+      expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(forks().getByRole('status', { name: 'Forking Project chat on development' })).toHaveTextContent('Project chat (fork)')
+      expect(within(screen.getByRole('main')).queryByRole('status', { name: 'Starting session' })).toBeNull()
+      const [[computerId, parentId, input, generation]] = vi.mocked(forkSession).mock.calls
+      expect([computerId, parentId, generation]).toEqual([computer.id, parent.id, forkComputer.lifecycleGeneration])
+      expect(input).toEqual({
+        title: 'Project chat (fork)', workspace: 'same-folder', contextTier: 'long_context',
+        launchId: expect.stringMatching(/^[A-Za-z0-9]/),
+      })
+
+      // The owner lists the child before it answers the request.
+      const child = fork({ launchId: input.launchId })
+      const socket = MockWebSocket.instances.at(-1)!
+      act(() => socket.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: child }) } as MessageEvent))
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
+
+      await pending.finish(child)
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      await waitFor(() => expect(announced()).toHaveTextContent('Project chat (fork) is ready'))
+    })
+
+    it('finishes two forks started one after the other', async () => {
+      const first = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await forkFromHeader()
+      expect(forks().getAllByRole('status', { name: 'Forking Project chat on development' })).toHaveLength(2)
+      // One computer starts one at a time.
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+      await first.finish(fork({ id: 'fork-1', launchId: firstInput.launchId }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+      expect(secondInput.launchId).not.toBe(firstInput.launchId)
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork 2\),/ })).toBeVisible())
+      expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+      expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('keeps a fork that failed with its reason, to try again or discard', async () => {
+      const failing = slowFork()
+      const retried = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('The worktree could not be created.')
+
+      const failed = forks().getByRole('status', { name: 'Could not fork Project chat on development' })
+      expect(failed).toHaveAttribute('title', expect.stringContaining('The worktree could not be created.'))
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(screen.queryByRole('alert')).toBeNull()
+      await waitFor(() => expect(announced())
+        .toHaveTextContent('Couldn’t fork Project chat: The worktree could not be created.'))
+
+      fireEvent.click(within(failed).getByRole('button'))
+      const main = within(screen.getByRole('main'))
+      expect(main.getByRole('heading', { name: 'Couldn’t start the fork' })).toBeVisible()
+      expect(main.getByText('The worktree could not be created.')).toBeVisible()
+      fireEvent.click(main.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [[, , firstInput], [, , retryInput]] = vi.mocked(forkSession).mock.calls
+      expect(retryInput).toEqual(firstInput)
+      await retried.finish(fork({ launchId: firstInput.launchId }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat \(fork\),/ }))
+        .toHaveAttribute('aria-current', 'page'))
+    })
+
+    it('discards a fork that failed and returns to the parent', async () => {
+      const failing = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+
+      expect(screen.queryByRole('group', { name: 'Forks of Project chat' })).toBeNull()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(forkSession).toHaveBeenCalledOnce()
+    })
+
+    it('sends no launch identity or context size to a computer that does not take them', async () => {
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...computer,
+        providers: computer.providers?.map((provider) => provider.id === 'copilot'
+          ? { ...provider, supportsSessionFork: true } : provider),
+      }])
+      vi.mocked(forkSession).mockResolvedValueOnce(fork())
+      render(<App />)
+      await screen.findByLabelText('Message')
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      await dialog.findByRole('option', { name: 'Long model' })
+      expect(dialog.queryByRole('combobox', { name: 'Context size' })).toBeNull()
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledWith(
+        computer.id, parent.id, { title: 'Project chat (fork)', workspace: 'same-folder' }, undefined,
+      ))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible())
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
     })
   })
 

@@ -98,7 +98,7 @@ enum TranscriptSource {
         let preview: LocalDocument?
         let depth: Int
         let quote, divider, header: Bool
-        let text: String
+        private(set) var text: String
         let rows: [[String]]
 
         init(_ block: ReadingDocument.Block) {
@@ -111,6 +111,13 @@ enum TranscriptSource {
             header = block.tableHasHeader
             text = String(block.text.characters)
             rows = block.displayedRows
+        }
+
+        func continues(_ earlier: Self) -> Bool {
+            guard !earlier.text.isEmpty, text.utf8.starts(with: earlier.text.utf8) else { return false }
+            var prefix = self
+            prefix.text = earlier.text
+            return prefix == earlier
         }
     }
 
@@ -133,7 +140,8 @@ enum TranscriptSource {
         guard !current.isEmpty else { return false }
         // An append can finish formatting a later paragraph without
         // moving any displayed text. A rewrite has no such source proof.
-        if unchanged, previous.blocks.count <= next.blocks.count, appended(),
+        let sourceGrew = appended()
+        if unchanged, previous.blocks.count <= next.blocks.count, sourceGrew,
            zip(previous.blocks, next.blocks).allSatisfy({
                $0.text.characters.elementsEqual($1.text.characters) && $0.displayedRows == $1.displayedRows
            }) {
@@ -164,6 +172,20 @@ enum TranscriptSource {
         }
         let old = oldKeys.map(symbol)
         var new = newKeys.map(symbol)
+        // Before scoring edits, rule out deleting up to a later owner
+        // and appending after its surviving context. A source append
+        // or a proven ordered insertion takes precedence.
+        if !sourceGrew, let tail = oldKeys.last {
+            let replacement = String(next.blocks[original.id].text.characters)
+            let shifted = hasShiftedOwner(old, new, ownsClick: { i in
+                let block = following[following.startIndex + i]
+                if unchanged { return possibleOwner(block) }
+                return peer(block) && keepsClick(offset, from: oldKeys[i].text, to: replacement)
+            }, extendsTail: { i in
+                newKeys[i].continues(tail)
+            })
+            if shifted { return false }
+        }
         if !unchanged {
             // Coalesced updates can also grow or shorten a neighboring
             // paragraph. Never credit such an edit if it could own the click.
@@ -179,6 +201,32 @@ enum TranscriptSource {
             }
         }
         return preservesOrder(old, new, through: alternative - following.startIndex)
+    }
+
+    // A duplicate alone proves nothing. Its entire nonempty trailing run
+    // must be a prefix of the new context. Leave the last block out of the
+    // exact match because the append can continue its text.
+    private static func hasShiftedOwner(_ old: [Int], _ new: [Int], ownsClick: (Int) -> Bool,
+                                        extendsTail: (Int) -> Bool) -> Bool {
+        guard old.count >= 2, let last = old.last, !new.isEmpty else { return false }
+        let width = min(old.count - 1, new.count)
+        // KMP failure links enumerate all suffix/prefix overlaps in linear
+        // time, even if thousands of paragraphs repeat the clicked text.
+        var fallback = [Int](repeating: 0, count: width)
+        func advance(_ length: Int, _ symbol: Int) -> Int {
+            var n = length
+            while n > 0 && new[n] != symbol { n = fallback[n - 1] }
+            return new[n] == symbol ? n + 1 : n
+        }
+        for i in 1..<width { fallback[i] = advance(fallback[i - 1], new[i]) }
+        var length = 0
+        for symbol in old.dropLast().suffix(width - 1) { length = advance(length, symbol) }
+        while true {
+            let owner = old.count - length - 2
+            if (new[length] == last || extendsTail(length)) && ownsClick(owner) { return true }
+            guard length > 0 else { return false }
+            length = fallback[length - 1]
+        }
     }
 
     // The original must explain strictly more ordered context than a

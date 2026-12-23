@@ -108,6 +108,18 @@ def anchor_messages(step):
                       ([original, original], [original, "## " + original]),
                       (pair + [b, fence] + pair, pair + pair + [b, fence]),
                       (pair + pair + [b, fence], pair + [b, fence] + pair)])
+    # Deleting through a later owner and appending can look like a tail edit.
+    longer_fence = "```sh\ntrail check\ntrail save\n```"
+    sequences.extend([(pair + pair, pair + [original, original]),
+                      (pair + pair, [original + " More.", fence, original, original]),
+                      (identical + [original, original], identical + [original]),
+                      (identical, [original, "Last note. More.", original]),
+                      (pair + pair, pair + [original, longer_fence]),
+                      ((pair + [b]) * 2, pair + [b, original, fence, c]),
+                      (pair + [original, "```sh\ntrail check"], pair + [original, longer_fence]),
+                      (pair + pair, pair + pair + [c]),
+                      ([original, "Map.", original, "> Note"], [original, "> Note more", original, "> Note"]),
+                      (pair + [original, "```sh\ntrail check"], [original, longer_fence] + pair)])
     revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
     return [dict(message, id="m0", role="user", content="First endpoint."),
             dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),

@@ -81,6 +81,7 @@ extension ConnectedSweep {
         }
         let reverse = desk.scheme == .light
         if ProcessInfo.processInfo.environment["SYNTHETIC_UI_ANCHORS"] == "1" {
+            checkAnchorHistories()
             await checkParagraphAnchors()
             require(desk.space.draft(target) == "Draft stays here.", "anchor selection changed the draft")
             checkIsolation("paragraph anchors")
@@ -1449,6 +1450,12 @@ extension ConnectedSweep {
                 await refreshSurvey()
                 await waitFor("missing original \(label)") { firstParagraph()?.string == "Trail north." }
                 guard let original = firstParagraph() else { require(false, "missing first paragraph"); return }
+                if ["fence stream", "shifted open fence"].contains(scenario), case .message(_, let document?) = original.source {
+                    let blocks = document.blocks
+                    require(blocks.count == 4 && blocks[1].language == "sh" && blocks[3].language == "sh" &&
+                            blocks[1].text.characters.elementsEqual(blocks[3].text.characters),
+                            "stream did not start with matching fenced content")
+                }
                 // The identical successor has the same text. Hit the original by block.
                 drag(locate(original, 3), bare ? nil : locate(original, 6))
                 let saved = responder.contextMenu(for: "pending-middle")
@@ -1462,7 +1469,8 @@ extension ConnectedSweep {
                     await waitFor("missing intermediate \(label)") { firstParagraph() != nil }
                     require(board.changeCount == revision, "stream wrote the clipboard: \(label)")
                 }
-                if !bare && ["replaced identical", "after append", "fence", "moved pair"].contains(scenario) {
+                if !bare && ["replaced identical", "after append", "fence", "moved pair", "shifted pair",
+                             "later survivor"].contains(scenario) {
                     holdMiddle = true
                     await nextSurvey()
                     shiftClick(reverse ? locate("First endpoint.", 6) : locate("Last endpoint.", 4))
@@ -1483,7 +1491,7 @@ extension ConnectedSweep {
                     "duplicate divider", "unrelated tail", "growing duplicate", "remove separator",
                     "insertion and edit", "growing before fence", "trailing duplicate removed",
                     "changed separators", "repeated suffix", "inverse suffix", "inner suffix edit",
-                    "repeated run", "plain suffix", "formatting append"].contains(scenario) {
+                    "repeated run", "plain suffix", "formatting append", "fence stream", "pair append"].contains(scenario) {
                     guard let current = firstParagraph() else { require(false, "lost \(label)"); return }
                     if !bare {
                         require(current.selectedRange() == NSRange(location: 3, length: 3), "lost range: \(label)")
@@ -1519,7 +1527,10 @@ extension ConnectedSweep {
                              "edited and inserted", "growing before fence", "transposed edits", "edited pair tie",
                              "trailing duplicate removed", "changed separators", "repeated suffix", "inverse suffix",
                              "inner suffix edit", "repeated run", "plain suffix", "tied suffix",
-                             "formatting append", "ambiguous heading", "inverse pair swap", "pair swap"] {
+                             "formatting append", "ambiguous heading", "inverse pair swap", "pair swap",
+                             "shifted pair", "edited shifted pair", "later survivor", "extended survivor",
+                             "rewritten fence", "longer shift", "fence stream", "pair append",
+                             "shifted quote", "shifted open fence"] {
                 await checkAnchor(scenario, bare: true)
                 await checkAnchor(scenario, bare: false)
             }
@@ -1573,6 +1584,27 @@ extension ConnectedSweep {
             require(board.changeCount == stamp, "session switch wrote the clipboard")
         }
         log(failed ? "FAIL transcript selection" : "PASS transcript selection")
+    }
+
+    private static func checkAnchorHistories() {
+        let owner = "Trail north.", prefix = ["Before."], fence = "```sh\ntrail check\n```"
+        func retained(_ before: [String], _ after: [String]) -> Bool {
+            let old = before.joined(separator: "\n\n"), new = after.joined(separator: "\n\n")
+            let source = TranscriptSource.message(old, ReadingDocument(markdown: old, mode: .conversation))
+            return source.retains(prefix.count, in: ReadingDocument(markdown: new, mode: .conversation), anchor: (3, new))
+        }
+        for tail in [[fence], ["Map."], ["Map.", "Camp."], [fence, "Map."], ["Map.", "Map.", fence]] {
+            let run = [owner] + tail
+            let before = prefix + run + run
+            let survivor = before.dropFirst(prefix.count + run.count)
+            let shifted = prefix + survivor + run.dropLast() + [owner]
+            // The same last-block edit has two histories only when the
+            // later owner's whole tail could have slid up after a deletion.
+            require(!retained(before, shifted), "inherited a shifted run: \(tail)")
+            let distinct = prefix + [owner, "Different context."] + run
+            require(retained(distinct, distinct.dropLast() + [owner]), "lost disjoint tail edit: \(tail)")
+            require(retained(before, before + [owner]), "lost source append: \(tail)")
+        }
     }
 
     static let testBoard = NSPasteboard.withUniqueName()

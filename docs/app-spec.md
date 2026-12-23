@@ -3155,11 +3155,14 @@ Priority order:
 - Update now MUST activate/reload the deployed release.
 - The prompt MAY be dismissed without discarding update availability.
 - The update prompt, a settings notice, and a refused category move's notice
-  stack at the bottom of the app. While one shows, every pane MUST end above
-  them, so they cover none of its controls and the keyboard focus is never
-  hidden under them. They MUST stay above the on-screen keyboard and the v2
-  phone navigation, and a control focused when they appear MUST be scrolled
-  back into sight.
+  stack at the bottom of the app. While one shows, every pane they reach over
+  MUST end above them, so they cover none of its controls and the keyboard
+  focus is never hidden under them; on a desktop, a pane they do not reach
+  over, such as the rail or a narrow session list, keeps its full height.
+  They MUST stay above the on-screen keyboard and the v2 phone navigation,
+  and a control focused when they appear MUST be scrolled back into sight.
+  While a dialog is open, in either UI, they MUST be hidden and out of
+  reach, and they MUST return when it closes.
 - A deployed UI change required to expose a newly available provider MUST
   trigger the main-shell update prompt; provider capability MUST NOT depend on
   visiting App settings to discover that an update exists.

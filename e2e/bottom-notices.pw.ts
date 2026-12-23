@@ -310,8 +310,88 @@ for (const ui of ['classic', 'v2'] as const) {
           fixture.assertHealthy()
         }
       })
+
+      // A dialog covers the app, so the notices give way to it until it closes.
+      if (device.hasTouch) test(`keeps a dialog's controls clear of the notices, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          await showUpdate(page)
+          await page.locator('.conversation-header').getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.locator('.conversation-header .session-actions__panel')
+            .getByRole('button', { name: 'Rename session', exact: true }).click()
+          const dialog = page.getByRole('dialog', { name: 'Rename session' })
+          await expect(dialog).toBeVisible()
+          for (const control of [dialog.getByRole('textbox'), dialog.getByRole('button', { name: 'Rename session', exact: true })]) {
+            await expect(control).toBeInViewport()
+            const reached = await control.evaluate((element) => {
+              const box = element.getBoundingClientRect()
+              const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)
+              return hit !== null && element.contains(hit)
+            })
+            expect(reached, `${await control.getAttribute('aria-label') ?? await control.innerText()} is under something`).toBe(true)
+          }
+          await expect(page.locator('.update-toast')).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(page.locator('.update-toast')).toBeVisible()
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
     })
   }
+}
+
+// The notices sit at the window's right edge; only the panes they reach over
+// give up their height.
+for (const ui of ['classic', 'v2'] as const) {
+  test.describe('on a desktop', () => {
+    test.use({ viewport: { width: 1440, height: 900 } })
+
+    test(`keeps the rail and the list full height while a notice shows, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        const bottoms = () => page.locator('.sidebar, .shell-rail').evaluateAll((elements) => elements
+          .filter((element) => element.getClientRects().length > 0)
+          .map((element) => `${element.classList[0]} ends at ${Math.round(element.getBoundingClientRect().bottom)}`))
+        const before = await bottoms()
+        expect(before.length).toBeGreaterThan(0)
+        await showUpdate(page)
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
+        expect(await bottoms()).toEqual(before)
+        const workspace = await bounds(page.locator('.app-shell > .workspace'))
+        expect(workspace.y + workspace.height).toBeLessThanOrEqual((await bounds(page.locator('.bottom-notices'))).y)
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill('A synthetic message for the notice check.')
+        await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send', true)
+        await screenshot(page, `desktop-${ui}-panes`)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
+
+  test.describe('on a narrow desktop with a wide list', () => {
+    test.use({ viewport: { width: 961, height: 800 } })
+
+    test(`keeps the list's last row clear when the notices reach over it, in ${ui}`, async ({ page }, testInfo) => {
+      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      try {
+        const resizer = page.getByRole('separator', { name: 'Resize sidebar' })
+        // A narrow v2 window starts with the list folded into the rail.
+        if (await resizer.isHidden()) await page.locator('.shell-rail__entry[title="Sessions"]').click()
+        await resizer.focus()
+        for (let press = 0; press < 10; press += 1) await page.keyboard.press('Shift+ArrowRight')
+        await showUpdate(page)
+        const sidebar = await bounds(page.locator('.sidebar'))
+        expect(sidebar.x + sidebar.width, 'the notices reach over the list').toBeGreaterThan((await bounds(page.locator('.bottom-notices'))).x)
+        const list = page.getByRole('navigation', { name: 'Sessions' })
+        await scrollList(list, 'end')
+        await expectClearOfNotices(page, list.locator('.session-item').last(), 'the last row')
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+  })
 }
 
 test.describe('on a v2 phone with the Settings page open', () => {

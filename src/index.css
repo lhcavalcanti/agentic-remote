@@ -6066,9 +6066,15 @@ button {
   --bottom-notices-band: calc(var(--bottom-notices-offset) + var(--bottom-notices-height) + 8px);
 }
 
+/* Hidden too, so a dialog's controls are never under a notice. */
+.bottom-notices[inert] {
+  visibility: hidden;
+}
+
 @media (min-width: 961px) {
-  .app-shell.app-shell--bottom-notices {
-    padding-bottom: var(--bottom-notices-band);
+  .app-shell--bottom-notices > :is(.workspace, .manager-panel--docked),
+  .app-shell--bottom-notices-over-sidebar > .sidebar {
+    height: calc(100% - var(--bottom-notices-band));
   }
 
   .app-shell--bottom-notices .manager-panel:not(.manager-panel--docked) {

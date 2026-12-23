@@ -5260,18 +5260,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : settingsNotice(settingsProfile) ? 'settings' : undefined
   const bottomNotices = Boolean(noticeToast || (refusedCategoryMove && !signInExpired))
   const [bottomNoticeHeight, setBottomNoticeHeight] = useState(0)
+  // On a desktop the notices keep to the window's right edge; the list gives
+  // up its height only when it is wide enough to reach under them.
+  const [bottomNoticesOverSidebar, setBottomNoticesOverSidebar] = useState(false)
   useLayoutEffect(() => {
     const stack = bottomNotices ? bottomNoticesRef.current : null
     if (!stack) {
       setBottomNoticeHeight(0)
+      setBottomNoticesOverSidebar(false)
       return
     }
-    const measure = () => setBottomNoticeHeight(Math.ceil(stack.getBoundingClientRect().height))
+    const measure = () => {
+      const box = stack.getBoundingClientRect()
+      const sidebar = sidebarRef.current?.getBoundingClientRect()
+      setBottomNoticeHeight(Math.ceil(box.height))
+      setBottomNoticesOverSidebar(Boolean(sidebar && sidebar.width > 0 && box.left < sidebar.right))
+    }
     measure()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(measure)
-    observer.observe(stack)
-    return () => observer.disconnect()
+    window.addEventListener('resize', measure)
+    const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(measure) : undefined
+    observer?.observe(stack)
+    if (sidebarRef.current) observer?.observe(sidebarRef.current)
+    return () => {
+      observer?.disconnect()
+      window.removeEventListener('resize', measure)
+    }
   }, [bottomNotices])
   // A pane that gives up height can leave the focus below its fold; scroll it
   // back into the panes' sight before the browser paints.
@@ -16594,6 +16607,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } ${
         bottomNoticeHeight ? 'app-shell--bottom-notices' : ''
       } ${
+        bottomNoticeHeight && bottomNoticesOverSidebar ? 'app-shell--bottom-notices-over-sidebar' : ''
+      } ${
         !v2Desktop &&
         oracleOpen &&
         oracleIndicator.available &&
@@ -17903,7 +17918,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         <SignInExpiredNotice placement="floating" />
       ) : null}
       {bottomNotices ? (
-        <div className="bottom-notices" ref={bottomNoticesRef}>
+        // A dialog covers the app; the notices wait behind it, keeping their place.
+        <div className="bottom-notices" inert={modalOpen} ref={bottomNoticesRef}>
           {noticeToast === 'settings' ? (
             <div className="update-toast settings-toast" role="status">
               <span>{settingsNotice(settingsProfile)}</span>

@@ -153,7 +153,7 @@ export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: stri
  * that its parent did not have when it was asked for, so a fork made later
  * never takes its place. One that does not say which forks it followed goes last.
  */
-export function placeStartingForks<T extends { forksBefore?: readonly string[] }>(
+export function placeStartingForks<T extends { id: string; forksBefore?: readonly string[] }>(
   forks: readonly SessionForkRow[],
   starting: readonly T[],
 ): Array<{ row: SessionForkRow } | { starting: T }> {

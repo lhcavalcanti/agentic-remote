@@ -35,6 +35,21 @@ const BIND_TIMEOUT_MS = 2_000
 const TOOLTIP_MARGIN = 8
 
 /**
+ * Gives each node with a tooltip that text as its description, since the
+ * tooltip itself is pointer-only and hidden from assistive technology. A
+ * linked node is described on its link, the element that takes focus.
+ */
+function describeTooltipNodes(element: Element) {
+  element.querySelectorAll('g.node[title]').forEach((node, index) => {
+    const description = document.createElementNS('http://www.w3.org/2000/svg', 'desc')
+    description.id = `${node.closest('svg')?.id ?? 'mermaid'}-tooltip-${index}`
+    description.textContent = node.getAttribute('title')
+    node.prepend(description)
+    ;(node.closest('a') ?? node).setAttribute('aria-describedby', description.id)
+  })
+}
+
+/**
  * Mermaid centres a node's tooltip under the node, so a node near the side of
  * the page would put part of it past that side.
  */
@@ -169,15 +184,31 @@ export function MermaidDiagram({ source }: { source: string }) {
       // Binding appends Mermaid's node tooltip to the end of the page, where
       // it repeats the hover text of the last node under the pointer.
       document.querySelector('.mermaidTooltip')?.setAttribute('aria-hidden', 'true')
+      describeTooltipNodes(element)
     }
     // Lets the next diagram start, now that this one has what it needs.
     drawn.bound?.()
     if (!element || !drawn.bind) {
       return
     }
-    // Mermaid places the tooltip in the node's own listener, which runs first.
-    element.addEventListener('mouseover', keepTooltipInView)
-    return () => element.removeEventListener('mouseover', keepTooltipInView)
+    let hovered: Element | null = null
+    const over = (event: Event) => {
+      hovered = event.target instanceof Element ? event.target.closest('g.node') : null
+      // Mermaid places the tooltip in the node's own listener, which runs first.
+      keepTooltipInView()
+    }
+    const leave = () => {
+      hovered = null
+    }
+    element.addEventListener('mouseover', over)
+    element.addEventListener('mouseleave', leave)
+    return () => {
+      element.removeEventListener('mouseover', over)
+      element.removeEventListener('mouseleave', leave)
+      // A node taken out from under the pointer never reports being left, so
+      // its tooltip would stay up over whatever replaced it.
+      hovered?.dispatchEvent(new MouseEvent('mouseout'))
+    }
   }, [drawn, source])
 
   // Shown only for the source that produced it, so a diagram never appears

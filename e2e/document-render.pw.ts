@@ -309,8 +309,10 @@ for (const appearance of ['graphite', 'light'] as const) {
         return { text: style.color, fill: style.backgroundColor }
       })
       expect(contrastRatio(colors.text, colors.fill)).toBeGreaterThanOrEqual(4.5)
-      // It repeats the node's hover text, and stays at the end of the page.
+      // It repeats the node's hover text, and stays at the end of the page;
+      // the node carries that text itself.
       await expect(tooltip).toHaveAttribute('aria-hidden', 'true')
+      await expect(reader.locator('.mermaid-diagram a')).toHaveAccessibleDescription('Open the review notes')
 
       await page.mouse.move(0, 0)
       await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0)
@@ -329,7 +331,7 @@ test('a tooltip by the right edge keeps its width inside the viewport', async ({
     '```mermaid',
     'graph LR',
     '  Draft-->Review-->Ship',
-    '  click Ship "https://example.com/ship" "Open the release checklist for the final step"',
+    '  click Ship "https://example.com/ship" "Open ReleaseChecklistForTheFinalProductionApprovalStep"',
     '```',
     '',
   ].join('\n')
@@ -346,13 +348,15 @@ test('a tooltip by the right edge keeps its width inside the viewport', async ({
 
     await node.hover()
     const tooltip = page.locator('.mermaidTooltip')
-    await expect(tooltip).toHaveText('Open the release checklist for the final step')
+    await expect(tooltip).toHaveText('Open ReleaseChecklistForTheFinalProductionApprovalStep')
     await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
     const box = (await tooltip.boundingBox())!
     // Mermaid caps it at 200 px; squeezed against the edge it was half that.
     expect(box.width).toBeGreaterThan(180)
     expect(box.x).toBeGreaterThanOrEqual(0)
     expect(box.x + box.width).toBeLessThanOrEqual(1440)
+    // A word longer than the tooltip is wide wraps rather than running out of it.
+    expect(await tooltip.evaluate((element) => element.scrollWidth - element.clientWidth)).toBeLessThanOrEqual(0)
   } finally {
     fixture.assertHealthy()
   }

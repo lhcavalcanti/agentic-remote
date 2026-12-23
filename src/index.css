@@ -3077,6 +3077,7 @@ button {
 .mermaidTooltip {
   width: max-content;
   max-width: 200px;
+  overflow-wrap: anywhere;
   translate: -50% 0;
   border: 1px solid var(--border-strong) !important;
   background: var(--panel-soft) !important;

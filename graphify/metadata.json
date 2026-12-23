@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 354,
+  "communities": 375,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45462,
+  "edges": 45464,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1365,7 +1365,7 @@
     "e2e/capture-workbench-review.ts": "6c840015a56518850f0c6dd3711a2248a3fb861bd4fb10fe47fa70b37a1ca5f1",
     "e2e/capture-workspace.ts": "59638d48326a02f253aa6b8c754ab04826ecea516b6ec2b0bcc2df05658dd5ea",
     "e2e/check-workspace-review-regressions.ts": "984ac6eea437021174d1ab37b6b7b29630b57882711b8cb16060f286efe70a81",
-    "e2e/document-render.pw.ts": "912f81dfce63bfd9a234d0b0a10e3fc730354683482db813a3a5e6d129fcc255",
+    "e2e/document-render.pw.ts": "fd0691e5ab04f3fb26a0266c924b86a1bd81f41c919dab84161c8565bcf093dc",
     "e2e/event-reconnect.pw.ts": "dc3d6f16eb6587bc975ad310fb7b287bf68ceb930192f52a25f672d80feeba3e",
     "e2e/fixture-frontend.ts": "95d760b8451bef9d346935ddbf4aa8180874cba92527f08f83ffac47223e6080",
     "e2e/fixtures/fake-dictation.ts": "abee35359afdf2f5e38a46ca3c5d33fe80cd931d7679ab39a7b5eb48b68a8aa7",
@@ -2212,8 +2212,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "e367271e4509faa0ea7d521bda692a00d5a10b4a0e6c8dc354994e4266d64673",
-    "src/MermaidDiagram.tsx": "1fb4274ca09c98e6b88d1945aa1909fd90b740d4afa4905090976f2b84ebf690",
+    "src/MermaidDiagram.test.tsx": "421017391ca4b3654002dc8ddedead3a8ac9f89fd150da1f6492da3e0d30ed16",
+    "src/MermaidDiagram.tsx": "1211122d7fd75e48b5abc11c0925f39359081d88f89c56632162b8e124ffd977",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2338,7 +2338,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "b0e2b5998d405bbbdb189e327d2f4cbe095f13e148f427e0a5631c91c35caf25",
+    "src/index.css": "a19b6e289150ffd5dd23fafa45387fdafb56f0f64a83352a90c70b395d788e6e",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2523,7 +2523,7 @@
     "vite.config.ts": "90ac0f0caf4e2cf8adb79f88fdab1097496ac3317192f09545557583f99923bc"
   },
   "mode": "local-ast-only",
-  "nodes": 15732,
+  "nodes": 15733,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2967,29 +2967,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e8be457f2f178057461b1e3d634f4459c5175e6c38e1607d0bdad5fb726fe4a4",
-    "communities.json": "37eef20c27e7b31ff1cab424fd73b0cac2b6e0b87e9bf0785dfd92e1ed93ade4",
-    "graph.html": "1ae9e11f84dea02b3481576298136ec629dc01f2627e1f8819f15d35007675b1",
-    "graph.json": "4876efe849835376f680f8dfdf9a28976ae73a1159bc9518511c638ba169d35d"
+    "GRAPH_REPORT.md": "a9b113dc96905f4bca8956cb58e0f966afb9cd112bcd1b4f4bc351d71a67ad9d",
+    "communities.json": "0ad863c47473eb9d48e57abd1648ade9a1e1315b5fffd45d1fff9464f3e04c0d",
+    "graph.html": "03d9862cf0c92a0d0ea237fbc65af157b737187c73db05cc47cc071128035d60",
+    "graph.json": "ff2fff9965a580a4cece48401a2ea4a7dd63805ae05a6933189f6f0b7b5c761d"
   },
   "schema_version": 1,
-  "source_commit": "7c581fe0869a23687802852915bb5357c9507a9a",
-  "source_fingerprint": "f3cb414ce176bca44be584d433f9b2051efa715abe93eeed8b897389ed72095c",
+  "source_commit": "13f55a821ced22d54d02c86ee123c0723cc7572c",
+  "source_fingerprint": "21c15c38e7212a8eff61e04490ffa61290856e00b9043fa48540a805c62cb3c3",
   "working_tree_changes": [
-    "docs/phone-login.md",
-    "e2e/phone-login-continue.pw.ts",
-    "package.json",
-    "server/agent-service.test.ts",
-    "server/api-origin.test.ts",
-    "server/phone-login-issuer.test.ts",
-    "server/phone-login-issuer.ts",
-    "server/phone-login.test.ts",
-    "server/phone-login.ts",
-    "server/send-matrix.integration.test.ts",
-    "server/terminal-session.test.ts",
-    "server/terminal-session.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "e2e/document-render.pw.ts",
+    "src/MermaidDiagram.test.tsx",
+    "src/MermaidDiagram.tsx",
+    "src/index.css"
   ]
 }

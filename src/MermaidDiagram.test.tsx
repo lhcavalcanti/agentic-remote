@@ -215,6 +215,47 @@ describe('MermaidDiagram', () => {
   })
 
 
+  it('describes a node by its tooltip text', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="Open the notes"><text>Notes</text></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g.node')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    const description = document.getElementById(node.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('Open the notes')
+  })
+
+  it('puts away the tooltip of a hovered diagram that is replaced', async () => {
+    // As Mermaid does: the node's own listeners show the tooltip and hide it
+    // again when the pointer leaves, which a node taken out from under the
+    // pointer never reports.
+    const tooltip = document.createElement('div')
+    tooltip.className = 'mermaidTooltip'
+    const bindFunctions = (element: Element) => {
+      document.body.append(tooltip)
+      for (const node of element.querySelectorAll('g.node')) {
+        node.addEventListener('mouseover', () => { tooltip.style.opacity = '0.9' })
+        node.addEventListener('mouseout', () => { tooltip.style.opacity = '0' })
+      }
+    }
+    render_.mockResolvedValue({ svg: '<svg><g class="node"></g></svg>', bindFunctions })
+    const { container, rerender } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(tooltip.isConnected).toBe(true))
+    try {
+      container.querySelector('g.node')!.dispatchEvent(new MouseEvent('mouseover', { bubbles: true }))
+      expect(tooltip.style.opacity).toBe('0.9')
+
+      rerender(<MermaidDiagram source={'graph TD; A-->C;'} />)
+      await waitFor(() => expect(render_).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(tooltip.style.opacity).toBe('0'))
+    } finally {
+      tooltip.remove()
+    }
+  })
+
   it('does not start the next diagram before this one is bound', async () => {
     // Mermaid keeps some interaction state in module scope and the next render
     // replaces it, so a diagram has to attach its own before another starts.

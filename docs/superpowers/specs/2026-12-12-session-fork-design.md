@@ -36,7 +36,12 @@ current turn, and does not interrupt the parent.
   sent or after a failure other than a refusal (a 4xx other than 409). Nothing
   tells a second fork from the first there, so after such a failure **Try
   again** only looks for it in the session list and never forks again. A start
-  whose request is out is matched before one still waiting its turn. The child's
+  whose request is out is matched before one still waiting its turn. While a
+  fork may still be starting there, another fork of the same parent is not
+  sent: it fails, asking to wait for the first or discard it, so a late child
+  can never be taken as the wrong fork's. A starting or failed row's accessible
+  name is "Forking/Could not fork <parent> as <fork name> on <computer>", so
+  forks of one parent are told apart. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review

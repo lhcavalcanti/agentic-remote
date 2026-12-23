@@ -221,7 +221,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   settings' model, effort, context size, and mode. It MUST say under its name
   where the session will start, open it at once through the same starting view,
   pending row, and selection as a session the sheet starts, and put the session
-  in the category once it exists, including after Try again. It MUST be
+  in the category once it exists and the hub's session order lists it,
+  including when the session is listed before its response and after Try
+  again. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it
@@ -702,10 +704,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   sent, looked for only while it is being sent or after a failure that does
   not say whether it was made; after such a failure **Try again** MUST only
   look for it, never fork again, and a start whose request is out MUST be
-  matched before one still waiting its turn. Readiness and
+  matched before one still waiting its turn. Nothing there tells one fork of
+  a parent from another, so while such a fork may still be starting, another
+  fork of the same parent MUST NOT be sent: it fails, saying to wait for the
+  first to appear or discard it, and **Try again** sends it once nothing is
+  uncertain. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, marked **Failed** while its name says it could
   not fork, which opens the starting view with **Try again** and **Discard**.
+  A starting or failed fork's row MUST be named by its parent, the fork's own
+  name, and its computer, so forks of one parent are told apart.
   The header of a starting or failed fork MUST name the fork, with **Forking**
   or **Failed**. The dialog MUST offer the
   context sizes the chosen model has, starting at the parent's while its model

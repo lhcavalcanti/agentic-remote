@@ -161,7 +161,7 @@ for (const viewport of [
 
           await showList()
           const forks = list.getByRole('group', { name: `Forks of ${parentTitle}`, exact: true })
-          const starting = forks.getByRole('status', { name: `Forking ${parentTitle} on Studio`, exact: true })
+          const starting = forks.getByRole('status', { name: `Forking ${parentTitle} as Prototype the search panel on Studio`, exact: true })
           await expect(starting).toContainText('Prototype the search panel')
           await expect(starting.locator('.session-creation-dot')).toHaveCount(3)
           const parentBounds = (await list.getByRole('button', { name: /^Plan the knowledge workspace,/ }).boundingBox())!
@@ -209,7 +209,7 @@ for (const viewport of [
 
           await showList()
           const failed = list.getByRole('group', { name: `Forks of ${parentTitle}`, exact: true })
-            .getByRole('status', { name: `Could not fork ${parentTitle} on Studio`, exact: true })
+            .getByRole('status', { name: `Could not fork ${parentTitle} as Prototype the search panel on Studio`, exact: true })
           await expect(failed).toContainText('Failed')
           await expect(failed).not.toContainText('Could not fork')
           await failed.getByRole('button').click()
@@ -241,7 +241,7 @@ for (const viewport of [
             await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
             await expect(dialog).toBeHidden()
             await showList()
-            const label = list.getByRole('status', { name: `Forking ${parentTitle} on Studio`, exact: true })
+            const label = list.getByRole('status', { name: `Forking ${parentTitle} as ${parentTitle} (fork) on Studio`, exact: true })
               .locator('.session-state--running')
             await expect(label).toHaveText('Forking')
             expect(await textContrast(label)).toBeGreaterThanOrEqual(4.5)

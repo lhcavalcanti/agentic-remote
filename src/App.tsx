@@ -1524,6 +1524,13 @@ const timelineBottomThreshold = 48
 const keyboardFocusGapMs = 200
 // How long a fork listed before the hub answered keeps to its parent's category.
 const forkCategoryHoldMs = 2_000
+// How long placing a new session waits for the hub's order to list it.
+const hubOrderWaitMs = 10_000
+
+/** Whether a hub order lists the session `computerId:sessionId`. */
+function hubOrderLists(order: Record<string, readonly string[]>, key: string) {
+  return order[key.slice(0, key.indexOf(':'))]?.includes(key) === true
+}
 
 /** What a start is called before it exists: a fork already has its name. */
 function startTitle(start: PendingSessionCreation) {
@@ -5179,12 +5186,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   sessionOrderRevisionRef.current = sessionOrderRevision
   // The last order the hub confirmed, which is what a refused drag returns to.
   const acknowledgedSessionOrderRef = useRef(sessionOrder)
+  // Work that needs the hub to list a session, such as placing it in a
+  // category, waiting for the order that does.
+  const sessionOrderWaitersRef = useRef(new Map<string, Array<() => void>>())
   const applySessionOrderSnapshot = useCallback(
     (snapshot: SessionOrderSnapshot) => {
       // An older revision is a late delivery, not a correction.
       if (snapshot.revision < sessionOrderRevisionRef.current) return
       sessionOrderRevisionRef.current = snapshot.revision
       acknowledgedSessionOrderRef.current = snapshot.order
+      for (const [key, waiters] of sessionOrderWaitersRef.current) {
+        if (!hubOrderLists(snapshot.order, key)) continue
+        sessionOrderWaitersRef.current.delete(key)
+        for (const waiter of waiters) waiter()
+      }
       setSessionOrderRevision(snapshot.revision)
       setSessionOrder(snapshot.order)
       // A hub that predates hiding sends neither field.
@@ -5389,6 +5404,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     previousKey?: string
     /** Recognizes it in the list when it has no launch identity. */
     listedAs?: (session: ManagedSession) => boolean
+    /** Whether a lost answer left it unknown whether it was made. */
+    unsure?: () => boolean
     /** The session it became, once that is known. */
     settledKey?: string
     inFlight: boolean
@@ -12186,6 +12203,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
             parent.title} once it is ready; discard this to fork again.`)
         }
+        // Nor this one from a sibling that may still be starting: whichever
+        // child came first would be taken as this one's.
+        const unsureSibling = pendingSessionCreationsRef.current.some((start) =>
+          start.computerId === computer.id && start.forkedFrom?.sessionId === parent.id &&
+          sessionStartRequests.current.get(start.id)?.unsure?.() === true)
+        if (unsureSibling) {
+          throw new Error(`Another fork of ${parent.title} may still be starting on ${
+            computer.name}. Wait for it to appear, or discard it, then try again.`)
+        }
         earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
         sending = true
         try {
@@ -12201,7 +12227,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
       },
       undefined,
-      { background: true, launchIdentity, ...(launchIdentity ? {} : { listedAs }) },
+      { background: true, launchIdentity, ...(launchIdentity ? {} : { listedAs, unsure: () => uncertain }) },
     )
   }
 
@@ -12488,6 +12514,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       launchIdentity?: boolean
       /** Recognizes the session in the list when it has no launch identity. */
       listedAs?: (session: ManagedSession) => boolean
+      /** Whether a lost answer left it unknown whether the session was made. */
+      unsure?: () => boolean
     } = {},
   ) {
     const id = `${pendingSessionPrefix}${pendingSessionPage}-${++pendingSessionCreationIdRef.current}`
@@ -12506,6 +12534,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       started,
       previousKey: selectedKeyStateRef.current,
       listedAs: launchId ? undefined : options.listedAs,
+      unsure: launchId ? undefined : options.unsure,
       inFlight: false,
     })
     const computerName = computer?.name ?? creation.computerId
@@ -15582,12 +15611,37 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           ...(launchId ? { launchId } : {}),
         }, ...pairingArgument)
       },
-      (session) => changeCategories(
+      // The hub places only a session its order lists, and a session the
+      // socket announces may reach this browser before the hub has seated it.
+      (session) => whenHubOrders(sessionKey(session), () => changeCategories(
         { type: 'move', sessions: [sessionKey(session)], categoryId },
         `Could not put ${session.title} in ${category.name}`,
         `Started ${session.title} in ${category.name}`,
-      ),
+      )),
     )
+  }
+
+  /**
+   * Runs `apply` once the hub's order lists `key`. If no such order arrives in
+   * time, it runs anyway, so the hub's own answer says what went wrong.
+   */
+  function whenHubOrders(key: string, apply: () => void) {
+    if (hubOrderLists(acknowledgedSessionOrderRef.current, key)) {
+      apply()
+      return
+    }
+    let done = false
+    const run = () => {
+      if (done) return
+      done = true
+      window.clearTimeout(fallback)
+      const waiters = sessionOrderWaitersRef.current.get(key)?.filter((waiter) => waiter !== run)
+      if (waiters?.length) sessionOrderWaitersRef.current.set(key, waiters)
+      else sessionOrderWaitersRef.current.delete(key)
+      apply()
+    }
+    const fallback = window.setTimeout(run, hubOrderWaitMs)
+    sessionOrderWaitersRef.current.set(key, [...(sessionOrderWaitersRef.current.get(key) ?? []), run])
   }
 
   /**

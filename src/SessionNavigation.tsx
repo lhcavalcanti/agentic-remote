@@ -193,8 +193,10 @@ function PendingSessionItem({
   const uiV2 = usePreviewFeature('uiV2')
   const forkedFrom = creation.forkedFrom
   const what = `${providerName(creation.provider)} session on ${computerName} in ${creation.cwd}`
+  // A parent can have several forks starting; each is told apart by its name.
   const description = forkedFrom
-    ? `${creation.failure ? 'Could not fork' : 'Forking'} ${forkedFrom.title} on ${computerName}`
+    ? `${creation.failure ? 'Could not fork' : 'Forking'} ${forkedFrom.title}${
+      creation.title ? ` as ${creation.title}` : ''} on ${computerName}`
     : creation.failure ? `Could not create ${what}` : `Creating ${what}`
   const title = forkedFrom && creation.title ? creation.title : creation.failure ? 'Couldn’t start' : 'Creating session'
   const folder = <span className="session-item__cwd">{shortPath(creation.cwd)}</span>

@@ -1081,10 +1081,10 @@ describe('session categories in the list', () => {
       pendingCreations={[starting(worker, 'Build docs (fork)'), starting(session, 'Review the release (fork)')]} />)
 
     const inCategory = within(within(sectionNamed('Homelab')).getByRole('group', { name: 'Forks of Build docs' }))
-    expect(inCategory.getByRole('status', { name: 'Forking Build docs on Build node' })).toHaveTextContent('Build docs (fork)')
+    expect(inCategory.getByRole('status', { name: 'Forking Build docs as Build docs (fork) on Build node' })).toHaveTextContent('Build docs (fork)')
     const studio = within(screen.getByRole('region', { name: 'Studio' }))
     expect(within(studio.getByRole('group', { name: 'Forks of Review the release' }))
-      .getByRole('status', { name: 'Forking Review the release on Studio' })).toBeVisible()
+      .getByRole('status', { name: 'Forking Review the release as Review the release (fork) on Studio' })).toBeVisible()
     expect(screen.getAllByRole('status', { name: /^Forking/ })).toHaveLength(2)
   })
 

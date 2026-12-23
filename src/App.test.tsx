@@ -16503,9 +16503,8 @@ describe('App', () => {
         fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
         fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
         const main = within(screen.getByRole('main'))
-        // Discarding it would not free the parent: its child is still its own.
         await waitFor(() => expect(main.getByText(
-          'This fork may still be starting on development. It appears under Project chat once it is ready, and the parent can be forked again then.',
+          'This fork may still be starting on development. It appears under Project chat once it is ready.',
         )).toBeVisible())
         expect(forkSession).toHaveBeenCalledOnce()
 
@@ -16532,7 +16531,7 @@ describe('App', () => {
         expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
       })
 
-      it('never sends a second fork of the parent while an earlier one may still be starting', async () => {
+      it('sends the next fork of the parent while an earlier one may still be starting, giving each only its own child', async () => {
         const lost = slowFork()
         render(<App />)
         await screen.findByLabelText('Message')
@@ -16542,32 +16541,56 @@ describe('App', () => {
 
         const second = slowFork()
         await forkFromHeader('Second fork')
-        await waitFor(() => expect(forks().getAllByRole('status', { name: /^Could not fork/ })).toHaveLength(2))
-        expect(forkSession).toHaveBeenCalledOnce()
-        fireEvent.click(within(forks().getAllByRole('status', { name: /^Could not fork/ })[1]).getByRole('button'))
-        const main = within(screen.getByRole('main'))
-        expect(main.getByText(
-          'Another fork of Project chat may still be starting on development. Wait for it to appear, then try again.',
-        )).toBeVisible()
-        fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'For the second fork' } })
-
-        // The first fork's child arrives late; only the first start may take it.
-        emit({ type: 'session.upserted', session: fork() })
-        expect(forks().getAllByRole('status', { name: /^Could not fork/ })).toHaveLength(1)
-        expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).not.toHaveAttribute('aria-current')
-        expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
-
-        // With nothing uncertain left, Try again sends the second fork.
-        pressFocused(main.getByRole('button', { name: 'Try again' }))
         await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
         expect(vi.mocked(forkSession).mock.calls[1][2]).toMatchObject({ title: 'Second fork' })
+        fireEvent.click(within(forks().getByRole('status', { name: /^Forking Project chat as Second fork/ })).getByRole('button'))
+        fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'For the second fork' } })
+
+        // Either child may be either fork's while the second's answer is out,
+        // so neither listed child is taken by listing.
         const secondChild = fork({ id: 'fork-2', title: 'Second fork' })
+        emit({ type: 'session.upserted', session: fork() })
+        emit({ type: 'session.upserted', session: secondChild })
+        expect(forks().getByRole('status', { name: /^Forking Project chat as Second fork/ })).toBeVisible()
+        expect(forks().getByRole('status', { name: /^Could not fork Project chat as Project chat \(fork\)/ })).toBeVisible()
+        expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+
+        // Its answer names its own child; the other is then the first fork's.
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           id === parent.id ? parent : id === secondChild.id ? secondChild : fork({ id }))
         await second.finish(secondChild)
         await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
           .toHaveAttribute('aria-current', 'page'))
         expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+        await waitFor(() => expect(forks().queryByRole('status')).toBeNull())
+        expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+        expect(forkSession).toHaveBeenCalledTimes(2)
+      })
+
+      it('never takes a child on Try again while another fork of the parent may have made it', async () => {
+        const lost = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        await lost.fail('The connection was lost.')
+        const alsoLost = slowFork()
+        await forkFromHeader('Second fork')
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        await alsoLost.fail('The connection was lost.')
+        // Either fork may have made it.
+        const secondChild = fork({ id: 'fork-2', title: 'Second fork' })
+        emit({ type: 'session.upserted', session: secondChild })
+        vi.mocked(listSessions).mockResolvedValue([parent, secondChild])
+        expect(forks().getAllByRole('status', { name: /^Could not fork/ })).toHaveLength(2)
+
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork Project chat as Project chat/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+        expect(await within(screen.getByRole('main')).findByText(
+          'This fork may still be starting on development. It appears under Project chat once it is ready.',
+        )).toBeVisible()
+        expect(forks().getByRole('button', { name: /^Second fork,/ })).not.toHaveAttribute('aria-current')
+        expect(forkSession).toHaveBeenCalledTimes(2)
       })
 
       it('lets a fork sent with a launch identity, once the computer keeps them, take its own child', async () => {
@@ -16605,29 +16628,46 @@ describe('App', () => {
 
         const second = slowFork()
         await forkFromHeader('Second fork')
-        await waitFor(() => expect(forks().getByRole('status', { name: /^Could not fork Project chat as Second fork/ })).toBeVisible())
-        expect(forkSession).toHaveBeenCalledOnce()
-        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
-        const main = within(screen.getByRole('main'))
-        expect(main.getByText(
-          'Another fork of Project chat may still be starting on development. Wait for it to appear, then try again.',
-        )).toBeVisible()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        fireEvent.click(within(forks().getByRole('status', { name: /^Forking Project chat as Second fork/ })).getByRole('button'))
         fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'For the second fork' } })
 
         // The discarded fork's child arrives late; it is listed as itself.
         emit({ type: 'session.upserted', session: fork() })
         expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).not.toHaveAttribute('aria-current')
-        expect(forks().getByRole('status', { name: /^Could not fork Project chat as Second fork/ })).toBeVisible()
+        expect(forks().getByRole('status', { name: /^Forking Project chat as Second fork/ })).toBeVisible()
         expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
 
-        pressFocused(main.getByRole('button', { name: 'Try again' }))
-        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
         const secondChild = fork({ id: 'fork-2', title: 'Second fork' })
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           id === parent.id ? parent : id === secondChild.id ? secondChild : fork({ id }))
         await second.finish(secondChild)
         await waitFor(() => expect(forks().getByRole('button', { name: /^Second fork,/ }))
           .toHaveAttribute('aria-current', 'page'))
+        expect(screen.getByLabelText('Message')).toHaveValue('For the second fork')
+      })
+
+      it('keeps forking the parent after a fork that made nothing failed and was discarded', async () => {
+        vi.mocked(forkSession).mockRejectedValueOnce(new SubmissionError('development did not answer in time.', 500))
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forks().getByRole('status', { name: /^Could not fork/ })).toBeVisible())
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+
+        for (const [index, title] of ['Second fork', 'Third fork'].entries()) {
+          const pending = slowFork()
+          await forkFromHeader(title)
+          await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(index + 2))
+          // Listed before its answer, it waits for that answer to be its own.
+          const child = fork({ id: `fork-${index + 2}`, title })
+          emit({ type: 'session.upserted', session: child })
+          await pending.finish(child)
+          await waitFor(() => expect(forks().queryByRole('status')).toBeNull())
+          expect(forks().getAllByRole('button', { name: new RegExp(`^${title},`) })).toHaveLength(1)
+        }
+        expect(parentRow()).toHaveAttribute('aria-current', 'page')
       })
     })
 

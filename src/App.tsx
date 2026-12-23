@@ -5406,6 +5406,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     listedAs?: (session: ManagedSession) => boolean
     /** Whether a lost answer left it unknown whether it was made. */
     unsure?: () => boolean
+    /** For a fork, the session it forks. */
+    forkParentId?: string
     /** The session it became, once that is known. */
     settledKey?: string
     inFlight: boolean
@@ -12212,22 +12214,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         )
         if (launchIdentity) return send()
         if (uncertain) {
-          // Nothing tells a second fork from the first, so it is only looked for.
-          const made = (await listSessionListing()).sessions.find((session) =>
-            listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
-          if (made) return made
+          // Nothing tells a second fork from the first, so it is only looked
+          // for, and only while no other fork of the parent may be starting.
+          const made = forkListingDecides(computer.id, parent.id)
+            ? (await listSessionListing()).sessions.find((session) =>
+              listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
+            : undefined
+          if (made && forkListingDecides(computer.id, parent.id)) return made
           throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
-            parent.title} once it is ready, and the parent can be forked again then.`)
-        }
-        // Nor this one from a sibling that may still be starting, discarded
-        // or not: whichever child came first would be taken as this one's.
-        const unsureSibling = pendingSessionCreationsRef.current.some((start) =>
-          start.computerId === computer.id && start.forkedFrom?.sessionId === parent.id &&
-          sessionStartRequests.current.get(start.id)?.unsure?.() === true) ||
-          orphanedForksRef.current.some((orphan) => orphan.computerId === computer.id && orphan.parentId === parent.id)
-        if (unsureSibling) {
-          throw new Error(`Another fork of ${parent.title} may still be starting on ${
-            computer.name}. Wait for it to appear, then try again.`)
+            parent.title} once it is ready.`)
         }
         earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
         sending = true
@@ -12552,6 +12547,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       previousKey: selectedKeyStateRef.current,
       listedAs: launchId ? undefined : options.listedAs,
       unsure: launchId ? undefined : options.unsure,
+      forkParentId: creation.forkedFrom?.sessionId,
       inFlight: false,
     })
     const computerName = computer?.name ?? creation.computerId
@@ -12614,10 +12610,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+  /**
+   * Whether a listed child of the parent can be told to be the one fork that
+   * may still be making it there. Without launch identities nothing tells
+   * forks of one parent apart, so while two may be, each takes only the child
+   * its own answer names, and a lost or discarded one waits for the others.
+   */
+  function forkListingDecides(computerId: string, parentId: string) {
+    let unsettled = orphanedForksRef.current.filter((orphan) =>
+      orphan.computerId === computerId && orphan.parentId === parentId).length
+    for (const entry of sessionStartRequests.current.values()) {
+      if (entry.retired || !entry.listedAs || entry.forkParentId !== parentId || entry.pairing.computerId !== computerId) continue
+      if (entry.sending || entry.unsure?.()) unsettled += 1
+    }
+    return unsettled === 1
+  }
+
   /** Takes a listed session as the start it is, when that start has not heard so itself. */
   function settleListedStarts() {
     // A discarded fork's child is claimed for no start.
     orphanedForksRef.current = orphanedForksRef.current.filter((orphan) => {
+      if (!forkListingDecides(orphan.computerId, orphan.parentId)) return true
       const listed = sessionsRef.current.find((session) =>
         session.computerId === orphan.computerId &&
         !claimedStartSessionsRef.current.has(sessionKey(session)) && orphan.listedAs(session))
@@ -12632,6 +12645,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     for (const creation of starts) {
       const entry = sessionStartRequests.current.get(creation.id)
       if (!entry || entry.retired || (!entry.launchId && !entry.listedAs)) continue
+      if (!entry.launchId && !forkListingDecides(creation.computerId, entry.forkParentId!)) continue
       const listed = sessionsRef.current.find((session) =>
         session.computerId === creation.computerId &&
         !claimedStartSessionsRef.current.has(sessionKey(session)) &&

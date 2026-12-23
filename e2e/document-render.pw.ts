@@ -276,6 +276,22 @@ function contrastRatio(foreground: string, background: string) {
   return (lighter + 0.05) / (darker + 0.05)
 }
 
+/**
+ * The name and description Chrome itself computes. Playwright's own
+ * computation gives an SVG link no role, since Mermaid links by `xlink:href`.
+ */
+async function chromeAccessibility(page: Page, selector: string) {
+  const cdp = await page.context().newCDPSession(page)
+  try {
+    const { result } = await cdp.send('Runtime.evaluate', { expression: `document.querySelector(${JSON.stringify(selector)})` })
+    const { nodes } = await cdp.send('Accessibility.getPartialAXTree', { objectId: result.objectId, fetchRelatives: false })
+    const node = nodes[0]
+    return { role: node?.role?.value, name: node?.name?.value, description: node?.description?.value }
+  } finally {
+    await cdp.detach()
+  }
+}
+
 for (const appearance of ['graphite', 'light'] as const) {
   test(`a diagram node shows a readable tooltip on hover without a page error in ${appearance}`, async ({ page }, testInfo) => {
     test.setTimeout(60_000)
@@ -313,6 +329,12 @@ for (const appearance of ['graphite', 'light'] as const) {
       // the node carries that text itself.
       await expect(tooltip).toHaveAttribute('aria-hidden', 'true')
       await expect(reader.locator('.mermaid-diagram a')).toHaveAccessibleDescription('Open the review notes')
+      // Named by its visible label alone; the description is read once, after it.
+      expect(await chromeAccessibility(page, '.workspace-preview__content .mermaid-diagram a')).toEqual({
+        role: 'link',
+        name: 'Review',
+        description: 'Open the review notes',
+      })
 
       await page.mouse.move(0, 0)
       await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBe(0)
@@ -346,6 +368,71 @@ test('a hand-drawn class diagram node is described by the text its tooltip shows
     const described = page.locator('.workspace-preview__content .mermaid-diagram [aria-describedby]')
     await expect(described).toHaveCount(1, { timeout: 30_000 })
     await expect(described).toHaveAccessibleDescription('R&D notes')
+  } finally {
+    fixture.assertHealthy()
+  }
+})
+
+test('a diagram node that is not a link is named by its label and described by its tooltip', async ({ page }, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const content = [
+    '# Plan',
+    '',
+    '```mermaid',
+    'graph TD',
+    '  Plan-->Build',
+    '  click Plan call plan() "R&amp;D notes"',
+    '```',
+    '',
+  ].join('\n')
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked' })
+  await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
+  try {
+    await page.goto('/')
+    const described = page.locator('.workspace-preview__content .mermaid-diagram [aria-describedby]')
+    await expect(described).toHaveCount(1, { timeout: 30_000 })
+    expect(await chromeAccessibility(page, '.workspace-preview__content .mermaid-diagram [aria-describedby]')).toMatchObject({
+      name: 'Plan',
+      description: 'R&D notes',
+    })
+  } finally {
+    fixture.assertHealthy()
+  }
+})
+
+test('a tooltip by the bottom edge opens above its node', async ({ page }, testInfo) => {
+  test.setTimeout(60_000)
+  await page.setViewportSize({ width: 1440, height: 900 })
+  const content = [
+    '# Release flow',
+    '',
+    ...Array.from({ length: 40 }, (_, index) => `Step ${index + 1} of the release notes.\n`),
+    '```mermaid',
+    'graph TD',
+    '  Draft-->Gate',
+    '  click Gate "https://example.com/gate" "The full gate runs every check before the merge lane picks the change up and trains it with the others"',
+    '```',
+    '',
+    ...Array.from({ length: 40 }, (_, index) => `Note ${index + 1} after the diagram.\n`),
+  ].join('\n')
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'docked' })
+  await serveDocuments(page, { [KNOWLEDGE_FILE_PATH]: content })
+  try {
+    await page.goto('/')
+    const reader = page.locator('.workspace-preview__content.markdown-body')
+    const node = reader.locator('.mermaid-diagram g.node[title]')
+    await expect(node).toBeVisible({ timeout: 30_000 })
+    await node.evaluate((element) => element.scrollIntoView({ block: 'end' }))
+    const nodeBox = (await node.boundingBox())!
+    expect(nodeBox.y + nodeBox.height).toBeGreaterThan(780)
+
+    await node.hover()
+    const tooltip = page.locator('.mermaidTooltip')
+    await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
+    const box = (await tooltip.boundingBox())!
+    expect(box.y + box.height).toBeLessThanOrEqual(892)
+    expect(box.y + box.height).toBeLessThanOrEqual(nodeBox.y + 1)
   } finally {
     fixture.assertHealthy()
   }

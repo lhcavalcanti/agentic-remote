@@ -56,30 +56,56 @@ function tooltipText(title: string) {
  * linked node is described on its link, the element that takes focus.
  */
 function describeTooltipNodes(element: Element) {
-  element.querySelectorAll(TOOLTIP_GROUP).forEach((node, index) => {
+  const nodes = element.querySelectorAll(TOOLTIP_GROUP)
+  const svg = element.querySelector('svg')
+  if (!nodes.length || !svg) {
+    return
+  }
+  // Kept apart from the nodes: inside a link, even hidden, a description is
+  // read as part of the name the link takes from its content, before its label.
+  const descriptions = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+  descriptions.setAttribute('aria-hidden', 'true')
+  svg.append(descriptions)
+  nodes.forEach((node, index) => {
     const description = document.createElementNS('http://www.w3.org/2000/svg', 'desc')
-    description.id = `${node.closest('svg')?.id ?? 'mermaid'}-tooltip-${index}`
+    description.id = `${svg.id || 'mermaid'}-tooltip-${index}`
     description.textContent = tooltipText(node.getAttribute('title') ?? '')
-    node.prepend(description)
-    ;(node.closest('a') ?? node).setAttribute('aria-describedby', description.id)
+    descriptions.append(description)
+    const link = node.closest('a')
+    ;(link ?? node).setAttribute('aria-describedby', description.id)
+    const label = link ? null : node.querySelector('.label, text')
+    if (label) {
+      // Otherwise the group is named by its raw title markup.
+      label.id ||= `${description.id}-label`
+      node.setAttribute('aria-labelledby', label.id)
+    }
   })
 }
 
 /**
- * Mermaid centres a node's tooltip under the node, so a node near the side of
- * the page would put part of it past that side.
+ * Mermaid centres a node's tooltip under the node, so a node near the side or
+ * the bottom of the page would put part of it past that edge. By the bottom it
+ * opens above the node instead.
  */
-function keepTooltipInView() {
+function keepTooltipInView(node: Element | null) {
   const tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
   if (!tooltip) {
     return
   }
-  const { left, right } = tooltip.getBoundingClientRect()
+  const { left, right, top, bottom, height } = tooltip.getBoundingClientRect()
   const edge = document.documentElement.clientWidth - TOOLTIP_MARGIN
   const shift =
     left < TOOLTIP_MARGIN ? TOOLTIP_MARGIN - left : right > edge ? edge - right : 0
   if (shift) {
     tooltip.style.left = `${Number.parseFloat(tooltip.style.left) + shift}px`
+  }
+  const nodeTop = node?.getBoundingClientRect().top
+  if (
+    nodeTop !== undefined &&
+    bottom > document.documentElement.clientHeight - TOOLTIP_MARGIN &&
+    nodeTop - height >= TOOLTIP_MARGIN
+  ) {
+    tooltip.style.top = `${Number.parseFloat(tooltip.style.top) + nodeTop - height - top}px`
   }
 }
 
@@ -211,7 +237,7 @@ export function MermaidDiagram({ source }: { source: string }) {
     const over = (event: Event) => {
       hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
       // Mermaid places the tooltip in the node's own listener, which runs first.
-      keepTooltipInView()
+      keepTooltipInView(hovered)
     }
     const leave = () => {
       hovered = null

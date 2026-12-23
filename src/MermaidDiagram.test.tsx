@@ -228,6 +228,38 @@ describe('MermaidDiagram', () => {
     expect(description?.textContent).toBe('Open the notes')
   })
 
+  it('keeps the description out of the name a node takes from its content', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><a href="https://example.com"><g class="node" title="Open the notes"><g class="label"><text>Notes</text></g></g></a></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('a[aria-describedby]')).not.toBeNull())
+
+    const link = container.querySelector('a')!
+    const description = document.getElementById(link.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('Open the notes')
+    // Chrome counts even a hidden description inside the link in its name.
+    expect(link.contains(description)).toBe(false)
+    expect(description?.closest('[aria-hidden="true"]')).not.toBeNull()
+    // A link is named from its visible label already.
+    expect(container.querySelector('g.node')!.hasAttribute('aria-labelledby')).toBe(false)
+  })
+
+  it('names a node that is not a link by its visible label rather than its tooltip markup', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="R&amp;amp;D plan"><g class="label"><text>Plan</text></g></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g.node[aria-describedby]')).not.toBeNull())
+
+    const node = container.querySelector('g.node')!
+    const label = document.getElementById(node.getAttribute('aria-labelledby') ?? '')
+    expect(label?.textContent).toBe('Plan')
+    expect(document.getElementById(node.getAttribute('aria-describedby') ?? '')?.textContent).toBe('R&D plan')
+  })
+
   it('describes any tooltip group by the text its tooltip shows', async () => {
     // Class diagrams put the tooltip on a group of their own, and Mermaid
     // shows a title as markup, entities and all.

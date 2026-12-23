@@ -12147,12 +12147,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const copilot = computerProviders(computer).find((provider) => provider.id === 'copilot')
     const launchIdentity = copilot?.supportsForkLaunchIdentity === true
     // Without a launch identity, its fork is the parent's fork that was not
-    // there when it was first sent.
+    // there when it was sent, looked for only while it is being sent or after
+    // a failure that does not say whether it was made.
     let earlier: ReadonlySet<string> | undefined
+    let sending = false
+    let uncertain = false
     const isParentFork = (session: ManagedSession) =>
       session.computerId === computer.id && session.forkedFrom?.sessionId === parent.id
     const listedAs = (session: ManagedSession) =>
-      earlier !== undefined && isParentFork(session) && !earlier.has(sessionKey(session))
+      (sending || uncertain) && earlier !== undefined && isParentFork(session) && !earlier.has(sessionKey(session))
     startSessionCreation(
       {
         computerId: computer.id,
@@ -12164,19 +12167,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         forkedFrom: { sessionId: parent.id, title: parent.title },
       },
       async ({ launchId, expectedLifecycleGeneration }) => {
-        if (!launchIdentity) {
-          if (!earlier) {
-            earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
-          } else {
-            // Once sent, a lost answer may have left the fork made: find it rather than make another.
-            const made = (await listSessionListing()).sessions.find((session) =>
-              listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
-            if (made) return made
-          }
-        }
-        return forkSession(
+        const send = () => forkSession(
           computer.id, parent.id, { ...input, ...(launchId ? { launchId } : {}) }, expectedLifecycleGeneration,
         )
+        if (launchIdentity) return send()
+        if (uncertain) {
+          // Nothing tells a second fork from the first, so it is only looked for.
+          const made = (await listSessionListing()).sessions.find((session) =>
+            listedAs(session) && !claimedStartSessionsRef.current.has(sessionKey(session)))
+          if (made) return made
+          throw new Error(`This fork may still be starting on ${computer.name}. It appears under ${
+            parent.title} once it is ready; discard this to fork again.`)
+        }
+        earlier = new Set(sessionsRef.current.filter(isParentFork).map(sessionKey))
+        sending = true
+        try {
+          return await send()
+        } catch (caught) {
+          // Only a refusal says nothing was made; a 409 can come after the fork.
+          const refused = caught instanceof SubmissionError &&
+            caught.statusCode >= 400 && caught.statusCode < 500 && caught.statusCode !== 409
+          if (!refused) uncertain = true
+          throw caught
+        } finally {
+          sending = false
+        }
       },
       undefined,
       { background: true, launchIdentity, ...(launchIdentity ? {} : { listedAs }) },
@@ -12545,7 +12560,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   /** Takes a listed session as the start it is, when that start has not heard so itself. */
   function settleListedStarts() {
-    for (const creation of pendingSessionCreationsRef.current) {
+    // A start being sent has the first claim on what is listed.
+    const starts = [...pendingSessionCreationsRef.current].sort((a, b) =>
+      Number(sessionStartRequests.current.get(b.id)?.inFlight === true) -
+      Number(sessionStartRequests.current.get(a.id)?.inFlight === true))
+    for (const creation of starts) {
       const entry = sessionStartRequests.current.get(creation.id)
       if (!entry || entry.retired || (!entry.launchId && !entry.listedAs)) continue
       const listed = sessionsRef.current.find((session) =>

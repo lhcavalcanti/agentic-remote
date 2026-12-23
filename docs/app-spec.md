@@ -696,8 +696,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   response is lost, MUST be taken as made rather than reported as failed. A
   fork listed before the hub copies its parent's category MUST stay under its
   parent in that category meanwhile. Where the computer keeps no launch
-  identity, the fork is the parent's fork that was not there when it was first
-  sent, and **Try again** MUST look for it before forking again. Readiness and
+  identity, the fork is the parent's fork that was not there when it was
+  sent, looked for only while it is being sent or after a failure that does
+  not say whether it was made; after such a failure **Try again** MUST only
+  look for it, never fork again. Readiness and
   failure MUST be announced politely, including in the starting view; a
   failed fork keeps its row, which says it could not fork and opens the
   starting view with **Try again** and **Discard**. The dialog MUST offer the

@@ -28,8 +28,10 @@ current turn, and does not interrupt the parent.
   politely, the starting view included; a failed row says **Could not fork**,
   keeps its reason, and opens the starting view with **Try again** and
   **Discard**. Without `supportsForkLaunchIdentity`, the start is the parent's
-  child that was not there when it was first sent, and **Try again** looks for
-  it in the session list before forking again. The child's
+  child that was not there when it was sent, matched only while it is being
+  sent or after a failure other than a refusal (a 4xx other than 409). Nothing
+  tells a second fork from the first there, so after such a failure **Try
+  again** only looks for it in the session list and never forks again. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review

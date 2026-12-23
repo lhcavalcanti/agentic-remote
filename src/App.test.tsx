@@ -16397,6 +16397,43 @@ describe('App', () => {
         expect(forks().queryByRole('status')).toBeNull()
         expect(forkSession).toHaveBeenCalledOnce()
       })
+
+      it('never forks again on Try again while a lost fork may still be starting', async () => {
+        const lost = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        await lost.fail('The connection was lost.')
+
+        fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+        fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+        const main = within(screen.getByRole('main'))
+        await waitFor(() => expect(main.getByText(/may still be starting/)).toBeVisible())
+        expect(forkSession).toHaveBeenCalledOnce()
+
+        emit({ type: 'session.upserted', session: fork() })
+        expect(forks().queryByRole('status')).toBeNull()
+        expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toHaveAttribute('aria-current', 'page')
+      })
+
+      it('leaves the next fork of the parent to its own start once an earlier one was refused', async () => {
+        vi.mocked(forkSession).mockRejectedValueOnce(new SubmissionError('Choose another size.', 400))
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        await waitFor(() => expect(forks().getByRole('status', { name: /^Could not fork/ })).toBeVisible())
+
+        const pending = slowFork()
+        await forkFromHeader()
+        await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+        emit({ type: 'session.upserted', session: fork() })
+
+        expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
+        expect(forks().getByRole('status', { name: /^Could not fork/ })).toBeVisible()
+        await pending.finish(fork())
+        expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      })
     })
 
     it('keeps a fork listed before its category arrives under its parent in the category', async () => {

@@ -243,6 +243,19 @@ describe('MermaidDiagram', () => {
     expect(description?.textContent).toBe('R&D notes')
   })
 
+  it('keeps the words either side of a line break in a tooltip apart', async () => {
+    render_.mockResolvedValue({
+      svg: '<svg id="mermaid-x"><g class="node" title="First line&lt;br&gt;Second line"></g></svg>',
+      bindFunctions: () => {},
+    })
+    const { container } = render(<MermaidDiagram source={'graph TD; A-->B;'} />)
+    await waitFor(() => expect(container.querySelector('g[title]')).not.toBeNull())
+
+    const group = container.querySelector('g[title]')!
+    const description = document.getElementById(group.getAttribute('aria-describedby') ?? '')
+    expect(description?.textContent).toBe('First line Second line')
+  })
+
   it.each([
     ['a flowchart node', '<svg><g class="node" title="Tip"></g></svg>'],
     ['a class diagram group', '<svg><g id="classId-A" title="Tip"></g></svg>'],

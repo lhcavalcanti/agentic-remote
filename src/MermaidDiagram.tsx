@@ -40,6 +40,16 @@ const TOOLTIP_MARGIN = 8
  */
 const TOOLTIP_GROUP = 'g[title]'
 
+/** A tooltip's text as Mermaid shows it, which is as markup. */
+function tooltipText(title: string) {
+  // An inert document: nothing in it runs or loads.
+  const { body } = new DOMParser().parseFromString(title, 'text/html')
+  for (const lineBreak of body.querySelectorAll('br')) {
+    lineBreak.replaceWith(' ')
+  }
+  return body.textContent.replace(/\s+/g, ' ').trim()
+}
+
 /**
  * Gives each node with a tooltip that text as its description, since the
  * tooltip itself is pointer-only and hidden from assistive technology. A
@@ -49,10 +59,7 @@ function describeTooltipNodes(element: Element) {
   element.querySelectorAll(TOOLTIP_GROUP).forEach((node, index) => {
     const description = document.createElementNS('http://www.w3.org/2000/svg', 'desc')
     description.id = `${node.closest('svg')?.id ?? 'mermaid'}-tooltip-${index}`
-    // Mermaid shows the title as markup; an inert document reads it as text.
-    description.textContent =
-      new DOMParser().parseFromString(node.getAttribute('title') ?? '', 'text/html').body
-        .textContent
+    description.textContent = tooltipText(node.getAttribute('title') ?? '')
     node.prepend(description)
     ;(node.closest('a') ?? node).setAttribute('aria-describedby', description.id)
   })

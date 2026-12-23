@@ -52,6 +52,10 @@ function remember<T>(entries: Map<string, T>, entryKey: string, value: T, limit:
   if (entries.size > limit && oldest !== undefined) entries.delete(oldest)
 }
 
+function sameMarks(left: ReadonlyMap<string, string | null>, right: ReadonlyMap<string, string | null>): boolean {
+  return left.size === right.size && [...left].every(([member, removedAt]) => right.get(member) === removedAt)
+}
+
 function refused(message: string, statusCode: number): Error {
   return Object.assign(new Error(message), { statusCode })
 }
@@ -71,8 +75,10 @@ function validName(name: unknown): name is string {
  * this release writes. Such a file is left alone rather than repaired, which
  * would quietly drop whatever did not fit.
  */
-function parseState(parsed: Fields): { state: CategoryState; extra: Fields; categoryExtra: Map<string, Fields> } | undefined {
-  const { version: _version, revision = 0, categories, closed = {}, collapsedShows, ...extra } = parsed
+function parseState(parsed: Fields): {
+  state: CategoryState; extra: Fields; categoryExtra: Map<string, Fields>; placedForks: Map<string, string | null>
+} | undefined {
+  const { version: _version, revision = 0, categories, closed = {}, collapsedShows, placedForks, ...extra } = parsed
   // One that could not be written past is no more usable than a negative one.
   if (typeof revision !== 'number' || !Number.isSafeInteger(revision + 1) || revision < 0) return undefined
   if (!Array.isArray(categories) || !isRecord(closed)) return undefined
@@ -104,7 +110,12 @@ function parseState(parsed: Fields): { state: CategoryState; extra: Fields; cate
   // written back as it was read until one is made here.
   if (isCollapsedCategoryShows(collapsedShows)) state.collapsedShows = collapsedShows
   else if (collapsedShows !== undefined) extra.collapsedShows = collapsedShows
-  return { state, extra, categoryExtra }
+  const readable = isRecord(placedForks) && Object.entries(placedForks).every(([member, removedAt]) =>
+    isSessionCategoryKey(member) &&
+    (removedAt === null || (typeof removedAt === 'string' && Number.isFinite(Date.parse(removedAt)))))
+  if (placedForks !== undefined && !readable) extra.placedForks = placedForks
+  const placed = new Map(readable ? Object.entries(placedForks as Record<string, string | null>) : [])
+  return { state, extra, categoryExtra, placedForks: placed }
 }
 
 /**
@@ -143,6 +154,17 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
    */
   private departedSessions = new Map<string, true>()
   private departedComputers = new Map<string, true>()
+  /**
+   * Sessions whose place is settled for a fork, by when they were removed or,
+   * not listed yet, placed, if so: its parent's category, or none, taken once, or a
+   * place chosen in a browser. A retried fork answers with the same session
+   * for as long as it exists, even after a restart, and copying the parent's
+   * category then would undo a browser's move or the fork's first place, so
+   * they are saved with the categories. A removal may be a close the hub
+   * missed, so a removed or unlisted session's mark lasts as long as a closed
+   * one could be reopened, and for good once the hub lists it.
+   */
+  private placedForks = new Map<string, string | null>()
   /**
    * Places that plain removals took. A node that predates replacement links
    * reports a clear as a plain removal before its response names the
@@ -193,6 +215,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     this.state = loaded.state
     this.extra = loaded.extra
     this.categoryExtra = loaded.categoryExtra
+    this.placedForks = loaded.placedForks
     // Closed sessions that expired while the hub was down leave their
     // categories now; if that cannot be saved, the next commit tries again.
     const loadedState = this.state
@@ -246,6 +269,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
         if (error instanceof SessionCategoryRefusal) throw refused(error.message, error.statusCode)
         throw error
       }
+      if (change.type === 'move' || change.type === 'create') {
+        for (const member of change.sessions ?? []) {
+          // One the hub does not list yet may be a fork it is still starting;
+          // its mark lapses like a removed one's unless the hub lists it.
+          if (listed(member) && !this.departedSessions.has(member)) this.placedForks.set(member, null)
+          else if (!this.placedForks.has(member)) this.placedForks.set(member, new Date(this.now()).toISOString())
+        }
+      }
       if (next === state.categories) return false
       state.categories = next
       for (const member of placed) delete state.closed[member]
@@ -281,6 +312,8 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     this.departedSessions.delete(listedKey)
     this.departedComputers.delete(computerId)
     return this.lifecycle((state) => {
+      if (this.placedForks.get(listedKey)) this.placedForks.set(listedKey, null)
+      for (const previous of replacedSessionIds) this.placedForks.delete(key(computerId, previous))
       if (listedKey in state.closed) {
         delete state.closed[listedKey]
         return true
@@ -302,10 +335,13 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const child = key(computerId, childId)
     return this.lifecycle((state) => {
       if (!listed(parent) || !listed(child) || this.departedComputers.has(computerId) ||
-          this.departedSessions.has(parent) || this.departedSessions.has(child) ||
-          state.categories.some(({ sessions }) => sessions.includes(child))) return false
+          this.departedSessions.has(parent) || this.departedSessions.has(child)) return false
+      // Listed now, a fork a browser placed early keeps that place for good.
+      const placed = this.placedForks.has(child)
+      this.placedForks.set(child, null)
+      if (placed) return false
       const category = state.categories.find(({ sessions }) => sessions.includes(parent))
-      if (!category) return false
+      if (!category || state.categories.some(({ sessions }) => sessions.includes(child))) return false
       state.categories = applySessionCategoryChange(state.categories, {
         type: 'move', categoryId: category.id, sessions: [child],
       })
@@ -325,7 +361,10 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     // The predecessor no longer exists, whatever a stale view still shows.
     remember(this.departedSessions, previousKey, true, DEPARTED_LIMIT)
     this.departedSessions.delete(nextKey)
-    return this.lifecycle((state) => this.replaced(state, previousKey, nextKey))
+    return this.lifecycle((state) => {
+      this.placedForks.delete(previousKey)
+      return this.replaced(state, previousKey, nextKey)
+    })
   }
 
   /** Close keeps the session where it is, out of sight, for Reopen to give back. */
@@ -345,6 +384,9 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const removedKey = key(computerId, sessionId)
     remember(this.departedSessions, removedKey, true, DEPARTED_LIMIT)
     return this.lifecycle((state) => {
+      if (this.placedForks.has(removedKey)) {
+        this.placedForks.set(removedKey, new Date(this.now()).toISOString())
+      }
       delete state.closed[removedKey]
       const category = state.categories.find((entry) => entry.sessions.includes(removedKey))
       if (!category) return false
@@ -376,6 +418,9 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       for (const member of [...this.retired.keys()]) {
         if (member.startsWith(prefix)) this.retired.delete(member)
       }
+      for (const member of [...this.placedForks.keys()]) {
+        if (member.startsWith(prefix)) this.placedForks.delete(member)
+      }
       return changed
     })
   }
@@ -403,6 +448,14 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     sessions.splice(Math.min(retired.index, sessions.length), 0, next)
     state.categories = state.categories.map((entry) => entry === category ? { ...entry, sessions } : entry)
     return true
+  }
+
+  /** A removed or unlisted session's fork mark lapses once it could no longer be reopened. */
+  private expirePlacedForks(): void {
+    const cutoff = this.now() - CLOSED_SESSION_RETENTION_MS - CLOSED_MEMBER_GRACE_MS
+    for (const [member, removedAt] of [...this.placedForks]) {
+      if (removedAt && !(Date.parse(removedAt) > cutoff)) this.placedForks.delete(member)
+    }
   }
 
   /** Closed members whose session can no longer be reopened leave their category. */
@@ -434,11 +487,31 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
     const run = this.commits.then(async () => {
       const previous = this.state
       const retired = new Map(this.retired)
+      const placedForks = new Map(this.placedForks)
       const staged: CategoryState = { ...previous, closed: { ...previous.closed } }
       // Expired first, so nothing can reclaim a place that has already lapsed.
       const expired = this.expire(staged)
-      const changed = mutate(staged)
-      if (!changed && !expired) return this.snapshot()
+      this.expirePlacedForks()
+      let changed: boolean
+      try {
+        changed = mutate(staged)
+      } catch (error) {
+        this.retired = retired
+        this.placedForks = placedForks
+        throw error
+      }
+      if (!changed && !expired) {
+        // A fork marked placed changes nothing a browser sees, but it is saved.
+        if (sameMarks(placedForks, this.placedForks)) return this.snapshot()
+        try {
+          await this.persist()
+        } catch (error) {
+          this.retired = retired
+          this.placedForks = placedForks
+          throw error
+        }
+        return this.snapshot()
+      }
       // A closed mark only keeps a member's place, and this release reads no
       // file with one left over once no category holds that session.
       const members = new Set(staged.categories.flatMap((category) => category.sessions))
@@ -446,6 +519,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       // Past this, revisions would stop telling one snapshot from the next.
       if (!Number.isSafeInteger(previous.revision + 1)) {
         this.retired = retired
+        this.placedForks = placedForks
         throw refused('Categories have reached the last revision this release can count; they cannot change', 503)
       }
       this.state = { ...staged, revision: previous.revision + 1 }
@@ -454,6 +528,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       } catch (error) {
         this.state = previous
         this.retired = retired
+        this.placedForks = placedForks
         throw error
       }
       this.emit('changed', this.snapshot())
@@ -474,6 +549,7 @@ export class SessionCategoryStore extends EventEmitter<{ changed: [snapshot: Ses
       })),
       closed: this.state.closed,
       ...this.state.collapsedShows ? { collapsedShows: this.state.collapsedShows } : {},
+      ...this.placedForks.size > 0 ? { placedForks: Object.fromEntries(this.placedForks) } : {},
     }, null, 2)
     const temporary = `${this.statePath}.tmp`
     await writeFile(temporary, snapshot, { mode: 0o600 })

@@ -1,4 +1,6 @@
 .venv/
+# A link to a shared environment is not a directory.
+.venv
 .cache/
 cache/
 .graphify*

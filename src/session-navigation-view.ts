@@ -148,6 +148,25 @@ export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: stri
   return family ? sessionKey(family.session) : undefined
 }
 
+/**
+ * Lists a parent's starting forks among its forks: each before the first fork
+ * that its parent did not have when it was asked for, so a fork made later
+ * never takes its place. One that does not say which forks it followed goes last.
+ */
+export function placeStartingForks<T extends { id: string; forksBefore?: readonly string[] }>(
+  forks: readonly SessionForkRow[],
+  starting: readonly T[],
+): Array<{ row: SessionForkRow } | { starting: T }> {
+  const placed: Array<{ row: SessionForkRow } | { starting: T }> = []
+  let waiting = [...starting]
+  for (const row of forks) {
+    const before = waiting.filter(({ forksBefore }) => forksBefore && !forksBefore.includes(row.session.id))
+    placed.push(...before.map((creation) => ({ starting: creation })), { row })
+    waiting = waiting.filter((creation) => !before.includes(creation))
+  }
+  return [...placed, ...waiting.map((creation) => ({ starting: creation }))]
+}
+
 /** Group only the rows this section already shows; do not change filtering or counts. */
 export function groupSessionForks(sessions: readonly ManagedSession[]): SessionForkRow[] {
   const rows = new Map<string, SessionForkRow>(sessions.map((session) =>

@@ -221,7 +221,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   settings' model, effort, context size, and mode. It MUST say under its name
   where the session will start, open it at once through the same starting view,
   pending row, and selection as a session the sheet starts, and put the session
-  in the category once it exists, including after Try again. It MUST be
+  in the category once it exists and the hub's session order lists it,
+  however long that takes, including when the session is listed before its
+  response and after Try again. Once the hub has answered, which it does after
+  seating the session or failing to, the browser MUST read the hub's order: a
+  seat the hub could not save is reported rather than waited on, saying the
+  session started but is not in the category and to choose **Refresh sessions
+  and Oracle**, then move it there, and without sending a move the hub would
+  refuse, so category changes queued behind it still go through. An order it cannot read rules nothing
+  out: the move MUST still wait for the hub's next order, which the browser
+  reads again a few times. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it
@@ -675,10 +684,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   delivery is uncertain says so.
 - Failure MUST keep the row, marked as not started, and show the error in the
   starting view with **Try again**, which sends the same request again, and
-  **Discard**, which drops the session with its draft and held messages. Every
+  **Discard**, which drops the session with its draft and held messages. After
+  **Discard**, or a **Try again** that starts it, focus MUST go to the composer
+  of what is then shown, never be lost to the page. Every
   attempt for one start MUST carry the same launch identity where the computer
   keeps them, so an attempt whose answer was lost yields the session it made
-  rather than a second one.
+  rather than a second one. A start found in the session list before its
+  response MUST let the next start on that computer go without waiting for
+  that response.
   Nothing held is ever sent for a session that did not start. A failure while
   the reader is elsewhere or in the New session sheet MUST also be reported
   there. Several sessions MAY start at once, each with its own view, draft, and
@@ -687,6 +700,46 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
+- **Fork session…** MUST start the fork the same way, in the background, on
+  a computer whose Copilot provider advertises `supportsForkLaunchIdentity`:
+  the dialog closes at once and the reader stays where Fork was opened, with
+  focus returned there. Its starting row MUST stand under its parent among
+  that parent's forks: under Custom order after those there when it was asked
+  for and before any made later, so no row moves as another becomes ready,
+  and under the other orders where its session will sort, named by the fork and
+  saying which session it forks, and MUST become the fork's own row, never a
+  second one, whether the session or the response arrives first; a fork
+  listed with its launch identity before its response, or whose response is
+  lost, MUST be taken as made rather than reported as failed. A fork listed
+  before the hub copies its parent's category MUST stay under its parent in
+  that category meanwhile, until the hub's categories hold it or the reader
+  moves it, and a drop treats it as there; where the hub then keeps it MUST
+  NOT be overridden, nor by a retried fork, as the hub copies a parent's
+  category into a fork only once, across restarts, and never over a browser's
+  move. An open
+  starting fork keeps its parent in sight in a closed category, so its row
+  stays there. Without a fork launch identity nothing tells one fork's child
+  from another's, even across browser tabs, so a fork there MUST NOT start in
+  the background: the dialog stays open with **Forking…** until the response,
+  then opens the fork, or shows why it failed. There is no starting row, no
+  type-ahead or held prompts, and no listed child is ever taken as a fork by
+  matching. Readiness and
+  failure MUST be announced politely, including in the starting view; a
+  failed fork keeps its row, marked **Failed** while its name says it could
+  not fork, which opens the starting view with **Try again** and **Discard**.
+  A starting or failed fork's row MUST be named by its parent, the fork's own
+  name, and its computer, so forks of one parent are told apart.
+  The header of a starting or failed fork MUST name the fork, with **Forking**
+  or **Failed**, in classic and v2 alike. The dialog MUST offer the
+  context sizes the chosen model has, starting at the parent's while its model
+  is kept and at the model's standard size otherwise, and only where the owning
+  computer takes a fork's context size, keeping the field's place while the
+  models load so the dialog does not grow. A size the model lacks MUST be refused
+  with what to choose instead; choosing only a size MUST NOT also choose an
+  effort the parent did not have. A size and model kept as the parent's MUST
+  be left for the computer to carry over rather than sent. A launch identity
+  reused for another parent's fork MUST be refused rather than answered with
+  that other fork.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

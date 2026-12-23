@@ -29,6 +29,10 @@ export interface AgentProviderCapability {
   /** Answers side questions about a session without prompting it. */
   supportsSideQuestions?: boolean
   supportsSessionFork?: boolean
+  /** A fork can be given its own context size (`contextTier`). */
+  supportsForkContextTier?: boolean
+  /** A fork can carry a launch identity (`launchId`), so a retry finds the fork it made. */
+  supportsForkLaunchIdentity?: boolean
   /** Reads a tool call's complete arguments and output from the session's event log. */
   supportsActivityDetails?: boolean
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */

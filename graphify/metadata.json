@@ -1038,9 +1038,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 358,
+  "communities": 350,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45424,
+  "edges": 45425,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1291,7 +1291,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "3b09f6d62b24faec3ef6228c5cd8f1aebbdb045ccf3d7259adfd277ff7545de1",
+    "docs/app-spec.md": "e50cd84edff71610c41b07a996b0774fb864c27fe06ed807ac04dcc09d0f7be9",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1378,7 +1378,7 @@
     "e2e/live-dictation.pw.ts": "b33fb9e43fff14221948c1f6a802496b1c138c0f95f9945b515f3c8fb5973be3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
-    "e2e/mermaid-viewer.pw.ts": "8ee067027cdeba2ba2530d988c3e741fef7f2b3ae14cd5ef5340baf04689fc59",
+    "e2e/mermaid-viewer.pw.ts": "1708997d9b18ecfbfd2e7583acd2184db47456049c621c50e268a37fabadf6c5",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
@@ -2212,8 +2212,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "5a112e63be388794884f33a5209d45f30ed8aae4d9b65f0c8adcf842ce364845",
-    "src/MermaidDiagram.tsx": "d803f8f931e4b34ede95a507655775f1233d81f6ec0dc092966e5f051f553a5e",
+    "src/MermaidDiagram.test.tsx": "56dff159e8fa1e6af28c0fbe3e520bb8a50a4ab316c4fc5c16cf998ce5a17426",
+    "src/MermaidDiagram.tsx": "e0190468f73eac20ba1d9a0d0ecdd6d984c7c24212dc66a13ea3fcd443943fbe",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -2266,7 +2266,7 @@
     "src/appearance.test.ts": "17ec4730181601cdd2aa09d03e4771f5d6529801e18312a9912cb94830406f12",
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
     "src/components/DialogFrame.test.tsx": "182c6dd2b3d15b001a02bacfb330b09148d9deda6063a9e85297242a3d5895df",
-    "src/components/DialogFrame.tsx": "f5bb071f36c0db52f00f77d8d8498aa7de5d52e8a14c0db8d8a9e5464bd0c610",
+    "src/components/DialogFrame.tsx": "3f75a532d17b9ceb20d9c0eaf5db067ae110833f312c609bf749920742771e65",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
@@ -2338,7 +2338,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "1f0b7e7307149dfdf66be7ed791be09f8f5e0ff99fd95e5e9e8eb6b2481dbc50",
+    "src/index.css": "14cd54b00c54cf9ee8e2ae2547ae8d946477fea77c9ab8a132c0698eb863fb14",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -2523,7 +2523,7 @@
     "vite.config.ts": "668c4a0ebc1dbac27c9607600761ed1cf24249cc71b1b07be039df1d32b46ce8"
   },
   "mode": "local-ast-only",
-  "nodes": 15720,
+  "nodes": 15721,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2967,20 +2967,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "35571bd312a7fce86734bd71d5cb948e08ef32a5d390245e188a6cc19c52193d",
-    "communities.json": "df116cb1849a097885b7ba4814e2e0866513c8104525b3d6511cc7a2665f6c04",
-    "graph.html": "535787d14a05b227630c8f31c28ccd6f34280cd02b655b01d09214124010c4b2",
-    "graph.json": "51ed5e5acb67af355e14251961577f11a25756dd417b092dd4b4b254d156fddb"
+    "GRAPH_REPORT.md": "2661816b88b711416284c6fcd169bcfbe6f61ab1a029be2cdd670e2910fabebc",
+    "communities.json": "2c6afb56e6c0013b679465b734e02e86367145a7f902784c530c618825f7cbca",
+    "graph.html": "156613e0ec231c1103fbe1dab051aad660c3b7ae793d84cb62a685cf024903bb",
+    "graph.json": "6dd7300852a0dc84fe878432ee0a4a220cf206e30d9cfaab3db53f6c99fc07a8"
   },
   "schema_version": 1,
-  "source_commit": "c1fb78fc16a59d3096a73b3898e26ba1f51d0a8d",
-  "source_fingerprint": "625e4c23abfc5005b4a38ba66183bf2f612c84cc914826ae0f04b60071fc4aad",
+  "source_commit": "02aa1d9d51b33b44af35af31ad88a9c7eaff95f5",
+  "source_fingerprint": "95176b22801f8533ebc797532978e72983217440a1b737fda1b99d7c785684e8",
   "working_tree_changes": [
     "docs/app-spec.md",
     "e2e/mermaid-viewer.pw.ts",
-    "src/App.tsx",
     "src/MermaidDiagram.test.tsx",
     "src/MermaidDiagram.tsx",
+    "src/components/DialogFrame.tsx",
     "src/index.css"
   ]
 }

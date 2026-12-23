@@ -334,8 +334,13 @@ describe('Mermaid viewer', () => {
     const writeText = vi.fn().mockRejectedValue(new Error('denied'))
     Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
     await drawn()
-    fireEvent.click(screen.getByRole('button', { name: 'Copy source' }))
+    const copy = screen.getByRole('button', { name: 'Copy source' })
+    const idle = copy.innerHTML
+    fireEvent.click(copy)
     expect(await screen.findByText('Copy failed')).toBeVisible()
+    // The button shows it as well, for a phone's compact header, where the
+    // words are left to screen readers.
+    expect(copy.innerHTML).not.toBe(idle)
   })
 
   it('expands into a dialog with its own controls and returns focus on Escape', async () => {

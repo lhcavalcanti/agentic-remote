@@ -3175,10 +3175,11 @@ button {
   display: none;
 }
 
-/* A phone's frame gets the native apps' compact header, in one row: no label,
-   one toggle for Preview and Source, and the zoom level for screen readers
-   only. The expanded dialog has the room for the whole header. */
-@media (max-width: 599px) {
+/* The phone layout's frame gets the native apps' compact header, in one row:
+   no label, one toggle for Preview and Source, and the zoom level and copy
+   status for screen readers only -- the Copy button's own icon shows how a
+   copy went. The expanded dialog has the room for the whole header. */
+@media (max-width: 960px) {
   .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
     display: none;
   }
@@ -3187,7 +3188,7 @@ button {
     display: inline-grid;
   }
 
-  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__zoom-level {
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__zoom-level, .mermaid-viewer__copy-status) {
     position: absolute;
     width: 1px;
     min-width: 0;
@@ -3225,9 +3226,9 @@ button {
   margin-inline: auto;
 }
 
-/* A phone fits only the height, as the native phone app does: a wide diagram
-   keeps text that can be read and is scrolled sideways. */
-@media (max-width: 599px) {
+/* The phone layout fits only the height, as the native phone app does: a wide
+   diagram keeps text that can be read and is scrolled sideways. */
+@media (max-width: 960px) {
   .mermaid-diagram {
     --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
   }

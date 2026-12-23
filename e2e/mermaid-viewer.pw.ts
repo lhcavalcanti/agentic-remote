@@ -339,7 +339,7 @@ test.describe('Mermaid viewer gestures on a classic phone', () => {
   })
 })
 
-for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewports[2]]) {
+for (const { name, viewport, isMobile, hasTouch } of uiViewports) {
   for (const uiV2 of [false, true]) {
     test.describe(`Mermaid viewer sizing, ${uiV2 ? 'UI v2' : 'classic'} ${name}`, () => {
       test.use({ viewport, isMobile, hasTouch })
@@ -354,9 +354,10 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           await expect(wide.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
           await expect(long.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
 
-          if (name === 'phone') {
-            // Drawn at its own size and scrolled sideways, as the native phone
-            // app does, rather than shrunk to the width of the phone.
+          if (name !== 'desktop') {
+            // In the phone layout, a foldable's included: drawn at its own
+            // size and scrolled sideways, as the native phone app does, rather
+            // than shrunk to the width of the screen.
             const wideCanvas = wide.locator('.mermaid-viewer__canvas')
             const label = await wide.locator('.mermaid-diagram > svg').evaluate((svg) => {
               const scale = svg.getBoundingClientRect().width / (svg as SVGSVGElement).viewBox.baseVal.width
@@ -447,3 +448,52 @@ for (const appearance of ['graphite', 'light'] as const) {
     })
   }
 }
+
+const LINKED = ['graph LR', '  Draft --> Review', '  click Review href "https://example.com/review"'].join('\n')
+
+test.describe('Mermaid viewer links in the expanded dialog', () => {
+  test.use({ viewport: uiViewports[0].viewport })
+
+  test('Tab reaches a link in the drawing before it wraps to Close', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg a')).toHaveCount(1, { timeout: 30_000 })
+      await viewer.getByRole('button', { name: 'Expand diagram' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      const link = dialog.locator('.mermaid-diagram svg a')
+      await expect(link).toHaveCount(1)
+      await dialog.locator('.mermaid-viewer__canvas').focus()
+      await page.keyboard.press('Tab')
+      await expect(link).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(dialog.getByRole('button', { name: 'Close' })).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(link).toBeFocused()
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+test.describe('Mermaid viewer on a narrow UI v2 phone', () => {
+  test.use({ viewport: { width: 320, height: 640 }, isMobile: true, hasTouch: true })
+
+  test('confirms a copy without breaking the compact header\'s row', async ({ page, baseURL }) => {
+    await recordCopies(page)
+    const fixture = await openConversation(page, baseURL!, { uiV2: true, content: fence(DIAGRAM) })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+      const toolbar = viewer.locator('.mermaid-viewer__toolbar')
+      const before = (await toolbar.boundingBox())!.height
+      expect(before).toBeLessThanOrEqual(56)
+      await viewer.getByRole('button', { name: 'Copy source' }).click()
+      await expect(viewer.locator('.mermaid-viewer__copy-status')).toHaveText('Copied')
+      expect(await page.evaluate(() => (window as unknown as { copied: string }).copied)).toBe(DIAGRAM)
+      expect((await toolbar.boundingBox())!.height).toBe(before)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})

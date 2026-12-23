@@ -8,7 +8,7 @@ import {
 } from 'react'
 import type { CSSProperties, Ref, RefObject } from 'react'
 import { createPortal } from 'react-dom'
-import { Check, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
+import { Check, CircleAlert, Code, Copy, Eye, Maximize2, ZoomIn, ZoomOut } from 'lucide-react'
 import { DialogFrame } from './components/DialogFrame'
 import { copyText } from './copy-text'
 
@@ -514,7 +514,9 @@ function MermaidPanel({
           >
             {copyStatus === 'Copied'
               ? <Check aria-hidden="true" size={16} />
-              : <Copy aria-hidden="true" size={16} />}
+              : copyStatus === 'Copy failed'
+                ? <CircleAlert aria-hidden="true" size={16} />
+                : <Copy aria-hidden="true" size={16} />}
           </button>
           {expanded ? null : (
             <button

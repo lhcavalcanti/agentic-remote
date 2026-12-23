@@ -27615,6 +27615,79 @@ describe('App', () => {
         expect(saveSessionCategoryChange).not.toHaveBeenCalled()
       })
 
+      it('keeps waiting to place a started session when the hub\'s order cannot be read', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The hub has answered, but its order cannot be read just now.
+        const reads = vi.mocked(fetchSessionOrder).mock.calls.length
+        vi.mocked(fetchSessionOrder).mockRejectedValue(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(vi.mocked(fetchSessionOrder).mock.calls.length).toBeGreaterThan(reads))
+
+        // Its next update lists the session, which then goes into the category.
+        seat(started)
+        await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))
+        expect(within(screen.getByRole('main')).queryByText(/Could not put Started in Homelab/)).toBeNull()
+      })
+
+      it('reads the hub\'s order again after a failed read, to say why a session it could not order is not placed', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        vi.mocked(fetchSessionOrder).mockRejectedValueOnce(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        expect(await within(screen.getByRole('main')).findByText(
+          'Could not put Started in Homelab: The hub could not add it to the session list. Reload the session list, then move it.',
+          {}, { timeout: 4_000 },
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
       it('starts it with the model, mode, and backend New session uses', async () => {
         seedHubSettings({
           newSessionBackend: 'sdk',

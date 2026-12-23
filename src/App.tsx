@@ -696,6 +696,8 @@ const HUB_LAST_OPENED_WAIT_MS = 1_500
 // How long looking at a session waits for the hub to show it unread. Its mark
 // follows the session event within moments; a first snapshot can take longer.
 const READ_INTENT_MS = 15_000
+// Reads of the hub's session order after a failed one, 1, 2, 4, and 8 s apart.
+const HUB_ORDER_READ_RETRIES = 4
 
 function clampSidebarWidth(value: number): number {
   return Math.min(Math.max(Math.round(value), SIDEBAR_WIDTH_MIN), SIDEBAR_WIDTH_MAX)
@@ -15685,8 +15687,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (answered) confirmHubOrder(key)
   }
 
-  /** Settles what waits for `key` from the hub's own order, once the hub has answered for it. */
-  function confirmHubOrder(key: string) {
+  /**
+   * Settles what waits for `key` from the hub's own order, once the hub has
+   * answered for it. An order that cannot be read rules nothing out: what
+   * waits keeps waiting for the hub's next update, and the order is read
+   * again a few times.
+   */
+  function confirmHubOrder(key: string, attempt = 0) {
     if (!sessionOrderWaitersRef.current.has(key)) return
     const settle = (run: (waiter: { apply: () => void; refused: (reason: string) => void }) => void) => {
       const waiters = sessionOrderWaitersRef.current.get(key)
@@ -15698,9 +15705,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // A snapshot no newer than the one shown settles nothing by itself.
       if (hubOrderLists(snapshot.order, key)) settle((waiter) => waiter.apply())
       else settle((waiter) => waiter.refused('The hub could not add it to the session list. Reload the session list, then move it.'))
-    }, (caught: unknown) => {
-      const reason = caught instanceof Error ? caught.message : String(caught)
-      settle((waiter) => waiter.refused(reason))
+    }, () => {
+      if (attempt < HUB_ORDER_READ_RETRIES) {
+        window.setTimeout(() => confirmHubOrder(key, attempt + 1), 1_000 * 2 ** attempt)
+      }
     })
   }
 

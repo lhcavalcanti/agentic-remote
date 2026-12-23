@@ -227,7 +227,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   seating the session or failing to, the browser MUST read the hub's order: a
   seat the hub could not save is reported with the reason rather than waited
   on, and without sending a move the hub would refuse, so category changes
-  queued behind it still go through. It MUST be
+  queued behind it still go through. An order it cannot read rules nothing
+  out: the move MUST still wait for the hub's next order, which the browser
+  reads again a few times. It MUST be
   disabled, saying why, while the category lists no session,
   or while that computer is offline or lacks Copilot. A hub MUST list a
   session it creates in its custom order before answering, trying a seat it

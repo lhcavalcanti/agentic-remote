@@ -32,6 +32,7 @@ import {
   terminalCommandOutput,
   terminalFormShowsFields,
   terminalInputReady,
+  terminalDraftMayBeBesideBackgroundShells,
   terminalMayBeWaitingForBackgroundShells,
   TmuxTerminalSessionController,
   waitForTerminalStartup,
@@ -716,6 +717,49 @@ describe('TmuxTerminalSessionController', () => {
     expect(turnOpen).toHaveBeenCalledTimes(1)
   }, 15_000)
 
+  // Copilot 1.0.123 offers no interrupt key while it only waits for background
+  // shells, so Stop leaves that wait, and any draft beside it, to the event log.
+  const keylessShellsWait = (draft: string, footer: string) => [
+    ' /work/project                                      Session: 0 AIC used',
+    '────────────────────────────────────────────────────────────',
+    `❯${draft ? ` ${draft}` : ''}`,
+    '────────────────────────────────────────────────────────────',
+    footer,
+  ].join('\n')
+  const keylessShellsWaits = [
+    ['an empty prompt', '', ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)'],
+    ['a draft', 'Keep this native draft', ' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)'],
+  ] as const
+
+  it.each(keylessShellsWaits)('presses nothing for the keyless wait for background shells beside %s while no turn is open', async (_name, draft, footer) => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait(draft, footer))
+    const turnOpen = vi.fn(async () => false)
+
+    await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 300))
+    expect(JSON.parse(await readFile(output, 'utf8')).keys).toBe('')
+    expect(turnOpen).toHaveBeenCalledTimes(1)
+  }, 15_000)
+
+  it('interrupts the keyless wait for background shells while the event log has a turn open', async () => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    await showPane(controller, sessionId, replacementPath, keylessShellsWait('', keylessShellsWaits[0][2]))
+    const turnOpen = vi.fn(async () => true)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+    try {
+      await expect(controller.cancel(sessionId, { turnOpen })).resolves.toBe(true)
+      const interrupted = await eventually(
+        () => readFile(output, 'utf8'),
+        (receipt) => JSON.parse(receipt).keys === '\u0003',
+      )
+      expect(JSON.parse(interrupted).keys).toBe('\u0003')
+      expect(turnOpen).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  }, 15_000)
+
   async function probeFixture(script: string) {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-probe-'))
     directories.push(directory)
@@ -1285,6 +1329,13 @@ process.stdin.on('data', () => undefined)
   // Copilot 1.0.107 drew them at widths from 60 to 160 columns.
   describe('the Copilot 1.0.106 busy row', () => {
     const rule = '─'.repeat(60)
+    // Copilot 1.0.123 drops the interrupt key while it waits only for
+    // background shells; these are as 1.0.129 drew that row in 80 columns.
+    const copilot123ShellsWaits = [
+      ' ● Waiting for background s… · 19m 57s · 1.8 KiB Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background shells · 172 B              GPT-6.1 Sol · High · (8%)',
+      ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)',
+    ]
     const pane = (footer: string) => [
       ' /work/project                                      Session: 0 AIC used',
       rule, '❯', rule, footer,
@@ -1327,8 +1378,42 @@ process.stdin.on('data', () => undefined)
       ' ● Waiting for bac… · 1m 06s · 136 B ctrl+c interrupt GPT-6.1 Sol · High · (9%)',
       ' Autopilot · Allow All · ◉ Wai… ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
       ' Autopilot · Allow All · ◉ ctrl+c    Claude Opus 5.5 · Max · 1M context (6…',
+      ...copilot123ShellsWaits,
     ])('reads a prompt that may be left to background shells: %s', (footer) => {
       expect(terminalMayBeWaitingForBackgroundShells(pane(footer))).toBe(true)
+    })
+
+    it.each(copilot123ShellsWaits)('reads the Copilot 1.0.123 wait as a busy row: %s', (footer) => {
+      const waiting = pane(footer)
+      expect(isTerminalAgentWorking(waiting)).toBe(true)
+      expect(terminalInputReady(waiting)).toBe(false)
+      expect(terminalInputReady(waiting, true)).toBe(true)
+    })
+
+    it('reads a draft beside the Copilot 1.0.123 wait as one the event log may clear', () => {
+      const typing = pane(' ● Waiting for background she… · 172 B ctrl+q enqueue GPT-6.1 Sol · High · (8%)')
+        .replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalInputReady(typing, true)).toBe(true)
+      expect(terminalMayBeWaitingForBackgroundShells(typing)).toBe(false)
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(true)
+    })
+
+    // Without the key, only that wait's own status marks the row: any other
+    // status, or none, is not a busy row at all.
+    it.each([
+      ' ● Working · 9.3 KiB            Claude Opus 5.5 · High · (60%)',
+      ' ◎ Running bash · 16s · 330.9 K Claude Opus 5.5 · High · (82%)',
+      ' ● · 19m 57s · 1.8 KiB          Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background a… · 20m 12s Claude Opus 5.5 · High · (35%)',
+      ' ● Waiting for background shells · enter to approve   Claude Opus 5.5 · Max · (58%)',
+      ' ● Waiting for background shells?   Claude Opus 5.5 · Max · (58%)',
+      ' Shell · Allow All · ● Waiting for background shells   Claude Opus 5.5 · Max · (58%)',
+      ' ● Waiting for background shells · 15s   Delete the folder? · y/n',
+      ' ● Waiting for background shells · 15s   Claude Opus 5.5 [y/n]',
+      ' ● Waiting for background shells · 15s   GPT-6.1 Sol (yes/no)',
+    ])('reads no wait in a keyless row naming anything else: %s', (footer) => {
+      expect(terminalMayBeWaitingForBackgroundShells(pane(footer))).toBe(false)
+      expect(isTerminalAgentWorking(pane(footer))).toBe(false)
     })
 
     it.each([

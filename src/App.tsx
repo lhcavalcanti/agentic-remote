@@ -263,6 +263,7 @@ import remarkGfm from 'remark-gfm'
 import { remarkSafeBreaks } from './remark-safe-breaks'
 import { SideQuestionPanel } from './SideQuestions'
 import { sideQuestionCommand } from './side-question-command'
+import { pinEndKeepingFocus } from './scroll-pin'
 import { phoneEnterCreatesNewline } from './enter-behavior'
 import type { SideQuestionEntry, SideThread } from './SideQuestions'
 import {
@@ -5269,8 +5270,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [bottomNoticeHeight, viewportHeight])
   // Cut short by the bar, the conversation scrolls. It stays at its end, its
   // message box and Send, as the bar, the keyboard or a draft resizes it, until
-  // the reader scrolls up. The browser reports a pin's scroll late, after more
-  // layout may have moved the end: only a scroll up is the reader leaving.
+  // the reader scrolls up, and another session opens there again. The browser
+  // reports a pin's scroll late, after more layout may have moved the end: only
+  // a scroll up is the reader leaving.
   const conversationRef = useRef<HTMLElement>(null)
   useLayoutEffect(() => {
     const conversation = bottomNotices ? conversationRef.current : null
@@ -5279,16 +5281,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let lastTop: number | undefined
     const pin = () => {
       if (!atEnd) return
-      conversation.scrollTop = conversation.scrollHeight
+      pinEndKeepingFocus(conversation)
       lastTop = conversation.scrollTop
-      // A control the reader focused above the message box stays in sight.
-      const focused = document.activeElement
-      if (!focused || !conversation.contains(focused)) return
-      const above = conversation.getBoundingClientRect().top + conversation.clientTop - focused.getBoundingClientRect().top
-      if (above <= 0) return
-      conversation.scrollTop -= Math.ceil(above)
-      lastTop = conversation.scrollTop
-      atEnd = false
     }
     const scrolled = () => {
       const top = conversation.scrollTop
@@ -5308,7 +5302,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       conversation.removeEventListener('scroll', scrolled)
       observer.disconnect()
     }
-  }, [bottomNotices])
+  }, [bottomNotices, selectedKey])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -9467,9 +9461,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     timeline.scrollTop = timeline.scrollHeight
     pinnedScrollTopRef.current = timeline.scrollTop
   }, [])
+  /**
+   * Keeps a following reader at the end, short of scrolling a control they
+   * focused in the timeline out of sight, as when the bar shortens it.
+   */
+  const followTimeline = useCallback(() => {
+    const timeline = timelineRef.current
+    if (!timeline) {
+      return
+    }
+    pinEndKeepingFocus(timeline)
+    pinnedScrollTopRef.current = timeline.scrollTop
+  }, [])
   const pinTimelineIfFollowing = useCallback(() => {
-    if (autoScrollRef.current) pinTimeline()
-  }, [pinTimeline])
+    if (autoScrollRef.current) followTimeline()
+  }, [followTimeline])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -9494,7 +9500,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           requiredActionScrollRef.current = false
         })
       } else {
-        pinTimeline()
+        followTimeline()
       }
       // Only a request the agent waits on moves the pane around the
       // timeline: a reply that streams in leaves a pane cut short by the
@@ -9528,7 +9534,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     selected?.messages.length,
     latestContent,
     pendingActionId,
-    pinTimeline,
+    followTimeline,
   ])
 
   // Whatever changes the open session -- the agent's activity, a card, the
@@ -9538,16 +9544,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
   }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
-  // The bar shortens the transcript. A reader following it stays at its end --
-  // unless that would scroll the focus out of sight above.
+  // The bar shortens the transcript. A reader following it stays at its end.
   useLayoutEffect(() => {
-    const timeline = timelineRef.current
-    const focused = document.activeElement
-    if (timeline && focused && focused !== timeline && timeline.contains(focused)) {
-      const shift = timeline.scrollHeight - timeline.clientHeight - timeline.scrollTop
-      const top = timeline.getBoundingClientRect().top + timeline.clientTop
-      if (focused.getBoundingClientRect().top - shift < top) return
-    }
     pinTimelineIfFollowing()
   }, [bottomNoticeHeight, pinTimelineIfFollowing])
 
@@ -9564,9 +9562,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // the reader, who did not go anywhere.
     const pinnedAt = pinnedScrollTopRef.current
     if (pinnedAt !== undefined && Math.abs(timeline.scrollTop - pinnedAt) < 1) {
-      if (autoScrollRef.current) {
-        pinTimeline()
-      }
+      pinTimelineIfFollowing()
       return
     }
     const distanceFromBottom =

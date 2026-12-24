@@ -408,8 +408,10 @@ for (const ui of ['classic', 'v2'] as const) {
       // Following the transcript must not scroll the focus out of it.
       if (device.name === 'phone') test(`keeps a focused control in the transcript in sight when a notice arrives, in ${ui}`, async ({ page }, testInfo) => {
         // A link in every paragraph puts one near the top of any screenful.
-        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (state) => {
-          const reply = state.sessions[0].messages.at(-1)!
+        let state!: ReturnType<typeof createWorkspaceFixtureState>
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, (prepared) => {
+          state = prepared
+          const reply = prepared.sessions[0].messages.at(-1)!
           for (let part = 1; part <= 16; part += 1) {
             reply.content += `\n\nSee [part ${part}](https://example.com/field-guide/${part}) of the field guide.`
           }
@@ -424,6 +426,15 @@ for (const ui of ['classic', 'v2'] as const) {
           await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
           await expect(control).toBeFocused()
           await expectClearOfNotices(page, control, 'the focused control in the transcript')
+          // Nor does the next update to the session, which keeps it following.
+          await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+          const session = state.sessions[0]
+          session.messages.push({ id: 'streamed', role: 'assistant', content: `Streaming. ${'More of the reply arrives. '.repeat(20)}`, createdAt: FIXTURE_NOW })
+          fixture.emit({ type: 'session.upserted', session: { ...structuredClone(session), revision: (session.revision ?? 1) + 1, updatedAt: FIXTURE_NOW } })
+          await expect(timeline).toContainText('More of the reply arrives.')
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, 'the focused control in the transcript after an update')
         } finally {
           fixture.assertHealthy()
         }
@@ -569,6 +580,12 @@ for (const ui of ['classic', 'v2'] as const) {
           await expect(page.locator('.app-shell')).toHaveClass(/app-shell--bottom-notices/)
           await expect(control).toBeFocused()
           await expectClearOfNotices(page, control, "the focused control in Oracle's transcript")
+          // Nor does a reply that streams in after it.
+          fixture.emit({ type: 'manager.delta', messageId: 'streamed', content: `Streaming. ${'More of the reply arrives. '.repeat(20)}` })
+          await expect(transcript).toContainText('More of the reply arrives.')
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          await expect(control).toBeFocused()
+          await expectClearOfNotices(page, control, "the focused control in Oracle's transcript after a streamed reply")
         } finally {
           fixture.assertHealthy()
         }
@@ -849,6 +866,55 @@ test.describe('on a short phone with the notices stacked', () => {
       await stackNotices(page, ui)
       await expectClearOfNotices(page, send, 'Send beside the stacked notices')
       await screenshot(page, `short-phone-${ui}-send`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  // A reader who scrolled the conversation up and then opens another session
+  // starts that one at its message box. (One waiting on a request opens at
+  // the request instead.)
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Send in sight, without a scroll, in a session opened after scrolling up, in ${ui}`, async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+    try {
+      const send = page.getByRole('button', { name: 'Send message', exact: true })
+      await showUpdate(page)
+      await expectClearOfNotices(page, send, 'Send beside the update notice')
+      const conversation = page.locator('main.conversation')
+      await conversation.evaluate((element) => { element.scrollTop = 0 })
+      await expect.poll(() => conversation.evaluate((element) => element.scrollTop)).toBe(0)
+      const { list } = await openList(page, ui)
+      const other = list.locator('.session-item:not(.session-item--active) .session-item__open[aria-label*=", Idle, "]').first()
+      const title = (await other.locator('strong').first().innerText()).trim()
+      await other.click()
+      await expect(page.locator('.conversation-header')).toContainText(title)
+      await expect(page.getByRole('navigation', { name: 'Sessions' }).locator('.session-item--active')).toContainText(title)
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      await expectClearOfNotices(page, send, 'Send in the session opened next')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  // Following the conversation's end holds short of scrolling a focused header
+  // control out, and goes on to the message box once the focus leaves it. The
+  // classic conversation fits beside one notice here, so only v2's scrolls.
+  test('keeps a focused header control in sight, then Send once the focus leaves it, in v2', async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, 'v2')
+    try {
+      const actions = page.locator('.conversation-header').getByRole('button', { name: 'Session actions', exact: true })
+      await actions.focus()
+      await showUpdate(page)
+      const conversation = page.locator('main.conversation')
+      expect(await conversation.evaluate((element) => element.scrollHeight > element.clientHeight)).toBe(true)
+      await expect(actions).toBeFocused()
+      await expectClearOfNotices(page, actions, 'the focused session actions')
+      await actions.blur()
+      // A little less height, as the keyboard or the window takes.
+      await page.setViewportSize({ width: 667, height: 355 })
+      await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+      const send = page.getByRole('button', { name: 'Send message', exact: true })
+      await expectClearOfNotices(page, send, 'Send once the focus left the header')
     } finally {
       fixture.assertHealthy()
     }

@@ -55,6 +55,7 @@ import { sentMessageLength } from './sent-message'
 import { OracleAttachmentChips, OracleMessageAttachments } from './OracleAttachments'
 import { useOracleAttachments } from './use-oracle-attachments'
 import { remarkSafeBreaks } from './remark-safe-breaks'
+import { pinEndKeepingFocus } from './scroll-pin'
 import { useOracleConversation } from './use-oracle-conversation'
 import type { OracleConversation } from './use-oracle-conversation'
 import { recordingDuration, useVoiceRecorder } from './voice-recorder'
@@ -697,20 +698,6 @@ type OracleLayoutFocus = {
   | { kind: 'control'; label: string }
 )
 
-/**
- * Keeps a resized transcript at its end, unless that would scroll the focus
- * within it out of sight above, as when a bottom notice shortens it.
- */
-function pinKeepingFocus(list: HTMLElement) {
-  const focused = document.activeElement
-  if (focused && focused !== list && list.contains(focused)) {
-    const shift = list.scrollHeight - list.clientHeight - list.scrollTop
-    const top = list.getBoundingClientRect().top + list.clientTop
-    if (focused.getBoundingClientRect().top - shift < top) return
-  }
-  list.scrollTop = list.scrollHeight
-}
-
 function controlLabel(control: HTMLElement) {
   return control.getAttribute('aria-label') ?? control.textContent?.trim() ?? ''
 }
@@ -1032,7 +1019,7 @@ export function ManagerAssistant({
       transcriptSize.current = { width, height }
       if (width === previous.width && height === previous.height) return
       if (followingRef.current) {
-        pinKeepingFocus(list)
+        pinEndKeepingFocus(list)
         notePinned(list)
       } else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
     })
@@ -1274,11 +1261,12 @@ export function ManagerAssistant({
   }, [available, status, unread, queuedCount, unavailableReason, confirmedUnavailable])
 
   // Any change to the conversation, including a queued message starting or
-  // Thinking appearing, keeps a reader who is following at its end.
+  // Thinking appearing, keeps a reader who is following at its end, short of
+  // scrolling a control they focused in it out of sight.
   useEffect(() => {
     const list = listRef.current
     if (list && followingRef.current) {
-      list.scrollTop = list.scrollHeight
+      pinEndKeepingFocus(list)
       notePinned(list)
     }
   }, [notePinned, snapshot])
@@ -1481,13 +1469,13 @@ export function ManagerAssistant({
     const size = transcriptSize.current
     if (transcriptResize.current && followingRef.current
       && (list.clientWidth !== size.width || list.clientHeight !== size.height)) {
-      pinKeepingFocus(list)
+      pinEndKeepingFocus(list)
       notePinned(list)
       return
     }
     if (followingRef.current && lastTop !== undefined && list.scrollTop >= lastTop - 0.5
       && list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold) {
-      list.scrollTop = list.scrollHeight
+      pinEndKeepingFocus(list)
       notePinned(list)
       return
     }

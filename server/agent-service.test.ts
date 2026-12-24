@@ -8046,6 +8046,54 @@ describe('AgentService deletion', () => {
       expect(notices(service.store.get('working'))).toEqual([])
     })
 
+    it('notices the compact dialog as soon as it shows', async () => {
+      const { service, terminal, state } = await terminalSession({ confirm: false })
+      service['terminalModelSwitchConfirmMs'] = 10_000
+      terminal.send.mockImplementation(async (_id: string, content: string) => {
+        if (content.startsWith('/model ')) state.pane = compactDialog
+        return true
+      })
+      const started = Date.now()
+
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+
+      expect(Date.now() - started).toBeLessThan(5_000)
+      expect(terminal.dismissModelSwitchDialog).toHaveBeenCalledOnce()
+      expect(notices(service.store.get('working'))).toEqual([
+        "Couldn't switch to Configurable Model: the conversation (~170k tokens) is over its 136k limit. Still on fixture-default.",
+      ])
+    })
+
+    // Taking a log in holds one of a few host-wide slots; a switch can take
+    // seconds to confirm, so the turn's end only wakes the queue for it.
+    it('takes the turn end in without waiting for the switch it wakes', async () => {
+      const { service, terminal, state } = await terminalSession({ version: async () => 'events-v1' })
+      await service.store.updateStatus('working', 'running')
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const send = terminal.send.getMockImplementation()!
+      terminal.send.mockImplementation(async (id: string, content: string, enqueue: boolean, options?: unknown) => {
+        if (content.startsWith('/model ')) await held
+        return send(id, content, enqueue, options)
+      })
+      state.events = JSON.parse(JSON.stringify([{
+        type: 'session.idle', id: 'idle-event', parentId: null, timestamp: new Date().toISOString(), data: {},
+      }])) as SessionEvent[]
+
+      const taking = service['takeInTranscript']('working', service['observeTranscript']('working'), 'events-v1', {})
+      const settled = await Promise.race([
+        taking.then(() => 'taken in'),
+        new Promise((resolve) => setTimeout(() => resolve('held'), 2_000)),
+      ])
+
+      expect(settled).toBe('taken in')
+      await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledOnce(), { timeout: 10_000 })
+      release()
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+      expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
+    })
+
     it('says so when Copilot never confirms the switch, typing it once', async () => {
       const { service, terminal } = await terminalSession({ confirm: false })
 

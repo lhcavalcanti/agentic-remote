@@ -4859,7 +4859,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return log.turnOver && log.shellsRunning ? { besideShells: true } : undefined
   }
 
-  /** Waits a few seconds for Copilot to log the switch, then records it. */
+  /**
+   * Waits a few seconds for Copilot to log the switch, then records it. A
+   * compact dialog in its place ends the wait at once.
+   */
   private async awaitTerminalModelSwitch(id: string, pending: PendingRuntimeChange): Promise<boolean> {
     let changed = false
     for (let waited = 0; !this.stopped; waited += TERMINAL_MODEL_SWITCH_POLL_MS) {
@@ -4874,6 +4877,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       if (timedOut) return false
       changed = Boolean(logged)
+      if (!logged) {
+        const pane = await this.terminalController.capture?.(id).catch(() => undefined)
+        if (pane && isCompactBeforeSwitchDialog(pane)) return false
+      }
       await new Promise((resolve) => setTimeout(resolve, TERMINAL_MODEL_SWITCH_POLL_MS))
     }
     return false
@@ -11497,7 +11504,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // The turn holding the queue just ended: its head goes in now, not
         // when its wait for Copilot's prompt was next due to look.
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
-        await this.drainTerminalQueue(sessionId)
+        // Only a runtime switch waits: it can take seconds to confirm, longer
+        // than this take-in should hold its host-wide slot.
+        if (firstQueuedAt === undefined) this.wakeTerminalQueue(sessionId)
+        else await this.drainTerminalQueue(sessionId)
       }
     }
   }

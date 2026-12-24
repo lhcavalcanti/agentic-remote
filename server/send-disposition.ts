@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
-import type { QueueHold, QueuedPrompt } from '../shared/contracts.js'
+import type { QueueHold, QueuedPrompt, QueueState } from '../shared/contracts.js'
 
 interface SendDisposition {
   queuedPromptId?: string
@@ -33,17 +33,22 @@ function queueHoldOrUndefined(value: unknown): QueueHold | undefined {
 /**
  * Runs one send and says whether its own message now waits behind a held
  * queue (#1052): only when this send put it on the queue and it is still
- * there, never when it went straight to the provider.
+ * there, never when it went straight to the provider, and never when it is
+ * the failed message the queue is held on.
  */
-export async function sendReportingHold<T extends { queueHold?: QueueHold; queuedPrompts?: QueuedPrompt[] }>(
+export async function sendReportingHold<
+  T extends { queueHold?: QueueHold; queuedPrompts?: QueuedPrompt[]; queueState?: QueueState },
+>(
   send: () => Promise<T>,
 ): Promise<{ session: T; held?: QueueHold }> {
   const disposition: SendDisposition = {}
   const session = await current.run(disposition, send)
+  const own = disposition.queuedPromptId
   const held = disposition.forwarded
     ? disposition.forwarded.held
-    : disposition.queuedPromptId !== undefined &&
-        session.queuedPrompts?.some((prompt) => prompt.id === disposition.queuedPromptId)
+    : own !== undefined &&
+        session.queuedPrompts?.some((prompt) => prompt.id === own) &&
+        !(session.queueState?.state === 'error' && session.queueState.promptId === own)
       ? session.queueHold
       : undefined
   return { session, ...(held ? { held } : {}) }

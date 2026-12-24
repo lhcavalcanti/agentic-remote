@@ -14377,6 +14377,29 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it('does not report a send as held when its own message is the one that failed', async () => {
+      const { service, terminal, sessionId } = await startupFifoFixture(false)
+      try {
+        await service.store.update(sessionId, (session) => {
+          session.status = 'idle'
+        })
+        terminal.send.mockRejectedValue(new Error('Synthetic terminal failure'))
+        const result = await sendReportingHold(() => service.sendMessage(sessionId, 'Synthetic own message', true))
+        const settled = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)
+          expect(current?.queueState?.state).toBe('error')
+          return current!
+        }, { timeout: 10_000 })
+        const own = settled.queuedPrompts?.[0]
+        expect(own?.content).toBe('Synthetic own message')
+        expect(settled.queueState?.promptId).toBe(own?.id)
+        expect(settled.queueHold).toMatchObject({ reason: 'failed', count: 0 })
+        expect(result.held).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('offers no hold, and refuses Skip, while another send of the failed message is claimed', async () => {
       const { service, terminal, sessionId, persisted } = await heldFixture('failed-prompt')
       try {

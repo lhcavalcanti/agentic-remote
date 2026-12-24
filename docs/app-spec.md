@@ -2226,11 +2226,13 @@ failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. Afterwards focus moves to the message box on desktop with nothing
-to answer, otherwise to Session actions; a refused answer keeps focus on its
-button while the line is still shown. A notice that quotes a message wraps the
+to answer, otherwise to Session actions, also when the next hold is shown at
+once, unless the user has moved focus outside the line; a refused answer keeps
+focus on its button while the line is still shown. A notice that quotes a message wraps the
 quote rather than scrolling it sideways. A send that this request put in
 the queue while the queue is held answers 202 with `held` so its sender knows it
-waits; a send handed straight to the provider does not, and a hub forwards the
+waits; a send handed straight to the provider, or whose own message is the
+failed head, does not, and a hub forwards the
 owning computer's answer. An older computer reports no `queueHold`, so no answer is offered.
 
 If provider lookup fails before a query is registered, its unstarted queued

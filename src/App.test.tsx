@@ -6499,6 +6499,40 @@ describe('App', () => {
     }
   })
 
+  it('moves focus off the line when an answer reveals the next hold', async () => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const nextHold: ManagedSession = {
+      ...heldSession,
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(nextHold)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledTimes(1))
+      // A new decision must not inherit the keyboard from the last one.
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+      expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeVisible()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
   it('keeps a held queue offered and says why when the computer refuses the answer', async () => {
     const heldSession: ManagedSession = {
       ...session,

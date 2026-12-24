@@ -14527,19 +14527,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
-  // #1052: send the message the queue waits behind again, or skip it. The
-  // line answered goes away with the hold, so focus moves as after a fork:
-  // to the message box on a desktop with nothing to answer, otherwise to
-  // Session actions. A refused answer keeps focus on its button while the
-  // line is still there, and otherwise moves it the same way.
+  // #1052: send the message the queue waits behind again, or skip it. An
+  // answer accepted moves focus as after a fork: to the message box on a
+  // desktop with nothing to answer, otherwise to Session actions, even when
+  // the next hold reuses the same buttons, so a held key cannot answer it;
+  // focus the user has since moved elsewhere stays there. A refused answer
+  // keeps focus on its button while the line is still there, and otherwise
+  // moves it the same way.
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
     if (!target || !hold || queueHoldPending || selectedRetained) return
     setQueueHoldPending(true)
     setError(undefined)
+    let answered = false
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
+      answered = true
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -14549,7 +14553,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const key = sessionKey(target)
     window.requestAnimationFrame(() => {
       const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
+      if (active && active !== document.body && active.isConnected &&
+          !(answered && active.closest('.queue-hold'))) return
       const current = selectedRef.current
       const waiting = current?.pendingUserInput || current?.pendingPermission
       if (desktopLayout && !waiting && focusComposer(key)) return

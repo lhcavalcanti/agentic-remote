@@ -70,6 +70,7 @@ package final class Hub {
     private(set) var verified = Snapshot()
     private(set) var supportsPairedSessionWrites = false
     private var catalogDate: Date?
+    @TaskLocal private static var readingSnapshot = false
     private(set) var expiry: ContinuousClock.Instant?
     private var closed = false
     private var oracleAvailable = false
@@ -299,7 +300,7 @@ package final class Hub {
                 let denied = [401, 403].contains(http.statusCode)
                 if restoring && catalogDate == nil && !denied {
                     // A previously direct hub now requests sign-in. Hand off the saved origin, never Location.
-                    if !write, path == "computers", origin?.url.scheme == "https", access == nil, grant == nil,
+                    if !write, Self.readingSnapshot, origin?.url.scheme == "https", access == nil, grant == nil,
                        ManagedAccess.accessRedirect(http) { throw HubError.access }
                     throw HubError.offline
                 }
@@ -375,6 +376,11 @@ package final class Hub {
     }
 
     package func snapshot(automatic: Bool = false) async throws -> Snapshot {
+        // Only reads required by this snapshot can pause restore, not concurrent activity.
+        try await Self.$readingSnapshot.withValue(true) { try await readSnapshot(automatic: automatic) }
+    }
+
+    private func readSnapshot(automatic: Bool) async throws -> Snapshot {
         do {
             let catalog = !automatic || (catalogDate?.timeIntervalSinceNow ?? -61) < -60
             var computers = catalog ? try await self.computers() : verified.computers
@@ -406,7 +412,9 @@ package final class Hub {
                 next.categories = groups.categories
                 next.categoryRevision = groups.revision
                 next.collapsedShows = groups.collapsedShows ?? "attention-unread"
-                if catalogDate == nil { next.lastOpened = try await lastOpened() }
+                if catalogDate == nil {
+                    next.lastOpened = try await Self.$readingSnapshot.withValue(false) { try await lastOpened() }
+                }
                 catalogDate = .now
             } else {
                 next.settings = verified.settings

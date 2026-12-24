@@ -61,9 +61,10 @@ and open session. If that computer answers later, the app can still restore
 the selection unless you already navigated elsewhere. No notification is
 acknowledged or pending write retried.
 Unlock the device or restore the network to let a pending reconnect continue.
-If a previously direct HTTPS hub now redirects the computer list to Cloudflare
-Access, reconnect pauses. Choose Connect for native access or open the website
-separately. The app never follows the redirect or opens a browser on relaunch.
+If a previously direct HTTPS hub redirects a required startup request to
+Cloudflare Access, reconnect pauses. Choose Connect for native access or open
+the website separately. The app never follows the redirect or opens a browser
+on relaunch. An unavailable last-opened selection does not block Sessions.
 If you switch to Settings or Oracle on iPhone during reconnect, the first
 roster and later computer responses leave that tab in place. Picking a
 saved profile in Settings keeps Settings visible without discarding the

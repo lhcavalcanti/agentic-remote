@@ -20,6 +20,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         var clientID = "public"
         var challenge = ""
         var rosterAttempts = 0
+        var redirectPath: String?
         var tunnelFirewall = false
         var denyTunnelList = false
         var tunnelReads = [String]()
@@ -62,15 +63,24 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         }
         if url.path.hasPrefix("/api/") {
             let tunnel = url.host == "test-work-4317.usw2.devtunnels.ms"
-            if scenario == "access-login" || scenario == "access-team" {
-                precondition(request.httpMethod == "GET" && url.absoluteString == hubURL + "/api/computers")
-                precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
-                Self.run.withLock { $0.rosterAttempts += 1 }
-                let location = scenario == "access-team" ? team + "/login" : "/cdn-cgi/access/login/hub.example"
-                return reply("", 302, ["Location": location])
-            }
-            if scenario == "protected-redirect", auth != nil || tunnel {
-                return reply("", 302, ["Location": "/cdn-cgi/access/login/hub.example"])
+            let redirect = Self.run.withLock { $0.redirectPath }
+            if let path = redirect {
+                precondition(request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
+                if scenario != "protected-redirect" {
+                    precondition(url.absoluteString.hasPrefix(hubURL + "/api/") && auth == nil)
+                    precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
+                }
+                if scenario == "concurrent", url.path == "/api/sessions" {
+                    Self.run.withLock { $0.held = { reply("", 302, ["Location": "/cdn-cgi/access/login/hub.example"]) } }
+                    return
+                }
+                if url.query == nil { Self.run.withLock { $0.effects.append(url.path) } }
+                if url.path == path {
+                    if scenario == "redirect" { return reply("", 307, ["Location": "https://login.example"]) }
+                    if scenario == "html" { return reply("", 200, ["Content-Type": "text/html"]) }
+                    let location = scenario == "access-team" ? team + "/login" : "/cdn-cgi/access/login/hub.example"
+                    return reply("", 302, ["Location": location])
+                }
             }
             if scenario == "profiles" {
                 precondition(request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
@@ -80,7 +90,8 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                     }
                 }
             }
-            if scenario == "tunnel" || scenario == "revoked-tunnel" || (scenario == "profiles" && tunnel) {
+            if scenario == "tunnel" || scenario == "revoked-tunnel" || (scenario == "profiles" && tunnel) ||
+                (scenario == "protected-redirect" && tunnel) {
                 precondition(tunnel && auth == nil)
                 precondition(request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == "tunnel synthetic.fixture.only")
                 let denied = Self.run.withLock { state in
@@ -90,7 +101,7 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
                 if denied { return reply("", 401) }
                 if scenario == "revoked-tunnel" { return reply("", 401) }
                 if Self.run.withLock({ $0.tunnelFirewall }) { return reply("{}", 403) }
-            } else if scenario == "direct" || url.host == "work.example" {
+            } else if scenario == "direct" || url.host == "work.example" || (auth == nil && redirect != nil) {
                 precondition(auth == nil && request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
             } else if auth == nil {
                 precondition(url.path == "/api/computers")
@@ -1386,6 +1397,11 @@ import SwiftUI
     var profile = Profiles().active
     profile.origin = origin
     var failures = [String]()
+    let required = ["/api/computers", "/api/sessions", "/api/session-order", "/api/settings", "/api/session-categories"]
+    let optional = "/api/last-opened-session"
+    let cases = required.flatMap { [("access-login", $0), ("access-team", $0)] } +
+        [("redirect", "/api/computers"), ("html", "/api/computers"), ("redirect", "/api/sessions"),
+         ("html", "/api/sessions"), ("access-login", optional), ("unreachable", "")]
     for policy in [Hub.Policy.desktop, .phone] {
         let owner = NativeLogins(defaults: defaults, vault: vault)
         let seed = Hub(origin, policy: policy, transport: AccessFixture.self)
@@ -1394,34 +1410,56 @@ import SwiftUI
         _ = try await seed.snapshot()
         seed.close()
         let saved = vault.records
-        for scenario in ["redirect", "html", "unreachable", "access-login", "access-team"] {
+        for (scenario, path) in cases {
             let restart = NativeLogins(defaults: defaults, vault: vault)
             guard let client = try await restart.restore(profile, policy: policy, transport: AccessFixture.self)
             else { throw HubError.stale }
             let space = Workspace(sample: false)
             space.inspector = .none
             space.beginConnection(client: client, profile: profile.id)
-            AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+            AccessFixture.run.withLock { $0 = .init(scenario: scenario, redirectPath: path.isEmpty ? nil : path) }
             await space.refresh()
-            let challenge = scenario.hasPrefix("access-")
-            if space.ready || space.resuming != !challenge || (space.origin == nil) != challenge ||
-                space.webURL != origin.url || space.error == nil {
-                failures.append("\(policy) \(scenario) wrong restore handoff")
+            let label = "\(policy) \(scenario) \(path)"
+            let challenge = scenario.hasPrefix("access-") && path != optional
+            if path == optional {
+                if !space.ready || space.selection != nil { failures.append("\(label) blocked optional read") }
+            } else if space.ready || space.resuming == challenge || (space.origin == nil) != challenge ||
+                        space.webURL != origin.url || space.error == nil {
+                failures.append("\(label) wrong restore handoff")
             }
             if challenge {
                 await space.refresh(automatic: true)
-            } else {
-                AccessFixture.run.withLock { $0.scenario = "direct" }
+            } else if path != optional {
+                AccessFixture.run.withLock { $0.scenario = "direct"; $0.redirectPath = nil }
                 await space.refresh(automatic: true)
-                if !space.ready { failures.append("\(policy) \(scenario) failed to recover") }
+                if !space.ready { failures.append("\(label) failed to recover") }
             }
             let run = AccessFixture.run.withLock { $0 }
-            if run.rosterAttempts != 1 || run.metadata != 0 || run.registrations != 0 || run.grants != 0 ||
+            let expected = path.isEmpty ? [] : Array(required.prefix { $0 != path }) + [path]
+            if run.effects != expected || run.rosterAttempts != (path.isEmpty ? 1 : 0) ||
+                run.metadata != 0 || run.registrations != 0 || run.grants != 0 ||
                 run.refreshes != 0 || run.writes != 0 || vault.records != saved {
-                failures.append("\(policy) \(scenario) repeated a request or changed saved access")
+                failures.append("\(label) repeated a request or changed saved access")
             }
             space.disconnect()
         }
+        let restart = NativeLogins(defaults: defaults, vault: vault)
+        guard let client = try await restart.restore(profile, policy: policy, transport: AccessFixture.self)
+        else { throw HubError.stale }
+        AccessFixture.run.withLock { $0 = .init(scenario: "concurrent", redirectPath: "/api/manager") }
+        let pending = Task { try await client.snapshot() }
+        for _ in 0..<300 where AccessFixture.run.withLock({ $0.held == nil }) {
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        guard let release = AccessFixture.run.withLock({ run in defer { run.held = nil }; return run.held })
+        else { throw HubError.stale }
+        do { _ = try await client.oracle(); failures.append("unrelated redirect accepted") }
+        catch HubError.offline {}
+        release()
+        do { _ = try await pending.value; failures.append("snapshot redirect accepted") }
+        catch HubError.access {}
+        catch HubError.offline { failures.append("\(policy) late challenge still offline") }
+        client.close()
         owner.forget(profile.id)
     }
     for tunnel in [false, true] {
@@ -1445,10 +1483,12 @@ import SwiftUI
         let restart = NativeLogins(defaults: defaults, vault: vault)
         guard let restored = try await restart.restore(profile, policy: .phone, transport: AccessFixture.self,
                                                        pairing: { _, _ in binding }) else { throw HubError.stale }
-        AccessFixture.run.withLock { $0.scenario = "protected-redirect" }
-        do { _ = try await restored.snapshot(); failures.append("protected redirect accepted") }
-        catch HubError.offline {}
-        AccessFixture.run.withLock { $0.scenario = tunnel ? "tunnel" : "" }
+        for path in ["/api/computers", "/api/sessions"] {
+            AccessFixture.run.withLock { $0.scenario = "protected-redirect"; $0.redirectPath = path }
+            do { _ = try await restored.snapshot(); failures.append("protected redirect accepted") }
+            catch HubError.offline {}
+        }
+        AccessFixture.run.withLock { $0.scenario = tunnel ? "tunnel" : ""; $0.redirectPath = nil }
         _ = try await restored.snapshot()
         let run = AccessFixture.run.withLock { $0 }
         if !restart.hasLogin(profile.id) || run.writes != 0 || run.refreshes != (tunnel ? 0 : 1) {

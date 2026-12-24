@@ -14,6 +14,7 @@ import type {
   RuntimeModelOption,
   RuntimeReasoningEffort,
   SessionStatus,
+  SideQuestionAnswer,
   UserInputField,
   UserInputReplyInput,
 } from '../shared/contracts.js'
@@ -82,7 +83,7 @@ export interface ManagerToolHost {
   listClosedSessions(): Promise<ManagedSession[]>
   /** A session as recorded, never opened or resumed, so reading cannot change it. */
   readSession(computerId: string, sessionId: string): Promise<ManagedSession>
-  askSession(computerId: string, sessionId: string, question: string): Promise<string>
+  askSession(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
   createSession(computerId: string, input: CreateSessionInput): Promise<ManagedSession>
   /** The models a provider offers on a computer, from that provider's own discovery. */
   providerModels(computerId: string, provider: AgentProvider): Promise<RuntimeModelOption[]>
@@ -1435,7 +1436,7 @@ export function createManagerTools(
     ),
     define(
       'ask_session',
-      "Ask a session a question about its own work (findings, results, blockers). It is answered from the session's finished turns without prompting or interrupting it; for a session in the middle of a turn, its current state is added. Copilot sessions only.",
+      "Ask a session a question about its own work (findings, results, blockers). It is answered from the session's finished turns without prompting or interrupting it; a session too long to read whole is answered from its latest prompts and replies, which can include the turn under way. For a session in the middle of a turn, its current state is added. Copilot sessions only.",
       z.object({
         sessionId: sessionIdField,
         computer: computerField.optional(),
@@ -1446,18 +1447,26 @@ export function createManagerTools(
         if ((found.provider ?? 'copilot') !== 'copilot') {
           throw new ToolFailure('Only Copilot sessions answer side questions; use get_session to read this one.')
         }
-        const answer = await host.askSession(found.computerId, found.id, question)
+        const { answer, contextTrimmed } = await host.askSession(found.computerId, found.id, question)
+        const lines = [answer]
+        if (contextTrimmed) {
+          lines.push('', "Note: this session is too long to read whole, so the answer above comes from its latest prompts and replies; earlier messages may have been left out, and tool output and attachments were.")
+        }
         // A side question is answered from the session's finished turns, so
         // one it is still working on, or waiting on the user in, is told
-        // apart from the answer rather than missed.
-        if (found.status !== 'running' && found.status !== 'waiting') return answer
-        return [
-          answer,
-          '',
-          'Note: this session is in the middle of a turn, which the answer above cannot see because side questions read only finished turns. Its current state:',
-          describeSession(found),
-          ...pendingRequests(found),
-        ].join('\n')
+        // apart from the answer rather than missed. A trimmed answer quotes
+        // the turn under way, so it is not said to be unseen.
+        if (found.status === 'running' || found.status === 'waiting') {
+          lines.push(
+            '',
+            contextTrimmed
+              ? 'Note: this session is in the middle of a turn. Its current state:'
+              : 'Note: this session is in the middle of a turn, which the answer above cannot see because side questions read only finished turns. Its current state:',
+            describeSession(found),
+            ...pendingRequests(found),
+          )
+        }
+        return lines.join('\n')
       },
     ),
     define(

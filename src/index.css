@@ -3011,8 +3011,9 @@ button {
 }
 
 /* On a narrow composer the actions take their own row under the text, so a
-   long reason has the full width; with the keyboard up the text keeps one
-   line (screen readers still get all of it) so the actions stay in view. */
+   long reason has the full width. In a short viewport, or with the keyboard
+   up, the text keeps one line beside the actions (screen readers still get
+   all of it), so the strip stays one row and its actions stay in view. */
 .fork-status__text {
   flex: 1 1 auto;
   min-width: 0;
@@ -3034,16 +3035,26 @@ button {
 }
 
 @media (max-height: 420px) {
+  .fork-status {
+    flex-wrap: nowrap;
+  }
+
   .fork-status__text {
     display: -webkit-box;
+    flex-basis: auto;
     overflow: hidden;
     -webkit-box-orient: vertical;
     -webkit-line-clamp: 1;
   }
 }
 
+.app-shell--keyboard-open .fork-status {
+  flex-wrap: nowrap;
+}
+
 .app-shell--keyboard-open .fork-status__text {
   display: -webkit-box;
+  flex-basis: auto;
   overflow: hidden;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 1;

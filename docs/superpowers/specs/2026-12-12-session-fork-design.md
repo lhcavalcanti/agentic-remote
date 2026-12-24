@@ -76,8 +76,8 @@ current turn, and does not interrupt the parent.
   child, or, if the child isn't listed, leaves it on Open. The close button is
   named "Dismiss fork status". At a composer width of 480 px or less the
   buttons wrap onto their own row under the text, and in a short viewport
-  (420 px or less, or the keyboard up) the text is clamped to one line, still
-  whole in the DOM for screen readers. On touch the strip's buttons are 40 px or
+  (420 px or less, or the keyboard up) the text is clamped to one line beside
+  the buttons, still whole in the DOM for screen readers. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader
   scrolled up sees nothing move. For a reader following the end, the layout

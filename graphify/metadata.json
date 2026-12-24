@@ -1301,7 +1301,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "9e5e6a65afb1dcf560b6c10191f01b89f58624d67125cce459d53180c7d2f63e",
+    "docs/app-spec.md": "30014c6a86ef2a2e1c36db77b33cd6f1863ed7d012d25226f91b40f12919c149",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2987,20 +2987,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0f9746aeb55c426d00dcf0e03f218bde307f584858d9eb1f7ae3a0e6be958811",
+    "GRAPH_REPORT.md": "39d38b30ba9fb7e0d15f4fe03be51a7a137dbd4a319aba681c1da6bafb0b0e03",
     "communities.json": "ea671d0a79c58b29578ea3cd0d5869cc9365bda79142da74cc385a5d74068322",
-    "graph.html": "cceca8504bd88810f19b6ab75204f7c7e53cba5c57e2ea701175e402015609fb",
-    "graph.json": "53f16be7558416ab479427750b6c79f5041e33114cd96e475f67e2d43c5fd10b"
+    "graph.html": "02d7e44cc6d108c55d62a81389bae49fb329b531c95871bbe9fa7234de8c2ddb",
+    "graph.json": "6bc0afd46811b66860d886539875053c2c803b7cf0fb918a079bc13dddd3679f"
   },
   "schema_version": 1,
-  "source_commit": "a82cdf3b6e820bde45ab0906676f411b72283795",
-  "source_fingerprint": "bef67143b462ace774df93ed6559452610cc5fca63870ef9aebaf181cb19393c",
+  "source_commit": "0cab7bfe8ed35590519a43f1c963674f91bfba63",
+  "source_fingerprint": "0f9dfc2c36c61e4dec6b680d5687aae9abc0f1e871d07b92c32db72944e4bde7",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/rail-order.pw.ts",
-    "src/App.tsx",
-    "src/settings/RailOrderSetting.test.tsx",
-    "src/settings/RailOrderSetting.tsx",
-    "src/ui/v2/settings.css"
+    "docs/app-spec.md"
   ]
 }

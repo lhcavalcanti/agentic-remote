@@ -2978,8 +2978,10 @@ people sharing a hub share its profile. See
   Oracle once the hub confirms it is off (not while that is still loading). A saved
   order ignores unknown and repeated entries; an entry it does not name goes
   right after the one it follows by default. A move MUST keep unknown entries
-  in the saved order, each after the entry it followed. The classic rail and
-  the phone bar keep their order.
+  in the saved order, each after the entry it followed. The saved order holds
+  at most 32 entries: past that, a move keeps every known entry and drops
+  unknown ones from the end. The classic rail and the phone bar keep their
+  order.
 - Above 960 px, v2 MUST keep Sessions on the left and use one resizable
   side panel on the right. It starts open with Oracle first when available;
   Knowledge contains both the tree and reader. Oracle MUST NOT float over

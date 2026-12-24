@@ -8130,6 +8130,180 @@ describe('AgentService deletion', () => {
       )
       expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
     })
+
+    // Higher effort needs Copilot relaunched, which would stop the background
+    // work the agent left attached to it; detached shells outlive it.
+    describe('a change that needs a restart', () => {
+      const highEffort = { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' } as const
+      const backgroundShell = (
+        shellId: string,
+        detached: boolean,
+        at = (offset: number) => new Date(Date.now() - 60_000 + offset).toISOString(),
+      ) => [
+        { type: 'assistant.turn_start', id: `turn-${shellId}`, parentId: null, timestamp: at(0), data: {} },
+        {
+          type: 'tool.execution_start', id: `shell-${shellId}-start`, parentId: `turn-${shellId}`, timestamp: at(1_000),
+          data: {
+            toolCallId: `shell-${shellId}-call`, toolName: 'bash',
+            arguments: { command: 'sleep 300', description: 'Sleep in the background', mode: 'async', detach: detached },
+          },
+        },
+        {
+          type: 'tool.execution_complete', id: `shell-${shellId}-started`, parentId: `shell-${shellId}-start`,
+          timestamp: at(2_000),
+          data: {
+            toolCallId: `shell-${shellId}-call`, success: true,
+            result: {
+              content: `<command started in ${detached ? 'detached ' : ''}background with shellId: ${shellId}>`,
+            },
+          },
+        },
+        { type: 'assistant.turn_end', id: `turn-${shellId}-end`, parentId: `turn-${shellId}`, timestamp: at(3_000), data: {} },
+        { type: 'session.idle', id: `idle-${shellId}`, parentId: `turn-${shellId}-end`, timestamp: at(4_000), data: {} },
+      ]
+      const shellCompleted = (shellId: string) => ({
+        type: 'system.notification', id: `shell-${shellId}-done`, parentId: null, timestamp: new Date().toISOString(),
+        data: { kind: { type: 'shell_completed', shellId, exitCode: 0 } },
+      })
+      const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
+
+      it('restarts when the turn ends with nothing queued', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+        let eventVersion = 'events-v0'
+        try {
+          const { service, terminal, state } = await terminalSession({ version: async () => eventVersion })
+          await service.store.updateStatus('working', 'running')
+          await service.configureRuntime('working', highEffort)
+          await vi.advanceTimersByTimeAsync(800)
+          await service.refreshTranscripts()
+          expect(terminal.configure).not.toHaveBeenCalled()
+
+          state.events = clone([{
+            type: 'session.idle', id: 'idle-event', parentId: null, timestamp: new Date().toISOString(), data: {},
+          }]) as SessionEvent[]
+          eventVersion = 'events-v1'
+          await vi.advanceTimersByTimeAsync(150)
+
+          await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+          expect(terminal.configure).toHaveBeenCalledExactlyOnceWith('working', expect.any(String), expect.objectContaining(highEffort))
+          expect(service.store.get('working')?.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
+          expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      // Nothing polls meanwhile: the shell's end, read from the log, wakes it.
+      it('keeps an idle change while an attached background task runs, and restarts once it ends', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+        let eventVersion = 'events-v0'
+        try {
+          const { service, terminal, state } = await terminalSession({
+            events: backgroundShell('0', false), version: async () => eventVersion,
+          })
+          await vi.advanceTimersByTimeAsync(150)
+
+          const configured = await service.configureRuntime('working', highEffort)
+
+          expect(configured.pendingRuntime).toMatchObject({ reasoningEffort: 'high', restart: true })
+          await vi.advanceTimersByTimeAsync(1_000)
+          expect(terminal.configure).not.toHaveBeenCalled()
+          expect(service['terminalRuntimeRetries'].has('working')).toBe(false)
+          expect(service.store.get('working')?.runtime?.reasoningEffort).toBe('medium')
+
+          state.events = [...state.events, clone(shellCompleted('0'))] as SessionEvent[]
+          eventVersion = 'events-v1'
+          await vi.advanceTimersByTimeAsync(150)
+
+          await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+          expect(terminal.configure).toHaveBeenCalledExactlyOnceWith('working', expect.any(String), expect.objectContaining(highEffort))
+          expect(service.store.get('working')?.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
+          expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
+        } finally {
+          vi.useRealTimers()
+        }
+      })
+
+      it('restarts beside a detached shell, which outlives Copilot', async () => {
+        const { service, terminal } = await terminalSession({ events: backgroundShell('1', true) })
+
+        const configured = await service.configureRuntime('working', highEffort)
+
+        expect(terminal.configure).toHaveBeenCalledOnce()
+        expect(configured).not.toHaveProperty('pendingRuntime')
+        expect(configured.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
+        // Asked for while idle, so its answer says it.
+        expect(notices(service.store.get('working'))).toEqual([])
+      })
+
+      it('restarts now when asked, stopping the attached background task', async () => {
+        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
+        await service.configureRuntime('working', highEffort)
+
+        const restarted = await service.applyPendingRuntimeNow('working')
+
+        expect(terminal.configure).toHaveBeenCalledOnce()
+        expect(restarted).not.toHaveProperty('pendingRuntime')
+        expect(restarted.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
+        expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
+      })
+
+      it('refuses to restart now while the agent works, or with no restart waiting', async () => {
+        const { service, terminal } = await terminalSession()
+        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+
+        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      it('says why a restart failed, drops it, and still sends the queue', async () => {
+        const { service, terminal } = await terminalSession()
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        await service.store.enqueuePrompt('working', {
+          id: 'queued', content: 'next terminal prompt', createdAt: new Date().toISOString(),
+        })
+        terminal.configure.mockRejectedValue(new Error('Copilot did not start again.'))
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        expect(terminal.configure).toHaveBeenCalledOnce()
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['next terminal prompt'])
+        const stored = service.store.get('working')
+        expect(stored).not.toHaveProperty('pendingRuntime')
+        expect(stored?.runtime?.reasoningEffort).toBe('medium')
+        expect(notices(stored)).toEqual([
+          "Couldn't switch to Configurable Model: Copilot did not start again. Still on fixture-default.",
+        ])
+      })
+
+      it.each([
+        ['drops a restart already made before it, relaunching nothing', true],
+        ['restarts for a change not made yet', false],
+      ])('after an owner restart %s', async (_case, made) => {
+        const first = await terminalSession()
+        await first.service.store.update('working', (session) => {
+          session.pendingRuntime = {
+            ...highEffort, mode: 'interactive', requestedAt: new Date(Date.now() - 5_000).toISOString(), restart: true,
+          }
+          // The relaunch records the runtime it started Copilot with.
+          if (made) session.runtime = { ...session.runtime, ...highEffort, mode: 'interactive' }
+        })
+        await first.service.stop()
+
+        const { service, terminal } = await terminalSession({ directory: first.directory })
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.configure).toHaveBeenCalledTimes(made ? 0 : 1)
+        expect(service.store.get('working')?.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
+        expect(notices(service.store.get('working'))).toEqual(made ? [] : ['Restarted with Configurable Model.'])
+      })
+    })
   })
 
   it('keeps a terminal launch open across an in-flight discovery snapshot', async () => {

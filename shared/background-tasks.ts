@@ -30,6 +30,15 @@ export function hasActiveBackgroundTasks(
   )
 }
 
+/**
+ * The queued or running tasks a relaunch of Copilot would stop. Detached
+ * shells outlive it, so they are not counted.
+ */
+export function attachedActiveBackgroundTasks(tasks: readonly BackgroundTask[]): number {
+  return tasks.filter((task) =>
+    (task.status === 'queued' || task.status === 'running') && task.attachmentMode !== 'detached').length
+}
+
 export function hasRunningBackgroundAgent(
   snapshot: BackgroundTaskSnapshot | undefined,
 ): boolean {

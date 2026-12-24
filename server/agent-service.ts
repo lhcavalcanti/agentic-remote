@@ -19,7 +19,7 @@ import {
   SubmissionError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
-import { hasActiveBackgroundTasks } from '../shared/background-tasks.js'
+import { attachedActiveBackgroundTasks, hasActiveBackgroundTasks } from '../shared/background-tasks.js'
 import { isDeepStrictEqual } from 'node:util'
 import {
   CopilotClient,
@@ -4384,17 +4384,43 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
     if (this.externalSessionIds.has(id)) {
       if (terminalKind === 'in-place') return this.switchTerminalModelNow(id, configuration)
-      if (!this.terminalController.configure) {
-        throw new Error('Terminal runtime configuration is not available')
-      }
-      if (!(await this.terminalController.configure(id, stored.cwd, configuration))) {
-        throw new Error('External terminal is no longer available')
-      }
-      // Reconfiguring relaunched its Copilot process from the app.
-      await this.store.claimTerminalRecovery(id)
-      return this.publicSession(await this.persistRuntime(id, input, mode, limits))
+      // A relaunch would stop the background work Copilot still runs, so the
+      // change waits for it to end, as one asked for during a turn does.
+      const work = await this.readTerminalWork(id).catch(() => undefined)
+      if (work?.attachedTasks) return this.storePendingRuntime(id, stored, model, configuration)
+      return this.publicSession(await this.relaunchTerminalRuntime(id, stored.cwd, configuration))
     }
     return this.publicSession(await this.applySdkRuntime(id, input, mode, limits))
+  }
+
+  /** Relaunches a terminal's Copilot with `configuration`, then records it. */
+  private async relaunchTerminalRuntime(
+    id: string,
+    cwd: string,
+    configuration: ConfigureRuntimeInput,
+  ): Promise<SessionDetail> {
+    if (!this.terminalController.configure) {
+      throw new Error('Terminal runtime configuration is not available')
+    }
+    if (!(await this.terminalController.configure(id, cwd, configuration))) {
+      throw new Error('External terminal is no longer available')
+    }
+    // Reconfiguring relaunched its Copilot process from the app.
+    await this.store.claimTerminalRecovery(id)
+    return this.persistRuntime(id, configuration, configuration.mode, this.modelPromptLimits.get(configuration.model))
+  }
+
+  /**
+   * What a terminal's event log says is still going: whether a turn is open
+   * and how many attached background tasks a relaunch would stop.
+   */
+  private async readTerminalWork(id: string): Promise<{ turnOpen: boolean; attachedTasks: number }> {
+    const projection = this.eventProjection(id, await this.sessionEventReader(id))
+    const status = projection.status()
+    return {
+      turnOpen: status === 'running' || status === 'waiting',
+      attachedTasks: attachedActiveBackgroundTasks(projection.tasks(Infinity)),
+    }
   }
 
   /**
@@ -4593,22 +4619,108 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Types a terminal's kept model change as `/model <id>` where its queue
-   * drains, before the queue's next entry. A change that needs a relaunch is
-   * left for the relaunch to make. False tells the drain to stop, as for an
+   * drains, before the queue's next entry, or relaunches Copilot for one
+   * `/model` cannot make. False tells the drain to stop, as for an
    * SDK change: lifecycle work waits for the drain's admission, so the drain
    * tries again once that work is done.
    */
   private async applyPendingTerminalRuntime(id: string, withinAdmission = false): Promise<boolean> {
     const pending = this.store.get(id)?.pendingRuntime
-    if (!pending || pending.restart) return true
+    if (!pending) return true
     const busy = this.lifecycleLocks.get(id)
     if (busy) {
       void busy.then(() => this.wakeTerminalQueue(id))
       return false
     }
-    await this.serializeLifecycle(id, () =>
-      this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission))
+    await this.serializeLifecycle(id, () => pending.restart
+      ? this.applyPendingTerminalRestartSerialized(id, pending.requestedAt, withinAdmission)
+      : this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission))
     return true
+  }
+
+  /**
+   * Relaunches Copilot for a kept change `/model` cannot make, where the
+   * queue would send, once no attached background task would be stopped.
+   * While one runs the change waits, unpolled: a change in the session's
+   * tasks wakes the queue again.
+   */
+  private async applyPendingTerminalRestartSerialized(
+    id: string,
+    requestedAt: string,
+    withinAdmission: boolean,
+  ): Promise<void> {
+    const stored = await this.store.readAfterWrites(id)
+    const pending = stored.pendingRuntime
+    if (!pending?.restart || pending.requestedAt !== requestedAt) return
+    if (this.terminalModelSwitchParked(id, stored)) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return
+    }
+    await this.refreshRuntimeModels().catch(() => undefined)
+    const target = this.runtimeModels.get(pending.model)
+    // A relaunch made before an owner restart left Copilot running the change.
+    if (target && terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
+      await this.dropPendingRuntime(id)
+      return
+    }
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
+      this.retryPendingTerminalRuntime(id)
+      return
+    }
+    this.clearPendingTerminalRuntimeRetry(id)
+    // The stored status can lag the log, which may already show a new turn.
+    const work = await this.readTerminalWork(id).catch(() => undefined)
+    if (!work || work.turnOpen || work.attachedTasks) return
+    await this.restartForPendingTerminalRuntime(id, stored, pending)
+  }
+
+  /** Relaunches Copilot with a kept change, saying how that went. */
+  private async restartForPendingTerminalRuntime(
+    id: string,
+    stored: SessionDetail,
+    pending: PendingRuntimeChange,
+  ): Promise<void> {
+    const target = this.runtimeModels.get(pending.model)
+    if (!target) return this.failPendingTerminalRuntime(id, stored, pending, 'that model is no longer available')
+    try {
+      await this.relaunchTerminalRuntime(id, stored.cwd, pending)
+    } catch (error) {
+      const reason = (error instanceof Error ? error.message : String(error)).replace(/\.+$/, '')
+      // The previous Copilot could not be started again either.
+      return this.failPendingTerminalRuntime(id, stored, pending, reason, !(error instanceof AggregateError))
+    }
+    const createdAt = new Date().toISOString()
+    const updated = await this.store.update(id, (session) => {
+      session.messages.push({ id: randomUUID(), role: 'notice', content: `Restarted with ${target.name}.`, createdAt })
+      session.updatedAt = createdAt
+    })
+    this.publish(updated)
+  }
+
+  /**
+   * Restarts a terminal for its kept change now, stopping the attached
+   * background tasks it was waiting for.
+   */
+  async applyPendingRuntimeNow(id: string): Promise<SessionDetail> {
+    return this.serializeLifecycle(id, async () => {
+      let stored = await this.store.readAfterWrites(id)
+      this.assertNotRetained(id, 'changing its runtime')
+      stored = await this.reconcileRuntimeStatus(stored)
+      const pending = stored.pendingRuntime
+      if (!pending) throw new RuntimeConfigurationError('No runtime change is waiting', 409)
+      if (!pending.restart || !this.externalSessionIds.has(id)) {
+        throw new RuntimeConfigurationError('This runtime change does not wait for a restart', 409)
+      }
+      if (stored.status !== 'idle') {
+        throw new RuntimeConfigurationError('Wait for the agent to finish before restarting', 409)
+      }
+      this.assertTerminalQueueSettled(id)
+      this.queuedDispatches.assertAvailable(id)
+      this.clearPendingTerminalRuntimeRetry(id)
+      await this.refreshRuntimeModels().catch(() => undefined)
+      await this.restartForPendingTerminalRuntime(id, stored, pending)
+      return this.publicSession(await this.store.readAfterWrites(id))
+    })
   }
 
   private async applyPendingTerminalRuntimeSerialized(
@@ -4785,6 +4897,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     stored: SessionDetail,
     pending: PendingRuntimeChange,
     reason: string,
+    stillOnPrevious = true,
   ): Promise<void> {
     const modelName = (model: string | undefined) =>
       model ? this.runtimeModels.get(model)?.name || model : 'the default model'
@@ -4794,7 +4907,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       delete session.pendingRuntime
       session.messages.push({
         id: randomUUID(), role: 'notice',
-        content: `Couldn't switch to ${modelName(pending.model)}: ${reason}. Still on ${modelName(stored.runtime?.model)}.`,
+        content: `Couldn't switch to ${modelName(pending.model)}: ${reason}.${
+          stillOnPrevious ? ` Still on ${modelName(stored.runtime?.model)}.` : ''}`,
         createdAt,
       })
       session.updatedAt = createdAt
@@ -4821,7 +4935,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (this.terminalRuntimeRetries.get(id)?.timer !== timer) return
       const current = this.store.get(id)
       const pending = current?.pendingRuntime
-      if (pending && !pending.restart && !this.terminalModelSwitchParked(id, current)) this.wakeTerminalQueue(id)
+      if (pending && !this.terminalModelSwitchParked(id, current)) this.wakeTerminalQueue(id)
       else this.terminalRuntimeRetries.delete(id)
     }, delay)
     timer.unref()
@@ -4836,12 +4950,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * After an owner restart, records the in-place switches Copilot logged
-   * before it, and has the queue type the others once each terminal is idle.
+   * before it, and has the queue type the others, or relaunch for those
+   * that need it, once each terminal is idle.
    */
   private resumePendingTerminalRuntimes(ids: Iterable<string> = this.externalSessionIds): void {
     for (const id of ids) {
       const pending = this.store.get(id)?.pendingRuntime
-      if (!pending || pending.restart) continue
+      if (!pending) continue
+      // The drain finds out whether a relaunch already made the change.
+      if (pending.restart) {
+        this.wakeTerminalQueue(id)
+        continue
+      }
       void this.finishLoggedTerminalModelSwitch(id, pending).then((finished) => {
         if (!finished) this.wakeTerminalQueue(id)
       }).catch((error: unknown) => this.publishError(id, error))
@@ -11331,10 +11451,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
     const firstQueuedAt = updated.queuedPrompts?.[0]?.createdAt
-    // A model switch kept for the turn's end waits on it as a queued prompt does.
-    const switchAt = updated.pendingRuntime && !updated.pendingRuntime.restart
-      ? updated.pendingRuntime.requestedAt
-      : undefined
+    // A runtime change kept for the turn's end waits on it as a queued prompt does.
+    const switchAt = updated.pendingRuntime?.requestedAt
     const waitingSince = [firstQueuedAt, switchAt].filter((at) => at !== undefined).sort()[0]
     if (status === 'idle' && this.externalSessionIds.has(sessionId) && waitingSince) {
       // A turn that handed its work to background agents ends before
@@ -12214,7 +12332,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       supported,
       options,
     )
-    if (update.changed) this.publishBackgroundTasks(sessionId, update.snapshot)
+    if (update.changed) {
+      this.publishBackgroundTasks(sessionId, update.snapshot)
+      // A relaunch kept for attached background work looks again as it ends.
+      if (this.externalSessionIds.has(sessionId) && this.store.get(sessionId)?.pendingRuntime?.restart) {
+        this.wakeTerminalQueue(sessionId)
+      }
+    }
     return update.snapshot
   }
 

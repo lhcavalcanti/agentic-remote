@@ -801,6 +801,23 @@ describe('Mermaid viewer', () => {
     }
   })
 
+  it('puts away at once a tooltip still fading out when the expanded copy closes', async () => {
+    const restore = fadingTooltips()
+    try {
+      await drawn()
+      await hoverExpanded()
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+      const node = screen.getByRole('dialog').querySelector('g[title]')!
+      fireEvent.mouseOut(node)
+      fireEvent.mouseLeave(node.closest('svg')!.parentElement!)
+
+      await closeExpanded()
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
   it('describes the expanded copy\'s nodes by their tooltips, as inline', async () => {
     const restore = fadingTooltips({
       nodes: '<a href="https://example.com/review"><g class="node" title="Open the review notes"><g class="label"><text>Review</text></g></g></a>',

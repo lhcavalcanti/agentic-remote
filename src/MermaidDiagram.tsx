@@ -387,7 +387,7 @@ function useMermaidDrawing(source: string) {
 
 // Hides Mermaid's page-level tooltips until Mermaid next shows one, which it
 // does by writing the tooltip's content; that alone tells which elements it
-// gave tooltips to. One watch, however often a drawing is put away.
+// gave tooltips to. One watch, however often a tooltip is put away.
 let tooltipWatch: MutationObserver | undefined
 function hideMermaidTooltips() {
   tooltipWatch?.disconnect()
@@ -418,6 +418,10 @@ function ExpandedMermaid({
   // and links from state the next drawing replaces, so the copy needs its own.
   const own = useMermaidDrawing(source)
   const svg = own.current?.svg ?? placeholder
+
+  // Closing puts away a tooltip still fading out after the pointer left the
+  // drawing, which the hook leaves to Mermaid when no node is under it.
+  useLayoutEffect(() => () => hideMermaidTooltips(), [])
 
   // Answered on the document, wherever the focus is -- a zoom button that
   // disables itself drops it to the body -- and before the app's own Escape,

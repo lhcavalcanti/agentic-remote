@@ -185,6 +185,8 @@ export type TerminalQueueOutcome =
 
 export interface TerminalHandoff {
   id: string
+  /** The message this handoff delivers, shared with its queued or failed record. Absent on older records. */
+  messageId?: string
   dispatchedAt: string
   content: string
   handedAt: string
@@ -471,12 +473,22 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
 
+/**
+ * A message's text quoted in a notice exactly as written: a fence longer than
+ * any run of backticks inside it, so nothing in it renders as Markdown.
+ */
+function quotedText(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length))
+  const fence = '`'.repeat(Math.max(2, longest) + 1)
+  return `${fence}text\n${text}\n${fence}`
+}
+
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
   if (previous && previous.id !== handoff.id) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
-      content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,
+      content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${quotedText(previous.content)}`,
       createdAt: handoff.handedAt,
     })
     session.updatedAt = handoff.handedAt
@@ -494,9 +506,11 @@ const retainedNoticePrefixes = [
 /**
  * Every message the app accepted for a session and never saw delivered: its
  * queue, a send that failed or may have gone out, one handed to the terminal
- * whose turn was not seen to start, and those in Copilot's own queue. A claim
- * and the failed send or handoff that stands for it are one message, so each
- * is keyed by what it is, never by its text: two identical messages count twice.
+ * whose turn was not seen to start, and those in Copilot's own queue. Each
+ * record carries the id of the message it stands for, set where the record is
+ * made, so a claim, a handoff and the failed send for one message count once
+ * and two identical texts count twice. A record from an older release has no
+ * id and counts on its own: counting one twice is safe, dropping one is not.
  */
 function undeliveredPrompts(
   session: Readonly<StoredSession>,
@@ -510,24 +524,18 @@ function undeliveredPrompts(
   }
   const claim = session.terminalQueueDispatch
   const queued = session.queuedDispatch
-  const admission = session.sdkQueueAdmission
+  const handoff = session.terminalHandoff
   const failed = session.failedPrompt
-  if (claim) add(`dispatch:${claim.id}`, claim.prompt.content, true)
-  if (queued) add(`queued:${queued.promptId}`, queued.content, true)
-  if (session.terminalHandoff) add(`dispatch:${session.terminalHandoff.id}`, session.terminalHandoff.content, true)
-  for (const entry of session.terminalNativeQueue || []) add(`native:${entry.id}`, entry.content, true)
-  // A recovery brief the app wrote is not a message anyone sent.
+  if (claim) add(claim.prompt.id, claim.prompt.content, true)
+  if (queued) add(queued.promptId, queued.content, true)
+  if (handoff) add(handoff.messageId ?? handoff.id, handoff.content, true)
+  for (const entry of session.terminalNativeQueue || []) add(entry.id, entry.content, true)
+  // A recovery brief the app wrote is not a message anyone sent. Only one
+  // failed send exists at a time, so an older one without an id has its own key.
   if (failed && !ownsRecoverySeedFailure(session)) {
-    const key = claim?.startedAt === failed.failedAt
-      ? `dispatch:${claim.id}`
-      : queued && queued.recoveryFailedAt === failed.failedAt
-        ? `queued:${queued.promptId}`
-        : admission?.startedAt === failed.failedAt
-          ? `queued:${admission.prompt.id}`
-          : `failed:${failed.failedAt}`
-    add(key, failed.content, Boolean(failed.uncertain))
+    add(failed.messageId ?? 'failed-without-id', failed.content, Boolean(failed.uncertain))
   }
-  for (const prompt of session.queuedPrompts || []) add(`queued:${prompt.id}`, prompt.content, false)
+  for (const prompt of session.queuedPrompts || []) add(prompt.id, prompt.content, false)
   return [...found].filter(([key]) => !kept.has(key)).map(([, prompt]) => prompt)
 }
 
@@ -537,7 +545,7 @@ function closedUndeliveredNotice(prompts: readonly { content: string; maybeSent:
     `The session was closed with ${count} that ${prompts.length === 1 ? 'was' : 'were'} not confirmed delivered. ` +
       'They are not sent again, even on Reopen. Check the conversation before sending one again.',
     ...prompts.map(({ content, maybeSent }) =>
-      `${maybeSent ? 'May have reached the terminal' : 'Not sent'}:\n\n${content}`),
+      `${maybeSent ? 'May have reached the terminal' : 'Not sent'}:\n\n${quotedText(content)}`),
   ].join('\n\n')
 }
 
@@ -2420,8 +2428,8 @@ export class SessionStore {
       // a failed send -- is kept as text, never sent again. The app's queue and
       // a dispatch intent go on in the replacement.
       const unconfirmed = undeliveredPrompts(existing, new Set([
-        ...(existing.queuedPrompts || []).map((prompt) => `queued:${prompt.id}`),
-        ...(existing.queuedDispatch ? [`queued:${existing.queuedDispatch.promptId}`] : []),
+        ...(existing.queuedPrompts || []).map((prompt) => prompt.id),
+        ...(existing.queuedDispatch ? [existing.queuedDispatch.promptId] : []),
       ]))
       if (unconfirmed.length) {
         priorMessages.push({
@@ -2431,7 +2439,7 @@ export class SessionStore {
             `${unconfirmed.length === 1 ? 'A message' : `${unconfirmed.length} messages`} ` +
               `had not been confirmed delivered when the conversation was replaced. ${unconfirmed.length === 1 ? 'It was' : 'They were'} not resent. Check before sending again.`,
             ...unconfirmed.map(({ content, maybeSent }) =>
-              `${maybeSent ? 'May have reached the terminal' : 'Not sent'}:\n\n${content}`),
+              `${maybeSent ? 'May have reached the terminal' : 'Not sent'}:\n\n${quotedText(content)}`),
           ].join('\n\n'),
           createdAt: recoveredAt,
         })
@@ -2763,7 +2771,7 @@ export class SessionStore {
           receipt.userMessageId = userId
           receipt.state = 'accepted'
         }
-        session.failedPrompt = { content: head.content, failedAt: createdAt, uncertain: true }
+        session.failedPrompt = { content: head.content, failedAt: createdAt, uncertain: true, messageId: head.id }
       }
       session.messages.push(
         { id: userId, role: 'user', content, createdAt, deliveryState: 'pending',
@@ -3081,7 +3089,9 @@ export class SessionStore {
       stored.queuedPrompts = stored.queuedPrompts!.slice(1)
       stored.queuedCount = stored.queuedPrompts.length
       // Existing recovery state also protects against automatic replay by older runtimes.
-      stored.failedPrompt = { content: head.content, failedAt: dispatch.startedAt, uncertain: true }
+      stored.failedPrompt = {
+        content: head.content, failedAt: dispatch.startedAt, uncertain: true, messageId: head.id,
+      }
       stored.terminalQueueDispatch = dispatch
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
       if (receipt) receipt.state = 'accepted'
@@ -3142,7 +3152,7 @@ export class SessionStore {
       if (stored.queueDispatchAt !== dispatch.startedAt) return
       if (outcome.kind === 'accepted' && outcome.startedTurn) {
         if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
-          id: dispatch.id, dispatchedAt: dispatch.startedAt,
+          id: dispatch.id, messageId: dispatch.prompt.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
         })
         stored.foregroundTurnActive = true
@@ -3292,6 +3302,7 @@ export class SessionStore {
         content,
         failedAt: new Date().toISOString(),
         ...(uncertain ? { uncertain: true } : {}),
+        messageId: promptId,
       }
     })
   }
@@ -3360,7 +3371,8 @@ export class SessionStore {
       // Consume the old token before delivery. The new token describes an
       // unresolved attempt, including the edited text, even if no later write
       // can commit or the process exits before it can record the receipt.
-      stored.failedPrompt = { content: submitted, failedAt: claimedAt, uncertain: true }
+      const { messageId } = stored.failedPrompt
+      stored.failedPrompt = { content: submitted, failedAt: claimedAt, uncertain: true, ...(messageId ? { messageId } : {}) }
       stored.recoveryResend = { content: submitted, failedAt: claimedAt, accepted: false }
     })
   }
@@ -3588,10 +3600,11 @@ export class SessionStore {
         ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
         : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
       if (session.failedPrompt) {
-        notice += `\n\n${handoff.content}`
+        notice += `\n\n${quotedText(handoff.content)}`
       } else {
         session.failedPrompt = {
           content: handoff.content, failedAt: `terminal-start:${handoff.id}`, uncertain: true, reason: 'terminal-start-timeout',
+          messageId: handoff.messageId ?? handoff.id,
         }
       }
       session.messages.push({
@@ -3678,10 +3691,11 @@ export class SessionStore {
         }
         let notice = 'A message queued in the terminal while Copilot was working did not start a turn once that work ended. It was not resent. Check the terminal before sending it again.'
         if (session.failedPrompt) {
-          notice += `\n\n${entry.content}`
+          notice += `\n\n${quotedText(entry.content)}`
         } else {
           session.failedPrompt = {
             content: entry.content, failedAt: `${terminalNativeQueueNoticePrefix}${entry.id}`, uncertain: true,
+            messageId: entry.id,
             // Restart keeps it: this is the message's only copy.
             reason: 'terminal-start-timeout',
           }

@@ -798,11 +798,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   sends none of the messages still waiting to be delivered: queued ones, a
   failed or uncertain send, and any typed into the terminal or Copilot's own
   queue that its log has not yet shown as delivered, including a queued one
-  already claimed for the terminal or the provider. The confirmation counts
+  already claimed for the terminal or the provider. Each record names the
+  message it stands for when it is made, so a claim, its handoff and its
+  failed send count as one message; a record from an older release without
+  that name counts on its own, so it may count twice but never disappears.
+  The confirmation counts
   each, identical ones separately, from the same set the notice lists (a
   computer on a release without that count keeps the warning that its queued
   messages are discarded), and closing records a notice in the conversation that names
-  how many there were and quotes each, marked as possibly delivered or not
+  how many there were and quotes each exactly as written, in a code fence
+  longer than any it contains, marked as possibly delivered or not
   sent, so none disappears silently. The notice MUST survive the provider
   history a reopened session loads; Reopen MUST NOT send them again. The owning computer
   keeps the record, uploads, and the provider's saved session, with a short
@@ -2141,11 +2146,13 @@ in any other whitespace, was logged before it was typed in, already confirmed
 another copy, or was given to a background agent MUST NOT confirm it. Once Copilot's
 work has ended without that record (the turn is over or ended in an error with
 no attached background shell or background agent still running, which Copilot
-holds its queue for, or the terminal is gone; a detached shell does not count) for about 60 seconds, including after a hub restart, the message MUST
+holds its queue for, or the terminal is gone; a detached shell does not count) for about 60 seconds, counted from the event log's last record and never
+from before the message was typed in or the terminal was seen gone, so a turn
+between two looks or a hub restart does not shorten the wait, the message MUST
 become a durable uncertain delivery with a notice in the conversation that
 Restart keeps, and MUST NOT be typed again automatically. Recovering the
 conversation keeps the text of every such message, of a handoff not yet seen
-to start, and of a failed or uncertain send, in a notice, and does not send
+to start, and of a failed or uncertain send, quoted as Close quotes it, in a notice, and does not send
 them; the queue it carries over is not listed.
 
 An app-queued terminal prompt MUST be durably removed from automatic retry

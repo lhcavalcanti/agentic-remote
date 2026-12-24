@@ -2558,15 +2558,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // Since when a queue head has waited on a pane that looks busy after its
   // turn ended by the log.
   private readonly terminalQueueBusyAfterTurn = new Map<string, { promptId: string; since: number }>()
-  // When the log of a session with messages in Copilot's queue first showed
-  // nothing running.
-  private readonly terminalNativeQueueIdleSince = new Map<string, number>()
+  // When a session with messages in Copilot's queue was first seen without its terminal.
+  private readonly terminalNativeQueueOwnerGoneAt = new Map<string, number>()
   /** The last log read for a session's natively queued messages, and what it showed. */
   private readonly terminalNativeQueueScans = new Map<string, {
     key: string
     status?: SessionStatus
     /** A background shell or agent is still running, so Copilot holds its queue. */
     backgroundRunning?: boolean
+    /** When the log last recorded anything: work cannot have ended before it. */
+    lastLoggedAt?: number
     missing: string[]
   }>()
   /** Set when the service is shutting down, so retries stop with it. */
@@ -5138,7 +5139,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
-      this.terminalNativeQueueIdleSince.delete(id)
+      this.terminalNativeQueueOwnerGoneAt.delete(id)
       this.terminalNativeQueueScans.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
@@ -6211,10 +6212,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // Receipt persistence may fail and release the recovery's FIFO. Install
       // its independent post-send barrier first, retaining failures for retry.
       const preceding = workingAtSubmit ? this.store.terminalHandoff(sessionId) : undefined
+      const handoffId = randomUUID()
+      // A resend delivers the failed message, so its handoff stands for that message.
+      const failed = this.store.failedPrompt(sessionId)
+      const resent = answers !== undefined && failed?.failedAt === answers ? failed.messageId : undefined
       const handoff = !answerDelivery
         ? {
-            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
-            precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
+            id: handoffId, messageId: resent ?? handoffId, dispatchedAt, content, handedAt: new Date().toISOString(),
+            workingAtSubmit, precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
           }
         : undefined
       const dispatch = { dispatchedAt, handoff }
@@ -8479,7 +8484,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
-      this.terminalNativeQueueIdleSince.delete(sessionId)
+      this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
       this.terminalNativeQueueScans.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
@@ -10801,14 +10806,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * `user.message` is logged after it was handed over. One still missing once
    * Copilot's work has ended -- the turn is over or ended in an error with no
    * background shell or agent still running, which Copilot holds its queue
-   * for, or the terminal is gone -- for as long as a handoff may take
-   * to start is reported as an uncertain delivery, and never sent again. An
-   * unchanged log is not read again: only the deadline can have moved.
+   * for, or the terminal is gone -- for as long as a handoff may take to
+   * start, counted from the log's last record, is reported as an uncertain
+   * delivery, and never sent again. An unchanged log is not read again: only
+   * the deadline can have moved.
    */
   private async reconcileTerminalNativeQueue(sessionId: string, version?: string): Promise<void> {
     const entries = this.store.terminalNativeQueue(sessionId)
     if (!entries.length || this.stopped || this.deletedSessionIds.has(sessionId)) {
-      this.terminalNativeQueueIdleSince.delete(sessionId)
+      this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
       this.terminalNativeQueueScans.delete(sessionId)
       return
     }
@@ -10831,23 +10837,36 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const backgroundRunning = missing.length > 0 && (status === 'idle' || status === 'error') &&
         this.backgroundTasksInLog(sessionId, events).tasks.some((task) =>
           isLiveTask(task) && !(task.type === 'shell' && task.attachmentMode === 'detached'))
-      scan = { key: key || '', status, backgroundRunning, missing }
+      const lastLoggedAt = Date.parse(events.at(-1)?.timestamp ?? '')
+      scan = {
+        key: key || '', status, backgroundRunning, missing,
+        ...(Number.isFinite(lastLoggedAt) ? { lastLoggedAt } : {}),
+      }
       // Confirming changed what is tracked, so the next pass looks again.
       if (key && !confirmed.length) this.terminalNativeQueueScans.set(sessionId, scan)
       else this.terminalNativeQueueScans.delete(sessionId)
     }
     const ownerGone = this.nativeDiscoveryCompleted && this.store.backend(sessionId) === 'terminal' &&
       !this.externalSessionIds.has(sessionId) && !this.sessions.has(sessionId)
+    if (!ownerGone) this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
+    else if (!this.terminalNativeQueueOwnerGoneAt.has(sessionId)) {
+      this.terminalNativeQueueOwnerGoneAt.set(sessionId, Date.now())
+    }
     const workEnded = ownerGone ||
       ((scan.status === 'idle' || scan.status === 'error') && !scan.backgroundRunning)
-    if (!scan.missing.length || !workEnded) {
-      this.terminalNativeQueueIdleSince.delete(sessionId)
-      return
-    }
-    const idleSince = this.terminalNativeQueueIdleSince.get(sessionId) ?? Date.now()
-    this.terminalNativeQueueIdleSince.set(sessionId, idleSince)
-    if (Date.now() - idleSince < TERMINAL_HANDOFF_START_TIMEOUT_MS) return
-    this.terminalNativeQueueIdleSince.delete(sessionId)
+    if (!scan.missing.length || !workEnded) return
+    // The wait counts from the last thing that could have held the messages:
+    // the log's last record, so a turn between two looks or a hub restart
+    // does not move it; never before a message was handed over or, when the
+    // terminal is gone, before that was seen. Later is the safe side.
+    const startedAt = Math.max(
+      scan.lastLoggedAt ?? 0,
+      ...entries.filter((entry) => scan.missing.includes(entry.id))
+        .map((entry) => Date.parse(entry.handedAt) || 0),
+      this.terminalNativeQueueOwnerGoneAt.get(sessionId) ?? 0,
+    )
+    if (Date.now() - startedAt < TERMINAL_HANDOFF_START_TIMEOUT_MS) return
+    this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
     const expired = await this.store.expireTerminalNativeQueue(sessionId, scan.missing)
     if (!expired) return
     console.warn(
@@ -13664,7 +13683,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.publish(await this.store.markTerminalPromptDispatched(
       sessionId, dispatchedAt, undefined, prompt.command ? undefined : {
-        id: randomUUID(), dispatchedAt, content: prompt.content, handedAt,
+        id: randomUUID(), messageId: prompt.id, dispatchedAt, content: prompt.content, handedAt,
       },
     ))
   }

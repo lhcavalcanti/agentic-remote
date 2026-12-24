@@ -540,6 +540,8 @@ export interface SessionSummary {
      * where a bare draft looks like anything else waiting to be sent.
      */
     uncertain?: boolean
+    /** The message this stands for, shared with its queued or handed-over record. Absent on older records. */
+    messageId?: string
   }
   activity?: string
   runtime?: SessionRuntimeInfo

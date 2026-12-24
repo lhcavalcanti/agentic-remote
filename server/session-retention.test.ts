@@ -26,6 +26,19 @@ async function fixture(overrides: Partial<SessionDetail> = {}, managedOpen = tru
   return { store, directory, advance: (ms: number) => { time += ms } }
 }
 
+/** The fixture's session as an older or newer release wrote it to disk, read back by a new store. */
+async function reopenedWith(edit: (stored: Record<string, unknown>) => void): Promise<SessionStore> {
+  const { store, directory } = await fixture()
+  await store.close()
+  const filename = path.join(directory, 'state.json')
+  const saved = JSON.parse(await readFile(filename, 'utf8'))
+  edit(saved.sessions.retained)
+  await writeFile(filename, JSON.stringify(saved))
+  const reopened = new SessionStore(directory, () => now)
+  await reopened.initialize()
+  return reopened
+}
+
 afterEach(async () => {
   vi.restoreAllMocks()
   await Promise.all(directories.splice(0).map((directory) => rm(directory, { recursive: true, force: true })))
@@ -478,6 +491,17 @@ describe('closed sessions stay reopenable without running', () => {
     await store.close()
   })
 
+  it('names the claimed queue head in the handoff it becomes', async () => {
+    const queued = { id: 'head', content: 'Synthetic claimed request', createdAt: '2026-10-18T00:00:00Z' }
+    const { store } = await fixture({ queuedPrompts: [queued], status: 'idle' })
+    const { dispatch } = await store.claimTerminalQueuedPrompt('retained', queued, () => true)
+    expect(store['state'].sessions.retained!.failedPrompt).toMatchObject({ messageId: 'head' })
+    await store.settleTerminalQueuedPrompt('retained', dispatch.id, { kind: 'accepted', startedTurn: true })
+    expect(store['state'].sessions.retained!.terminalHandoff).toMatchObject({ messageId: 'head' })
+    expect(store.get('retained')).toMatchObject({ undeliveredMessages: 1 })
+    await store.close()
+  })
+
   it('counts a queue head the provider took as the close notice does', async () => {
     const queuedPrompts = ['head', 'next'].map((id) =>
       ({ id, content: `Synthetic ${id} request`, createdAt: '2026-10-18T00:00:00Z' }))
@@ -491,6 +515,71 @@ describe('closed sessions stay reopenable without running', () => {
     const closed = await store.closeSession('retained')
 
     expect(closed.messages.at(-1)!.content).toMatch(/closed with 2 messages/i)
+    await store.close()
+  })
+
+  it('counts a queue edit once when its handoff outlived the queue settlement', async () => {
+    const content = 'Synthetic edited request'
+    const store = await reopenedWith((stored) => {
+      stored.queuedDispatch = {
+        attemptId: 'attempt', promptId: 'edited', content, startedAt: '2026-10-18T00:00:01Z', state: 'dispatching',
+        original: { id: 'edited', content: 'Synthetic original request', createdAt: '2026-10-18T00:00:00Z' },
+        originalIndex: 0, recoveryFailedAt: '2026-10-18T00:00:01Z',
+      }
+      stored.failedPrompt = { content, failedAt: '2026-10-18T00:00:01Z', uncertain: true, messageId: 'edited' }
+      stored.terminalHandoff = {
+        id: 'handoff', messageId: 'edited', dispatchedAt: '2026-10-18T00:00:02Z', content,
+        handedAt: '2026-10-18T00:00:02Z',
+      }
+    })
+
+    expect(store.get('retained')).toMatchObject({ undeliveredMessages: 1 })
+    expect((await store.closeSession('retained')).messages.at(-1)!.content).toMatch(/closed with a message/i)
+    await store.close()
+  })
+
+  it.each([
+    ['a failed send recorded without a time', (stored: Record<string, unknown>) => {
+      stored.failedPrompt = { content: 'Synthetic legacy failed send', uncertain: true }
+    }, 1],
+    // Loading drops the interrupted claim, so its failed send stands for it alone.
+    ['a claim beside a failed send that does not name it', (stored: Record<string, unknown>) => {
+      stored.terminalQueueDispatch = {
+        id: 'claim', startedAt: '2026-10-18T00:00:01Z',
+        prompt: { id: 'claimed', content: 'Synthetic claimed request', createdAt: '2026-10-18T00:00:00Z' },
+      }
+      stored.failedPrompt = { content: 'Synthetic claimed request', failedAt: '2026-10-18T00:00:01Z', uncertain: true }
+    }, 1],
+    ['a handoff without a message id beside a failed send', (stored: Record<string, unknown>) => {
+      stored.terminalHandoff = {
+        id: 'handoff', dispatchedAt: '2026-10-18T00:00:02Z', content: 'Synthetic handed request',
+        handedAt: '2026-10-18T00:00:02Z',
+      }
+      stored.failedPrompt = { content: 'Synthetic legacy failed send', uncertain: true }
+    }, 2],
+  ])('reads and closes %s from an older release, counting each record on its own', async (
+    _name, legacy, count,
+  ) => {
+    const store = await reopenedWith(legacy)
+
+    expect(store.get('retained')).toMatchObject({ undeliveredMessages: count })
+    const closed = await store.closeSession('retained')
+    expect(closed.messages.at(-1)!.content)
+      .toMatch(count === 1 ? /closed with a message/i : new RegExp(`closed with ${count} messages`, 'i'))
+    await store.close()
+  })
+
+  it('quotes each message in a close notice as written, even Markdown that would hide or end it', async () => {
+    const texts = ['[ref]: /synthetic/path', 'Synthetic\n```ts\nconst fenced = true\n```\nafter', '    indented']
+    const { store } = await fixture({
+      queuedPrompts: texts.map((content, index) => ({ id: `q${index}`, content, createdAt: '2026-10-18T00:00:00Z' })),
+    })
+
+    const notice = (await store.closeSession('retained')).messages.at(-1)!.content
+
+    expect(notice).toContain('```text\n[ref]: /synthetic/path\n```')
+    expect(notice).toContain(`\`\`\`\`text\n${texts[1]}\n\`\`\`\``)
+    expect(notice).toContain('```text\n    indented\n```')
     await store.close()
   })
 

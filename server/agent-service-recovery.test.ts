@@ -1434,6 +1434,56 @@ describe('Messages typed into Copilot\'s own queue', () => {
     expect(f.terminal.send).toHaveBeenCalledOnce()
   })
 
+  it('counts the wait from the end of a turn that ran between two looks', async () => {
+    const f = await queueNatively()
+    const first = [
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ]
+    f.log(first)
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    // A turn for other work starts and ends before the next look.
+    f.log([
+      ...first,
+      f.event('other', 40_000, 'user.message', { content: 'Synthetic unrelated request' }),
+      f.event('other-start', 40_100, 'assistant.turn_start', { turnId: 'two' }),
+      f.event('other-end', 50_000, 'assistant.turn_end', { turnId: 'two' }),
+      f.event('other-idle', 50_100, 'session.idle'),
+    ])
+    f.advance(80_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+
+    f.advance(111_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toMatchObject({ content, uncertain: true })
+  })
+
+  it('counts the wait across a hub restart from the log, not from when the hub first looked', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    await f.service.stop()
+    f.advance(65_000)
+    const next = new AgentService(new SessionStore(f.stateDirectory), f.client, f.active,
+      f.stopper, f.readEvents, f.eventVersion, f.terminal, async () => undefined, async () => undefined)
+    try {
+      await next.start()
+      await next.refreshDiscovery()
+      await next.refreshTranscripts()
+      expect(next.getSession('pending')?.failedPrompt).toMatchObject({ content, uncertain: true })
+    } finally {
+      await next.stop()
+    }
+  })
+
   it('keeps waiting while a background shell still runs, since Copilot holds its queue for it', async () => {
     const f = await queueNatively()
     f.log([
@@ -1698,6 +1748,16 @@ describe('Terminal handoff start deadline', () => {
     const dispatchedAt = f.store.queueDispatchAt('pending') ?? new Date(sentAt).toISOString()
     return { ...f, advance: (ms: number) => vi.setSystemTime(sentAt + ms), dispatchedAt }
   }
+
+  it('carries one message id from a direct send through its handoff to the failed send it becomes', async () => {
+    const f = await deliver()
+    const handoff = f.store['state'].sessions.pending!.terminalHandoff!
+    expect(handoff.messageId).toBe(handoff.id)
+    f.advance(62_000)
+    await f.service.refreshTranscripts()
+    expect(f.store['state'].sessions.pending!.failedPrompt).toMatchObject({ content, messageId: handoff.id })
+    expect(f.service.getSession('pending')).toMatchObject({ undeliveredMessages: 1 })
+  })
 
   it.each(['direct', 'queued and stopped'] as const)(
     'keeps a %s unstarted handoff recoverable after in-place Restart', async (mode) => {
@@ -2490,6 +2550,25 @@ describe('PR167 reviewed-parent composition', () => {
       'Wait for a positive owner',
       false,
     )
+  })
+
+  it('names the queued message in the handoff its Send now edit leaves', async () => {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    f.terminal.capture.mockResolvedValue(emptyComposer)
+    await f.service.start()
+    await f.service.refreshDiscovery()
+    await f.store.update('pending', (session) => { session.status = 'running' })
+    await f.store.enqueuePrompt('pending', prompt('edited'))
+    await f.store.update('pending', (session) => { session.status = 'idle' })
+
+    await f.service.dispatchQueuedPrompt('pending', 'edited', 'Synthetic edited request')
+
+    expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'Synthetic edited request', false)
+    expect(f.store['state'].sessions.pending!.terminalHandoff).toMatchObject({
+      content: 'Synthetic edited request', messageId: 'edited',
+    })
   })
 
   it('does not let the new queue pump bypass a still-deferred per-session probe', async () => {

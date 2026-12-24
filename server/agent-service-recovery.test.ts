@@ -1434,6 +1434,53 @@ describe('Messages typed into Copilot\'s own queue', () => {
     expect(f.terminal.send).toHaveBeenCalledOnce()
   })
 
+  it('keeps waiting while a background shell still runs, since Copilot holds its queue for it', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('shell', -4_000, 'tool.execution_start', {
+        toolCallId: 'sleep-call', toolName: 'bash', arguments: { command: 'sleep 300', mode: 'async' },
+      }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    f.advance(200_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+  })
+
+  it('keeps waiting while a background agent still runs, and reports once nothing does', async () => {
+    const f = await queueNatively()
+    const running = [
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      { ...f.event('agent', -4_000, 'subagent.started', {
+        toolCallId: 'agent-call', agentType: 'explore', description: 'Synthetic background work',
+      }), agentId: 'background-agent' } as SessionEvent,
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ]
+    f.log(running)
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    f.advance(200_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+
+    f.log([...running, { ...f.event('agent-done', 200_000, 'subagent.completed', {
+      toolCallId: 'agent-call', agentType: 'explore',
+    }), agentId: 'background-agent' } as SessionEvent])
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    f.advance(270_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
   it('lets one logged message confirm several queued together, but a repeat needs its own', async () => {
     const f = await queueNatively()
     await f.service.sendMessage('pending', 'Synthetic second request', true)
@@ -1470,6 +1517,22 @@ describe('Messages typed into Copilot\'s own queue', () => {
       f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
       f.event('other', 4_100, 'user.message', { content: `Before: ${content}, and more` }),
       f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+  })
+
+  it.each([
+    ['an agent id on the record', { agentId: 'synthetic-agent' }, {}],
+    ['an agent id in its data', {}, { agentId: 'synthetic-agent' }],
+    ['an agent source', {}, { source: 'agent-synthetic' }],
+  ])('is not confirmed by a background agent\'s message with the same text (%s)', async (_shape, record, data) => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      { ...f.event('agent', 2_000, 'user.message', { content, ...data }), ...record } as SessionEvent,
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
     ])
     f.advance(5_000)
     await f.service.refreshTranscripts()

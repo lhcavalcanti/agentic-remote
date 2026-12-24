@@ -1713,6 +1713,12 @@ function eventAgentId(event: SessionEvent): string | undefined {
   )
 }
 
+/** A prompt the session itself took in, not one a background agent was given. */
+function isForegroundUserMessage(event: SessionEvent): boolean {
+  return event.type === 'user.message' && !eventAgentId(event) &&
+    !stringValue(recordValue(event.data).source)?.startsWith('agent-')
+}
+
 function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   return !eventAgentId(event) && foregroundLifecycleEvents.has(event.type)
 }
@@ -2401,7 +2407,7 @@ export function confirmTerminalNativeQueue(
   let loggedThrough: string | undefined
   for (let index = start; index < events.length && open.length; index += 1) {
     const event = events[index]
-    const content = event.type === 'user.message' ? (event.data as { content?: unknown }).content : undefined
+    const content = isForegroundUserMessage(event) ? (event.data as { content?: unknown }).content : undefined
     if (typeof content !== 'string') continue
     const logged = flattenTerminalText(content)
     const at = Date.parse(event.timestamp)
@@ -2536,6 +2542,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalNativeQueueScans = new Map<string, {
     key: string
     status?: SessionStatus
+    /** A background shell or agent is still running, so Copilot holds its queue. */
+    backgroundRunning?: boolean
     missing: string[]
   }>()
   /** Set when the service is shutting down, so retries stop with it. */
@@ -10768,8 +10776,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Follows messages typed into Copilot's own queue. One is delivered once its
    * `user.message` is logged after it was handed over. One still missing once
-   * Copilot's work has ended -- the log shows nothing running, the turn ended
-   * in an error, or the terminal is gone -- for as long as a handoff may take
+   * Copilot's work has ended -- the turn is over or ended in an error with no
+   * background shell or agent still running, which Copilot holds its queue
+   * for, or the terminal is gone -- for as long as a handoff may take
    * to start is reported as an uncertain delivery, and never sent again. An
    * unchanged log is not read again: only the deadline can have moved.
    */
@@ -10792,14 +10801,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const status = !events.length ? undefined : this.externalSessionIds.has(sessionId)
         ? this.eventProjection(sessionId, events).status()
         : statusFromEvents(events)
-      scan = { key: key || '', status, missing: entries.filter((entry) => !confirmed.includes(entry.id)).map((entry) => entry.id) }
+      const missing = entries.filter((entry) => !confirmed.includes(entry.id)).map((entry) => entry.id)
+      const backgroundRunning = missing.length > 0 && (status === 'idle' || status === 'error') &&
+        this.backgroundTasksInLog(sessionId, events).tasks.some(isLiveTask)
+      scan = { key: key || '', status, backgroundRunning, missing }
       // Confirming changed what is tracked, so the next pass looks again.
       if (key && !confirmed.length) this.terminalNativeQueueScans.set(sessionId, scan)
       else this.terminalNativeQueueScans.delete(sessionId)
     }
     const ownerGone = this.nativeDiscoveryCompleted && this.store.backend(sessionId) === 'terminal' &&
       !this.externalSessionIds.has(sessionId) && !this.sessions.has(sessionId)
-    const workEnded = ownerGone || scan.status === 'idle' || scan.status === 'error'
+    const workEnded = ownerGone ||
+      ((scan.status === 'idle' || scan.status === 'error') && !scan.backgroundRunning)
     if (!scan.missing.length || !workEnded) {
       this.terminalNativeQueueIdleSince.delete(sessionId)
       return
@@ -12157,8 +12170,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.rememberLiveActivityEvent(sessionId, event)
     this.handleSessionMetadata(sessionId, event, Boolean(stored))
 
-    if (activePrompt && event.type === 'user.message' && !eventAgentId(event) &&
-      !stringValue(recordValue(event.data).source)?.startsWith('agent-')) {
+    if (activePrompt && isForegroundUserMessage(event)) {
       void this.store.confirmPromptDelivery(sessionId, activePrompt.assistantMessageId, {
         content: visibleUserContent(event.data.content), createdAt: event.timestamp,
       })
@@ -13097,18 +13109,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** What a session's event log says of the work its finished turn left. */
   private async readBackgroundShellsEvidence(sessionId: string): Promise<BackgroundShellsEvidence> {
     try {
-      const events = await this.sessionEventReader(sessionId)
-      if (this.externalSessionIds.has(sessionId)) {
-        const projection = this.eventProjection(sessionId, events)
-        return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
-      }
-      const liveEvents = this.liveForkEvents(sessionId, events)
-      return backgroundShellsEvidence(
-        backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
-        statusFromEvents(liveEvents),
-      )
+      const { tasks, status } = this.backgroundTasksInLog(sessionId, await this.sessionEventReader(sessionId))
+      return backgroundShellsEvidence(tasks, status)
     } catch {
       return { turnOver: false, shellsRunning: false }
+    }
+  }
+
+  /** Every background task a session's event log shows, and its status. */
+  private backgroundTasksInLog(
+    sessionId: string, events: SessionEvent[],
+  ): { tasks: BackgroundTask[]; status: SessionStatus } {
+    if (this.externalSessionIds.has(sessionId)) {
+      const projection = this.eventProjection(sessionId, events)
+      return { tasks: projection.tasks(Infinity), status: projection.status() }
+    }
+    const liveEvents = this.liveForkEvents(sessionId, events)
+    return {
+      tasks: backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
+      status: statusFromEvents(liveEvents),
     }
   }
 

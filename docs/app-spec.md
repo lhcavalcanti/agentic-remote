@@ -2119,16 +2119,19 @@ interrupted or archived session.
 A `202` admits a message; it does not confirm delivery. A message typed into
 Copilot's own queue while a terminal session works MUST stay counted as
 unconfirmed, and the composer MUST show how many are waiting there, until the
-event log records a `user.message` that is that whole message, or those
-messages sent together in order, logged after it was typed in and after the
-record that confirmed any earlier one. A record that merely contains its text,
-one logged before it was typed in, or one that already confirmed another copy
-MUST NOT confirm it. Once Copilot's work has ended without that record (the
-log shows nothing running or a turn ending in an error, or the terminal is
-gone) for about 60 seconds, including after a hub restart, the message MUST
+event log records a foreground `user.message` that is that whole message, or
+those messages sent together in order, logged after it was typed in and after
+the record that confirmed any earlier one. A record that merely contains its
+text, one logged before it was typed in, one that already confirmed another
+copy, or one a background agent was given MUST NOT confirm it. Once Copilot's
+work has ended without that record (the turn is over or ended in an error with
+no background shell or agent still running, which Copilot holds its queue for,
+or the terminal is gone) for about 60 seconds, including after a hub restart, the message MUST
 become a durable uncertain delivery with a notice in the conversation that
 Restart keeps, and MUST NOT be typed again automatically. Recovering the
-conversation keeps such messages' text in a notice and does not send them.
+conversation keeps the text of every such message, of a handoff not yet seen
+to start, and of a failed or uncertain send, in a notice, and does not send
+them; the queue it carries over is not listed.
 
 An app-queued terminal prompt MUST be durably removed from automatic retry
 before delivery begins. A failed completion write MUST NOT resend the prompt;

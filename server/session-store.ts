@@ -437,7 +437,7 @@ function markGeneratedPrompt(session: StoredSession, messages: ChatMessage[]): C
   return messages.map((candidate) => candidate === message ? { ...candidate, appGenerated: true } : candidate)
 }
 
-function ownsRecoverySeedFailure(session: StoredSession): boolean {
+function ownsRecoverySeedFailure(session: Readonly<StoredSession>): boolean {
   return Boolean(session.recoverySeed && session.failedPrompt &&
     session.failedPrompt.failedAt === session.recovery?.recoveredAt)
 }
@@ -498,7 +498,10 @@ const retainedNoticePrefixes = [
  * and the failed send or handoff that stands for it are one message, so each
  * is keyed by what it is, never by its text: two identical messages count twice.
  */
-function undeliveredPrompts(session: Readonly<StoredSession>): { content: string; maybeSent: boolean }[] {
+function undeliveredPrompts(
+  session: Readonly<StoredSession>,
+  kept: ReadonlySet<string> = new Set(),
+): { content: string; maybeSent: boolean }[] {
   const found = new Map<string, { content: string; maybeSent: boolean }>()
   const add = (key: string, content: string | undefined, maybeSent: boolean) => {
     if (!content?.trim()) return
@@ -513,7 +516,8 @@ function undeliveredPrompts(session: Readonly<StoredSession>): { content: string
   if (queued) add(`queued:${queued.promptId}`, queued.content, true)
   if (session.terminalHandoff) add(`dispatch:${session.terminalHandoff.id}`, session.terminalHandoff.content, true)
   for (const entry of session.terminalNativeQueue || []) add(`native:${entry.id}`, entry.content, true)
-  if (failed) {
+  // A recovery brief the app wrote is not a message anyone sent.
+  if (failed && !ownsRecoverySeedFailure(session)) {
     const key = claim?.startedAt === failed.failedAt
       ? `dispatch:${claim.id}`
       : queued && queued.recoveryFailedAt === failed.failedAt
@@ -524,7 +528,7 @@ function undeliveredPrompts(session: Readonly<StoredSession>): { content: string
     add(key, failed.content, Boolean(failed.uncertain))
   }
   for (const prompt of session.queuedPrompts || []) add(`queued:${prompt.id}`, prompt.content, false)
-  return [...found.values()]
+  return [...found].filter(([key]) => !kept.has(key)).map(([, prompt]) => prompt)
 }
 
 function closedUndeliveredNotice(prompts: readonly { content: string; maybeSent: boolean }[]): string {
@@ -2408,20 +2412,22 @@ export class SessionStore {
         ...(existing.archivedMessages || []),
         ...existing.messages,
       ].map(archivedMessage)
-      // Copilot's queue goes with the replaced conversation, so its messages are
-      // kept as text, never sent again.
-      const unconfirmed = [
-        ...(existing.terminalHandoff ? [existing.terminalHandoff.content] : []),
-        ...(existing.terminalNativeQueue || []).map((entry) => entry.content),
-      ]
+      // What the replacement does not carry over -- Copilot's queue, a handoff,
+      // a failed send -- is kept as text, never sent again. The app's queue and
+      // a dispatch intent go on in the replacement.
+      const unconfirmed = undeliveredPrompts(existing, new Set([
+        ...(existing.queuedPrompts || []).map((prompt) => `queued:${prompt.id}`),
+        ...(existing.queuedDispatch ? [`queued:${existing.queuedDispatch.promptId}`] : []),
+      ]))
       if (unconfirmed.length) {
         priorMessages.push({
           id: `${terminalNativeQueueNoticePrefix}recovered:${recoveredAt}`,
           role: 'notice',
           content: [
-            `${unconfirmed.length === 1 ? 'A message' : `${unconfirmed.length} messages`} handed to the terminal ` +
+            `${unconfirmed.length === 1 ? 'A message' : `${unconfirmed.length} messages`} ` +
               `had not been confirmed delivered when the conversation was replaced. ${unconfirmed.length === 1 ? 'It was' : 'They were'} not resent. Check before sending again.`,
-            ...unconfirmed,
+            ...unconfirmed.map(({ content, maybeSent }) =>
+              `${maybeSent ? 'May have reached the terminal' : 'Not sent'}:\n\n${content}`),
           ].join('\n\n'),
           createdAt: recoveredAt,
         })

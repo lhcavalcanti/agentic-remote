@@ -12243,14 +12243,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     settleForkFocus(sessionKey(session))
   }
 
-  // The strip records the fork, so its child may have been closed since.
+  // The strip records the fork, so its child may not be listed yet, or may
+  // have been closed since; the strip says so and stays, and Open works once
+  // the child is listed.
   function openForkedSession(parent: ManagedSession, child: ManagedSession) {
     const childKey = sessionKey(child)
     const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
     if (!current) {
-      dismissForkOutcome(parent)
+      const message = `Forked as ${child.title}. It isn’t in the list right now.`
+      setForkOutcome(forkKey(parent), { message, child })
       const computer = computersRef.current.find(({ id }) => id === parent.computerId)
-      if (computer) announceForkOutcome('That session isn’t in the list any more.', computer.id, computer.lifecycleGeneration)
+      if (computer) announceForkOutcome(message, computer.id, computer.lifecycleGeneration)
       return
     }
     setForkOutcome(forkKey(parent))

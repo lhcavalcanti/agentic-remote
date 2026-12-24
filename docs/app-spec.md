@@ -732,9 +732,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   announced once, politely, as "Forked *parent* as *Name*." when the reply
   arrives, held while a dialog is open and dropped only if the computer is
   paired again; nothing else pops up, and the app MUST NOT navigate on its
-  own. **Open** selects the child and moves focus into it; if the child is no
-  longer listed, it keeps the parent open, removes the strip as Dismiss does,
-  and politely announces "That session isn't in the list any more."
+  own. **Open** selects the child and moves focus into it; if the child isn't
+  listed (not yet, or closed since), it keeps the parent open, the strip and
+  the focus, and the strip reads and politely announces "Forked as *Name*. It
+  isn't in the list right now.", so Open works once the hub lists it.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not

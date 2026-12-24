@@ -33938,7 +33938,7 @@ describe('App', () => {
       expect(forkStatus()).toHaveTextContent('Forked as Try a cache.')
     })
 
-    it('keeps the strip and the focus when its fork closes elsewhere, and Open then says it is gone', async () => {
+    it('keeps the strip and the focus when its fork closes elsewhere, and Open then says it isn’t in the list', async () => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
@@ -33956,11 +33956,35 @@ describe('App', () => {
       expect(open).toHaveFocus()
 
       fireEvent.click(open)
-      await waitFor(() => expect(forkStatus()).toBeNull())
+      const notListed = 'Forked as Try a cache. It isn’t in the list right now.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
+      await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
       expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
-      expect(screen.getByText('Hello agent')).toBeVisible()
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
-      await waitFor(() => expect(announcement()).toHaveTextContent('That session isn’t in the list any more.'))
+      expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
+      expect(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })).toBeVisible()
+    })
+
+    it('keeps the strip when Open comes before the hub lists the fork, and opens it once listed', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made, { listed: false })
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+
+      fireEvent.click(open)
+      const notListed = 'Forked as Try a cache. It isn’t in the list right now.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
+      await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
+
+      emit({ type: 'session.upserted', session: made })
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
     })
 
     it('disables Try again, and hides Fork, once the computer can no longer fork', async () => {

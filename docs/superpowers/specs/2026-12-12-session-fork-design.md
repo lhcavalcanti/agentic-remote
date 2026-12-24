@@ -59,8 +59,9 @@ current turn, and does not interrupt the parent.
   new fork of that parent or re-pairing, never because the list changed, so
   focus can't fall out of it. "Forked *parent* as *Name*." is announced at the
   reply, held behind a dialog and dropped only for a re-paired computer. Open
-  on a child no longer listed keeps the parent open, removes the strip as
-  Dismiss does and announces "That session isn't in the list any more." Any other
+  on a child that isn't listed, whether not yet or closed since, keeps the
+  parent, the strip and the focus; the strip reads, and announces, "Forked as
+  *Name*. It isn't in the list right now.", and Open works once it's listed. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change
@@ -70,7 +71,7 @@ current turn, and does not interrupt the parent.
 - Dismiss sends focus to the message box, or to Session actions instead on
   phones, where the keyboard would open, and while a question or permission
   card takes the composer's place. Try again puts focus in the dialog, and Open in the
-  child, or, if the child has gone, where Dismiss puts it. The close button is
+  child, or, if the child isn't listed, leaves it on Open. The close button is
   named "Dismiss fork status". At a composer width of 480 px or less the
   buttons wrap onto their own row under the text, and in a short viewport
   (420 px or less, or the keyboard up) the text is clamped to one line, still

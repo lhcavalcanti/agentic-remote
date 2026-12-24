@@ -16811,6 +16811,44 @@ describe('App', () => {
       expect(forkSession).toHaveBeenCalledTimes(refused ? 2 : 1)
     })
 
+    it('asks again for a fork whose answer was lost once a move of it that never settles has had its time', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
+
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        await lost.fail('The node did not answer.')
+        await act(async () => { await vi.advanceTimersByTimeAsync(9_999) })
+        expect(forkSession).toHaveBeenCalledOnce()
+        await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+        expect(forkSession).toHaveBeenCalledTimes(2)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
     it('lists a fork asked for again after the forks its parent has by then, where it will stay', async () => {
       const failing = slowFork()
       const second = slowFork()

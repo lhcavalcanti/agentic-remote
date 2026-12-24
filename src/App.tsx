@@ -1529,6 +1529,8 @@ const keyboardFocusGapMs = 200
 const forkCategoryHoldMs = 2_000
 // How often a fork listed before its lost answer is asked for again.
 const forkReplayAttempts = 3
+// How long asking again waits for the hub to answer a move of the fork.
+const forkMoveWaitMs = 10_000
 
 /** Whether a hub order lists the session `computerId:sessionId`. */
 function hubOrderLists(order: Record<string, readonly string[]>, key: string) {
@@ -12671,10 +12673,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (let attempt = 0; attempt < forkReplayAttempts; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, forkCategoryHoldMs * attempt))
-      // A move of it the hub has yet to answer goes first: the hub's copy would make it stale.
+      // A move of it the hub has yet to answer goes first: the hub's copy would
+      // make it stale. One the hub never answers waits no longer than this.
       for (let move = forkMovesRef.current.get(key); move; move = forkMovesRef.current.get(key)) {
-        await move
-        if (forkMovesRef.current.get(key) === move) break
+        let timer: number | undefined
+        const answered = await Promise.race([
+          move.then(() => true),
+          new Promise<boolean>((resolve) => { timer = window.setTimeout(() => resolve(false), forkMoveWaitMs) }),
+        ])
+        window.clearTimeout(timer)
+        if (!answered || forkMovesRef.current.get(key) === move) break
       }
       if (!isCurrentPairing(entry.pairing) || !listed() || placed()) break
       try {

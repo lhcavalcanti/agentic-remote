@@ -33760,6 +33760,9 @@ describe('App', () => {
       expect(screen.getByText('Hello agent')).toBeVisible()
       await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
       expect(forkStatus()).toHaveTextContent('Forking this session…')
+      // Just above the message box, in the composer's stack, not over the transcript.
+      expect(container.querySelector('.composer-context')?.firstElementChild).toBe(forkStatus())
+      expect(container.querySelector('.conversation-banners .fork-status')).toBeNull()
       const parentRow = screen.getByRole('button', { name: /^Project chat,/ })
       expect(parentRow).toHaveAttribute('aria-current', 'page')
       expect(parentRow).toHaveAccessibleName(expect.stringContaining('Forking…'))

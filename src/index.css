@@ -3010,6 +3010,11 @@ button {
   display: none;
 }
 
+/* In the composer's stack, above the message box: the area gives the sides. */
+.composer-context > .fork-status {
+  margin: 0 0 8px;
+}
+
 .fork-status__actions {
   display: flex;
   flex: 0 0 auto;

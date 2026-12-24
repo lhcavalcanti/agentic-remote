@@ -247,10 +247,7 @@ for (const viewport of [
         })
         let release = () => {}
         const held = new Promise<void>((resolve) => { release = resolve })
-        const busy = 'The parent folder is busy with another checkout. '.repeat(8).trim()
-        let requests = 0
         await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
-          if (++requests === 3) return route.fulfill({ status: 409, json: { error: busy } })
           await held
           await route.fallback()
         })
@@ -287,6 +284,19 @@ for (const viewport of [
           await afterPaint(page)
           expect(await belowView(page)).toBeLessThanOrEqual(1)
           expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
+          // Directly above the message box, after the transcript in reading and tab order.
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await expect(page.locator('.composer-area .fork-status')).toBeVisible()
+          expect((await status.boundingBox())!.y + (await status.boundingBox())!.height)
+            .toBeLessThanOrEqual((await message.boundingBox())!.y)
+          expect(await status.evaluate((strip) => {
+            const following = Node.DOCUMENT_POSITION_FOLLOWING
+            const timeline = document.querySelector('.timeline')!
+            const box = document.querySelector('textarea[aria-label="Message"]')!
+            return Boolean(timeline.compareDocumentPosition(strip) & following)
+              && Boolean(strip.compareDocumentPosition(box) & following)
+              && document.querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])').length === 0
+          })).toBe(true)
           release()
           await expect(status).toContainText('Prototype the search panel is ready.')
           await afterPaint(page)
@@ -314,27 +324,54 @@ for (const viewport of [
           await afterPaint(page)
           expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
 
-          // Near the end but not following it, a tall strip going leaves the
-          // view taller than what is left to scroll; the line read stays put.
-          await fork('Try a queue')
-          await expect(status).toContainText(busy)
-          const tall = (await status.boundingBox())!.height
-          expect(tall).toBeGreaterThan(70)
-          await timeline.evaluate((element, gap) => {
-            element.scrollTop = element.scrollHeight - element.clientHeight - gap
-          }, Math.round((tall + 48) / 2))
-          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
-          await afterPaint(page)
-          const near = await markReading()
-          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
-          await expect(status).toBeHidden()
-          await afterPaint(page)
-          expect(Math.abs(await readingTop() - near)).toBeLessThanOrEqual(1)
-          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
         } finally {
           release()
           fixture.assertHealthy()
         }
+      })
+
+      test(`${ui}: a long refusal wraps above the message box beside a question, and Send stays reachable`, async ({ page, baseURL }) => {
+        test.skip(!viewport.hasTouch, 'Phone widths and a keyboard-height viewport')
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        parent.status = 'waiting'
+        parent.pendingUserInput = {
+          requestId: 'fork-question', question: 'Which index should I rebuild first?',
+          choices: ['Sources', 'Notes'], allowFreeform: true,
+        }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        const reason = 'The parent folder is busy with another checkout. '.repeat(5).trim()
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: reason } }))
+        const status = page.locator('.fork-status')
+        try {
+          await page.goto(fixture.url)
+          const card = page.locator('.user-input-card')
+          await expect(card).toBeVisible()
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText(reason)
+          await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Rebuild the sources first')
+          for (const width of [390, 320]) {
+            await page.setViewportSize({ width, height: 480 })
+            await afterPaint(page)
+            await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 })
+            await expect(status).toBeInViewport()
+            const strip = (await status.boundingBox())!
+            expect(strip.x + strip.width).toBeLessThanOrEqual(width)
+            expect(strip.height).toBeGreaterThan(60)
+            // The card keeps its place in the transcript; the strip covers none of it.
+            const covered = await card.evaluate((element, top) =>
+              element.getBoundingClientRect().bottom > top &&
+              element.closest('.timeline')!.getBoundingClientRect().bottom > top, strip.y)
+            expect(covered).toBe(false)
+          }
+        } finally { fixture.assertHealthy() }
       })
 
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {

@@ -707,7 +707,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   reader where they were, with focus back where Fork was opened, while the
   same single fork request runs. No placeholder row, starting view, or held
   message is shown. The parent's conversation MUST show one status strip in
-  normal flow at the conversation banner position, so it covers nothing:
+  normal flow directly above the message box, in the composer's stack, so it
+  covers nothing and comes after the transcript in tab order:
   "Forking this session…" while the request runs; "*Name* is ready." with
   **Open** and **Dismiss** on success; "Couldn't fork: *reason*." with
   **Try again** and **Dismiss** on a definite refusal; and "Couldn't confirm
@@ -731,10 +732,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   where the keyboard would open, and while a question or permission takes the
   composer's place. Its name MUST say what it dismisses ("Dismiss fork
   status"). With a coarse pointer the strip's buttons MUST be at least 40 px
-  tall, and its text MUST keep 4.5:1 contrast in every appearance. The
-  transcript MUST keep its place whenever the conversation's banner row
-  changes height: a reader following the end keeps the end in view, and a
-  reader scrolled up keeps the same text in the same place.
+  tall, and its text MUST keep 4.5:1 contrast in every appearance. As the
+  strip comes, changes and goes, a reader following the end MUST keep the end
+  in view, and a reader scrolled up keeps the same text in the same place.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

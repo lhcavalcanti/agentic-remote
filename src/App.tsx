@@ -9434,36 +9434,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const pinTimelineIfFollowing = useCallback(() => {
     if (autoScrollRef.current) pinTimeline()
   }, [pinTimeline])
-  // The banners above the transcript take their height from it as they come,
-  // change and go: keep the end in view for a reader who follows it, and keep
-  // what anyone else is reading where it is.
-  // A banner going can make the timeline taller than what is left to scroll,
-  // and the browser clamps scrollTop before the observer runs. So the shift
-  // starts from where the reader last was, not from the clamped position.
-  const bannersRef = useRef<HTMLDivElement>(null)
-  const bannersHeightRef = useRef<number | undefined>(undefined)
-  const readerScrollTopRef = useRef(0)
-  useLayoutEffect(() => {
-    const banners = bannersRef.current
-    if (!banners || typeof ResizeObserver !== 'function') return
-    bannersHeightRef.current = banners.getBoundingClientRect().height
-    readerScrollTopRef.current = timelineRef.current?.scrollTop ?? 0
-    const observer = new ResizeObserver(() => {
-      const height = banners.getBoundingClientRect().height
-      const change = height - (bannersHeightRef.current ?? height)
-      bannersHeightRef.current = height
-      const timeline = timelineRef.current
-      if (!change || !timeline) return
-      if (autoScrollRef.current) pinTimeline()
-      else timeline.scrollTop = readerScrollTopRef.current + change
-      readerScrollTopRef.current = timeline.scrollTop
-    })
-    observer.observe(banners)
-    return () => {
-      observer.disconnect()
-      bannersHeightRef.current = undefined
-    }
-  }, [pinTimeline, selectedKey, uiV2])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -9506,26 +9476,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   ])
 
   // Whatever changes the open session -- the agent's activity, a card, the
-  // queue under the conversation -- or a sent message waiting in its terminal
-  // keeps a reader who is following at the end. Done before the browser
+  // queue or fork status under the conversation -- or a sent message waiting
+  // in its terminal keeps a reader who is following at the end. Done before the browser
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, uiV2])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, uiV2])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
     if (!timeline) {
       return
     }
-    // The banners changed height and the observer hasn't settled the scroll
-    // yet: this is the browser clamping it, not the reader moving.
-    const banners = bannersRef.current
-    const bannersHeight = bannersHeightRef.current
-    if (banners && bannersHeight !== undefined && banners.getBoundingClientRect().height !== bannersHeight) {
-      return
-    }
-    readerScrollTopRef.current = timeline.scrollTop
     if (requiredActionScrollRef.current) {
       setFollowsLatest(false)
       return
@@ -17157,40 +17119,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
-        <div className="conversation-banners" ref={bannersRef}>
+        <div className="conversation-banners">
           {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
-          {selected && selectedForking ? (
-            <div className="error-banner error-banner--recovery fork-status">
-              <span>Forking this session…</span>
-            </div>
-          ) : selected && selectedForkOutcome ? (
-            <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}>
-              <span>
-                {selectedForkOutcome.message}
-                {selectedForkOutcome.retry && !selectedComputerOnline
-                  ? <span id="fork-retry-offline"> Try again once {selected.computerName} is back online.</span> : null}
-              </span>
-              <span className="fork-status__actions">
-                {selectedForkOutcome.child ? (
-                  <button className="error-banner__retry" onClick={() => {
-                    const childKey = sessionKey(selectedForkOutcome.child!)
-                    setForkOutcome(sessionKey(selected))
-                    const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
-                    if (current) selectSession(current)
-                    settleForkFocus(current ? childKey : sessionKey(selected), true)
-                  }} type="button">Open</button>
-                ) : null}
-                {selectedForkOutcome.retry ? (
-                  <button aria-describedby={selectedComputerOnline ? undefined : 'fork-retry-offline'}
-                    className="error-banner__retry" disabled={!selectedComputerOnline}
-                    onClick={() => retryFork(selected, selectedForkOutcome.retry!)} type="button">Try again</button>
-                ) : null}
-                <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
-                  <X size={16} />
-                </button>
-              </span>
-            </div>
-          ) : null}
           {sessionLoadError && !signInExpired ? (
             <div className="error-banner" role="alert">
               <span>{sessionLoadError}</span>
@@ -17432,6 +17362,40 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         {selected || startingComposerSession ? (
           <Composer
             selected={selected ?? startingComposerSession!}
+            // A fork's progress and outcome sit just above the message box, so the
+            // transcript gives up its bottom edge and nothing being read moves.
+            notice={selected && selectedForking ? (
+              <div className="error-banner error-banner--recovery fork-status">
+                <span>Forking this session…</span>
+              </div>
+            ) : selected && selectedForkOutcome ? (
+              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}>
+                <span>
+                  {selectedForkOutcome.message}
+                  {selectedForkOutcome.retry && !selectedComputerOnline
+                    ? <span id="fork-retry-offline"> Try again once {selected.computerName} is back online.</span> : null}
+                </span>
+                <span className="fork-status__actions">
+                  {selectedForkOutcome.child ? (
+                    <button className="error-banner__retry" onClick={() => {
+                      const childKey = sessionKey(selectedForkOutcome.child!)
+                      setForkOutcome(sessionKey(selected))
+                      const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
+                      if (current) selectSession(current)
+                      settleForkFocus(current ? childKey : sessionKey(selected), true)
+                    }} type="button">Open</button>
+                  ) : null}
+                  {selectedForkOutcome.retry ? (
+                    <button aria-describedby={selectedComputerOnline ? undefined : 'fork-retry-offline'}
+                      className="error-banner__retry" disabled={!selectedComputerOnline}
+                      onClick={() => retryFork(selected, selectedForkOutcome.retry!)} type="button">Try again</button>
+                  ) : null}
+                  <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
+                    <X size={16} />
+                  </button>
+                </span>
+              </div>
+            ) : null}
             startingSession={!selected}
             heldQueue={selectedKey ? heldQueues[selectedKey] : undefined}
             onEditHeldMessage={(id) =>

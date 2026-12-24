@@ -21,9 +21,12 @@ current turn, and does not interrupt the parent.
   stays put with focus back on the opener, and the one fork request runs as
   before. There is no placeholder row, starting view or held prompt, and no
   server change: every computer gets the same request.
-- Progress and outcome live in one strip inside the parent's conversation, in
-  normal flow where the conversation's error banner sits, styled as that
-  banner. It needs no stacking and can't cover the composer or a dialog:
+- Progress and outcome live in one strip inside the parent's conversation,
+  directly above the message box as the first item in the composer's stack,
+  styled as the conversation's error banner. It's in normal flow, so it needs
+  no stacking and covers nothing, including a question or permission card in
+  the transcript; it comes after the transcript in tab order, and on a short
+  phone viewport the stack scrolls on its own so Send stays reachable:
 
   | State | Strip | Parent's row |
   |---|---|---|
@@ -55,13 +58,12 @@ current turn, and does not interrupt the parent.
   child, or back in the parent if the child has gone. The close button is
   named "Dismiss fork status". On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
-- The banner row takes its height from the transcript. A `ResizeObserver` on
-  `.conversation-banners` re-pins the end for a reader who follows it
-  (`pinTimeline`) and shifts `scrollTop` by the change for anyone scrolled
-  up, so neither the strip nor the error banner moves what's being read.
-  The shift starts from the reader's last scroll position, not the current
-  one: when a tall banner goes near the end, the browser clamps `scrollTop`
-  first, and the scroll handler ignores that clamp until the observer runs.
+- The strip takes its height from the transcript's bottom edge, so a reader
+  scrolled up sees nothing move. For a reader following the end, the layout
+  effect that re-pins the end as the session's cards and queue change also
+  runs when a fork's status changes, before paint. Within a strip's height of
+  the end, a strip going lets the transcript settle to its end, as there's
+  nothing below the end to fill the space.
 - An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.

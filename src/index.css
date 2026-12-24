@@ -2998,6 +2998,36 @@ button {
   outline-offset: 1px;
 }
 
+/* In the composer's stack, above the message box: the area gives the sides. */
+.composer-context > .fork-status {
+  margin: 0 0 8px;
+}
+
+.fork-status__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+@media (pointer: coarse) {
+  .fork-status__actions button {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+
+  .fork-status__actions .error-banner__retry {
+    display: grid;
+    place-items: center;
+  }
+}
+
+/* The accent's text colour reads 4.3:1 on its own tint in Light; a step
+   towards the ink makes it 4.5:1 or more. */
+.app-shell[data-appearance='light'] .fork-status.error-banner--recovery {
+  color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
+}
+
 .error-banner {
   grid-area: banner;
   display: flex;

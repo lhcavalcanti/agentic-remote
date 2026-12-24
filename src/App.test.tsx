@@ -16764,7 +16764,10 @@ describe('App', () => {
         .queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
     })
 
-    it('asks again for a fork whose answer was lost while a move of it is still unanswered', async () => {
+    it.each([
+      ['refused', true],
+      ['accepted', false],
+    ])('asks again for a fork whose answer was lost only once a move of it is %s', async (_outcome, refused) => {
       const parentKey = `${computer.id}:${parent.id}`
       hubCategories = {
         revision: 2,
@@ -16774,7 +16777,7 @@ describe('App', () => {
         ],
       }
       const lost = slowFork()
-      slowFork()
+      if (refused) slowFork()
       render(<App />)
       await screen.findByLabelText('Message')
       const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
@@ -16785,22 +16788,27 @@ describe('App', () => {
       const child = fork({ launchId: input.launchId })
       const childKey = `${computer.id}:${child.id}`
       emit({ type: 'session.upserted', session: child })
-      let refuse!: (error: Error) => void
-      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((_resolve, reject) => {
-        refuse = reject
+      let answer!: { accept: (snapshot: typeof hubCategories) => void, refuse: (error: Error) => void }
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((accept, refuse) => {
+        answer = { accept, refuse }
       }))
       finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
       await waitFor(() => expect(saveSessionCategoryChange)
         .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
 
       await lost.fail('The node did not answer.')
-
-      // Shown in Ideas only until the hub answers: the hub has placed it nowhere yet.
-      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      // Asked again now, the hub's copy would make the move it is waiting on stale.
       await act(async () => {
-        refuse(new SubmissionError('Ideas changed on another device', 409))
-        await Promise.resolve()
+        await new Promise((resolve) => setTimeout(resolve, 50))
       })
+      expect(forkSession).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        if (refused) answer.refuse(new SubmissionError('Ideas changed on another device', 409))
+        else answer.accept({ revision: 3, categories: [hubCategories.categories[0], { ...hubCategories.categories[1], sessions: [childKey] }] })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(forkSession).toHaveBeenCalledTimes(refused ? 2 : 1)
     })
 
     it('lists a fork asked for again after the forks its parent has by then, where it will stay', async () => {

@@ -6036,6 +6036,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // many such moves: shown where they are going, they wait by their parent
   // again if the hub refuses.
   const [movingForks, setMovingForks] = useState<ReadonlyMap<string, number>>(() => new Map())
+  // The latest such move of each, settled once the hub has answered it.
+  const forkMovesRef = useRef(new Map<string, Promise<void>>())
   // Once the hub has placed it, where the hub keeps it is where it is, even out of every category.
   useEffect(() => {
     const categorized = new Set(sessionCategories.categories.flatMap((category) => category.sessions))
@@ -12669,6 +12671,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (let attempt = 0; attempt < forkReplayAttempts; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, forkCategoryHoldMs * attempt))
+      // A move of it the hub has yet to answer goes first: the hub's copy would make it stale.
+      for (let move = forkMovesRef.current.get(key); move; move = forkMovesRef.current.get(key)) {
+        await move
+        if (forkMovesRef.current.get(key) === move) break
+      }
       if (!isCurrentPairing(entry.pairing) || !listed() || placed()) break
       try {
         await entry.request({
@@ -15622,7 +15629,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? (change.sessions ?? []).filter((key) => forkCategoryHolds.has(key))
       : []
     if (moving.length) setMovingForks((current) => countMovingForks(current, moving, 1))
-    void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
+    const settled = sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
       if (moving.length) {
         // Accepted, it is where the hub keeps it; refused, it waits by its parent again.
         if (committed) dropForkCategoryHolds((key) => moving.includes(key))
@@ -15634,6 +15641,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       keyboard?.settled(committed)
     })
+    for (const key of moving) forkMovesRef.current.set(key, settled)
+    if (moving.length) {
+      void settled.finally(() => {
+        for (const key of moving) if (forkMovesRef.current.get(key) === settled) forkMovesRef.current.delete(key)
+      })
+    }
   }
 
   /** Why the categories as shown cannot take a change, if they cannot. */

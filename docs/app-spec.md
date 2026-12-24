@@ -913,8 +913,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   is caught from the fork's own history and the fork is forked again before it.
   A steering message after a run's intermediate turn end leaves that whole
   run out, and so does a run that goes on past its last turn end without a
-  new prompt (a turn start, reply, or tool start follows it, or the session
-  is running with nothing after it); when a long log's read starts inside
+  new prompt (a turn start, reply, or tool start follows it). While the
+  session is running, read again after the log and after the fork's copy,
+  a run goes on past its last turn end until an abort, idle, error, or
+  shutdown follows it; bookkeeping logged after the turn end, such as usage,
+  titles, or notices, does not end it. When a long log's read starts inside
   that run, Ask is refused with `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other

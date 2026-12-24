@@ -537,6 +537,57 @@ describe('AgentService side questions', () => {
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
   })
 
+  it('leaves out a run that starts while the history is read and is running once it is read', async () => {
+    const completedTurn = [
+      { id: 'u1', type: 'user.message' },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ]
+    const { client, service, store } = await fixture([
+      ...completedTurn,
+      { id: 'u2', type: 'user.message' },
+      { id: 'a2', type: 'assistant.message' },
+      { id: 'e2', type: 'assistant.turn_end' },
+    ], {}, new Map([['fork-1', completedTurn]]))
+    const internals = service as unknown as { sessionEventReader: (id: string) => Promise<unknown[]> }
+    const read = internals.sessionEventReader
+    internals.sessionEventReader = async (sessionId) => {
+      const events = await read(sessionId)
+      if (sessionId === 'source') await store.update('source', (session) => { session.status = 'running' })
+      return events
+    }
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
+  it('forks again before a run that starts after the idle read and is running once copied', async () => {
+    const { client, service, store } = await fixture(
+      [{ id: 'u1', type: 'user.message' }, { id: 'e1', type: 'assistant.turn_end' }],
+      {},
+      new Map([['fork-1', [
+        { id: 'f-u1', type: 'user.message' },
+        { id: 'f-e1', type: 'assistant.turn_end' },
+        { id: 'f-u2', type: 'user.message' },
+        { id: 'f-a2', type: 'assistant.message' },
+        { id: 'f-e2', type: 'assistant.turn_end' },
+      ]]]),
+    )
+    let forks = 0
+    client.forkWith = async () => {
+      await store.update('source', (session) => { session.status = 'running' })
+      return { sessionId: `fork-${++forks}` }
+    }
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([
+      { sessionId: 'source' },
+      { sessionId: 'fork-1', toEventId: 'f-u2' },
+    ])
+    expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+  })
+
   it('leaves out a run that a steering message after an intermediate turn end shows is unfinished', async () => {
     const { client, service } = await fixture([
       { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
@@ -677,6 +728,27 @@ describe('AgentService side questions', () => {
     await expect(service.askSession('source', 'After?')).rejects.toMatchObject({ statusCode: 503 })
   })
 
+  it('resolves stop only once the runtime a question released during it has stopped', async () => {
+    const { client, service } = await fixture()
+    let release!: (value: { answer: string }) => void
+    client.answerWith(() => new Promise((resolve) => { release = resolve }))
+    let stopped!: (errors: never[]) => void
+    client.stop.mockImplementation(() => new Promise((resolve) => { stopped = resolve }))
+    const asking = service.askSession('source', 'Before shutdown?')
+    await vi.waitFor(() => expect(client.asked).toEqual(['Before shutdown?']))
+
+    let resolved = false
+    const stopping = service.stop().then(() => { resolved = true })
+    release({ answer: 'Done.' })
+    await asking
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(resolved).toBe(false)
+    stopped([])
+    await stopping
+    expect(resolved).toBe(true)
+  })
+
   it('forks again before a turn that started after the history was read', async () => {
     const { client, service } = await fixture(
       [{ id: 'u1', type: 'user.message' }, { id: 'e1', type: 'assistant.turn_end' }],
@@ -713,6 +785,8 @@ describe('AgentService side questions', () => {
 
     const stalledStart = await fixture()
     ;(stalledStart.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 30
+    // Shutdown waits for the runtime that never started, within this bound.
+    ;(stalledStart.service as unknown as { sideQuestionCleanupMs: number }).sideQuestionCleanupMs = 20
     stalledStart.client.startWith = () => new Promise(() => {})
     await expect(stalledStart.service.askSession('source', 'Hello?')).rejects.toMatchObject({ statusCode: 504 })
     expect(stalledStart.client.forkRequests).toEqual([])

@@ -2569,6 +2569,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private sideQuestionIdleMs = SIDE_QUESTION_RUNTIME_IDLE_MS
   private sideQuestionCleanupMs = SIDE_QUESTION_CLEANUP_MS
   private readonly sideQuestionCleanups = new Set<Promise<void>>()
+  private readonly sideQuestionClosings = new Set<Promise<void>>()
   private sideQuestionRuntime?: SideQuestionRuntime
   // Late cleanup holds the runtime that made the work, even once it is replaced.
   private readonly sideQuestionRuntimes = new WeakMap<CopilotClientLike, SideQuestionRuntime>()
@@ -3014,16 +3015,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
-    // A running session's last turn end may be followed by more of the same run.
-    const state: SideQuestionRunState = { running: session.status === 'running' || session.status === 'waiting' }
+    // A running session's last turn end may be followed by more of the same
+    // run. One may start while the log is read, so the status is read again
+    // after it, as is the budget, which a model change may have moved.
+    const runningNow = () => {
+      const status = this.store.get(id, { window: 1 })?.status
+      return status === 'running' || status === 'waiting'
+    }
+    const budgetNow = () => sideQuestionBudget(this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit)
+    const runningBefore = session.status === 'running' || session.status === 'waiting'
     const events = await inTime(this.sessionEventReader(id))
-    if (!sideQuestionForkable(events, asked, budget, state)) {
+    const state: SideQuestionRunState = { running: runningBefore || runningNow() }
+    if (!sideQuestionForkable(events, asked, budgetNow(), state)) {
       return this.askSideQuestionExcerpt(id, events, text, earlier, inTime, state)
     }
     const boundary = sideQuestionBoundary(events, state)
     // A copy cut before the run ends before it, so the session running says
-    // nothing about the copy's last turn end.
-    const copyState = boundary ? {} : state
+    // nothing about the copy's last turn end. An uncut copy may end in a run
+    // that started after the read, so the status is read once it is made.
+    let copyState: SideQuestionRunState = {}
     const forked = await this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (
       client,
     ): Promise<{ answer: string } | { copied: SessionEvent[] }> => {
@@ -3045,7 +3055,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // small is asked about as a shortened record instead, and one that
         // ends in an unfinished turn is forked again before it.
         const copied = await inTime(this.sessionEventReader(forkId))
-        if (!sideQuestionForkable(copied, asked, budget, copyState)) return { copied }
+        if (!boundary) copyState = { running: state.running || runningNow() }
+        if (!sideQuestionForkable(copied, asked, budgetNow(), copyState)) return { copied }
         const late = sideQuestionBoundary(copied, copyState)
         if (late) forkId = await forkFrom(forkId, late)
         const resuming = client.resumeSession(forkId, {
@@ -3054,7 +3065,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           onExitPlanModeRequest: () => ({ approved: false }),
         })
         forked = await inTime(resuming).catch((error: unknown) => {
-          void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
+          // A resume that lands late is disconnected within the cleanup bound,
+          // holding the runtime, and shutdown waits for it.
+          this.trackSideQuestionCleanup(this.holdSideQuestionRuntime(client, async () => {
+            const late = await withSideQuestionTimeout(resuming, this.sideQuestionCleanupMs).catch(() => undefined)
+            if (late) await withSideQuestionTimeout(late.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
+          }))
           throw error
         })
         const ask = forked.rpc.ui?.ephemeralQuery
@@ -3204,7 +3220,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The runtime is held until this settles, so it cannot stop under it, even
     // when the service is stopping.
     const held = () => this.holdSideQuestionRuntime(client, settle)
-    const cleanup = (this.stopped ? held() : this.runSessionCreation(held)).catch(() => undefined)
+    this.trackSideQuestionCleanup(this.stopped ? held() : this.runSessionCreation(held))
+  }
+
+  /** Shutdown waits for every tracked side-question cleanup. */
+  private trackSideQuestionCleanup(work: Promise<void>): void {
+    const cleanup = work.catch(() => undefined)
     this.sideQuestionCleanups.add(cleanup)
     void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
   }
@@ -3231,9 +3252,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const settle = () => this.holdSideQuestionRuntime(
         client, () => this.settleLateSideQuestionFork(client, forking, sessionId),
       )
-      const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
-      this.sideQuestionCleanups.add(cleanup)
-      void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
+      this.trackSideQuestionCleanup(this.stopped ? settle() : this.runSessionCreation(settle))
       throw error
     })
     if (!this.isProvisionalFork(result.sessionId, sessionId)) {
@@ -3346,11 +3365,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     runtime.active -= 1
     if (runtime.active) return
     if (this.sideQuestionRuntime !== runtime || this.stopped) {
-      void this.closeSideQuestionRuntime(runtime)
+      this.trackSideQuestionClose(runtime)
     } else {
-      runtime.idleTimer = setTimeout(() => void this.closeSideQuestionRuntime(runtime), this.sideQuestionIdleMs)
+      runtime.idleTimer = setTimeout(() => this.trackSideQuestionClose(runtime), this.sideQuestionIdleMs)
       runtime.idleTimer.unref?.()
     }
+  }
+
+  /** Shutdown waits for every runtime still stopping, each within its bound. */
+  private trackSideQuestionClose(runtime: SideQuestionRuntime): void {
+    const closing = this.closeSideQuestionRuntime(runtime).catch(() => undefined)
+    this.sideQuestionClosings.add(closing)
+    void closing.finally(() => this.sideQuestionClosings.delete(closing))
   }
 
   private async closeSideQuestionRuntime(
@@ -3844,6 +3870,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     await Promise.all([...this.sessionCreations])
     while (this.sideQuestionCleanups.size) await Promise.all([...this.sideQuestionCleanups])
     await this.closeSideQuestionRuntime()
+    while (this.sideQuestionClosings.size) await Promise.all([...this.sideQuestionClosings])
     await Promise.all([...this.lifecycleLocks.values()])
     await Promise.allSettled([...this.queueOperations.values()])
     const admissionSettlements = await Promise.allSettled(

@@ -82,7 +82,10 @@ current turn, and does not interrupt the parent.
   closes, and the announcement isn't delayed. Decision: in UI v2 at 420 px
   high or less without the keyboard, the strip takes the status row's place,
   covering the hidden row's cell at its height, so the header, the transcript
-  and its scroll position don't move. While a strip shows in UI v2, Session
+  and its scroll position don't move. The row there is always at least the
+  strip's height, with or without a strip (8 to 20 px more without the tasks
+  count, an accepted cost); with the status line off there's no row to take,
+  and the strip sits in the flow as one line. While a strip shows in UI v2, Session
   actions lists Background tasks, whose count is in that row. The outcome
   keeps only the child's computer, id and title, for Open. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.

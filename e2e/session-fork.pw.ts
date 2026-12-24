@@ -485,6 +485,55 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      test(`${ui}: without the tasks count, a short window's strip still stays within the status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || !viewport.hasTouch, 'The v2 status row on a touch screen')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        state.settings.values.statusline = { enabled: true, backgroundTasks: false }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .phone-statusline')
+        const timeline = page.locator('.timeline')
+        const layout = async () => [
+          await timeline.evaluate((element) => Math.round(element.scrollTop)),
+          ...await Promise.all([timeline, page.getByRole('textbox', { name: 'Message', exact: true })].map(async (target) => {
+            const { y, height } = (await target.boundingBox())!
+            return [Math.round(y), Math.round(height)]
+          })),
+        ]
+        try {
+          await page.setViewportSize({ width: 844, height: 390 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await expect(statusRow.locator('.web-statusline__tasks')).toHaveCount(0)
+          const row = (await statusRow.boundingBox())!
+          const before = await layout()
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const strip = (await status.boundingBox())!
+          expect(Math.round(strip.y)).toBeGreaterThanOrEqual(Math.round(row.y))
+          expect(Math.round(strip.y + strip.height)).toBeLessThanOrEqual(Math.round(row.y + row.height))
+          for (const name of ['Try again', 'Dismiss fork status']) {
+            const button = status.getByRole('button', { name, exact: true })
+            expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            expect(await tappable(button)).toBe(true)
+          }
+          expect(await layout()).toEqual(before)
+          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+          await expect(status).toHaveCount(0)
+          await afterPaint(page)
+          expect(await layout()).toEqual(before)
+        } finally { fixture.assertHealthy() }
+      })
+
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }

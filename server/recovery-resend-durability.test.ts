@@ -1217,7 +1217,7 @@ describe('Recovery and admission integration', () => {
       expect(context.service['pendingAcknowledgements'].size).toBe(0)
       expect(context.service['acknowledgementTimers'].size).toBe(0)
       expect((await context.persisted()).sessions[sessionId].failedPrompt).toEqual({
-        content: context.submitted, failedAt: token, uncertain: true,
+        content: context.submitted, failedAt: token, uncertain: true, ...(kind === 'command' ? { command: true } : {}),
       })
       const writes = vi.mocked(writeFile).mock.calls.length
       await expect(context.service.store.update(sessionId, () => {})).rejects.toThrow('closed')
@@ -1396,7 +1396,7 @@ describe('Recovery and admission integration', () => {
     const restarted = await context.load(false)
     await expect(context.send(restarted)).rejects.toMatchObject({ statusCode: 409 })
     expect(restarted.store.get(sessionId)?.failedPrompt).toEqual({
-      content: context.submitted, failedAt: token, uncertain: true,
+      content: context.submitted, failedAt: token, uncertain: true, command: true,
     })
   })
 

@@ -14410,6 +14410,32 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it.each([
+      ['a command retried as a command keeps the flag', 'command', true],
+      ['a command retried as a message drops it', 'message', false],
+    ] as const)('records the kind of a failed retry: %s', async (_name, retry, command) => {
+      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
+      const slash = '/synthetic-command'
+      await service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: slash, failedAt: token, uncertain: true, command: true }
+      })
+      terminal.send.mockRejectedValue(Object.assign(new Error('Synthetic refusal'), { statusCode: 409, uncertainDelivery: false }))
+      try {
+        const attempt = retry === 'command'
+          ? service.executeCommand(sessionId, slash, false, token)
+          : service.sendMessage(sessionId, slash, false, token)
+        await expect(attempt).rejects.toBeDefined()
+        const failure = service.store.get(sessionId)!.failedPrompt!
+        expect(failure.failedAt).not.toBe(token)
+        expect(Boolean(failure.command)).toBe(command)
+        terminal.send.mockReset()
+        const released = await service.resolveQueueHold(sessionId, failure.failedAt, 'send')
+        expect(Boolean(released.queuedPrompts?.[0]?.command)).toBe(command)
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('shows open tabs the hold again when a resend of the failed message fails', async () => {
       const { service, terminal, sessionId } = await heldFixture('failed-prompt')
       const upserts: SessionDetail[] = []

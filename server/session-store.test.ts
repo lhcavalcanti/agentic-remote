@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { queueErrorHoldToken, SessionStore } from './session-store.js'
+import { sendReportingHold } from './send-disposition.js'
 import type { ChatMessage } from '../shared/contracts.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 
@@ -2394,6 +2395,16 @@ describe('SessionStore held queue (#1052)', () => {
     const store = await held({ failedPrompt })
     expect(store.get('held')?.queueHold).toEqual({ reason, count: 2, acknowledges: 'token-1' })
     expect(store.list().find((session) => session.id === 'held')?.queueHold).toMatchObject({ reason })
+    await store.close()
+  })
+
+  it('reports held for an identified send only when that send queued its message', async () => {
+    const store = await held({ failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1' } })
+    const send = () => sendReportingHold(() => store.acceptIdentifiedPrompt('held', 'delivery-held', 'Synthetic message', true))
+    expect((await send()).held).toMatchObject({ acknowledges: 'token-1', count: 3 })
+    const replay = await send()
+    expect(replay.session.queuedPrompts).toHaveLength(3)
+    expect(replay.held).toBeUndefined()
     await store.close()
   })
 

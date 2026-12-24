@@ -2234,7 +2234,8 @@ arrive twice. The hold is announced politely once, when it starts, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the
-queue as the kind it was (a command stays a command) or clears the failed head's
+queue as the kind it was last sent as (a command stays a command, also after a
+failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. Afterwards focus moves to the message box on desktop with nothing

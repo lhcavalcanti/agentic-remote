@@ -2630,6 +2630,8 @@ export class SessionStore {
     if (!content.trim() || content.length > 200_000) {
       throw Object.assign(new Error('Message must contain between 1 and 200000 characters.'), { statusCode: 400 })
     }
+    // Only this call's own message: a replayed delivery queues nothing.
+    let queuedId: string | undefined
     const accepted = await this.change((state) => {
       const owner = Object.hasOwn(state.deliveryOwners || {}, deliveryId) ? state.deliveryOwners![deliveryId] : undefined
       if (owner !== undefined) {
@@ -2662,10 +2664,10 @@ export class SessionStore {
       rememberDeliveryOwners(state, sessionId, session.promptReceipts)
       session.revision = (existing.revision ?? 0) + 1
       state.sessions[sessionId] = session
+      queuedId = prompt.id
       return () => this.requireSession(sessionId)
     })
-    const receipt = accepted.promptReceipts?.find((entry) => entry.deliveryId === deliveryId)
-    if (receipt) noteQueuedPrompt(receipt.promptId)
+    if (queuedId !== undefined) noteQueuedPrompt(queuedId)
     return accepted
   }
 
@@ -3404,6 +3406,7 @@ export class SessionStore {
     expected: NonNullable<SessionDetail['failedPrompt']>,
     submitted: string,
     claimedAt: string,
+    command = false,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       if (
@@ -3429,8 +3432,12 @@ export class SessionStore {
       // Consume the old token before delivery. The new token describes an
       // unresolved attempt, including the edited text, even if no later write
       // can commit or the process exits before it can record the receipt.
+      // The new attempt's kind, so Send again repeats it as it was retried.
       const { messageId } = stored.failedPrompt
-      stored.failedPrompt = { content: submitted, failedAt: claimedAt, uncertain: true, ...(messageId ? { messageId } : {}) }
+      stored.failedPrompt = {
+        content: submitted, failedAt: claimedAt, uncertain: true,
+        ...(messageId ? { messageId } : {}), ...(command ? { command: true } : {}),
+      }
       stored.recoveryResend = { content: submitted, failedAt: claimedAt, accepted: false }
     })
   }

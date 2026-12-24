@@ -5482,6 +5482,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     submitted: string,
     acknowledged?: string,
+    command = false,
   ): Promise<RecoveryResendClaim | undefined> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
@@ -5559,7 +5560,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
     try {
-      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt)
+      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt, command)
     } catch (error) {
       release()
       throw error
@@ -7526,7 +7527,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
-    const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
+    const claim = await this.claimFailure(sessionId, command, acknowledgedFailure, true)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate
     let ran: SessionDetail

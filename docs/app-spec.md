@@ -751,7 +751,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   composer is 480 px or narrower its buttons MUST take their own row under the
   text; in a short viewport (420 px or less, or with the keyboard up) the
   text MUST show one line beside the buttons, still read in full by screen
-  readers, so the buttons and Send stay in view. As the
+  readers, so the buttons and Send stay in view; there UI v2 MUST hide the
+  status row above the message box, and on a phone-width header its
+  provider-and-computer line, while the strip shows, and only then. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

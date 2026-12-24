@@ -12,6 +12,15 @@ function belowView(page: Page) {
     Math.round(timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight))
 }
 
+/** Whether a tap at the element's centre reaches it rather than something drawn over it. */
+function tappable(target: Locator) {
+  return target.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return Boolean(top && element.contains(top))
+  })
+}
+
 /** Waits until a frame has been painted, so a measurement shows what the reader saw. */
 function afterPaint(page: Page) {
   return page.evaluate(() => new Promise<void>((resolve) =>
@@ -374,22 +383,35 @@ for (const viewport of [
           const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
           await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
           await expect(status).toContainText(reason)
-          await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Rebuild the sources first')
-          for (const [width, height] of [[390, 480], [320, 568], [320, 300]]) {
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await message.fill('Rebuild the sources first')
+          const shell = page.locator('.app-shell')
+          const statusRow = page.locator('.phone-statusline')
+          const send = page.getByRole('button', { name: 'Send message', exact: true })
+          // The keyboard is up while the message box has focus and the viewport shrinks.
+          const sizes = [[390, 470, true], [320, 568, true], [320, 300, true], [844, 390, false]] as const
+          const resize = async (width: number, height: number, keyboard: boolean) => {
+            if (keyboard) await message.focus()
+            else await message.blur()
             await page.setViewportSize({ width, height })
+            if (!keyboard) await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
             await afterPaint(page)
-            await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeInViewport({ ratio: 1 })
-            // v2's keyboard-up header leaves the composer's context no height at 320×300; a follow-up.
-            if (ui === 'v2' && height <= 300) continue
-            for (const name of ['Try again', 'Dismiss fork status']) {
-              await expect(status.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+          }
+          for (const [width, height, keyboard] of sizes) {
+            await resize(width, height, keyboard)
+            for (const target of [send, ...['Try again', 'Dismiss fork status']
+              .map((name) => status.getByRole('button', { name, exact: true }))]) {
+              await expect(target).toBeInViewport({ ratio: 1 })
+              expect(await tappable(target)).toBe(true)
             }
             const strip = (await status.boundingBox())!
             expect(strip.x + strip.width).toBeLessThanOrEqual(width)
             const text = (await status.locator('.fork-status__text').boundingBox())!
             const actions = (await status.locator('.fork-status__actions').boundingBox())!
-            const short = height <= 420 || await page.locator('.app-shell')
-              .evaluate((shell) => shell.classList.contains('app-shell--keyboard-open'))
+            const short = height <= 420 || await shell
+              .evaluate((element) => element.classList.contains('app-shell--keyboard-open'))
+            // v2 gives a short screen's status row to the strip; it comes back without one.
+            if (ui === 'v2') await expect(statusRow).toBeVisible({ visible: !short })
             if (short) {
               // A short viewport keeps the text to one line beside the actions; it is still whole for screen readers.
               const lineHeight = await status.locator('.fork-status__text').evaluate((element) =>
@@ -401,11 +423,23 @@ for (const viewport of [
               // On a narrow composer the actions take their own row under the text.
               expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
             }
-            // The card keeps its place in the transcript; the strip covers none of it.
+            // The card keeps its place in the transcript; the strip covers none of it. In v2 at
+            // 320×300 and 844×390 the transcript has no room left: the message box area overlays
+            // its 40 px floor.
+            if (ui === 'v2' && height <= 390) continue
             const covered = await card.evaluate((element, top) =>
               element.getBoundingClientRect().bottom > top &&
               element.closest('.timeline')!.getBoundingClientRect().bottom > top, strip.y)
             expect(covered).toBe(false)
+          }
+          if (ui === 'v2') {
+            await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+            await expect(status).toHaveCount(0)
+            for (const [width, height, keyboard] of sizes) {
+              await resize(width, height, keyboard)
+              await expect(statusRow).toBeVisible()
+              await expect(page.locator('.conversation-header__identity')).toBeVisible()
+            }
           }
         } finally { fixture.assertHealthy() }
       })

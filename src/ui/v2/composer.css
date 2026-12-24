@@ -362,6 +362,19 @@
     background: linear-gradient(to left, var(--bg), transparent);
   }
 
+  /* In a short viewport or with the keyboard up, a fork status above the
+     message box takes the status row's height: the header and the message box
+     leave it nothing otherwise. The row holds no live region. */
+  :root[data-ui="v2"] .app-shell--keyboard-open .conversation:has(.composer-area .fork-status) > .phone-statusline {
+    display: none;
+  }
+
+  @media (max-height: 420px) {
+    :root[data-ui="v2"] .conversation:has(.composer-area .fork-status) > .phone-statusline {
+      display: none;
+    }
+  }
+
   :root[data-ui="v2"] .composer-area .queued-prompts:not(.held-messages) {
     display: flex;
     flex-direction: column;

@@ -720,7 +720,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   expired sign-in, which the gateway refuses before the hub sees the fork, is a
   definite refusal; its announcement names the failed fork and gives the
   reason unless the sign-in notice does. A lost reply, an aborted request or an unreadable reply
-  is unclear. There is one strip
+  is unclear. The
+  exception is an unreadable reply with a status the shared delivery rule treats
+  as refused before hand-over (400, 403, 404 and the others in
+  `shared/submission-error.ts`): it is a gateway's own page, so it stays a definite
+  refusal, as for messages. There is one strip
   per parent, kept in this browser's memory only and tied to the current pairing
   of its computer, so a computer removed and paired again shows none of its
   earlier forks, and a late answer or held announcement for them is dropped; a new fork of that parent

@@ -1307,7 +1307,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "922b84018c2084f7e000519823808ec9cace79714e33d2548e0497e469321635",
+    "docs/app-spec.md": "966d188d5c1af9da6a1a81b0e778052b37e640f802f2e92f2a864559422b1f1b",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2999,40 +2999,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e8b425b5d595465cbe84f796a65d609126b0e7ef36de163236f1d970759ec556",
+    "GRAPH_REPORT.md": "b75ee556ac6f683e034f2dd6f59c457d17657eab7faef030fb793089f1b6d968",
     "communities.json": "38df2cb9a0aefe8027462540d2d8329a4c0ef7b848b344182d8e2aadc9bf974d",
-    "graph.html": "2343d1c453ee073d581a3a0bbd653b2058d72bdd0bc660929d54783bcc32630a",
-    "graph.json": "46cc7b00c29c4215469fa32a425b21540354e5ae21b2e8d8fea4fdb267735f63"
+    "graph.html": "2fdb9f7d6447ff77d6e42ac0dea8fe9fabf63441134b8a79302df3cdf3074548",
+    "graph.json": "6a1243a9d66e8f38b8768b98b1928940383b855916e1a0d34e43adb70516f212"
   },
   "schema_version": 1,
-  "source_commit": "e086debec62cc34d0c673677ed804c669c0d3214",
-  "source_fingerprint": "6b7a4eb6976187d163383086d9bcc2744a102d3a2abe48cdad009bbc2f1b0f67",
+  "source_commit": "0787b31f63f1b4443a5637f6051d81372e098151",
+  "source_fingerprint": "6e203eb77d1410d626843f0f6482d7a781193cd6af54b933646896368f5db6bf",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
-    "e2e/session-fork.pw.ts",
-    "package.json",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts",
-    "server/remote-node-errors.ts",
-    "shared/session-fork.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/SessionNavigation.tsx",
-    "src/api.test.ts",
-    "src/api.ts",
-    "src/components/DialogFrame.test.tsx",
-    "src/components/DialogFrame.tsx",
-    "src/composer/Composer.tsx",
-    "src/composer/types.ts",
-    "src/index.css",
-    "src/session-actions-focus.ts",
-    "src/session-navigation-view.ts",
-    "src/session-setup/ForkSessionDialog.test.tsx",
-    "src/session-setup/ForkSessionDialog.tsx",
-    "src/ui/v2/composer.css"
+    "docs/app-spec.md"
   ]
 }

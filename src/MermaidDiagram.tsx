@@ -358,6 +358,7 @@ function useMermaidDrawing(source: string) {
     let hovered: Element | null = null
     const over = (event: Event) => {
       hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
+      if (hovered) tooltipOwner = element
       // Mermaid places the tooltip in the node's own listener, which runs first.
       keepTooltipInView(hovered)
     }
@@ -369,11 +370,14 @@ function useMermaidDrawing(source: string) {
     return () => {
       element.removeEventListener('mouseover', over)
       element.removeEventListener('mouseleave', leave)
-      // A node taken out from under the pointer never reports being left, so
-      // its tooltip would stay up over whatever replaced it, or fade in over
-      // it, were it only told the pointer left.
-      if (hovered) {
-        hovered.dispatchEvent(new MouseEvent('mouseout'))
+      // A node taken out from under the pointer never reports being left.
+      hovered?.dispatchEvent(new MouseEvent('mouseout'))
+      // Mermaid's one page-level tooltip may still be fading in, shown, or
+      // fading out after the pointer left. Whatever the state, the drawing
+      // that last raised it puts it away at once when it is replaced or goes
+      // (a closing dialog's included); any other drawing leaves it alone.
+      if (tooltipOwner === element) {
+        tooltipOwner = undefined
         hideMermaidTooltips()
       }
     }
@@ -389,6 +393,8 @@ function useMermaidDrawing(source: string) {
 // does by writing the tooltip's content; that alone tells which elements it
 // gave tooltips to. One watch, however often a tooltip is put away.
 let tooltipWatch: MutationObserver | undefined
+// The drawing whose node last raised the tooltip.
+let tooltipOwner: Element | undefined
 function hideMermaidTooltips() {
   tooltipWatch?.disconnect()
   const tooltips = [...document.querySelectorAll<HTMLElement>('.mermaidTooltip')]
@@ -418,10 +424,6 @@ function ExpandedMermaid({
   // and links from state the next drawing replaces, so the copy needs its own.
   const own = useMermaidDrawing(source)
   const svg = own.current?.svg ?? placeholder
-
-  // Closing puts away a tooltip still fading out after the pointer left the
-  // drawing, which the hook leaves to Mermaid when no node is under it.
-  useLayoutEffect(() => () => hideMermaidTooltips(), [])
 
   // Answered on the document, wherever the focus is -- a zoom button that
   // disables itself drops it to the body -- and before the app's own Escape,

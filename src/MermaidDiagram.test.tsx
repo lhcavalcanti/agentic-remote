@@ -872,6 +872,80 @@ describe('Mermaid viewer', () => {
     }
   })
 
+  // One rule for every point in a tooltip's life: whichever drawing last
+  // raised it puts it away at once when it goes, hovered or not.
+  async function hoverNode(scope: () => ParentNode) {
+    await waitFor(() => {
+      const node = scope().querySelector('g[title]')!
+      fireEvent.mouseOver(node)
+      expect(node).toHaveClass('hover')
+    })
+    return scope().querySelector('g[title]')!
+  }
+  const tooltipStates = {
+    'still fading in': async () => {},
+    shown: async () => {
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+    },
+    'fading out after the pointer left': async (node: Element) => {
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+      fireEvent.mouseOut(node)
+      fireEvent.mouseLeave(node.closest('svg')!.parentElement!)
+    },
+  }
+  it.each(Object.keys(tooltipStates).flatMap((state) => [
+    [state, 'its diagram is replaced'],
+    [state, 'its diagram is removed'],
+    [state, 'its expanded copy closes'],
+  ]))('puts away at once a tooltip %s when %s', async (state, event) => {
+    const restore = fadingTooltips()
+    try {
+      const view = await drawn()
+      let scope = () => view.container as ParentNode
+      if (event === 'its expanded copy closes') {
+        fireEvent.click(screen.getByRole('button', { name: 'Expand diagram' }))
+        const dialog = await screen.findByRole('dialog', { name: 'Mermaid diagram' })
+        scope = () => dialog
+      }
+      const node = await hoverNode(scope)
+      await tooltipStates[state as keyof typeof tooltipStates](node)
+
+      if (event === 'its diagram is replaced') view.rerender(<MermaidDiagram source={'graph TD; A-->C;'} />)
+      else if (event === 'its diagram is removed') view.unmount()
+      else await closeExpanded()
+      expect(tooltipShown()).toBe(false)
+      await pause(150)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
+  it('leaves the tooltip of another diagram up when one is replaced', async () => {
+    const restore = fadingTooltips()
+    try {
+      const both = (first: string) => (
+        <>
+          <MermaidDiagram source={first} />
+          <MermaidDiagram source={'graph LR; X-->Y;'} />
+        </>
+      )
+      const view = render(both(source))
+      await waitFor(() => expect(view.container.querySelectorAll('.mermaid-diagram svg')).toHaveLength(2))
+      const first = await hoverNode(() => view.container.querySelectorAll('.mermaid-diagram')[0])
+      fireEvent.mouseOut(first)
+      fireEvent.mouseLeave(first.closest('svg')!.parentElement!)
+      await hoverNode(() => view.container.querySelectorAll('.mermaid-diagram')[1])
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+
+      view.rerender(both('graph TD; A-->C;'))
+      await pause(150)
+      expect(tooltipShown()).toBe(true)
+    } finally {
+      restore()
+    }
+  })
+
   it('shows tooltips again once a diagram node is hovered after closing', async () => {
     const restore = fadingTooltips()
     try {

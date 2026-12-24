@@ -75,8 +75,7 @@ current turn, and does not interrupt the parent.
   fork refusal with the same rule, so a bare 4xx from any node version stays
   definite and only a node's explicit `uncertainDelivery` reads as unclear.
   An expired sign-in (`HubSignInExpiredError`) is the gateway refusing before
-  the hub sees the fork, so it is definite and offers Try again; its alert
-  notice speaks for it, so the strip isn't announced as well.
+  the hub sees the fork, so it is definite and offers Try again.
 - Dismiss sends focus to the message box, or to Session actions instead on
   phones, where the keyboard would open, and while a question or permission
   card takes the composer's place. Try again puts focus in the dialog, and Open in the

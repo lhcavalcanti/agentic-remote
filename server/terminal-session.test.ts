@@ -1398,6 +1398,51 @@ process.stdin.on('data', () => undefined)
       expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(true)
     })
 
+    // With text in the prompt the row makes room for the queue key: the last
+    // cell is cut mid-unit, or the whole status goes. As 1.0.129 drew them.
+    it.each([
+      ' ● Waiting for… · 2m 50s · 5.3 Ki ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Autopilot · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All · ● Waiting    ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' Autopilot · Allow All · ● Waiting for back… · 21s · 87 B ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' ● Waiting for background shel… · 26s · 87 B ctrl+q enqueue',
+      // The same cuts one character further along.
+      ' ● Waiting for… · 2m 50s · 5.3 K ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · 5. ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 5 ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Autopilot · Allow All · ●  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q en Claude Opus 5.6 · Extra High · 1M context (5%)',
+    ])('reads a draft beside the Copilot 1.0.123 wait however short the row is cut: %s', (footer) => {
+      const typing = pane(footer).replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalInputReady(typing, true)).toBe(true)
+      expect(terminalInputReady(typing)).toBe(false)
+      expect(terminalMayBeWaitingForBackgroundShells(typing)).toBe(false)
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(true)
+    })
+
+    // The rows of an idle prompt and of background agents beside a draft, as
+    // 1.0.129 drew them, and rows that only offer the queue key.
+    it.each([
+      ' Autopilot · Allow All                   Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+c clear   Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+c clear input · ctrl+ Claude Opus 5.6 · Extra High · 1M context (5%)',
+      ' ● Waiting for… · 761 B ctrl+c clear input · ctrl+q enqueue',
+      ' ● Running bash · 15s ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for background agents · 761 B ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 5.3 Kx ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+      ' Shell · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      // The interrupt key, cut short.
+      ' Autopilot · Allow All ·  ctrl+ Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q quit Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q enqueue · enter to approve',
+      ' Delete the folder? ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+      ' ctrl+q enqueue',
+    ])('reads no wait beside a draft in a row naming anything else: %s', (footer) => {
+      const typing = pane(footer).replace('\n❯\n', '\n❯ synthetic draft\n')
+      expect(terminalDraftMayBeBesideBackgroundShells(typing)).toBe(false)
+    })
+
     // Without the key, only that wait's own status marks the row: any other
     // status, or none, is not a busy row at all.
     it.each([

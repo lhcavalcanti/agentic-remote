@@ -181,7 +181,7 @@ for (const viewport of [
       })
     }
 
-    test('says when a fork is unconfirmed or refused, and Try again reopens the same choices', async ({ page, baseURL }) => {
+    test('says when a fork is unconfirmed or refused, and Try again reopens the dialog', async ({ page, baseURL }) => {
       const state = createWorkspaceFixtureState()
       state.settings.values.previewFeatures = { uiV2: true }
       const fixture = await setupWorkspaceFixture(page, {
@@ -218,8 +218,10 @@ for (const viewport of [
           expect((await status.getByRole('button', { name: 'Try again', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(40)
         }
         await status.getByRole('button', { name: 'Try again', exact: true }).click()
-        await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Prototype the search panel')
-        await expect(dialog.getByRole('radio', { name: /^New worktree/ })).toBeChecked()
+        // Afresh, as Fork in the menu opens it.
+        await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue(`${parentTitle} (fork)`)
+        await expect(dialog.getByRole('radio', { name: /^Same folder/ })).toBeChecked()
+        await dialog.getByRole('textbox', { name: 'Name' }).fill('Prototype the search panel')
         await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
         await expect(dialog).toBeHidden()
         await expect(status).toContainText('Prototype the search panel is ready.')

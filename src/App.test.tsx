@@ -33856,7 +33856,7 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
     })
 
-    it('reports a refused fork with its reason, and Try again reopens the same choices', async () => {
+    it('reports a refused fork with its reason, and Try again reopens the dialog afresh', async () => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
@@ -33872,18 +33872,19 @@ describe('App', () => {
       // As a pointer or key press would, so the dialog takes this button as its opener.
       act(() => status.getByRole('button', { name: 'Try again' }).focus())
       fireEvent.click(status.getByRole('button', { name: 'Try again' }))
+      // As Fork in the menu would: picking again is safer than resending a refused choice.
       const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
-      expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Try a cache')
-      expect(dialog.getByRole('radio', { name: /New worktree/ })).toBeChecked()
+      expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Project chat (fork)')
+      expect(dialog.getByRole('radio', { name: /Same folder/ })).toBeChecked()
       const retry = slowFork()
       fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
-      expect(forkSession).toHaveBeenLastCalledWith(computer.id, session.id, { title: 'Try a cache', workspace: 'worktree' }, undefined)
+      expect(forkSession).toHaveBeenLastCalledWith(computer.id, session.id, { title: 'Project chat (fork)', workspace: 'same-folder' }, undefined)
       expect(forkStatus()).toHaveTextContent('Forking this session…')
       // Try again went with its outcome, so the focus moves on to the message box.
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
-      await retry.finish(child(session, 'Try a cache'))
-      expect(forkStatus()).toHaveTextContent('Try a cache is ready.')
+      await retry.finish(child(session, 'Project chat (fork)'))
+      expect(forkStatus()).toHaveTextContent('Project chat (fork) is ready.')
     })
 
     const unconfirmed = 'Couldn’t confirm the fork. Check the session list before trying again.'

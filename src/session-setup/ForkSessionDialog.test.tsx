@@ -134,30 +134,3 @@ it('offers no context size when the computer cannot fork with one', async () => 
   fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
   expect(onSubmit).toHaveBeenCalledWith({ title: 'Plan the release (fork)', workspace: 'same-folder' })
 })
-
-it('keeps a failed fork’s context size when Fork is confirmed before the models arrive', () => {
-  vi.mocked(getProviderRuntimeOptions).mockReturnValue(new Promise(() => {}))
-  const onSubmit = vi.fn()
-  render(<ForkSessionDialog parent={parent} contextSizes onSubmit={onSubmit} onClose={vi.fn()}
-    initial={{ title: 'Try a cache', workspace: 'same-folder', model: 'short-model', contextTier: 'default' }} />)
-  fireEvent.click(screen.getByRole('button', { name: 'Fork' }))
-  expect(onSubmit).toHaveBeenCalledWith({
-    title: 'Try a cache', workspace: 'same-folder', model: 'short-model', contextTier: 'default',
-  })
-})
-
-it('starts from the choices a failed fork was given', async () => {
-  const onSubmit = vi.fn()
-  render(<ForkSessionDialog parent={parent} contextSizes onSubmit={onSubmit} onClose={vi.fn()}
-    initial={{ title: 'Try a cache', workspace: 'worktree', model: 'short-model', reasoningEffort: 'low', contextTier: 'default' }} />)
-  const dialog = within(screen.getByRole('dialog', { name: 'Fork session' }))
-  expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Try a cache')
-  expect(dialog.getByRole('radio', { name: /New worktree/ })).toBeChecked()
-  await loadedSize(dialog)
-  expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveValue('short-model')
-  expect(dialog.getByRole('combobox', { name: 'Effort' })).toHaveValue('low')
-  fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
-  await waitFor(() => expect(onSubmit).toHaveBeenCalledWith({
-    title: 'Try a cache', workspace: 'worktree', model: 'short-model', reasoningEffort: 'low', contextTier: 'default',
-  }))
-})

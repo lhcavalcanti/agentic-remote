@@ -16,12 +16,10 @@ function startingContextTier(option: RuntimeModelOption | undefined, parentTier:
   return option?.contextTiers.find((tier) => tier === parentTier) ?? 'default'
 }
 
-export function ForkSessionDialog({ parent, contextSizes, initial, onSubmit, onClose }: {
+export function ForkSessionDialog({ parent, contextSizes, onSubmit, onClose }: {
   parent: ManagedSession
   /** Whether the owning computer takes a context size for a fork. */
   contextSizes: boolean
-  /** The choices of a fork that failed, to try again with. */
-  initial?: ForkSessionInput
   /** Starts the fork, which then runs on its own; a refusal to start it is shown here. */
   onSubmit: (input: ForkSessionInput) => void
   onClose: () => void
@@ -29,15 +27,15 @@ export function ForkSessionDialog({ parent, contextSizes, initial, onSubmit, onC
   const workspaceName = useId()
   const parentModel = parent.runtime?.model ?? ''
   const parentEffort = parent.runtime?.reasoningEffort ?? ''
-  const [title, setTitle] = useState(() => initial?.title ?? defaultForkTitle(parent.title))
-  const [workspace, setWorkspace] = useState<ForkSessionInput['workspace']>(initial?.workspace ?? 'same-folder')
-  const [model, setModel] = useState(initial?.model ?? parentModel)
-  const [effort, setEffort] = useState<string>(initial?.reasoningEffort ?? (initial?.model ? '' : parentEffort))
+  const [title, setTitle] = useState(() => defaultForkTitle(parent.title))
+  const [workspace, setWorkspace] = useState<ForkSessionInput['workspace']>('same-folder')
+  const [model, setModel] = useState(parentModel)
+  const [effort, setEffort] = useState(parentEffort)
   const [models, setModels] = useState<RuntimeModelOption[]>([])
   const [modelsRead, setModelsRead] = useState(false)
   const parentTier = parent.runtime?.contextTier
   // Undefined until the reader picks one: the size then follows the model shown.
-  const [chosenTier, setChosenTier] = useState<ContextTier | undefined>(initial?.contextTier)
+  const [chosenTier, setChosenTier] = useState<ContextTier>()
   const [error, setError] = useState<string>()
   useEffect(() => {
     let current = true
@@ -64,8 +62,6 @@ export function ForkSessionDialog({ parent, contextSizes, initial, onSubmit, onC
           ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
         // Kept as the parent's, the size is left to the computer to carry over.
         ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
-        // Until the model is in the catalog, a failed fork's size stands; the computer checks it.
-        ...(contextSizes && !selected && chosenTier ? { contextTier: chosenTier } : {}),
       })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not fork this session.')

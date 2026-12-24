@@ -43,9 +43,9 @@ current turn, and does not interrupt the parent.
   (`inheritForkCategory`), and completion is announced once, politely, after
   any open dialog closes, since a dialog makes the page behind it inert.
 - A 4xx refusal (other than 408) or a 501 is definite, as the node rolls a
-  failed fork back before answering; **Try again** reopens the dialog with the
-  same choices, keeping a context size chosen before the model list loaded,
-  and is disabled with the reason while the computer is offline. Any other
+  failed fork back before answering; **Try again** reopens the dialog afresh,
+  as Fork in the menu does, since choosing again is safer than resending a
+  choice that was just refused, and is disabled with the reason while the computer is offline. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

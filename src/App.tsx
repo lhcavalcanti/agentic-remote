@@ -674,19 +674,13 @@ type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edi
 type KeyboardMoveSettlement = { report: FailureReport; settled: (committed: boolean) => void }
 /** A category move the hub refused: what it said, and the row and category it left the session in. */
 type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
-type ForkRequest = {
-  parent: ManagedSession
-  computer: ComputerSummary
-  /** The choices of a refused fork, reopened by Try again. */
-  initial?: ForkSessionInput
-}
 /** How the last fork of a parent ended, said in the parent's conversation. */
 type ForkOutcome = {
   message: string
   /** A finished fork, for Open. */
   child?: ManagedSession
-  /** A refused fork's choices, for Try again. */
-  retry?: ForkSessionInput
+  /** Refused for certain, so Try again reopens the dialog. */
+  retry?: true
 }
 
 function slashShortcut(value: string): string {
@@ -4699,7 +4693,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sidebarWidth = Math.min(savedSidebarWidth ?? sidebarWidthDefault, sidebarLimit)
   const [resizingSidebar, setResizingSidebar] = useState(false)
   const [newSessionOpen, setNewSessionOpen] = useState(false)
-  const [forkRequest, setForkRequest] = useState<ForkRequest>()
+  const [forkRequest, setForkRequest] = useState<{ parent: ManagedSession; computer: ComputerSummary }>()
   // Each runs on its own once its dialog closes; one per parent from this browser.
   const [forkingSessions, setForkingSessions] = useState<ReadonlySet<string>>(() => new Set())
   const forkingSessionsRef = useRef(new Set<string>())
@@ -12215,9 +12209,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     settleForkFocus(key)
   }
 
-  function retryFork(parent: ManagedSession, input: ForkSessionInput) {
+  function retryFork(parent: ManagedSession) {
     const computer = computersRef.current.find(({ id }) => id === parent.computerId)
-    if (computer) setForkRequest({ parent, computer, initial: input })
+    if (computer) setForkRequest({ parent, computer })
   }
 
   function submitSessionFork(input: ForkSessionInput) {
@@ -12253,7 +12247,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
         const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
         if (refusal && !(error as SubmissionError).uncertainDelivery) {
-          outcome = { message: `Couldn’t fork: ${reason}`, retry: input }
+          outcome = { message: `Couldn’t fork: ${reason}`, retry: true }
           announcement = `Couldn’t fork ${parent.title}: ${reason}`
         } else {
           outcome = { message: refusal
@@ -17414,7 +17408,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   {selectedForkOutcome.retry ? (
                     <button aria-describedby={selectedComputerOnline ? undefined : 'fork-retry-offline'}
                       className="error-banner__retry" disabled={!selectedComputerOnline}
-                      onClick={() => retryFork(selected, selectedForkOutcome.retry!)} type="button">Try again</button>
+                      onClick={() => retryFork(selected)} type="button">Try again</button>
                   ) : null}
                   <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
                     <X size={16} />
@@ -17918,7 +17912,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} initial={forkRequest.initial} onSubmit={submitSessionFork} onClose={closeForkSession}
+        <ForkSessionDialog parent={forkRequest.parent} onSubmit={submitSessionFork} onClose={closeForkSession}
           contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
             ?.supportsForkContextTier === true} />
       ) : null}

@@ -236,7 +236,7 @@ interface Receipt {
   draft: string
 }
 
-function client(): CopilotClientLike {
+function client(models: unknown[] = []): CopilotClientLike {
   const session = (sessionId: string): CopilotSessionLike => ({
     sessionId, on: () => () => {}, getEvents: async () => [],
     abort: async () => {}, disconnect: vi.fn(async () => {}),
@@ -267,7 +267,7 @@ function client(): CopilotClientLike {
     resumeSession: vi.fn(async () => { throw new Error('Terminal sessions must not be resumed through the SDK') }),
     listSessions: vi.fn(async () => []), deleteSession: vi.fn(async () => {}),
     rpc: {
-      models: { list: async () => ({ models: [] }) },
+      models: { list: async () => ({ models }) },
       commands: { list: async () => ({ commands: [] }) },
     },
   }
@@ -278,8 +278,9 @@ let directory = ''
 const services: AgentService[] = []
 const tmuxSessions: string[] = []
 
-async function terminal(pane: PaneState, status: SessionStatus, draft: string, logged = status) {
+async function terminal(pane: PaneState, status: SessionStatus, draft: string, logged = status, models: unknown[] = []) {
   const id = randomUUID()
+  const sessionState = path.join(process.env.COPILOT_HOME!, 'session-state', id)
   const cell = path.join(directory, id)
   const workspace = path.join(cell, 'workspace')
   await mkdir(workspace, { recursive: true })
@@ -287,6 +288,19 @@ async function terminal(pane: PaneState, status: SessionStatus, draft: string, l
   const executable = path.join(cell, 'copilot-matrix.mjs')
   await writeFile(executable, `
 ${fixtureReceiptWriter(receiptFile)}
+import { appendFileSync } from 'node:fs'
+const eventLog = ${JSON.stringify(path.join(sessionState, 'events.jsonl'))}
+// Copilot 1.0.129 logs a /model switch, then the window it chose.
+const logModelSwitch = (model) => {
+  const timestamp = new Date().toISOString()
+  const id = 'switch-' + model
+  appendFileSync(eventLog, [
+    { type: 'session.model_change', id, parentId: null, timestamp,
+      data: { source: 'model_command', contextTier: null, newModel: model, previousModel: 'synthetic' } },
+    { type: 'session.info', id: id + '-info', parentId: id, timestamp,
+      data: { infoType: 'model', message: 'Model changed from Synthetic to ' + model + ' (100K context) for this session' } },
+  ].map((event) => JSON.stringify(event)).join('\\n') + '\\n')
+}
 const makeComposer = ${readyComposer.toString()}
 const dialogs = ${JSON.stringify(dialogs)}
 const busy = ${JSON.stringify(busyWithoutComposer)}
@@ -334,6 +348,7 @@ process.stdin.on('data', (data) => {
       input = input.slice(1)
       if (composing() && draft) {
         received.submits.push({ key, text: draft })
+        if (draft.startsWith('/model ')) logModelSwitch(draft.slice('/model '.length))
         draft = ''
       } else {
         received.keys += key
@@ -354,7 +369,6 @@ draw()
   await exec('tmux', ['new-session', '-d', '-s', name, '-x', '100', '-y', '30', process.execPath, executable, '--session-id', id])
   const pid = Number((await exec('tmux', ['display-message', '-p', '-t', name, '#{pane_pid}'])).stdout.trim())
   await waitForProcessCommand(pid, [executable])
-  const sessionState = path.join(process.env.COPILOT_HOME!, 'session-state', id)
   await mkdir(sessionState, { recursive: true })
   await writeFile(path.join(sessionState, `inuse.${pid}.lock`), `${pid}\n`)
   await writeFile(path.join(sessionState, 'events.jsonl'), [
@@ -389,7 +403,7 @@ draw()
   // A Copilot that has been running a while, as most sends find it.
   Reflect.set(controller, 'settledOwnerAgeMs', 0)
   const service = new AgentService(
-    store, client(),
+    store, client(models),
     // Only this cell's Copilot exists; never enumerate the host's processes.
     async () => [{ id, cwd: workspace, title: 'Send matrix', updatedAt: '2026-10-20T00:00:00.000Z' }],
     async () => {}, readSessionEvents, sessionEventLogVersion,
@@ -626,6 +640,35 @@ describe('send matrix with the app’s real send options', () => {
     expect(await fixture.receipt()).toEqual({
       pastes: [message], submits: [{ key: 'enter', text: message }], clears: 0, keys: '', draft: '',
     })
+  }, 30_000)
+
+  // A model change kept while the agent worked goes in with /model where the
+  // queue drains, before its next prompt, and never relaunches Copilot (#1072).
+  it('kept model change · Queue types /model before the queued prompt', async () => {
+    const fixture = await terminal('idle', 'idle', '', 'idle', [{
+      id: 'synthetic-next', name: 'Synthetic Next',
+      capabilities: { limits: { max_prompt_tokens: 100_000, max_context_window_tokens: 120_000 }, supports: {} },
+    }])
+    await fixture.store.update(fixture.id, (session) => {
+      session.pendingRuntime = { model: 'synthetic-next', requestedAt: new Date().toISOString(), restart: false }
+    })
+
+    const session = await sendLikeTheApp(fixture, 'idle', true)
+
+    expect(session.activity).toBe('Sent queued prompt')
+    expect(session.queuedPrompts ?? []).toEqual([])
+    await vi.waitFor(async () => expect((await fixture.receipt()).submits).toHaveLength(2), { timeout: 10_000 })
+    await settle()
+    expect(await fixture.receipt()).toEqual({
+      pastes: ['/model synthetic-next', message],
+      submits: [{ key: 'enter', text: '/model synthetic-next' }, { key: 'enter', text: message }],
+      clears: 0, keys: '', draft: '',
+    })
+    const stored = fixture.store.get(fixture.id)
+    expect(stored).not.toHaveProperty('pendingRuntime')
+    expect(stored?.runtime?.model).toBe('synthetic-next')
+    expect(stored?.messages.filter(({ role }) => role === 'notice').map(({ content }) => content))
+      .toEqual(['Switched to Synthetic Next.'])
   }, 30_000)
 
   it('startup-owned passive session-use conflict · Queue waits without claiming, then drains once', async () => {

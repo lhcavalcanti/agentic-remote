@@ -573,6 +573,33 @@ describe('TmuxTerminalSessionController', () => {
     expect(await controller.has(sessionId)).toBe(true)
   }, 15_000)
 
+  // Copilot 1.0.129 asks before a /model switch to a smaller window; Esc
+  // keeps the current model (#1072).
+  it('escapes only the compact-before-switching dialog', async () => {
+    const { controller, sessionId, output, replacementPath } = await ownedStartupFixture()
+    const owner = await Reflect.get(controller, 'owner').call(controller, sessionId, undefined, true) as
+      { pid: number } | undefined
+
+    await expect(controller.dismissModelSwitchDialog(sessionId)).resolves.toBe(false)
+
+    await writeFile(replacementPath, [
+      '╭' + '─'.repeat(78) + '╮',
+      '│ Compact conversation before switching?',
+      '│ Your conversation is using ~170,291 tokens, which exceeds',
+      "│ claude-haiku-4.5's prompt limit of 136,000 tokens.",
+      '│ ❯ 1. Compact and switch',
+      '│   2. Keep current model (Esc)',
+      '│ ↑/↓ to navigate · enter to select · esc to cancel',
+      '╰' + '─'.repeat(78) + '╯',
+    ].join('\n'))
+    process.kill(owner!.pid, 'SIGUSR2')
+    await eventually(() => controller.capture(sessionId), (pane) => Boolean(pane?.includes('Compact conversation')))
+
+    await expect(controller.dismissModelSwitchDialog(sessionId)).resolves.toBe(true)
+    expect(await eventually(async () => JSON.parse(await readFile(output, 'utf8')).keys, (keys) => keys === '\x1b'))
+      .toBe('\x1b')
+  }, 15_000)
+
   it('remembers an owner discovered by has so a later exit is confirmable', async () => {
     const { controller, sessionId } = await ownedStartupFixture()
     const inspectable = controller as unknown as {

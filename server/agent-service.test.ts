@@ -7731,6 +7731,315 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  // Copilot switches a running session's model with `/model <id>`, logging
+  // `session.model_change` and then a `session.info` line naming the window
+  // it chose, as Copilot 1.0.129 did in the hub probe.
+  describe('a terminal model change made in place with /model', () => {
+    const rule = '─'.repeat(80)
+    const shellsPane = (footer: string) => ['● STARTED', '', rule, '❯', rule, footer].join('\n')
+    const compactDialog = [
+      '╭' + '─'.repeat(78) + '╮',
+      '│ Compact conversation before switching?',
+      '│ ' + '─'.repeat(76),
+      '│ Your conversation is using ~170,291 tokens, which exceeds',
+      "│ fixture-configurable's prompt limit of 136,000 tokens.",
+      '│',
+      '│ ❯ 1. Compact and switch',
+      '│   2. Keep current model (Esc)',
+      '│',
+      '│ ↑/↓ to navigate · enter to select · esc to cancel',
+      '╰' + '─'.repeat(78) + '╯',
+    ].join('\n')
+    const switchedEvents = (model: string, at: string, window = '100K') => [
+      {
+        type: 'session.model_change', id: `switch-${model}`, parentId: null, timestamp: at,
+        data: {
+          source: 'model_command', contextTier: null, newModel: model, previousModel: 'fixture-default',
+          previousReasoningEffort: 'medium', reasoningEffort: 'medium',
+        },
+      },
+      {
+        type: 'session.info', id: `switch-${model}-info`, parentId: `switch-${model}`, timestamp: at,
+        data: {
+          infoType: 'model',
+          message: 'Model changed from GitHub Copilot • Fixture Default (medium) to GitHub Copilot • ' +
+            `Configurable Model (medium) (${window} context) for this session`,
+        },
+      },
+    ]
+    const shellEvents = (at = (offset: number) => new Date(Date.now() - 60_000 + offset).toISOString()) => [
+      { type: 'assistant.turn_start', id: 'turn', parentId: null, timestamp: at(0), data: {} },
+      {
+        type: 'tool.execution_start', id: 'sleep-start', parentId: 'turn', timestamp: at(1_000),
+        data: {
+          toolCallId: 'sleep-call', toolName: 'bash',
+          arguments: { command: 'sleep 300', description: 'Sleep in the background', mode: 'async' },
+        },
+      },
+      { type: 'assistant.turn_end', id: 'turn-end', parentId: 'turn', timestamp: at(3_000), data: {} },
+      { type: 'session.idle', id: 'idle', parentId: 'turn-end', timestamp: at(4_000), data: {} },
+    ]
+    const notices = (session: SessionDetail | undefined) =>
+      session?.messages.filter(({ role }) => role === 'notice').map(({ content }) => content)
+
+    // A terminal session 'working' on fixture-default, its event log `events`
+    // read at `version`. `/model` typed into it logs the switch unless
+    // `confirm` is false.
+    async function terminalSession({
+      pane = readyComposer(),
+      confirm = true,
+      events: initial = [] as unknown[],
+      version = async (): Promise<string | undefined> => undefined,
+      directory: existing,
+    }: {
+      pane?: string
+      confirm?: boolean
+      events?: unknown[]
+      version?: () => Promise<string | undefined>
+      directory?: string
+    } = {}) {
+      const directory = existing ?? await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      if (!existing) directories.push(directory)
+      const client = new FakeCopilotClient()
+      client.models = [configurableModel()]
+      const state = { pane, events: JSON.parse(JSON.stringify(initial)) as SessionEvent[] }
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async (_id: string, content: string, _enqueue: boolean, _options?: unknown) => {
+          if (confirm && content.startsWith('/model ')) {
+            state.events = [
+              ...state.events,
+              ...JSON.parse(JSON.stringify(switchedEvents(content.slice('/model '.length), new Date().toISOString()))),
+            ]
+          }
+          return true
+        }),
+        capture: vi.fn(async () => state.pane),
+        cancel: vi.fn(async () => true),
+        configure: vi.fn(async () => true),
+        dismissModelSwitchDialog: vi.fn(async () => {
+          state.pane = readyComposer()
+          return true
+        }),
+      }
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')),
+        client,
+        async () => [{ id: 'working', cwd: directory, title: 'working', updatedAt: new Date().toISOString() }],
+        async () => undefined,
+        async () => state.events,
+        version,
+        terminal,
+      )
+      service['terminalModelSwitchConfirmMs'] = 300
+      await service.start()
+      // A restarted owner keeps what the first one stored.
+      if (!existing) await service.store.update('working', (session) => {
+        session.status = 'idle'
+        session.runtime = {
+          ...session.runtime, model: 'fixture-default', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
+        }
+      })
+      return { service, terminal, state, directory }
+    }
+
+    it('switches an idle session with /model instead of relaunching it', async () => {
+      const { service, terminal } = await terminalSession()
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+      })
+
+      expect(terminal.configure).not.toHaveBeenCalled()
+      expect(terminal.send.mock.calls).toEqual([['working', '/model fixture-configurable', false, { idleOnly: true }]])
+      expect(configured).not.toHaveProperty('pendingRuntime')
+      // Copilot chose the long window, as the info line it logged says.
+      expect(configured.runtime).toMatchObject({
+        model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context',
+        contextTokenLimit: 100_000, mode: 'interactive',
+      })
+      expect(notices(service.store.get('working'))).toEqual(['Switched to Configurable Model.'])
+    })
+
+    it('still relaunches an idle session for a change /model cannot make', async () => {
+      const { service, terminal } = await terminalSession()
+
+      await service.configureRuntime('working', {
+        model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default',
+      })
+
+      expect(terminal.configure).toHaveBeenCalledOnce()
+      expect(terminal.send).not.toHaveBeenCalled()
+    })
+
+    it.each([
+      ['its full row', ' ● Waiting for background shells ctrl+c interrupt'],
+      ['the short form of #1053', ' ● Waitin… · 136 B ctrl+c interrupt · ctrl+q enqueue'],
+    ])('switches beside background shells shown by %s', async (_case, footer) => {
+      const { service, terminal } = await terminalSession({ pane: shellsPane(footer), events: shellEvents() })
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', contextTier: 'default',
+      })
+
+      expect(terminal.configure).not.toHaveBeenCalled()
+      expect(terminal.send.mock.calls).toEqual([['working', '/model fixture-configurable', false, {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+      }]])
+      expect(configured.runtime?.model).toBe('fixture-configurable')
+      expect(configured).not.toHaveProperty('pendingRuntime')
+    })
+
+    it('keeps the change while Copilot cannot take it, and switches once its prompt is back', async () => {
+      const { service, terminal, state } = await terminalSession({ pane: readyComposer('', true) })
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', contextTier: 'default',
+      })
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(configured.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
+      state.pane = readyComposer()
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+      expect(terminal.send.mock.calls).toEqual([['working', '/model fixture-configurable', false, { idleOnly: true }]])
+      expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
+    })
+
+    it('escapes the compact dialog, says why, and still sends the queue', async () => {
+      const { service, terminal, state } = await terminalSession({ confirm: false })
+      await service.store.updateStatus('working', 'running')
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      await service.store.enqueuePrompt('working', {
+        id: 'queued', content: 'next terminal prompt', createdAt: new Date().toISOString(),
+      })
+      terminal.send.mockImplementation(async (_id: string, content: string) => {
+        if (content.startsWith('/model ')) state.pane = compactDialog
+        return true
+      })
+      await service.store.updateStatus('working', 'idle')
+
+      await service['drainTerminalQueue']('working')
+
+      expect(terminal.dismissModelSwitchDialog).toHaveBeenCalledOnce()
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
+        '/model fixture-configurable', 'next terminal prompt',
+      ])
+      const stored = service.store.get('working')
+      expect(stored).not.toHaveProperty('pendingRuntime')
+      expect(stored?.runtime?.model).toBe('fixture-default')
+      expect(notices(stored)).toEqual([
+        "Couldn't switch to Configurable Model: the conversation (~170k tokens) is over its 136k limit. Still on fixture-default.",
+      ])
+    })
+
+    it('says so when Copilot never confirms the switch, typing it once', async () => {
+      const { service, terminal } = await terminalSession({ confirm: false })
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', contextTier: 'default',
+      })
+
+      expect(terminal.send).toHaveBeenCalledOnce()
+      expect(terminal.dismissModelSwitchDialog).not.toHaveBeenCalled()
+      expect(configured).not.toHaveProperty('pendingRuntime')
+      expect(configured.runtime?.model).toBe('fixture-default')
+      expect(notices(service.store.get('working'))).toEqual([
+        "Couldn't switch to Configurable Model: Copilot didn't confirm the change. Still on fixture-default.",
+      ])
+    })
+
+    it('types nothing for a model whose every window the conversation already exceeds', async () => {
+      const { service, terminal } = await terminalSession()
+      await service.store.update('working', (session) => {
+        session.runtime = { ...session.runtime, contextTokens: 120_400 }
+      })
+
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.store.get('working')).not.toHaveProperty('pendingRuntime')
+      expect(notices(service.store.get('working'))).toEqual([
+        "Couldn't switch to Configurable Model: the conversation (~120k tokens) is over its 100k limit. Still on fixture-default.",
+      ])
+    })
+
+    it('waits for the turn to end, then switches before sending the queue', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      let eventVersion = 'events-v0'
+      try {
+        const { service, terminal, state } = await terminalSession({ version: async () => eventVersion })
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+        await service.sendMessage('working', 'next terminal prompt', true)
+        await vi.advanceTimersByTimeAsync(800)
+        await service.refreshTranscripts()
+        expect(terminal.send).not.toHaveBeenCalled()
+
+        state.events = JSON.parse(JSON.stringify([{
+          type: 'session.idle', id: 'idle-event', parentId: null, timestamp: new Date().toISOString(), data: {},
+        }])) as SessionEvent[]
+        eventVersion = 'events-v1'
+        await vi.advanceTimersByTimeAsync(150)
+
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
+          '/model fixture-configurable', 'next terminal prompt',
+        ])
+        expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('switches when the turn ends with nothing queued', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      let eventVersion = 'events-v0'
+      try {
+        const { service, terminal, state } = await terminalSession({ version: async () => eventVersion })
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+        await vi.advanceTimersByTimeAsync(800)
+        await service.refreshTranscripts()
+
+        state.events = JSON.parse(JSON.stringify([{
+          type: 'session.idle', id: 'idle-event', parentId: null, timestamp: new Date().toISOString(), data: {},
+        }])) as SessionEvent[]
+        eventVersion = 'events-v1'
+        await vi.advanceTimersByTimeAsync(150)
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it.each([
+      ['finishes a switch Copilot logged before the restart, typing nothing', true],
+      ['types the switch again when Copilot never logged it', false],
+    ])('after an owner restart %s', async (_case, logged) => {
+      const first = await terminalSession()
+      const requestedAt = new Date(Date.now() - 5_000).toISOString()
+      await first.service.store.update('working', (session) => {
+        session.pendingRuntime = {
+          model: 'fixture-configurable', contextTier: 'default', mode: 'interactive', requestedAt, restart: false,
+        }
+      })
+      await first.service.stop()
+
+      const { service, terminal } = await terminalSession({
+        directory: first.directory,
+        events: logged ? switchedEvents('fixture-configurable', new Date(Date.now() - 1_000).toISOString()) : [],
+      })
+
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+      expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
+      expect(terminal.send.mock.calls.map(([, content]) => content))
+        .toEqual(logged ? [] : ['/model fixture-configurable'])
+    })
+  })
+
   it('keeps a terminal launch open across an in-flight discovery snapshot', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

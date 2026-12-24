@@ -16,6 +16,7 @@ import {
   isNativeTerminalApproval, terminalApprovalPresentation, terminalEventPermissionPrefix, type TerminalNativeApproval,
 } from './terminal-approval-events.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
+import { isCompactBeforeSwitchDialog } from './terminal-model-switch.js'
 import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
@@ -280,6 +281,11 @@ export interface TerminalSessionController {
   ): Promise<boolean>
   sendWhenIdle?(sessionId: string, content: string): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
+  /**
+   * Presses Escape on Copilot's "Compact conversation before switching?"
+   * dialog, which keeps the current model, only while the pane shows it.
+   */
+  dismissModelSwitchDialog?(sessionId: string): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
   canHandleStartupPrompt?(
     sessionId: string,
@@ -2245,6 +2251,15 @@ export class TmuxTerminalSessionController
         await execTmux(['send-keys', '-t', target, '-H', '03'])
         this.interruptedAt.set(sessionId, Date.now())
       }
+      return true
+    })
+  }
+
+  async dismissModelSwitchDialog(sessionId: string): Promise<boolean> {
+    return this.serialize(sessionId, async () => {
+      const target = await this.boundTarget(sessionId)
+      if (!target || !isCompactBeforeSwitchDialog(await capturePane(target))) return false
+      await execTmux(['send-keys', '-t', target, 'Escape'])
       return true
     })
   }

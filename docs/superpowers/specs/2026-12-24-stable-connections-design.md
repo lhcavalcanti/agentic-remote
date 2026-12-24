@@ -16,8 +16,8 @@ main address is down, there is a second way in.
 Done means:
 
 1. Once a restarted hub is back, every open client shows live data again without
-   a tap: within 15 seconds when its connection was closed, and within 75
-   seconds when it went silent.
+   a tap: within 15 seconds when its connection was closed, and within 50
+   seconds when it went silent without closing.
 2. When the main tunnel is down or its provider can't be reached, a Mac with a
    ready backup is working through it within 60 seconds.
 3. Nothing is sent twice. A message the app can't confirm stays with you as a
@@ -63,8 +63,9 @@ These come from the providers and browsers, so the design works around them.
    hub cannot test itself that way.
 6. **A second address helps only when the first provider fails.** It does not
    help when the hub or its internet connection is down.
-7. **The hub sends a sign of life every 25 seconds.** A client can't call a
-   silent connection dead much sooner, and today it waits 60 seconds.
+7. **The hub sends a sign of life every 25 seconds.** Until one is late, a
+   silent connection looks the same as a healthy one, so it can't be caught
+   within 15 seconds. Today the app waits 60.
 8. **Dev Tunnels hides the public name.** It forwards requests to the hub as
    plain `localhost`.
 
@@ -151,9 +152,15 @@ never shows as ready.
   tunnel's and the port's access rules and accepts only "owner only". If it
   can't check, for example because the CLI isn't installed, it doesn't offer the
   address, however recently someone used it.
-- A tunnel hosted elsewhere, such as on Windows, gets the same access check from
-  the hub's own CLI. Whether it is running shows only while it is in use. Slice
-  2 looks for a better sign in `devtunnel show`.
+- **That proof expires after 20 minutes.** The hub offers a Dev Tunnel only while
+  its latest owner-only check passed and is newer than that. Use of the address,
+  recent or current, never replaces the check.
+- A tunnel hosted elsewhere, such as on Windows, gets the same check from the
+  hub's own CLI. The hub can't stop a tunnel it doesn't run, so if access widens
+  it withdraws the offer, tells connected devices to forget the address, and
+  shows a warning with the command that makes the tunnel private again. Whether
+  such a tunnel is running shows only while it is in use; slice 2 looks for a
+  better sign in `devtunnel show`.
 
 ### 3. Keeping the backup tunnel running
 
@@ -166,7 +173,7 @@ never shows as ready.
   can't be made. If a later check finds wider access, the hub stops the service
   and says why.
 - It is a separate service, so updating the hub never drops the tunnel.
-  `agentic-remote tunnel remove` stops and deletes it.
+  `agentic-remote tunnel remove` closes it (see "Undoing it").
 - A tunnel hosted elsewhere stays as it is: Windows for the WSL hub, and
   `cloudflared` wherever its own installer put it.
 - When the Dev Tunnels sign-in has expired, the app says so and shows the
@@ -189,8 +196,13 @@ Web and native use the same rules, in this order:
 
 - The app says "may be restarting" because a 502 doesn't prove it. Restarts
   measured 10 to 17 s in #757, so 45 s rules most of them out.
-- While the hub isn't answering, apps retry every 5 to 10 s instead of backing
-  off to 30 s. That is what meets the first goal.
+- **Finding out sooner.** After 30 s without a sign of life, a visible app asks
+  the hub one small question. No answer within 5 s means the connection is dead,
+  and it reconnects. That replaces today's 60 s wait.
+- **Coming back sooner.** While the hub isn't answering, apps retry every 5 to
+  10 s instead of backing off to 30 s. Together these meet the first goal: 10 s
+  plus loading when the connection closed, and 35 s plus the same when it went
+  silent.
 - The exact answers need measuring. We found no documentation of what Dev
   Tunnels returns when its host is down, so slice 1 records what each provider
   really sends and corrects this table.
@@ -226,20 +238,30 @@ Web and native use the same rules, in this order:
   opens the same session in a new tab. The app never leaves the page by itself,
   because an unsent draft would stay behind.
 - The message says: "Drafts in this window stay here."
-- The link carries the expected hub ID. The page that opens compares it with its
-  own hub before opening the session, and stops with "This address belongs to
-  another hub" if they differ. A browser can't check that before the click.
+- **The other page checks the hub before it learns your session.** A browser
+  can't identify the hub before the click. So the link opens the plain address
+  and keeps the expected hub ID and the session in the part after `#`, which
+  browsers never send to a server. The page compares the hub ID with its own hub
+  first. Only a match opens the session; otherwise it says "This address belongs
+  to another hub". An older or unrelated site ignores that part, and no session
+  is requested.
 
 ### 7. Seeing what happened
 
 A hub never sees a request that its gateway refused, and it can't tell a dropped
 tunnel from a closed laptop. So both sides keep notes, and the hub joins them.
 
-- **On each device:** the last 50 connection changes with time, cause and
-  duration. After reconnecting, the app sends the new ones to the hub as fixed
+- **On each device:** the last 50 connection attempts with time, duration and the
+  cause the app decided from section 4. This is the only record of a refusal at
+  the gateway. After reconnecting, the app sends the new ones to the hub as fixed
   categories, never addresses, session names or sign-in data.
 - **On the hub:** one line when an event socket opens or closes, with the address
   role (`main`, `backup` or `other`), kind of client, duration and close code.
+- **Joining them:** the app gives each attempt a random number and sends it when
+  the socket opens. The device's note and the hub's line for one connection carry
+  the same number, so a drop the hub saw only as "closed" gets the cause the
+  device saw. A drop with no device note within a day is reported as "cause
+  unknown", not guessed.
 - **Settings → Connection** (new, web and native): both addresses, whether this
   device is ready for each, which one is in use, and the recent changes, with
   **Copy details**.
@@ -279,10 +301,17 @@ fixed before slices 3 to 5, since a backup address would not help with either.
 
 **Undoing it.** Nothing stored is migrated, and older releases and apps ignore
 the new settings and route. But `agentic-remote rollback` changes only the
-release: the tunnel keeps running and its address stays allowed. To close the
-backup, run `agentic-remote tunnel remove`, then `agentic-remote setup` without
-`--backup-address`, which also removes that address and its `localhost` entry
-from the allowed origins.
+release: the tunnel keeps running and its address stays allowed. So closing the
+backup is one command of its own, `agentic-remote tunnel remove`:
+
+1. It stops and deletes the tunnel service.
+2. It removes the backup address from the settings, along with the allowed
+   origins that setup added for it.
+3. It restarts the release that is active now. It never builds or publishes one.
+
+To undo everything, run `tunnel remove` first and `rollback` second. Don't use
+`setup` for this: it publishes the checked-out version and would undo the
+rollback.
 
 ## Testing
 
@@ -294,13 +323,17 @@ from the allowed origins.
 - **Private tunnels only:** the service refuses to start, and the hub refuses to
   offer the address, for tunnel-wide and port-only access by anyone, by an
   organisation or by a tenant, and when the check can't be made. A rule changed
-  while running stops the service.
+  while running stops the service. For a tunnel hosted elsewhere, the offer goes
+  away when the check fails or is older than 20 minutes, even while in use.
 - **Switching:** a local proxy in front of a test hub that restarts, goes
   silent, returns 530, or answers with another hub's ID. Send a message during
   each: it arrives at most once, and a message that may not have arrived is
   marked "not confirmed" with its text kept.
 - **Web:** Playwright with the same proxy, for the messages, the link, and a
-  draft that survives.
+  draft that survives. A backup address that serves another hub receives no
+  session ID in any request.
+- **Undoing:** `tunnel remove` before and after `rollback` leaves the active
+  release unchanged, the service gone and the origins restored.
 - **For real, on development with both addresses:** stop each tunnel for two
   minutes, and restart the hub, with the web, Mac and iPhone apps open. Compare
   with the goals above.

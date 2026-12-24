@@ -10,7 +10,7 @@ import {
   sideQuestionRecordPrompt,
   withSideQuestionTimeout,
 } from './side-question.js'
-import { messagesFromHistory } from './agent-service.js'
+import { sideQuestionTranscript } from './agent-service.js'
 import type { SessionEvent } from '@github/copilot-sdk'
 
 describe('side question prompt', () => {
@@ -87,7 +87,6 @@ describe('side question record', () => {
       reply('Looking.'),
       { role: 'activity', content: 'Ran bash' },
       reply('First reply'),
-      { role: 'system', content: 'Notice' },
       reply('  '),
       user('Second prompt'),
       reply('Second reply'),
@@ -119,6 +118,9 @@ describe('side question record', () => {
       event('assistant.turn_end', {}),
       event('user.message', { content: 'Again' }),
       event('user.message', { content: 'Delegated task', source: 'agent-explore' }),
+      event('user.message', { content: 'Subagent prompt' }, { agentId: 'sub' }),
+      event('user.message', { content: 'Subagent data prompt', agentId: 'sub' }),
+      event('assistant.message', { content: 'Subagent reply' }, { agentId: 'sub' }),
       ...accepted,
       ...failed,
       event('session.task_complete', { success: true }, { parentId: accepted[1].id }),
@@ -127,7 +129,7 @@ describe('side question record', () => {
       event('assistant.turn_start', {}),
       event('assistant.message', { content: 'Working', toolRequests: [{ name: 'bash' }] }),
     ] as unknown as SessionEvent[]
-    const record = sideQuestionRecord(messagesFromHistory(events), 1_000)
+    const record = sideQuestionRecord(sideQuestionTranscript(events), 1_000)
     expect(record).toBe([
       'User: Ship it',
       'Assistant: Shipped.',
@@ -136,7 +138,7 @@ describe('side question record', () => {
       'User: Unfinished',
       'Assistant: Working',
     ].join('\n\n'))
-    expect(record).not.toMatch(/tool output|From the arguments|failed later|Delegated/)
+    expect(record).not.toMatch(/tool output|From the arguments|failed later|Delegated|Subagent/)
   })
 
   it('keeps the newest messages that fit, cutting the oldest one kept', () => {

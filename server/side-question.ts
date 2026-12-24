@@ -34,7 +34,8 @@ export const SIDE_QUESTION_CLEANUP_MS = 10_000
  */
 type LoggedEvent = { id?: string; type: string; agentId?: string; data?: unknown }
 
-const foreground = ({ agentId, data }: LoggedEvent) =>
+/** An event of the session itself, not of one of its subagents. */
+export const foreground = ({ agentId, data }: LoggedEvent) =>
   !agentId?.trim() && !(data && typeof data === 'object' && 'agentId' in data &&
     typeof data.agentId === 'string' && data.agentId.trim())
 

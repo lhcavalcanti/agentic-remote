@@ -141,6 +141,7 @@ import {
   SIDE_QUESTION_RUNTIME_IDLE_MS,
   SIDE_QUESTION_TIMEOUT_MS,
   SideQuestionError,
+  foreground,
   isForegroundPrompt,
   sideQuestionBoundary,
   sideQuestionConversationLength,
@@ -837,6 +838,11 @@ export function messagesFromHistory(events: readonly SessionEvent[]): ChatMessag
   const builder = createTranscriptBuilder()
   builder.apply(events)
   return builder.messages()
+}
+
+/** The transcript an Ask record quotes: the session's own, without its subagents' prompts or replies. */
+export function sideQuestionTranscript(events: readonly SessionEvent[]): ChatMessage[] {
+  return messagesFromHistory(events.filter(foreground))
 }
 
 /** A row as handed out: a frozen copy the builder never changes afterwards. */
@@ -3030,7 +3036,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!retrying()) throw error
         const budget = sideQuestionRecordBudget(this.store.get(id)?.runtime?.contextTokenLimit)
         const length = sideQuestionConversationLength(events)
-        const record = length > budget ? sideQuestionRecord(messagesFromHistory(events), budget) : ''
+        const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(events), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.
         if (length <= budget || !record) throw error
         // A fork cannot be empty, so the record's fork keeps what precedes the first prompt.

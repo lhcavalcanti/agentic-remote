@@ -8,11 +8,12 @@
  * made by a runtime of its own, started on demand and stopped when idle, since
  * one that has the source session loaded records the fork in its history.
  *
- * A history too long to replay is not forked: a temporary session with no
- * history is asked instead, over a shortened record of the latest completed
- * turns that fits SIDE_QUESTION_CONTEXT_BUDGET and the model's window. Sizes
- * are counted as JSON-encoded characters, so escapes cannot push a request
- * past the provider's limit however the runtime serializes it.
+ * Only a history that is clearly small is forked: one with no native
+ * attachments or binary tool results, whose replay with the question takes at
+ * most half of the side-question budget. Any other is asked about in a
+ * temporary session with no history, over a shortened text record of the
+ * latest completed turns that fits the budget, whose size is known exactly.
+ * See SideQuestionSize for how size is measured.
  */
 
 import type { SideQuestionExchange } from '../shared/contracts.js'
@@ -67,23 +68,47 @@ export function sideQuestionEncodedLength(text: string): number {
 }
 
 /**
- * Most a shortened record and its question may take: the provider's field
- * budget in encoded characters, and three quarters of the model's window in
- * UTF-8 bytes. Byte-level BPE tokenizers never produce more tokens than a
- * text has bytes, so the byte bound holds whatever the text is.
+ * The size of what a side question sends the model, and the budget for it.
+ *
+ * `characters` are JSON-encoded characters, so escapes cannot push a request
+ * past the provider's field limit however the runtime serializes it. `tokens`
+ * estimates the model window taken at one token per two UTF-8 bytes: about
+ * twice what common tokenizers give English text or code, and at least what
+ * they give CJK text, at three bytes and one to two tokens a character. It is
+ * an estimate, not a bound; the quarter of the window the budget holds back
+ * also covers the runtime's own instructions and the answer.
  */
-export interface SideQuestionExcerptBudget {
+export interface SideQuestionSize {
   characters: number
-  bytes: number
+  tokens: number
 }
 
-export function sideQuestionExcerptBudget(contextTokenLimit?: number): SideQuestionExcerptBudget {
+export function sideQuestionSize(text: string): SideQuestionSize {
+  return { characters: sideQuestionEncodedLength(text), tokens: Math.ceil(Buffer.byteLength(text) / 2) }
+}
+
+/**
+ * At most SIDE_QUESTION_CONTEXT_BUDGET characters and, when the model's window
+ * is known, three quarters of it in tokens.
+ */
+export function sideQuestionBudget(contextTokenLimit?: number): SideQuestionSize {
   const windowed = contextTokenLimit && Number.isFinite(contextTokenLimit) && contextTokenLimit > 0
   return {
     characters: SIDE_QUESTION_CONTEXT_BUDGET,
-    bytes: windowed ? Math.floor(contextTokenLimit * 0.75) : Number.POSITIVE_INFINITY,
+    tokens: windowed ? Math.floor(contextTokenLimit * 0.75) : Number.POSITIVE_INFINITY,
   }
 }
+
+function sum(a: SideQuestionSize, b: SideQuestionSize): SideQuestionSize {
+  return { characters: a.characters + b.characters, tokens: a.tokens + b.tokens }
+}
+
+/** Whether `size` is within `budget` in both measures. */
+export function sideQuestionFits(size: SideQuestionSize, budget: SideQuestionSize): boolean {
+  return size.characters <= budget.characters && size.tokens <= budget.tokens
+}
+
+const UNSIZED: SideQuestionSize = { characters: Number.POSITIVE_INFINITY, tokens: Number.POSITIVE_INFINITY }
 
 function serialized(value: unknown): string {
   if (value === undefined) return ''
@@ -99,7 +124,9 @@ function serialized(value: unknown): string {
  * The event a fork has to stop before, if a turn is still unfinished.
  *
  * A question asked over an unanswered prompt is answered as that prompt, so
- * the fork ends at the first user message after the last completed turn.
+ * the fork ends at the first user message after the last completed turn. A run
+ * can end a turn and go on, so when that message steers the run, the fork ends
+ * before the prompt that started the run instead.
  */
 export function sideQuestionBoundary(
   events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
@@ -111,9 +138,16 @@ export function sideQuestionBoundary(
       break
     }
   }
-  return events
-    .slice(lastTurnEnd + 1)
-    .find((event) => event.type === 'user.message' && event.id && foreground(event))?.id
+  const pending = events.findIndex((event, index) => index > lastTurnEnd &&
+    event.type === 'user.message' && event.id && foreground(event))
+  if (pending < 0) return undefined
+  if (field(events[pending].data, 'delivery') !== 'steering') return events[pending].id
+  for (let index = lastTurnEnd; index >= 0; index -= 1) {
+    const event = events[index]
+    if (event.type === 'user.message' && foreground(event) && startsTurn(event)) return event.id
+  }
+  // The read starts inside the run: none of it is complete.
+  return events.find((event) => event.id)?.id
 }
 
 /** The history a side question may use: everything before an unfinished turn. */
@@ -144,41 +178,50 @@ function replayed<T extends HistoryEvent>(
   return { summary: '', events: [...events], compacted: false }
 }
 
+function nonEmpty(value: unknown): boolean {
+  return Array.isArray(value) && value.length > 0
+}
+
 /**
- * An overestimate, in encoded characters, of what a fork of this history sends
- * the model: the conversation since the last compaction with every tool call,
- * tool output, model-facing binary result, and carried reasoning in full.
+ * An overestimate of what a fork of this history sends the model: the
+ * conversation since the last compaction with every tool call, tool output,
+ * and carried reasoning in full.
  *
- * A `partial` history, one whose read left out the start of a long log, is
- * sized only when a compaction inside it shows where replay starts; otherwise
- * replay may reach back past it, and the size is unbounded.
+ * Unsized, so never forked, when the history has attachments or binary tool
+ * results, which the runtime may send natively at a size of its choosing, or
+ * when it is `partial`: a read that left out the start of a long log.
  */
 export function sideQuestionReplaySize(
   events: readonly HistoryEvent[],
   options: { partial?: boolean } = {},
-): number {
-  const { summary, events: replay, compacted } = replayed(events)
-  if (options.partial && !compacted) return Number.POSITIVE_INFINITY
-  const length = sideQuestionEncodedLength
-  let size = length(summary)
+): SideQuestionSize {
+  if (options.partial) return UNSIZED
+  const { summary, events: replay } = replayed(events)
+  let size = sideQuestionSize(summary)
+  const add = (value: string) => {
+    size = sum(size, sideQuestionSize(value))
+  }
   for (const event of replay) {
     if (!foreground(event)) continue
     const data = event.data
     if (event.type === 'user.message') {
-      size += length(text(field(data, 'transformedContent')) || text(field(data, 'content')))
+      if (nonEmpty(field(data, 'attachments'))) return UNSIZED
+      add(text(field(data, 'transformedContent')) || text(field(data, 'content')))
     } else if (event.type === 'assistant.message') {
-      size += length(text(field(data, 'content'))) + length(text(field(data, 'reasoningOpaque'))) +
-        length(text(field(data, 'reasoningText')))
+      add(text(field(data, 'content')))
+      add(text(field(data, 'reasoningOpaque')))
+      add(text(field(data, 'reasoningText')))
       const requests = field(data, 'toolRequests')
       if (Array.isArray(requests)) {
         for (const request of requests) {
-          size += length(text(field(request, 'name'))) + length(serialized(field(request, 'arguments')))
+          add(text(field(request, 'name')))
+          add(serialized(field(request, 'arguments')))
         }
       }
     } else if (event.type === 'tool.execution_complete') {
       const result = field(data, 'result')
-      size += length(serialized(field(result, 'content') ?? field(data, 'error')))
-      size += length(serialized(field(result, 'binaryResultsForLlm')))
+      if (nonEmpty(field(result, 'binaryResultsForLlm'))) return UNSIZED
+      add(serialized(field(result, 'content') ?? field(data, 'error')))
     }
   }
   return size
@@ -218,7 +261,10 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
   for (const event of events) {
     const data = event.data
     if (event.type === 'user.message') {
-      if (field(data, 'source') !== 'memory') parts.push(`User:\n${text(field(data, 'content'))}`)
+      const attachments = field(data, 'attachments')
+      const count = Array.isArray(attachments) ? attachments.length : 0
+      const note = count ? `\n(${count} attachment${count === 1 ? '' : 's'} left out)` : ''
+      if (field(data, 'source') !== 'memory') parts.push(`User:\n${text(field(data, 'content'))}${note}`)
     } else if (event.type === 'assistant.message') {
       const content = text(field(data, 'content'))
       if (content) parts.push(`Assistant:\n${content}`)
@@ -241,7 +287,7 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
 
 /**
  * The latest completed turns, newest kept first, within `budget` (encoded
- * characters, or both bounds of a SideQuestionExcerptBudget). User and
+ * characters, or a SideQuestionSize). User and
  * assistant text is kept whole; tool calls and output are shortened, or a
  * turn's tools left out entirely, before the turn itself is.
  *
@@ -254,10 +300,10 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
-  budget: number | SideQuestionExcerptBudget,
+  budget: number | SideQuestionSize,
 ): SideQuestionExcerpt | undefined {
-  const { characters, bytes } = typeof budget === 'number'
-    ? { characters: budget, bytes: Number.POSITIVE_INFINITY }
+  const limit = typeof budget === 'number'
+    ? { characters: budget, tokens: Number.POSITIVE_INFINITY }
     : budget
   const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events))
   const grouped: HistoryEvent[][] = []
@@ -276,17 +322,12 @@ export function sideQuestionExcerpt(
   if (unfinished) return undefined
   const turns = grouped.filter((turn) => renderTurn(turn, true))
   const separator = '\n\n---\n\n'
-  const separatorLength = sideQuestionEncodedLength(separator)
-  const separatorBytes = Buffer.byteLength(separator)
   const kept: string[] = []
-  let used = 0
-  let usedBytes = 0
-  const cost = (piece: string) => (kept.length ? separatorLength : 0) + sideQuestionEncodedLength(piece)
-  const byteCost = (piece: string) => (kept.length ? separatorBytes : 0) + Buffer.byteLength(piece)
-  const fits = (piece: string) => used + cost(piece) <= characters && usedBytes + byteCost(piece) <= bytes
+  let used: SideQuestionSize = { characters: 0, tokens: 0 }
+  const cost = (piece: string) => sideQuestionSize(kept.length ? `${piece}${separator}` : piece)
+  const fits = (piece: string) => sideQuestionFits(sum(used, cost(piece)), limit)
   const keep = (piece: string) => {
-    used += cost(piece)
-    usedBytes += byteCost(piece)
+    used = sum(used, cost(piece))
     kept.unshift(piece)
   }
   for (let index = turns.length - 1; index >= 0; index -= 1) {

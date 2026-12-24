@@ -911,15 +911,25 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   unfinished, the fork MUST stop before that turn's first prompt, so the
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
+  A steering message after a run's intermediate turn end leaves that whole
+  run out.
+- Only a clearly small history is forked: no attachments or binary tool
+  results, and its replay with the question within half the budget. Any other
+  is asked about in a temporary tool-free session with no history, over a text
+  record of the latest completed turns: oldest dropped first, long tool calls
+  and output shortened, attachments left out, and the answer marked as trimmed.
+  The budget is 786,432 JSON-encoded characters and, when the model's window
+  is known, three quarters of it, estimated at one token per two UTF-8 bytes.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure
   MUST be shown beside its question with a retry and MUST NOT affect the
-  session. A thread whose earlier answers leave no room for the question
-  MUST instead be refused with `413`, naming **Clear**, and offer no retry,
-  since a retry or a new question in the thread sends those answers again.
-  A session whose latest completed turn alone is too large MUST be refused
-  with `422` and keep its retry, since a later turn may fit.
+  session. A thread whose earlier answers leave no room for the question, or
+  for a latest completed turn that fits a question asked alone, MUST instead
+  be refused with `413`, naming **Clear**, and offer no retry, since a retry
+  or a new question in the thread sends those answers again. A session whose
+  latest completed turn is too large even for a question asked alone MUST be
+  refused with `422` and keep its retry, since a later turn may fit.
 - Side questions MUST dock above the message bar, not open over the
   conversation. While the thread is open the message bar asks aside: it is
   labelled as a side question, shares the thread's dashed outline, offers

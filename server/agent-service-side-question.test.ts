@@ -519,6 +519,64 @@ describe('AgentService side questions', () => {
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
   })
 
+  it('leaves out a run that a steering message after an intermediate turn end shows is unfinished', async () => {
+    const { client, service } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { content: 'running', delivery: 'idle' } },
+      { id: 'a2', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'e2', type: 'assistant.turn_end' },
+      { id: 's2', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+    ])
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
+  it('asks over a text record rather than replay native attachments in a fork', async () => {
+    const { client, service } = await fixture([
+      {
+        id: 'u1',
+        type: 'user.message',
+        data: { content: 'look', attachments: [{ type: 'blob', mimeType: 'image/png', data: 'AAAA', displayName: 'x.png' }] },
+      },
+      { id: 'a1', type: 'assistant.message', data: { content: 'seen' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ])
+
+    await expect(service.askSession('source', 'What was it?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('(1 attachment left out)')
+    expect(client.asked[0]).not.toContain('AAAA')
+    expect(client.deleted).toEqual([client.createSession.mock.calls[0][0].sessionId])
+  })
+
+  it('asks over a text record when the replay would crowd the model window, though under the character budget', async () => {
+    const { client, service, store } = await fixture(longHistory(2, 30_000))
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'Window?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('reply 1')
+  })
+
+  it('does not refuse a long thread of plain text that the model window holds', async () => {
+    const { client, service, store } = await fixture()
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 128_000 }
+    })
+    const earlier = Array.from({ length: 6 }, (_, index) => ({ question: `Q${index}?`, answer: 'a'.repeat(16_000) }))
+
+    await expect(service.askSession('source', 'And now?', earlier))
+      .resolves.toMatchObject({ answer: expect.stringContaining('Answer to') })
+    expect(client.asked).toHaveLength(1)
+  })
+
   it('deletes the fork when the question fails', async () => {
     const { client, service } = await fixture()
     client.answerWith(async () => { throw new Error('Model unavailable') })
@@ -906,15 +964,36 @@ describe('AgentService side questions', () => {
   it('fits the shortened record to the model window', async () => {
     const { client, service, store } = await fixture(longHistory(40, 200_000))
     await store.update('source', (session) => {
-      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+      session.runtime = { ...session.runtime, contextTokenLimit: 10_000 }
     })
 
     await expect(service.askSession('source', 'Window?'))
       .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
-    // Byte-level tokenizers never produce more tokens than UTF-8 bytes.
-    expect(Buffer.byteLength(client.asked[0])).toBeLessThanOrEqual(20_000)
+    // Estimated at a token per two UTF-8 bytes, within three quarters of the window.
+    expect(Math.ceil(Buffer.byteLength(client.asked[0]) / 2)).toBeLessThanOrEqual(7_500)
     expect(client.asked[0]).toContain('reply 39')
     expect(client.asked[0]).not.toContain('prompt 0\n')
+  })
+
+  it('points to Clear when earlier Ask answers crowd out a latest turn that fits alone', async () => {
+    const { client, service, store } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(20_000) } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ])
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [{ question: 'Before?', answer: 'a'.repeat(12_000) }]))
+      .rejects.toMatchObject({
+        statusCode: 413,
+        message: 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.',
+      })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+    // Without the earlier answers, the same latest turn is asked about.
+    await expect(service.askSession('source', 'And?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
   })
 
   it('refuses with 422, opening nothing, when the latest turn alone is too long to ask about', async () => {

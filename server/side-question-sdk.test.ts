@@ -1,8 +1,10 @@
 import http from 'node:http'
 import type { AddressInfo } from 'node:net'
 import { mkdir, mkdtemp, readFile, readdir, rm } from 'node:fs/promises'
+import { randomBytes } from 'node:crypto'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
+import { crc32, deflateSync } from 'node:zlib'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CopilotClient, defineTool } from '@github/copilot-sdk'
 import type { ProviderConfig } from '@github/copilot-sdk'
@@ -37,6 +39,8 @@ interface AskRequest {
 async function loopbackProvider(toolOutput: () => number) {
   let responses = 0
   const asks: AskRequest[] = []
+  /** Input size of each turn the source session asked. */
+  const turns: number[] = []
   let failAsks = false
   const server = http.createServer((request, response) => {
     const chunks: Buffer[] = []
@@ -86,6 +90,7 @@ async function loopbackProvider(toolOutput: () => number) {
         response.end()
         return
       }
+      turns.push(JSON.stringify(input).length)
       const callTool = toolOutput() > 0 && input.at(-1)?.type !== 'function_call_output' &&
         tools.some((tool) => tool.name === 'synthetic_read')
       const output = callTool
@@ -109,6 +114,7 @@ async function loopbackProvider(toolOutput: () => number) {
       maxPromptTokens: MODEL_WINDOW,
     } satisfies ProviderConfig,
     asks,
+    turns,
     failAsks(fail: boolean) {
       failAsks = fail
     },
@@ -122,7 +128,14 @@ function loopbackClient(home: string, provider: ProviderConfig): CopilotClientLi
   const byok = {
     model: MODEL,
     provider,
-    modelCapabilities: { limits: { max_prompt_tokens: MODEL_WINDOW, max_context_window_tokens: MODEL_WINDOW } },
+    modelCapabilities: {
+      supports: { vision: true },
+      limits: {
+        max_prompt_tokens: MODEL_WINDOW,
+        max_context_window_tokens: MODEL_WINDOW,
+        vision: { supported_media_types: ['image/png'], max_prompt_images: 5, max_prompt_image_size: 20_000_000 },
+      },
+    },
   }
   return {
     start: () => real.start(),
@@ -135,6 +148,29 @@ function loopbackClient(home: string, provider: ProviderConfig): CopilotClientLi
       return real.rpc
     },
   } as CopilotClientLike
+}
+
+/** A square PNG of random pixels, which no encoder can make much smaller. */
+function noisePng(side: number) {
+  const chunk = (type: string, data: Buffer) => {
+    const length = Buffer.alloc(4)
+    length.writeUInt32BE(data.length)
+    const body = Buffer.concat([Buffer.from(type, 'latin1'), data])
+    const check = Buffer.alloc(4)
+    check.writeUInt32BE(crc32(body))
+    return Buffer.concat([length, body, check])
+  }
+  const header = Buffer.alloc(13)
+  header.writeUInt32BE(side, 0)
+  header.writeUInt32BE(side, 4)
+  header.set([8, 2, 0, 0, 0], 8)
+  const rows = Buffer.concat(Array.from({ length: side }, () => Buffer.concat([Buffer.alloc(1), randomBytes(side * 3)])))
+  return Buffer.concat([
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    chunk('IHDR', header),
+    chunk('IDAT', deflateSync(rows)),
+    chunk('IEND', Buffer.alloc(0)),
+  ])
 }
 
 let cleanup: Array<() => Promise<unknown>> = []
@@ -161,7 +197,8 @@ async function fixture() {
   cleanup.push(() => loopback.close())
 
   /** A source session of `turns` completed turns, then let go of. */
-  async function source(turns: number, options: { toolOutput?: number; prompt?: number } = {}) {
+  /** `image` is base64 PNG data the runtime sends the model natively. */
+  async function source(turns: number, options: { toolOutput?: number; prompt?: number; image?: string } = {}) {
     output = options.toolOutput ?? 0
     const builder = loopbackClient(home, loopback.provider)
     cleanup.push(() => builder.stop())
@@ -186,7 +223,13 @@ async function fixture() {
             reject(new Error('Synthetic turn failed'))
           }
         })
-        void session.send!({ prompt: `synthetic prompt ${turn} ${'p'.repeat(options.prompt ?? 10)}`, mode: 'immediate' })
+        void session.send!({
+          prompt: `synthetic prompt ${turn} ${'p'.repeat(options.prompt ?? 10)}`,
+          mode: 'immediate',
+          ...options.image ? {
+            attachments: [{ type: 'blob' as const, data: options.image, mimeType: 'image/png', displayName: 'synthetic.png' }],
+          } : {},
+        })
           .catch(reject)
       })
     }
@@ -285,6 +328,24 @@ describe('side questions on the bundled Copilot runtime', () => {
     // The excerpt keeps what fits of the latest turns, under the budget the
     // runtime's own instructions are added to.
     expect(ask.instructions + ask.input).toBeGreaterThan(2 * LONG_PROMPT)
+    expect(ask.instructions + ask.input).toBeLessThan(PROVIDER_FIELD_LIMIT)
+    expect(await sessions()).toEqual([id])
+    expect(await log(id)).toBe(before)
+  }, 120_000)
+
+  it('asks over a text record, within the provider limit, when a turn attached a large image', async () => {
+    const { loopback, source, service, sessions, log } = await fixture()
+    const id = await source(2, { image: noisePng(512).toString('base64') })
+    // The image went to the model natively, larger than the provider allows.
+    expect(Math.max(...loopback.turns)).toBeGreaterThan(PROVIDER_FIELD_LIMIT)
+    const before = await log(id)
+    const agent = await service(id)
+
+    await expect(agent.askSession(id, 'Synthetic question?')).resolves.toEqual({ answer: 'ANSWER', contextTrimmed: true })
+
+    expect(loopback.asks).toHaveLength(1)
+    const [ask] = loopback.asks
+    expect(ask.tools).toBe(0)
     expect(ask.instructions + ask.input).toBeLessThan(PROVIDER_FIELD_LIMIT)
     expect(await sessions()).toEqual([id])
     expect(await log(id)).toBe(before)

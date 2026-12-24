@@ -7,10 +7,11 @@ import {
   sideQuestionBoundary,
   sideQuestionEncodedLength,
   sideQuestionExcerpt,
-  sideQuestionExcerptBudget,
+  sideQuestionBudget,
   sideQuestionExcerptPrompt,
   sideQuestionPrompt,
   sideQuestionReplaySize,
+  sideQuestionSize,
   withSideQuestionTimeout,
 } from './side-question.js'
 
@@ -89,6 +90,24 @@ describe('side question boundary', () => {
     ])).toBe('u1')
   })
 
+  it('stops before a run that a steering message after an intermediate turn end shows is unfinished', () => {
+    const history = [
+      { id: 'u1', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'a2', type: 'assistant.message' },
+      { id: 'e2', type: 'assistant.turn_end' },
+      { id: 's2', type: 'user.message', data: { delivery: 'steering' } },
+    ]
+    expect(sideQuestionBoundary(history)).toBe('u2')
+    expect(completedSideQuestionHistory(history).map((event) => event.id)).toEqual(['u1', 'e1'])
+    // A memory the runtime adds does not reopen the run before it.
+    expect(sideQuestionBoundary([
+      ...history.slice(0, 5),
+      { id: 'm', type: 'user.message', data: { source: 'memory' } },
+    ])).toBe('m')
+  })
+
   it('ignores a pending prompt it cannot name', () => {
     expect(sideQuestionBoundary([
       { id: 'e1', type: 'assistant.turn_end' },
@@ -131,18 +150,18 @@ describe('side question history', () => {
       ...after,
       ...background,
     ]
-    const size = sideQuestionReplaySize(compacted)
+    const size = sideQuestionReplaySize(compacted).characters
     // Prompt, reply, summary, both outputs and both requests' arguments.
     expect(size).toBeGreaterThanOrEqual(3 + 2 + 40 + 200 + 60)
     expect(size).toBeLessThan(1_000)
-    expect(sideQuestionReplaySize([...before, ...after])).toBeGreaterThan(10_000)
+    expect(sideQuestionReplaySize([...before, ...after]).characters).toBeGreaterThan(10_000)
     expect(sideQuestionReplaySize([
       ...turn('r'),
       { id: 'r2', type: 'assistant.message', data: { content: '', reasoningOpaque: 'r'.repeat(2_000) } },
-    ])).toBeGreaterThan(2_000)
+    ]).characters).toBeGreaterThan(2_000)
   })
 
-  it('counts model-facing binary tool results', () => {
+  it('cannot size native attachments or binary tool results, which the runtime sizes itself', () => {
     expect(sideQuestionReplaySize([
       ...turn('img'),
       {
@@ -151,27 +170,42 @@ describe('side question history', () => {
         data: {
           toolCallId: 'img-tool',
           success: true,
-          result: { content: 'x', binaryResultsForLlm: [{ type: 'image', data: 'b'.repeat(50_000), mimeType: 'image/png' }] },
+          result: { content: 'x', binaryResultsForLlm: [{ type: 'image', data: 'b', mimeType: 'image/png' }] },
         },
       },
-    ])).toBeGreaterThan(50_000)
+    ])).toEqual({ characters: Infinity, tokens: Infinity })
+    expect(sideQuestionReplaySize([
+      { id: 'u', type: 'user.message', data: { content: 'q', attachments: [{ type: 'file', path: '/p', displayName: 'p' }] } },
+      ...turn('after'),
+    ]).tokens).toBe(Infinity)
+    expect(sideQuestionReplaySize([
+      { id: 'u', type: 'user.message', data: { content: 'q', attachments: [] } },
+      ...turn('after'),
+    ]).tokens).toBeLessThan(100)
   })
 
   it('counts characters as they are encoded for the provider', () => {
     expect(sideQuestionEncodedLength('a"b\\c\n')).toBe(9)
-    expect(sideQuestionReplaySize(turn('q', { prompt: '"'.repeat(1_000), reply: '' }))).toBeGreaterThanOrEqual(2_000)
+    expect(sideQuestionReplaySize(turn('q', { prompt: '"'.repeat(1_000), reply: '' })).characters)
+      .toBeGreaterThanOrEqual(2_000)
   })
 
-  it('cannot size a partial read unless the replay starts inside it', () => {
-    const history = [...turn('one'), ...turn('two')]
-    expect(sideQuestionReplaySize(history, { partial: true })).toBe(Number.POSITIVE_INFINITY)
+  it('estimates tokens at one per two UTF-8 bytes, rounded up', () => {
+    expect(sideQuestionSize('abcd')).toEqual({ characters: 4, tokens: 2 })
+    expect(sideQuestionSize('漢')).toEqual({ characters: 1, tokens: 2 })
+    expect(sideQuestionSize('"')).toEqual({ characters: 2, tokens: 1 })
+    expect(sideQuestionReplaySize(turn('w', { prompt: '漢'.repeat(1_000), reply: '' })).tokens)
+      .toBeGreaterThanOrEqual(1_500)
+  })
+
+  it('cannot size a partial read, which only a long log has', () => {
     const compacted = [
       ...turn('old'),
       { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
       ...turn('new'),
     ]
-    expect(sideQuestionReplaySize(compacted, { partial: true })).toBe(sideQuestionReplaySize(compacted))
-    expect(sideQuestionReplaySize(compacted)).toBeLessThan(1_000)
+    expect(sideQuestionReplaySize(compacted, { partial: true }).characters).toBe(Infinity)
+    expect(sideQuestionReplaySize(compacted).characters).toBeLessThan(1_000)
   })
 
   it('ignores a compaction that did not succeed', () => {
@@ -180,7 +214,7 @@ describe('side question history', () => {
       ...before,
       { id: 'compact', type: 'session.compaction_complete', data: { success: false } },
       ...turn('new'),
-    ])).toBeGreaterThan(10_000)
+    ]).characters).toBeGreaterThan(10_000)
   })
 })
 
@@ -301,19 +335,30 @@ describe('side question excerpt', () => {
     expect(sideQuestionEncodedLength(excerpt.text)).toBeLessThanOrEqual(5_000)
   })
 
-  it('fits the excerpt to the model window in bytes, which no tokenizer outnumbers', () => {
-    expect(sideQuestionExcerptBudget()).toEqual({ characters: SIDE_QUESTION_CONTEXT_BUDGET, bytes: Number.POSITIVE_INFINITY })
-    const windowed = sideQuestionExcerptBudget(128_000)
-    expect(windowed.characters).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
-    expect(windowed.bytes).toBeLessThan(128_000)
+  it('fits the excerpt to three quarters of the model window in estimated tokens', () => {
+    expect(sideQuestionBudget()).toEqual({ characters: SIDE_QUESTION_CONTEXT_BUDGET, tokens: Infinity })
+    expect(sideQuestionBudget(128_000)).toEqual({ characters: SIDE_QUESTION_CONTEXT_BUDGET, tokens: 96_000 })
     const wide = turn('wide', { prompt: '漢'.repeat(1_000) })
-    expect(sideQuestionExcerpt(wide, { characters: 10_000, bytes: 2_000 })).toBeUndefined()
+    expect(sideQuestionExcerpt(wide, { characters: 10_000, tokens: 1_000 })).toBeUndefined()
     const fitted = sideQuestionExcerpt(
       Array.from({ length: 10 }, (_, index) => turn(`w${index}`, { prompt: '漢'.repeat(300) })).flat(),
-      { characters: 10_000, bytes: 5_000 },
+      { characters: 10_000, tokens: 2_500 },
     )!
     expect(fitted.turns).toBeGreaterThan(0)
-    expect(Buffer.byteLength(fitted.text)).toBeLessThanOrEqual(5_000)
+    expect(fitted.omittedTurns).toBeGreaterThan(0)
+    expect(sideQuestionSize(fitted.text).tokens).toBeLessThanOrEqual(2_500)
+  })
+
+  it('notes the attachments a record leaves out', () => {
+    const excerpt = sideQuestionExcerpt([
+      {
+        id: 'u', type: 'user.message',
+        data: { content: 'look', attachments: [{ type: 'blob', data: 'AAAA' }, { type: 'file', path: '/p' }] },
+      },
+      { id: 'e', type: 'assistant.turn_end' },
+    ], 10_000)!
+    expect(excerpt.text).toContain('look\n(2 attachments left out)')
+    expect(excerpt.text).not.toContain('AAAA')
   })
 
   it('keeps a run whose prompt the read left out only once a later prompt shows it finished', () => {

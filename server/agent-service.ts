@@ -137,19 +137,20 @@ import {
 } from './event-log.js'
 import {
   SIDE_QUESTION_CLEANUP_MS,
-  SIDE_QUESTION_CONTEXT_BUDGET,
   SIDE_QUESTION_MAX_LENGTH,
   SIDE_QUESTION_RUNTIME_IDLE_MS,
   SIDE_QUESTION_TIMEOUT_MS,
   SideQuestionError,
+  type SideQuestionSize,
   completedSideQuestionHistory,
   sideQuestionBoundary,
-  sideQuestionEncodedLength,
+  sideQuestionBudget,
   sideQuestionExcerpt,
-  sideQuestionExcerptBudget,
   sideQuestionExcerptPrompt,
+  sideQuestionFits,
   sideQuestionPrompt,
   sideQuestionReplaySize,
+  sideQuestionSize,
   withSideQuestionTimeout,
 } from './side-question.js'
 import { listHomeDirectories,
@@ -455,19 +456,23 @@ function sideQuestionTooLong(earlier: readonly SideQuestionExchange[]): SideQues
 }
 
 /**
- * Whether a fork of this history replays, with the question, within the side
- * question context budget. A read that left out the start of a long log fits
- * only if a compaction inside it shows where replay starts.
+ * Whether a fork of this history is clearly small: its replay with the question
+ * takes at most half the side-question budget. Every other history is asked
+ * about as a text record whose size is known exactly.
  */
-function fitsSideQuestionReplay(
+function sideQuestionForkable(
   events: readonly SessionEvent[],
-  question: string,
-  earlier: readonly SideQuestionExchange[],
+  asked: string,
+  budget: SideQuestionSize,
 ): boolean {
   const replay = sideQuestionReplaySize(completedSideQuestionHistory(events), {
     partial: isPartialSessionEventRead(events),
   })
-  return replay + sideQuestionEncodedLength(sideQuestionPrompt(question, earlier)) <= SIDE_QUESTION_CONTEXT_BUDGET
+  const size = sideQuestionSize(asked)
+  return sideQuestionFits(
+    { characters: replay.characters + size.characters, tokens: replay.tokens + size.tokens },
+    { characters: budget.characters / 2, tokens: budget.tokens / 2 },
+  )
 }
 
 function terminalAnswerRefused(cause?: unknown): Error {
@@ -2995,17 +3000,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const session = this.store.get(id)
     if (!session) throw new SideQuestionError('Session not found', 404)
     const asked = sideQuestionPrompt(text, earlier)
-    const budget = sideQuestionExcerptBudget(session.runtime?.contextTokenLimit)
-    if (sideQuestionEncodedLength(asked) > budget.characters || Buffer.byteLength(asked) > budget.bytes) {
-      throw sideQuestionTooLong(earlier)
-    }
+    const budget = sideQuestionBudget(session.runtime?.contextTokenLimit)
+    if (!sideQuestionFits(sideQuestionSize(asked), budget)) throw sideQuestionTooLong(earlier)
     // One deadline covers every step, so neither the request nor shutdown,
     // which waits for it, can outlast it.
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
     const events = await inTime(this.sessionEventReader(id))
-    if (!fitsSideQuestionReplay(events, text, earlier)) {
+    if (!sideQuestionForkable(events, asked, budget)) {
       return this.askSideQuestionExcerpt(id, events, text, earlier, inTime)
     }
     const boundary = sideQuestionBoundary(events)
@@ -3026,11 +3029,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         let forkId = await forkFrom(id, boundary)
         // A turn can start or finish between reading the history and forking
-        // it. The fork's own copy says what it holds: one grown too long to
-        // replay is asked about as a shortened record instead, and one that
+        // it. The fork's own copy says what it holds: one no longer clearly
+        // small is asked about as a shortened record instead, and one that
         // ends in an unfinished turn is forked again before it.
         const copied = await inTime(this.sessionEventReader(forkId))
-        if (!fitsSideQuestionReplay(copied, text, earlier)) return { copied }
+        if (!sideQuestionForkable(copied, asked, budget)) return { copied }
         const late = sideQuestionBoundary(copied)
         if (late) forkId = await forkFrom(forkId, late)
         const resuming = client.resumeSession(forkId, {
@@ -3049,7 +3052,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             501,
           )
         }
-        return { answer: (await inTime(ask({ question: sideQuestionPrompt(text, earlier) }))).answer }
+        return { answer: (await inTime(ask({ question: asked }))).answer }
       } finally {
         if (forked) {
           await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
@@ -3064,7 +3067,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Asks a temporary session over the latest completed turns, for a history
-   * too long to replay, or refuses with 422 if even the latest one is too long.
+   * that is not clearly small. Refuses with 413 when the earlier Ask answers
+   * leave no room for the latest completed turn, and with 422 when that turn
+   * is too long even for a question asked alone.
    */
   private async askSideQuestionExcerpt(
     id: string,
@@ -3073,22 +3078,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     earlier: readonly SideQuestionExchange[],
     inTime: <T>(work: Promise<T>) => Promise<T>,
   ): Promise<SideQuestionAnswer> {
-    // Allowing the most digits an omitted count can have keeps the prompt
-    // within budget whatever is left out.
-    const frame = sideQuestionExcerptPrompt(
-      { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, earlier,
-    )
-    const window = this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit
-    const budget = sideQuestionExcerptBudget(window)
-    const left = {
-      characters: budget.characters - sideQuestionEncodedLength(frame),
-      bytes: budget.bytes - Buffer.byteLength(frame),
+    const budget = sideQuestionBudget(this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit)
+    // Room left for the record around the question. Allowing the most digits
+    // an omitted count can have keeps the prompt within budget whatever is
+    // left out.
+    const room = (thread: readonly SideQuestionExchange[]) => {
+      const frame = sideQuestionSize(sideQuestionExcerptPrompt(
+        { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, thread,
+      ))
+      return { characters: budget.characters - frame.characters, tokens: budget.tokens - frame.tokens }
     }
-    if (left.characters < 0 || left.bytes < 0) {
-      throw sideQuestionTooLong(earlier)
-    }
+    const left = room(earlier)
+    if (left.characters < 0 || left.tokens < 0) throw sideQuestionTooLong(earlier)
     const excerpt = sideQuestionExcerpt(events, left)
     if (!excerpt) {
+      if (earlier.length && sideQuestionExcerpt(events, room([]))) throw sideQuestionTooLong(earlier)
       throw new SideQuestionError(
         "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
         422,

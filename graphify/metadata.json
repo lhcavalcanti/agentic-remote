@@ -2058,8 +2058,8 @@
     "server/sherpa-module.ts": "c6b88b387cd40d392d9fa86e19c301ee3ac27fa228861d7ab4313416fa71215c",
     "server/sherpa-onnx-node.d.ts": "b47ceabc976c4df6581fc4d29b44e0613d900a89c5a6029325680e813ed4b4e2",
     "server/side-question-sdk.test.ts": "ca489bd200f2634af29fa13c3b6dc72d02f2dffb2ad3b396025c855ed2e51a09",
-    "server/side-question.test.ts": "5eca2b498ae4f3ed34c177b35458a25826d0c5afe752980a4a7f5fdbb8d9ca20",
-    "server/side-question.ts": "ca020f3b9db62de0e090a7915134c7748064c3c22d83d809373581b88be55a21",
+    "server/side-question.test.ts": "fff377f1fac68ff215f1fd4c5fed4a8e3a2aad9289d98332b2445a5b753ef585",
+    "server/side-question.ts": "a119db8b1751bd9bc46ddab7c485d4f5be52fd63155ba13003e1b5d32449f6aa",
     "server/skill-builtin-roots.ts": "20de410c91c96707c3217cb7c074dfcccd2c7408a1e58d1c9507baddee432033",
     "server/skill-settings-jsonc.test.ts": "8ebc35c1cbac609903c4efbac2bae494d526281a79330dddb46fe31132adb9ab",
     "server/skill-settings-jsonc.ts": "6ae758ec51f3582b7f6aac4b8b5792803289b89085ba543953697d14a6be9ff8",
@@ -2991,16 +2991,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e7b4a4e8cd58a7640543bd16dcea04490c7f1565ed75eb2bd16d9c5af8332fb1",
+    "GRAPH_REPORT.md": "7e9d4a708542d218386e0e15de1e982813c6a0abe2bc1b9cb9ca2d4bbc362b88",
     "communities.json": "1a13bf7b0242376f01295fa6630a0a64614ef454dc7e0f0375bbcb264e1c2fb9",
-    "graph.html": "bbda786f00394ae042a003845d5b81206b9c62938cee8c01113e72dd17d8fad4",
-    "graph.json": "ce14c62c8b70257ea6d6af754ffe4741150e79728e021ba30a7e559508056d71"
+    "graph.html": "b54390b750666597c3584c57d40574062a325dd41ab2f90fc907c31f2c75d225",
+    "graph.json": "ef902c048d00e03c3ec2f556d8584d103ea214fac17aaa4808653a7b6428a008"
   },
   "schema_version": 1,
-  "source_commit": "09aecf0ef816fbfef80835d660ac34b5f61da147",
-  "source_fingerprint": "c54ddaed5e100328ef8a06b38f72d1386d34445a263a29cc5bd9252292cca1f6",
+  "source_commit": "f6280edfda9943fb490a6d974e89f57bbf8b039d",
+  "source_fingerprint": "46f0b996edd62cfece32c4455acae78fe09dd9553cf850982d531d092bffeca5",
   "working_tree_changes": [
-    "server/agent-service.ts",
-    "server/manager-tools.ts"
+    "server/side-question.test.ts",
+    "server/side-question.ts"
   ]
 }

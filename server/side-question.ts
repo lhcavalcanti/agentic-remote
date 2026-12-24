@@ -96,7 +96,7 @@ export function sideQuestionRecordBudget(contextTokenLimit?: number): number {
 /**
  * A plain-text record of the newest prompts and replies in `messages`, the
  * transcript the user sees, that fit `budget`, oldest first. The oldest
- * message kept keeps its end.
+ * message kept keeps its writer and its end.
  */
 export function sideQuestionRecord(
   messages: readonly Pick<ChatMessage, 'role' | 'content'>[],
@@ -104,24 +104,25 @@ export function sideQuestionRecord(
 ): string {
   const quoted = messages.flatMap(({ role, content }) =>
     (role === 'user' || role === 'assistant') && content.trim()
-      ? [`${role === 'user' ? 'User' : 'Assistant'}: ${content}`]
+      ? [{ label: role === 'user' ? 'User: ' : 'Assistant: ', content }]
       : [])
   const kept: string[] = []
   let room = budget
   for (let index = quoted.length - 1; index >= 0; index -= 1) {
     const separator = kept.length ? SEPARATOR.length : 0
-    const message = quoted[index]
-    if (message.length + separator <= room) {
-      kept.unshift(message)
-      room -= message.length + separator
+    const { label, content } = quoted[index]
+    const length = label.length + content.length + separator
+    if (length <= room) {
+      kept.unshift(label + content)
+      room -= length
       continue
     }
-    const space = room - separator - CUT.length
-    let start = message.length - Math.max(0, space)
+    const space = room - separator - label.length - CUT.length
+    let start = content.length - Math.max(0, space)
     // A cut inside an emoji or other surrogate pair starts after it.
-    const unit = message.charCodeAt(start)
+    const unit = content.charCodeAt(start)
     if (unit >= 0xDC00 && unit <= 0xDFFF) start += 1
-    if (space > 0 || !kept.length) kept.unshift(CUT + message.slice(start))
+    if (space > 0 || !kept.length) kept.unshift(label + CUT + content.slice(start))
     break
   }
   return kept.join(SEPARATOR)

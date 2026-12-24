@@ -150,20 +150,29 @@ describe('side question record', () => {
     expect(record).not.toContain('aaaa')
     expect(record.endsWith(`Assistant: ${'d'.repeat(50)}`)).toBe(true)
     expect(record).toContain(`User: ${'c'.repeat(50)}`)
-    expect(record).toMatch(/^\[…\]b+\n\nUser: c/)
+    expect(record).toMatch(/^Assistant: \[…\]b+\n\nUser: c/)
   })
 
   it('keeps the end of a newest message longer than the budget', () => {
     const record = sideQuestionRecord([user('old'), reply(`${'x'.repeat(500)}END`)], 100)
     expect(record.length).toBe(100)
-    expect(record.startsWith('[…]')).toBe(true)
+    expect(record.startsWith('Assistant: […]x')).toBe(true)
     expect(record.endsWith('END')).toBe(true)
+  })
+
+  it('says who wrote a message it cuts, wherever the cut falls', () => {
+    const messages = [user('p'.repeat(40)), reply('r'.repeat(40))]
+    for (let budget = 20; budget < 100; budget += 1) {
+      const record = sideQuestionRecord(messages, budget)
+      expect(record.length).toBeLessThanOrEqual(budget)
+      for (const part of record.split('\n\n')) expect(part).toMatch(/^(?:User: (?:\[…\])?p+|Assistant: (?:\[…\])?r+)$/)
+    }
   })
 
   it('does not cut an emoji in half', () => {
     // The budget leaves room for 97 code units: the emoji's second half and the text after it.
-    const record = sideQuestionRecord([reply(`${'x'.repeat(500)}\u{1F600}${'y'.repeat(96)}`)], 100)
-    expect(record).toBe(`[…]${'y'.repeat(96)}`)
+    const record = sideQuestionRecord([reply(`${'x'.repeat(500)}\u{1F600}${'y'.repeat(96)}`)], 111)
+    expect(record).toBe(`Assistant: […]${'y'.repeat(96)}`)
     expect(record).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
   })
 

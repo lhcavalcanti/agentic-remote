@@ -1360,6 +1360,7 @@
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
     "docs/superpowers/specs/2026-12-12-session-fork-design.md": "370b4a451ae1dae493fb6eb8a7bcd4c368f97716744c898d7650e4832f3e570e",
+    "docs/superpowers/specs/2026-12-24-stable-connections-design.md": "074d9c7b8c9bd6849b01cd75b8b4ebae6af7c9adcca15c810a756595b14a630c",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -2643,6 +2644,7 @@
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md",
     "docs/superpowers/specs/2026-12-12-session-fork-design.md",
+    "docs/superpowers/specs/2026-12-24-stable-connections-design.md",
     "docs/usage.md",
     "docs/voice.md",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png",
@@ -2973,13 +2975,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "636c17857963ddb5f7b1b98b3613d3635ca36a246f88bef80c84a64eea7624e0",
+    "GRAPH_REPORT.md": "b065ff3817f10785df8fadac4e667b11b0d8175a1c326c35c5ef29653764fa24",
     "communities.json": "1b056e34feb317e5984ef24dcf98591b25db1aebe140f18cbf1e9918021ed3fa",
-    "graph.html": "8f759db7a3077783ba04c0d5f7e86e020028534020adc4d504d81f0570cdf384",
-    "graph.json": "909bb6116ad53b76dd0dd7bd12ea1ddc9ffabc576a13c2c9cbfb67699d938ca6"
+    "graph.html": "7acfc4b44521afb8967692eab4accfa1cad7511a6cc121ef8866b74728708d8d",
+    "graph.json": "b2436c0f06eda687d9396e2dd967c8f3a6e26fb0eb4665155a63ef50c944dbdd"
   },
   "schema_version": 1,
-  "source_commit": "2c6552aedf2e07512c4f5a68b76bcef952f61008",
-  "source_fingerprint": "18d353aa9d07b221f071f93569125ac6213557be55578ca5b9adc3b24ed79bfa",
-  "working_tree_changes": []
+  "source_commit": "f6a8946548fe1b8b649492b099757832cfc034e8",
+  "source_fingerprint": "69ce8e8fd26613ec99a52f35d470c21ae5eb11726159d4309ac21fe3a7f494f3",
+  "working_tree_changes": [
+    "docs/superpowers/specs/2026-12-24-stable-connections-design.md"
+  ]
 }

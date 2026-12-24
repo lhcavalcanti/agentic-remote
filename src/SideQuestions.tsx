@@ -14,6 +14,8 @@ export interface SideQuestionEntry {
   /** Answered from the latest turns only, since the conversation was too long. */
   contextTrimmed?: boolean
   error?: string
+  /** False when asking the same again cannot succeed, so no Try again is offered. */
+  retryable?: boolean
 }
 
 /**
@@ -110,14 +112,16 @@ export function SideQuestionPanel({
               ) : entry.status === 'failed' ? (
                 <div className="side-question__failure">
                   <p className="form-error" role="alert">{entry.error}</p>
-                  <button
-                    className="secondary-button"
-                    disabled={pending || Boolean(unavailableReason)}
-                    onClick={() => onRetry(entry)}
-                    type="button"
-                  >
-                    Try again
-                  </button>
+                  {entry.retryable !== false ? (
+                    <button
+                      className="secondary-button"
+                      disabled={pending || Boolean(unavailableReason)}
+                      onClick={() => onRetry(entry)}
+                      type="button"
+                    >
+                      Try again
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="side-question__answer message__content">

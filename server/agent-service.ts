@@ -441,8 +441,18 @@ function isRuntimeReasoningEffort(
   )
 }
 
-const SIDE_QUESTION_CONVERSATION_TOO_LONG =
-  'This Ask conversation is too long for the model. Start a new question, or ask in the session itself.'
+/**
+ * A follow-up sends the earlier answers again, so only clearing the thread
+ * shortens it; a question asked alone, as the manager asks, has no thread.
+ */
+function sideQuestionTooLong(earlier: readonly SideQuestionExchange[]): SideQuestionError {
+  return new SideQuestionError(
+    earlier.length
+      ? 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.'
+      : 'This question is too long for the model. Ask in the session itself.',
+    413,
+  )
+}
 
 /**
  * Whether a fork of this history replays, with the question, within the side
@@ -2987,7 +2997,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const asked = sideQuestionPrompt(text, earlier)
     const budget = sideQuestionExcerptBudget(session.runtime?.contextTokenLimit)
     if (sideQuestionEncodedLength(asked) > budget.characters || Buffer.byteLength(asked) > budget.bytes) {
-      throw new SideQuestionError(SIDE_QUESTION_CONVERSATION_TOO_LONG, 413)
+      throw sideQuestionTooLong(earlier)
     }
     // One deadline covers every step, so neither the request nor shutdown,
     // which waits for it, can outlast it.
@@ -3075,7 +3085,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       bytes: budget.bytes - Buffer.byteLength(frame),
     }
     if (left.characters < 0 || left.bytes < 0) {
-      throw new SideQuestionError(SIDE_QUESTION_CONVERSATION_TOO_LONG, 413)
+      throw sideQuestionTooLong(earlier)
     }
     const excerpt = sideQuestionExcerpt(events, left)
     if (!excerpt) {

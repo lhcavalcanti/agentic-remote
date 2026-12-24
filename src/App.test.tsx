@@ -20114,6 +20114,21 @@ describe('App', () => {
         .toEqual(['Are tests passing?', 'Are tests passing?'])
     })
 
+    it('offers no Try again when the Ask thread is too long, since only Clear helps', async () => {
+      vi.mocked(listComputers).mockResolvedValue([sideComputer])
+      vi.mocked(askSession).mockRejectedValueOnce(new SubmissionError('Thread too long', 413))
+      render(<App />)
+      await screen.findByText('Hello agent')
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+      fireEvent.change(screen.getByLabelText('Side question'), {
+        target: { value: 'Still there?' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Ask side question' }))
+
+      expect(await within(thread()!).findByRole('alert')).toHaveTextContent('Thread too long')
+      expect(within(thread()!).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
+    })
+
     it('offers /ask only where the computer answers it and otherwise sends it on', async () => {
       render(<App />)
       const textarea = await screen.findByLabelText('Message')

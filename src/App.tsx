@@ -12181,6 +12181,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       settle({
         status: 'failed',
         error: caught instanceof Error ? caught.message : String(caught),
+        // Too long for the model: asking again sends the same thread again.
+        ...(caught instanceof SubmissionError && caught.statusCode === 413 ? { retryable: false } : {}),
       })
     }
   }

@@ -856,7 +856,20 @@ describe('AgentService side questions', () => {
       { question: 'Before?', answer: 'a'.repeat(30_000) },
     ])).rejects.toMatchObject({
       statusCode: 413,
-      message: 'This Ask conversation is too long for the model. Start a new question, or ask in the session itself.',
+      message: 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.',
+    })
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses a lone question too long for the model without naming a thread to clear', async () => {
+    const { client, service, store } = await fixture([], {}, new Map(), 'sdk', { partial: true })
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 10 }
+    })
+
+    await expect(service.askSession('source', 'And?')).rejects.toMatchObject({
+      statusCode: 413,
+      message: 'This question is too long for the model. Ask in the session itself.',
     })
     expect(client.createSession).not.toHaveBeenCalled()
   })

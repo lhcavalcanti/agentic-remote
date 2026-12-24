@@ -3045,8 +3045,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const budget = sideQuestionRecordBudget(
           this.store.inspect(id, ({ runtime }) => runtime?.contextTokenLimit),
         )
-        const length = sideQuestionConversationLength(events)
-        const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(events), budget) : ''
+        // A turn that finished before the fork was copied is part of what was refused.
+        const latest = await inTime(this.sessionEventReader(id)).catch(() => events)
+        const length = sideQuestionConversationLength(latest)
+        const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(latest), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.
         if (length <= budget || !record) throw error
         // A fork cannot be empty, so the record's fork keeps what precedes the log's first prompt.

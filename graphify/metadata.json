@@ -1752,9 +1752,9 @@
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
-    "server/agent-service-side-question.test.ts": "d3190749f8bb13def3ac7b1799e395d9f807d3050a05763870a2742de983608e",
+    "server/agent-service-side-question.test.ts": "d9b3f0c94979aea37dd84a2b5569d4b06b5fcf3eeda2400d9878287d42adba5e",
     "server/agent-service.test.ts": "89819161f6a64ef0fb8e5e0698bd0cf65fec26d42beeb9e57513e94b421c411f",
-    "server/agent-service.ts": "9b9d2c5e19bf3dc7496b8285109b1985f9416d45f97020cde91ec8e0176f14d0",
+    "server/agent-service.ts": "c11fee744af677914009640722452adbb768783ef3187e982759eedf4f21917f",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2991,16 +2991,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "70c8093b13d20d4f49cb79c915bf4db01459b8be5d6006faa6ae97fa458349f1",
+    "GRAPH_REPORT.md": "5de9987cacb4e4e9ea20e0560b0f5c08928d5903dafbb70dc4755dde51a33812",
     "communities.json": "88c014c0f473e61e9b598697d1024eca5518fa7a8c1e95b3220e32516fae9fe5",
-    "graph.html": "df8a14228753e9e01a9661005b742bff8bf6867d86630e72f97c7f1832da127c",
-    "graph.json": "525a135b38af151ca3c9f0881c16086fec03ce29a34462da5607321ceeb2d326"
+    "graph.html": "ae33765455385b983281e2e06cddd64cbf0a425c9ae13b50a87855b39a073d82",
+    "graph.json": "01fe1864210caef34163befb687b90a48999d1d3a99480103913472b0e5d7c82"
   },
   "schema_version": 1,
-  "source_commit": "3c9a407262d5f4f3266f5dd4c1f8d0defe2831e2",
-  "source_fingerprint": "73c123da956f4cd6166e52c80485c732097b9ebcb00737e64ad08aee566acdad",
+  "source_commit": "d2993685697bd368e43695b6d5e2c48c25c667f5",
+  "source_fingerprint": "92c089c1d76729cb372ab6cc909c67faf64ec94bbe171b626ea1ef6bcffefd9f",
   "working_tree_changes": [
-    "server/notification-center.integration.test.ts",
-    "server/side-question-sdk.test.ts"
+    "server/agent-service-side-question.test.ts",
+    "server/agent-service.ts"
   ]
 }

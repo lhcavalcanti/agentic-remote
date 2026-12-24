@@ -154,7 +154,7 @@ async function fixture(
     async () => [],
     async () => undefined,
     async (sessionId: string) =>
-      (sessionId === 'source' ? events : forkEvents.get(sessionId) || []) as never,
+      (sessionId === 'source' ? [...events] : forkEvents.get(sessionId) || []) as never,
     undefined,
     terminal as never,
     undefined,
@@ -576,6 +576,31 @@ describe('AgentService side questions', () => {
       await expect(service.askSession('source', 'Why?')).resolves.toMatchObject({ contextTrimmed: true })
 
       expect(client.asked[1].length).toBeLessThan(30_000 + 500)
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('sizes the conversation as it is once refused, not as it was before the fork', async () => {
+      const events = long(10)
+      const { client, service } = await fixture(events)
+      let forks = 0
+      client.forkWith = async () => {
+        // A long turn finishes between reading the history and copying it.
+        if (!forks) {
+          events.push(
+            { id: 'u3', type: 'user.message', data: { content: `Late prompt ${'c'.repeat(400_000)}` } },
+            { id: 'm3', type: 'assistant.message', data: { content: 'Late reply' } },
+            { id: 'e3', type: 'assistant.turn_end', data: {} },
+          )
+        }
+        return { sessionId: `fork-${++forks}` }
+      }
+      rejectFirst(client)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).resolves.toMatchObject({ contextTrimmed: true })
+
+      expect(client.asked[1]).toContain('Late reply')
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
       vi.mocked(console.warn).mockRestore()
     })
 

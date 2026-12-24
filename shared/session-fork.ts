@@ -5,6 +5,8 @@ export const forkSessionSchema = z.object({
   workspace: z.enum(['same-folder', 'worktree']),
   model: z.string().trim().min(1).max(160).optional(),
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
+  /** Needs the owner's `supportsForkContextTier`; without it the parent's size is kept. */
+  contextTier: z.enum(['default', 'long_context']).optional(),
 }).strict()
 
 export type ForkSessionInput = z.infer<typeof forkSessionSchema>

@@ -222,6 +222,7 @@ const slowTests = [
   'src/rail/ShellNavigation.test.tsx',
   'src/scheduler/ScheduleForm.test.tsx',
   'src/scheduler/SchedulerView.test.tsx',
+  'src/session-setup/ForkSessionDialog.test.tsx',
   'src/settings/AppUpdatesSettings.test.tsx',
   'src/settings/CollapsedCategoriesSetting.test.tsx',
   'src/settings/HealthCard.test.tsx',

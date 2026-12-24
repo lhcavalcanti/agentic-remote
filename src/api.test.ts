@@ -20,6 +20,7 @@ import {
   readSessionMessages,
   sessionReadInFlight,
   getRuntimeOptions,
+  cancelPendingRuntime,
   getTranscriptionOwner,
   HUB_SNAPSHOT_TIMEOUT_MS,
   listBackgroundTasks,
@@ -492,6 +493,18 @@ describe('API request headers', () => {
         expect.objectContaining({ cache: 'no-store' }),
       ],
     ])
+  })
+
+  it('cancels a queued runtime change', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ session: { id: 'session' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(cancelPendingRuntime('computer', 'session')).resolves.toEqual({ id: 'session' })
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/computers/computer/sessions/session/runtime/pending',
+      expect.objectContaining({ method: 'DELETE' }),
+    )
   })
 
   it('adds a nested base only to scoped Knowledge reads', async () => {

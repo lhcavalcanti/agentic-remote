@@ -1246,6 +1246,16 @@ export async function registerHubRoutes(
     },
   )
 
+  app.delete<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/runtime/pending',
+    async (request) => ({
+      session: await manager.cancelPendingRuntime(
+        pairedComputer(request),
+        request.params.sessionId,
+      ),
+    }),
+  )
+
   app.delete<{ Params: SessionParams & { promptId: string } }>(
     '/api/computers/:computerId/sessions/:sessionId/queue/:promptId',
     async (request) => {

@@ -1750,6 +1750,58 @@ describe('SessionStore', () => {
     expect(updated.status).toBe('running')
   })
 
+  describe('a queued runtime change', () => {
+    const pendingRuntime = {
+      model: 'next-model', contextTier: 'default' as const, mode: 'interactive' as const,
+      requestedAt: '2026-12-24T00:00:00.000Z',
+    }
+    const createPending = async () => {
+      const { directory, store } = await createStore()
+      await store.create({
+        id: 'session', cwd: '/project', title: 'Project',
+        updatedAt: '2026-12-24T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      await store.update('session', (session) => {
+        session.pendingRuntime = pendingRuntime
+      })
+      return { directory, store }
+    }
+
+    it('goes with the runtime when the session closes', async () => {
+      const { store } = await createPending()
+
+      const closed = await store.closeSession('session')
+
+      expect(closed.pendingRuntime).toBeUndefined()
+      expect(store.get('session')?.pendingRuntime).toBeUndefined()
+    })
+
+    it('stays with the conversation when it is cleared', async () => {
+      const { store } = await createPending()
+
+      const cleared = await store.replaceWithClearedSession('session', 'cleared')
+
+      expect(cleared.pendingRuntime).toEqual(pendingRuntime)
+    })
+
+    it('survives a reload, and a record from before it loads without one', async () => {
+      const { directory, store } = await createPending()
+      await store.create({
+        id: 'older', cwd: '/project', title: 'Older',
+        updatedAt: '2026-12-24T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      await store.close()
+
+      const reopened = new SessionStore(directory)
+      await reopened.initialize()
+
+      expect(reopened.get('session')?.pendingRuntime).toEqual(pendingRuntime)
+      expect(reopened.get('older')).toBeDefined()
+      expect(reopened.get('older')).not.toHaveProperty('pendingRuntime')
+      await reopened.close()
+    })
+  })
+
   it('stores private session uploads and removes them on clear', async () => {
     const { store } = await createStore()
     await store.create({

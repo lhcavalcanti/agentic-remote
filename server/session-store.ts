@@ -498,6 +498,7 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.pendingUserInput = undefined
   session.queueDispatchAt = undefined
   session.terminalHandoff = undefined
+  delete session.pendingRuntime
   if (!keepWork) {
     session.queuedPrompts = []
     session.queuedCount = 0

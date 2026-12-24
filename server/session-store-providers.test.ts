@@ -651,16 +651,30 @@ describe('Provider decisions after admitted writes', () => {
       },
     )
 
-    it(`${name} does not configure runtime over a pending running transition`, async () => {
+    it(`${name} queues rather than applies a runtime change over a pending running transition`, async () => {
       const { store } = await fixture()
       const { service } = provider(store)
+      const model: RuntimeModelOption = {
+        id: 'model', name: 'Model', reasoningEfforts: [], contextTiers: ['default'],
+      }
+      if (service instanceof ClaudeAgentService) {
+        ;(service as unknown as { models: RuntimeModelOption[] }).models = [model]
+        vi.spyOn(service, 'providerRuntimeOptions').mockResolvedValue({ models: [model] })
+      } else {
+        ;(service as unknown as { runtimeModels: Map<string, RuntimeModelOption> }).runtimeModels.set('model', model)
+        vi.spyOn(service as unknown as { refreshRuntimeModels: () => Promise<void> }, 'refreshRuntimeModels')
+          .mockResolvedValue(undefined)
+      }
       const gate = await holdOtherWrite(store)
       const running = store.updateStatus('session', 'running')
-      const refused = expect(service.configureRuntime('session', {
+      const queued = service.configureRuntime('session', {
         model: 'model', contextTier: 'default',
-      })).rejects.toThrow(/idle/)
+      })
       gate.finish()
-      await Promise.all([gate.writing, running, refused])
+      await Promise.all([gate.writing, running])
+      await expect(queued).resolves.toMatchObject({
+        pendingRuntime: { model: 'model', contextTier: 'default' },
+      })
       expect(store.get('session')?.runtime).toBeUndefined()
     })
 

@@ -319,6 +319,38 @@ describe('ClaudeAgentService', () => {
     expect(f.service.store.get(created.id)?.archivedAt).toBeUndefined()
   })
 
+  it('keeps a runtime change asked for while Claude works for the queue to apply', async () => {
+    const f = await fixture(async function* () {})
+    expect(f.service.providers()).toEqual([expect.objectContaining({ supportsQueuedRuntimeChange: true })])
+    const created = await f.service.createSession(f.directory, false, true, 'claude')
+    await f.service.store.update(created.id, (session) => {
+      session.status = 'running'
+    })
+    const runtime = f.service.store.get(created.id)?.runtime
+
+    await f.service.configureRuntime(created.id, {
+      model: 'provider-model', reasoningEffort: 'low', contextTier: 'default',
+    })
+    const replaced = await f.service.configureRuntime(created.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+
+    expect(replaced.pendingRuntime).toEqual({
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+      requestedAt: expect.any(String),
+    })
+    expect(f.service.store.get(created.id)?.runtime).toEqual(runtime)
+    expect(f.service['drainRequested'].has(created.id)).toBe(true)
+    await expect(f.service.configureRuntime(created.id, {
+      model: 'missing-model', contextTier: 'default',
+    })).rejects.toThrow('Selected Claude model is not available')
+
+    const cancelled = await f.service.cancelPendingRuntime(created.id)
+    expect(cancelled).not.toHaveProperty('pendingRuntime')
+    expect(f.service.store.get(created.id)).not.toHaveProperty('pendingRuntime')
+    await expect(f.service.cancelPendingRuntime(created.id)).resolves.not.toHaveProperty('pendingRuntime')
+  })
+
   it('refuses to rewrite, discard, reorder or dispatch the queue of an interrupted session', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory)

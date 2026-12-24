@@ -7224,6 +7224,156 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('advertises queued runtime changes and each model’s own default effort', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [
+      configurableModel(),
+      { ...configurableModel(), id: 'fixture-unlisted-default', defaultReasoningEffort: 'low' } as ModelInfo,
+    ]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+
+    expect(service.providers()).toEqual([
+      expect.objectContaining({ id: 'copilot', supportsQueuedRuntimeChange: true }),
+    ])
+    const { models } = await service.providerRuntimeOptions('copilot')
+    expect(models.find(({ id }) => id === 'fixture-configurable')?.defaultReasoningEffort).toBe('medium')
+    expect(models.find(({ id }) => id === 'fixture-unlisted-default')).not.toHaveProperty('defaultReasoningEffort')
+    await service.stop()
+  })
+
+  it('keeps a runtime change asked for while an SDK turn works for the queue to apply', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory)
+    await service.sendMessage(created.id, 'Keep working')
+    expect(service.store.get(created.id)?.status).toBe('running')
+    const runtime = service.store.get(created.id)?.runtime
+    const published: SessionDetail[] = []
+    service.on('event', (event: ServerEvent) => {
+      if (event.type === 'session.upserted' && event.session.id === created.id) published.push(event.session)
+    })
+
+    const queued = await service.configureRuntime(created.id, {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context',
+    })
+    const replaced = await service.configureRuntime(created.id, {
+      model: 'fixture-configurable', contextTier: 'default', mode: 'plan',
+    })
+
+    expect(queued.pendingRuntime).toEqual({
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context',
+      mode: 'interactive', requestedAt: expect.any(String),
+    })
+    expect(replaced.pendingRuntime).toEqual({
+      model: 'fixture-configurable', contextTier: 'default', mode: 'plan', requestedAt: expect.any(String),
+    })
+    expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
+    expect(published.at(-1)?.pendingRuntime).toEqual(replaced.pendingRuntime)
+    expect(service.store.get(created.id)?.runtime).toEqual(runtime)
+    expect(client.session.runtimeSwitches).toEqual([])
+    expect(client.session.modeSwitches).toEqual([])
+    expect(client.session.sentPrompts).toEqual(['Keep working'])
+    expect(service['sdkDrainRequested'].has(created.id)).toBe(true)
+    await expect(service.configureRuntime(created.id, {
+      model: 'fixture-configurable', reasoningEffort: 'low', contextTier: 'default',
+    })).rejects.toMatchObject({ statusCode: 400 })
+    expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
+
+    const cancelled = await service.cancelPendingRuntime(created.id)
+    expect(cancelled).not.toHaveProperty('pendingRuntime')
+    expect(service.store.get(created.id)).not.toHaveProperty('pendingRuntime')
+    expect(published.at(-1)).not.toHaveProperty('pendingRuntime')
+    await expect(service.cancelPendingRuntime(created.id)).resolves.not.toHaveProperty('pendingRuntime')
+    await service.stop()
+  })
+
+  it('refuses to keep a runtime change for a retained SDK session', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory)
+    await service.store.update(created.id, (session) => {
+      session.status = 'running'
+      session.isOpen = false
+      session.archivedAt = '2026-12-01T00:00:00.000Z'
+    })
+
+    await expect(service.configureRuntime(created.id, {
+      model: 'fixture-configurable', contextTier: 'default',
+    })).rejects.toMatchObject({ statusCode: 409 })
+    expect(service.store.get(created.id)).not.toHaveProperty('pendingRuntime')
+    await service.stop()
+  })
+
+  it('keeps a runtime change for a working terminal, marked when it needs a restart', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      configure: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'working', cwd: directory, title: 'working', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    await service.store.update('working', (session) => {
+      session.status = 'running'
+      session.runtime = { model: 'fixture-default', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive' }
+    })
+
+    const restart = await service.configureRuntime('working', {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default',
+    })
+    expect(restart.pendingRuntime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high', restart: true })
+    const inPlace = await service.configureRuntime('working', {
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+    })
+
+    expect(inPlace.pendingRuntime).toEqual({
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+      mode: 'interactive', requestedAt: expect.any(String), restart: false,
+    })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.store.get('working')?.runtime?.model).toBe('fixture-default')
+    expect(service['terminalDrainRequested'].has('working')).toBe(true)
+    await service.stop()
+  })
+
   it('keeps a terminal launch open across an in-flight discovery snapshot', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

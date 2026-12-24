@@ -4,6 +4,7 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
 import { contextSizeLabel } from '../shared/context-size.js'
+import { terminalRuntimeChangeKind } from '../shared/runtime-change.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
@@ -64,6 +65,7 @@ import type {
   UserInputReplyInput,
   UserInputFieldValue,
   UserInputForm,
+  PendingRuntimeChange,
   RuntimeModelOption,
   RuntimeOptions,
   RuntimeReasoningEffort,
@@ -2796,6 +2798,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsForkContextTier: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsQueuedRuntimeChange: true,
       },
     ]
   }
@@ -3938,10 +3941,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isRuntimeReasoningEffort,
           )
         : []
+      const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
+        ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
         contextTiers:
           Object.keys(longContext).length > 0
             ? ['default', 'long_context']
@@ -4310,15 +4315,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
     let stored = await this.store.readAfterWrites(id)
-    this.assertTerminalQueueSettled(id)
-    this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'changing its runtime')
     stored = await this.reconcileRuntimeStatus(stored)
-    if (stored.status === 'running' || stored.status === 'waiting') {
-      throw new RuntimeConfigurationError(
-        'Runtime settings can only change while the session is idle',
-        409,
-      )
+    // While the agent works, the change waits for the queue to apply it; a
+    // queue dispatch in flight is part of that work.
+    const queued = stored.status === 'running' || stored.status === 'waiting'
+    if (!queued) {
+      this.assertTerminalQueueSettled(id)
+      this.queuedDispatches.assertAvailable(id)
     }
     try {
       await this.refreshRuntimeModels()
@@ -4350,6 +4354,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const mode = input.mode || agentMode(stored.runtime?.mode) || 'interactive'
     const configuration: ConfigureRuntimeInput = { ...input, mode }
+    if (queued) return this.storePendingRuntime(id, stored, model, configuration)
     const limits = this.modelPromptLimits.get(input.model)
     const persistRuntime = async (appliedMode: AgentMode | undefined) => {
       const updated = await this.store.update(id, (session) => {
@@ -4410,6 +4415,42 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
     return this.publicSession(await persistRuntime(mode))
+  }
+
+  private async storePendingRuntime(
+    id: string,
+    stored: SessionDetail,
+    model: RuntimeModelOption,
+    configuration: ConfigureRuntimeInput,
+  ): Promise<SessionDetail> {
+    const terminal = this.externalSessionIds.has(id)
+    const pendingRuntime: PendingRuntimeChange = {
+      ...configuration,
+      requestedAt: new Date().toISOString(),
+      ...(terminal
+        ? { restart: terminalRuntimeChangeKind(stored.runtime, model, configuration) === 'restart' }
+        : {}),
+    }
+    const updated = await this.store.update(id, (session) => {
+      assertSessionNotRetained(session, 'changing its runtime')
+      session.pendingRuntime = pendingRuntime
+    })
+    if (terminal) this.terminalDrainRequested.add(id)
+    else this.sdkDrainRequested.add(id)
+    this.publish(updated)
+    return this.publicSession(updated)
+  }
+
+  async cancelPendingRuntime(id: string): Promise<SessionDetail> {
+    return this.serializeLifecycle(id, async () => {
+      const updated = await this.store.updateIf(id, (session) => {
+        if (!session.pendingRuntime) return false
+        delete session.pendingRuntime
+        return true
+      })
+      if (updated) this.publish(updated)
+      return this.publicSession(updated ?? await this.store.readAfterWrites(id))
+    })
   }
 
   private async replyRecoveredSdkPermission(

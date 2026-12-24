@@ -1,0 +1,58 @@
+import { describe, expect, it } from 'vitest'
+import type { ConfigureRuntimeInput, RuntimeModelOption, SessionRuntimeInfo } from './contracts.js'
+import { restartReason, terminalRuntimeChangeKind } from './runtime-change.js'
+
+const target: RuntimeModelOption = {
+  id: 'target',
+  name: 'Target',
+  reasoningEfforts: ['low', 'medium', 'high'],
+  defaultReasoningEffort: 'medium',
+  contextTiers: ['default', 'long_context'],
+}
+const current: SessionRuntimeInfo = {
+  model: 'current', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+}
+const change = (input: Partial<ConfigureRuntimeInput>): ConfigureRuntimeInput => ({
+  model: 'target', contextTier: 'default', ...input,
+})
+
+describe('terminalRuntimeChangeKind', () => {
+  it.each([
+    ['a new model at its default effort', current, target, change({ reasoningEffort: 'medium' }), 'in-place'],
+    ['a new model with no effort chosen', current, target, change({}), 'in-place'],
+    ['a new model without efforts', current, { ...target, reasoningEfforts: [], defaultReasoningEffort: undefined },
+      change({ reasoningEffort: 'high' }), 'in-place'],
+    ['a new model at another effort', current, target, change({ reasoningEffort: 'high' }), 'restart'],
+    ['another effort on the same model', current, { ...target, id: 'current' },
+      change({ model: 'current', reasoningEffort: 'medium' }), 'restart'],
+    ['another mode', current, target, change({ mode: 'plan' }), 'restart'],
+    ['another size', current, target, change({ contextTier: 'long_context' }), 'restart'],
+    ['the same settings', current, { ...target, id: 'current' },
+      change({ model: 'current', reasoningEffort: 'high', mode: 'interactive' }), 'none'],
+    ['long context kept by a model that has it', { ...current, contextTier: 'long_context' }, target,
+      change({ contextTier: 'long_context' }), 'in-place'],
+    ['long context the new model lacks, kept', { ...current, contextTier: 'long_context' },
+      { ...target, contextTiers: ['default' as const] }, change({ contextTier: 'long_context' }), 'restart'],
+    ['long context the new model lacks, dropped', { ...current, contextTier: 'long_context' },
+      { ...target, contextTiers: ['default' as const] }, change({}), 'in-place'],
+    ['no recorded mode, interactive', { ...current, mode: undefined }, target, change({ mode: 'interactive' }), 'in-place'],
+  ] as const)('classifies %s', (_name, from, to, input, kind) => {
+    expect(terminalRuntimeChangeKind(from, to, input)).toBe(kind)
+  })
+
+  it('treats an unknown current runtime as a model change', () => {
+    expect(terminalRuntimeChangeKind(undefined, target, change({}))).toBe('in-place')
+  })
+})
+
+describe('restartReason', () => {
+  it.each([
+    ['High effort', current, target, change({ reasoningEffort: 'high' })],
+    ['Plan mode', current, target, change({ mode: 'plan' })],
+    ['Long context', current, target, change({ contextTier: 'long_context' })],
+    ['Default context', { ...current, contextTier: 'long_context' }, { ...target, id: 'current' },
+      change({ model: 'current', reasoningEffort: 'high' })],
+  ] as const)('names %s', (reason, from, to, input) => {
+    expect(restartReason(from, to, input)).toBe(reason)
+  })
+})

@@ -28,6 +28,7 @@ import type {
   ProviderRuntimeOptions,
   RemovedQueuedPrompt,
   QueuedPromptDispatchResult,
+  PendingRuntimeChange,
   RuntimeModelOption,
   RuntimeOptions,
   RuntimeReasoningEffort,
@@ -365,6 +366,7 @@ export class ClaudeAgentService
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsActivityDetails: false,
+        supportsQueuedRuntimeChange: true,
         unavailableReason: this.available ? undefined : this.unavailableReason,
       },
     ]
@@ -680,8 +682,11 @@ export class ClaudeAgentService
   ): Promise<SessionDetail> {
     const session = await this.store.readAfterWrites(id)
     this.assertNotRetained(id, 'changing its runtime')
-    this.queuedDispatches.assertAvailable(id)
-    if (session.status !== 'idle') {
+    // While Claude works, the change waits for the queue to apply it; a queue
+    // dispatch in flight is part of that work.
+    const queued = session.status === 'running' || session.status === 'waiting'
+    if (!queued) this.queuedDispatches.assertAvailable(id)
+    if (session.status !== 'idle' && !queued) {
       throw new Error('Runtime settings can only change while the session is idle')
     }
     await this.providerRuntimeOptions('claude')
@@ -697,6 +702,20 @@ export class ClaudeAgentService
     }
     if (input.contextTier !== 'default') {
       throw new Error('Claude Agent manages its context window automatically')
+    }
+    if (queued) {
+      const pendingRuntime: PendingRuntimeChange = {
+        ...input,
+        mode: input.mode || 'interactive',
+        requestedAt: new Date().toISOString(),
+      }
+      const updated = await this.store.update(id, (stored) => {
+        assertSessionNotRetained(stored, 'changing its runtime')
+        stored.pendingRuntime = pendingRuntime
+      })
+      this.drainRequested.add(id)
+      this.publish(updated)
+      return this.queuedDispatches.view(updated)
     }
     const updated = await this.store.update(id, (stored) => {
       assertSessionNotRetained(stored, 'changing its runtime')
@@ -714,6 +733,18 @@ export class ClaudeAgentService
     })
     this.publish(updated)
     return this.queuedDispatches.view(updated)
+  }
+
+  async cancelPendingRuntime(id: string): Promise<SessionDetail> {
+    return this.serializeLifecycle(id, async () => {
+      const updated = await this.store.updateIf(id, (session) => {
+        if (!session.pendingRuntime) return false
+        delete session.pendingRuntime
+        return true
+      })
+      if (updated) this.publish(updated)
+      return this.queuedDispatches.view(updated ?? await this.store.readAfterWrites(id))
+    })
   }
 
   async replyUserInput(

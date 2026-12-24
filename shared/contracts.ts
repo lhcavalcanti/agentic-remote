@@ -36,6 +36,8 @@ export interface AgentProviderCapability {
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */
   supportsBackgroundTaskDetails?: boolean
   supportsLaunchIdentity?: boolean
+  /** configureRuntime while busy stores the change and applies it where the queue drains. */
+  supportsQueuedRuntimeChange?: boolean
   unavailableReason?: string
 }
 
@@ -388,6 +390,8 @@ export interface RuntimeModelOption {
   name: string
   description?: string
   reasoningEfforts: RuntimeReasoningEffort[]
+  /** The provider's default; set only when it is one of `reasoningEfforts`. */
+  defaultReasoningEffort?: RuntimeReasoningEffort
   contextTiers: Array<'default' | 'long_context'>
   contextTokenLimits?: {
     default?: number
@@ -410,6 +414,14 @@ export interface ConfigureRuntimeInput {
   reasoningEffort?: RuntimeReasoningEffort
   contextTier: 'default' | 'long_context'
   mode?: AgentMode
+}
+
+/** A runtime change asked for while the agent worked, applied where its queue drains. */
+export interface PendingRuntimeChange extends ConfigureRuntimeInput {
+  /** When the owner stored it. */
+  requestedAt: string
+  /** Terminal only: needs a relaunch (effort/size/mode); waits for attached background tasks. */
+  restart?: boolean
 }
 
 export interface SessionRetention {
@@ -534,6 +546,7 @@ export interface SessionSummary {
   }
   activity?: string
   runtime?: SessionRuntimeInfo
+  pendingRuntime?: PendingRuntimeChange
   /**
    * The sessions this one replaced, oldest first, as its conversation was
    * cleared over and over.

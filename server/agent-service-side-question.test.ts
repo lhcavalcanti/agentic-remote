@@ -213,6 +213,25 @@ describe('AgentService managed forks', () => {
     }
   })
 
+  it('leaves a runtime change waiting on its parent out of the fork', async () => {
+    const { service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    const pendingRuntime = {
+      model: 'gpt-5.4', contextTier: 'default' as const, mode: 'interactive' as const,
+      requestedAt: '2026-12-24T00:00:00.000Z',
+    }
+    await store.update('source', (session) => {
+      session.status = 'running'
+      session.pendingRuntime = pendingRuntime
+    })
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+
+    expect(child).not.toHaveProperty('pendingRuntime')
+    expect(store.get('fork-1')).not.toHaveProperty('pendingRuntime')
+    expect(store.get('source')?.pendingRuntime).toEqual(pendingRuntime)
+  })
+
   function offerModels(main: ReturnType<typeof fakeClient>, longContext: boolean) {
     main.rpc.models.list = async () => ({
       models: [{

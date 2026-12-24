@@ -1149,6 +1149,17 @@ export async function configureRuntime(
   return response.session
 }
 
+export async function cancelPendingRuntime(
+  computerId: string,
+  sessionId: string,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, sessionId)}/runtime/pending`,
+    { method: 'DELETE' },
+  )
+  return response.session
+}
+
 export async function clearConversation(
   computerId: string,
   sessionId: string,

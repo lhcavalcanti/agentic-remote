@@ -908,6 +908,13 @@ export async function registerNodeRoutes(
         },
       )
 
+      node.delete<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/runtime/pending',
+        async (request) => ({
+          session: await service.cancelPendingRuntime(request.params.sessionId),
+        }),
+      )
+
       node.delete<{ Params: { sessionId: string; promptId: string } }>(
         '/sessions/:sessionId/queue/:promptId',
         async (request) => {

@@ -406,6 +406,16 @@ class FakeSessionService extends EventEmitter implements SessionService {
     return structuredClone(session)
   }
 
+  async cancelPendingRuntime(id: string): Promise<SessionDetail> {
+    const session = this.sessions.get(id)
+    if (!session) {
+      throw Object.assign(new Error('Session not found'), { statusCode: 404 })
+    }
+    delete session.pendingRuntime
+    this.emitEvent({ type: 'session.upserted', session })
+    return structuredClone(session)
+  }
+
   async clearConversation(id: string): Promise<SessionDetail> {
     const session = this.sessions.get(id)
     if (!session) {
@@ -1884,6 +1894,57 @@ describe('multi-node hub', () => {
         })
         expect(direct.statusCode, `${action} on the node`).toBe(404)
       }
+    } finally {
+      await Promise.all([hub.app.close(), remote.app.close()])
+    }
+  })
+
+  it('cancels a queued runtime change on its own computer, locally and through a node', async () => {
+    const pendingRuntime = {
+      model: 'next-model', contextTier: 'default' as const, mode: 'interactive' as const,
+      requestedAt: '2026-07-22T00:00:00.000Z',
+    }
+    const localService = new FakeSessionService({ ...session('local-session', 'Local'), pendingRuntime })
+    const remoteService = new FakeSessionService({ ...session('remote-session', 'Remote'), pendingRuntime })
+    const hub = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-pending-runtime-hub'),
+      logger: false,
+      role: 'hub',
+      service: localService,
+    })
+    const remote = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-pending-runtime-node'),
+      logger: false,
+      role: 'node',
+      service: remoteService,
+    })
+    try {
+      await remote.app.listen({ host: '127.0.0.1', port: 0 })
+      const address = remote.app.server.address() as AddressInfo
+      expect((await hub.app.inject({
+        method: 'POST',
+        url: '/api/computers',
+        payload: { baseUrl: `http://127.0.0.1:${address.port}`, token: remote.identity.token, name: 'worker-node' },
+      })).statusCode).toBe(201)
+      const hubId = hub.identity.info.id
+      const remoteId = remote.identity.info.id
+      await waitForOnline(hub.app, remoteId)
+      const cancel = (computerId: string, sessionId: string) => hub.app.inject({
+        method: 'DELETE', url: `/api/computers/${computerId}/sessions/${sessionId}/runtime/pending`,
+      })
+
+      const local = await cancel(hubId, 'local-session')
+      expect(local.statusCode, local.body).toBe(200)
+      expect(local.json().session).toMatchObject({ id: 'local-session', computerId: hubId })
+      expect(local.json().session).not.toHaveProperty('pendingRuntime')
+      const remoteCancel = await cancel(remoteId, 'remote-session')
+      expect(remoteCancel.statusCode, remoteCancel.body).toBe(200)
+      expect(remoteCancel.json().session).toMatchObject({ id: 'remote-session', computerId: remoteId })
+      expect(remoteCancel.json().session).not.toHaveProperty('pendingRuntime')
+      expect(remoteService.getSession('remote-session')).not.toHaveProperty('pendingRuntime')
+
+      // A node that cannot cancel answers 404, and the hub passes that on.
+      expect((await cancel(remoteId, 'missing-session')).statusCode).toBe(404)
     } finally {
       await Promise.all([hub.app.close(), remote.app.close()])
     }

@@ -875,6 +875,8 @@ export interface SideQuestionInput {
 
 export interface SideQuestionAnswer {
   answer: string
+  /** The conversation was too long to ask about whole, so earlier parts were left out. */
+  contextTrimmed?: boolean
 }
 
 export interface SteerMessageInput {

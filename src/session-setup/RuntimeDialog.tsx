@@ -1,26 +1,71 @@
 import { useEffect, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
+  AgentProviderCapability,
   ConfigureRuntimeInput,
   ManagedSession,
+  RuntimeModelOption,
   RuntimeOptions,
+  RuntimeReasoningEffort,
+  SessionRuntimeInfo,
 } from '../../shared/contracts'
+import { restartReason, terminalRuntimeChangeKind } from '../../shared/runtime-change'
 import { configureRuntime, getRuntimeOptions } from '../api'
 import { DialogFrame } from '../components/DialogFrame'
 import { providerName } from '../session-presentation'
 import {
+  agentModeName,
   contextSizeLabel,
   isRuntimeReasoningEffort,
 } from './runtime-presentation'
 
+/** How the effort reads at the start of a sentence; `xhigh` is kept as the menu shows it. */
+const effortSubject = (effort: RuntimeReasoningEffort) =>
+  effort === 'xhigh' ? effort : effort.charAt(0).toUpperCase() + effort.slice(1)
+
+/** What applying does to a terminal session, or nothing when it changes nothing. */
+function terminalConsequence(
+  session: ManagedSession,
+  current: SessionRuntimeInfo,
+  model: RuntimeModelOption,
+  input: ConfigureRuntimeInput,
+  attachedBackgroundTasks: number,
+): string | undefined {
+  const kind = terminalRuntimeChangeKind(current, model, input)
+  if (kind === 'none') return undefined
+  const effort = input.reasoningEffort ?? model.defaultReasoningEffort
+  if (kind === 'in-place') {
+    return model.reasoningEfforts.length > 0 && effort
+      ? `Switches without a restart. Effort becomes ${effort}, this model's default.`
+      : 'Switches without a restart.'
+  }
+  const reason = restartReason(current, model, input)
+  const subject = reason.endsWith(' effort') && effort
+    ? `${effortSubject(effort)} effort`
+    : reason.endsWith(' mode') && input.mode
+      ? `${agentModeName(input.mode, session.provider || 'copilot')} mode`
+      : reason || 'This change'
+  const waits = attachedBackgroundTasks === 1
+    ? ' It waits until 1 background task finishes.'
+    : attachedBackgroundTasks > 1
+      ? ` It waits until ${attachedBackgroundTasks} background tasks finish.`
+      : ''
+  return `${subject} needs a restart.${waits}`
+}
+
 export function RuntimeDialog({
   open,
   session,
+  providerCapability,
+  attachedBackgroundTasks = 0,
   onClose,
   onConfigured,
 }: {
   open: boolean
   session?: ManagedSession
+  providerCapability?: AgentProviderCapability
+  /** Queued or running background tasks a relaunch would stop. */
+  attachedBackgroundTasks?: number
   onClose: () => void
   onConfigured: (session: ManagedSession) => void
 }) {
@@ -101,13 +146,24 @@ export function RuntimeDialog({
   const selectedModel = options?.models.find(
     (model) => model.id === configuration?.model,
   )
+  const queuesChange = Boolean(providerCapability?.supportsQueuedRuntimeChange)
+  // A working agent takes the change where its queue would next drain.
+  const queued = queuesChange &&
+    (runtimeStatus === 'running' || runtimeStatus === 'waiting')
+  const canApply = runtimeStatus === 'idle' || queued
+  // A Copilot terminal that can take a change in place says which it will be.
+  const explainsConsequence = queuesChange && session.provider !== 'claude' &&
+    session.executionMode === 'tmux'
+  const consequence = options && configuration && selectedModel && explainsConsequence
+    ? terminalConsequence(session, options.current, selectedModel, configuration, attachedBackgroundTasks)
+    : undefined
 
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (!configuration) {
       return
     }
-    if (runtimeStatus !== 'idle') {
+    if (!canApply) {
       setError('Runtime settings can only change while the session is idle')
       return
     }
@@ -153,7 +209,8 @@ export function RuntimeDialog({
                 }
                 setConfiguration({
                   model: model.id,
-                  reasoningEffort: model.reasoningEfforts[0],
+                  reasoningEffort:
+                    model.defaultReasoningEffort ?? model.reasoningEfforts[0],
                   contextTier: model.contextTiers.includes('long_context')
                     ? configuration.contextTier
                     : 'default',
@@ -235,12 +292,28 @@ export function RuntimeDialog({
               </option>
             </select>
           </label>
-          <p className="runtime-dialog__hint">
-            {session.provider === 'claude'
-              ? 'Claude settings apply to the next turn. Change settings only while the agent is idle.'
-              : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
-          </p>
-          {runtimeStatus !== 'idle' ? (
+          {explainsConsequence ? (
+            // Kept in place, empty or not, so a change to the line is announced.
+            <div role="status">
+              {consequence ? (
+                <p className="runtime-dialog__hint" data-testid="runtime-consequence">
+                  {consequence}
+                </p>
+              ) : null}
+            </div>
+          ) : null}
+          {session.provider === 'claude' ? (
+            <p className="runtime-dialog__hint">
+              Claude settings apply to the next turn.
+              {queuesChange ? '' : ' Change settings only while the agent is idle.'}
+            </p>
+          ) : explainsConsequence ? null : (
+            <p className="runtime-dialog__hint">
+              Tmux sessions restart their Copilot pane with the same session ID.
+              {queuesChange ? '' : ' Change settings only while the agent is idle.'}
+            </p>
+          )}
+          {!canApply ? (
             <p className="form-error" role="status">
               Finish or stop the current response before changing runtime
               settings.
@@ -249,10 +322,14 @@ export function RuntimeDialog({
           {error ? <p className="form-error">{error}</p> : null}
           <button
             className="primary-button dialog__submit"
-            disabled={submitting || runtimeStatus !== 'idle'}
+            disabled={submitting || !canApply}
             type="submit"
           >
-            {submitting ? 'Applying…' : 'Apply runtime settings'}
+            {submitting
+              ? 'Applying…'
+              : queued
+                ? 'Apply after this turn'
+                : 'Apply runtime settings'}
           </button>
         </form>
       ) : null}

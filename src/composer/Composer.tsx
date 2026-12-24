@@ -3,6 +3,7 @@ import { SIDE_QUESTION_MAX_LENGTH } from '../../shared/side-question'
 import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
+import { PendingRuntimeRow } from './PendingRuntimeRow'
 import { QueuedPromptList } from './QueuedPromptList'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
@@ -122,6 +123,7 @@ export function Composer(props: ComposerProps) {
             <span>{selected.queueState.message}</span>
           </div>
         ) : null}
+        {selected.pendingRuntime ? <PendingRuntimeRow {...props} /> : null}
         {selected.queuedPrompts?.length ? <QueuedPromptList {...props} /> : null}
         {heldQueue && (heldQueue.messages.length > 0 || heldQueue.failure) ? (
           <HeldMessageList

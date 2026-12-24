@@ -17,6 +17,7 @@ import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from 
 import type { ComponentProps } from 'react'
 import type { DragEndEvent } from '@dnd-kit/core'
 import type {
+  BackgroundTask,
   BackgroundTaskSnapshot,
   ChatMessage,
   ComputerSummary,
@@ -24,6 +25,7 @@ import type {
   LastOpenedSession,
   ManagedSession,
   QueuedPrompt,
+  RuntimeReasoningEffort,
   SessionKnowledgeBinding,
   ManagedSessionMcpServersSnapshot,
   ManagedSessionSkillsSnapshot,
@@ -58,7 +60,9 @@ import {
   resolveScheduleProposal,
   sendManagerMessage,
   activateSession,
+  applyPendingRuntimeNow,
   cancelBackgroundTask,
+  cancelPendingRuntime,
   askSession,
   removeComputer,
   cancelSession,
@@ -383,6 +387,8 @@ vi.mock('./api', async (importOriginal) => ({
   removeComputer: vi.fn(),
   createSession: vi.fn(),
   configureRuntime: vi.fn(),
+  cancelPendingRuntime: vi.fn(),
+  applyPendingRuntimeNow: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
   clearConversation: vi.fn(),
@@ -23627,6 +23633,235 @@ describe('App', () => {
         'Finish or stop the current response before changing runtime settings.',
       ),
     ).toBeInTheDocument()
+  })
+
+  describe('a runtime change queued while the agent works', () => {
+    const queueingComputer: ComputerSummary = {
+      ...computer,
+      providers: computer.providers!.map((provider) =>
+        provider.id === 'copilot'
+          ? { ...provider, supportsBackgroundTasks: true, supportsQueuedRuntimeChange: true }
+          : provider),
+    }
+    const catalog = {
+      current: { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive' },
+      models: [
+        {
+          id: 'fixture-model',
+          name: 'Fixture Model',
+          reasoningEfforts: ['medium', 'high', 'xhigh'] as RuntimeReasoningEffort[],
+          defaultReasoningEffort: 'medium' as const,
+          contextTiers: ['default', 'long_context'] as Array<'default' | 'long_context'>,
+        },
+        {
+          id: 'other-model',
+          name: 'Other Model',
+          reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as RuntimeReasoningEffort[],
+          defaultReasoningEffort: 'medium' as const,
+          contextTiers: ['default'] as Array<'default' | 'long_context'>,
+        },
+        {
+          id: 'plain-model',
+          name: 'Plain Model',
+          reasoningEfforts: ['low', 'high'] as RuntimeReasoningEffort[],
+          contextTiers: ['default'] as Array<'default' | 'long_context'>,
+        },
+        {
+          id: 'effortless-model',
+          name: 'Effortless Model',
+          reasoningEfforts: [] as RuntimeReasoningEffort[],
+          contextTiers: ['default'] as Array<'default' | 'long_context'>,
+        },
+      ],
+    }
+    const task = (id: string, overrides: Partial<BackgroundTask> = {}): BackgroundTask => ({
+      id, type: 'shell', description: `Task ${id}`, status: 'running',
+      startedAt: '2026-07-22T00:00:00.000Z', canCancel: true, ...overrides,
+    })
+    const tasks = (attached: number): BackgroundTaskSnapshot => ({
+      tasks: [
+        ...Array.from({ length: attached }, (_, index) => task(`attached-${index}`)),
+        task('detached', { attachmentMode: 'detached' }),
+        task('done', { status: 'completed' }),
+      ],
+      runningCount: attached + 1,
+      supported: true,
+    })
+    const runtime = { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive' }
+
+    function serveSession(current: ManagedSession, attached = 0) {
+      vi.mocked(listComputers).mockResolvedValue([queueingComputer])
+      vi.mocked(listSessions).mockResolvedValue([current])
+      vi.mocked(getSession).mockResolvedValue(current)
+      vi.mocked(getRuntimeOptions).mockResolvedValue(catalog)
+      vi.mocked(listBackgroundTasks).mockResolvedValue(tasks(attached))
+    }
+
+    async function openRuntime() {
+      fireEvent.click(
+        await screen.findByRole('button', { name: 'Configure model, effort, and context' }),
+      )
+      return screen.findByLabelText('Model')
+    }
+
+    it('queues the change while a capable provider works', async () => {
+      const running = { ...session, status: 'running' as const, runtime }
+      serveSession(running)
+      vi.mocked(configureRuntime).mockResolvedValue({
+        ...running,
+        pendingRuntime: { model: 'other-model', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive', requestedAt: '2026-07-22T00:00:02.000Z' },
+      })
+      render(<App />)
+      fireEvent.change(await openRuntime(), { target: { value: 'other-model' } })
+
+      const submit = screen.getByRole('button', { name: 'Apply after this turn' })
+      expect(submit).toBeEnabled()
+      expect(screen.queryByRole('button', { name: 'Apply runtime settings' })).not.toBeInTheDocument()
+      expect(
+        screen.queryByText('Finish or stop the current response before changing runtime settings.'),
+      ).not.toBeInTheDocument()
+      fireEvent.click(submit)
+      await waitFor(() =>
+        expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+          model: 'other-model', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
+        }),
+      )
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: 'Model and context' })).not.toBeInTheDocument(),
+      )
+      expect(await screen.findByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+    })
+
+    it('preselects the effort a newly picked model defaults to', async () => {
+      serveSession({ ...session, runtime })
+      render(<App />)
+      const model = await openRuntime()
+      fireEvent.change(model, { target: { value: 'other-model' } })
+      expect(screen.getByLabelText('Reasoning effort')).toHaveValue('medium')
+      fireEvent.change(model, { target: { value: 'plain-model' } })
+      expect(screen.getByLabelText('Reasoning effort')).toHaveValue('low')
+    })
+
+    it.each([
+      { attached: 2, waits: ' It waits until 2 background tasks finish.' },
+      { attached: 1, waits: ' It waits until 1 background task finishes.' },
+      { attached: 0, waits: '' },
+    ])('says what applying does in a terminal session with $attached attached tasks', async ({ attached, waits }) => {
+      serveSession({ ...session, runtime }, attached)
+      render(<App />)
+      const model = await openRuntime()
+      const consequence = () => screen.getByTestId('runtime-consequence')
+      expect(screen.queryByTestId('runtime-consequence')).not.toBeInTheDocument()
+
+      fireEvent.change(model, { target: { value: 'other-model' } })
+      expect(consequence()).toHaveTextContent(
+        /^Switches without a restart\. Effort becomes medium, this model's default\.$/,
+      )
+      expect(consequence().parentElement).toHaveAttribute('role', 'status')
+      // The line says what the terminal does, so the general restart note is gone.
+      expect(screen.queryByText(/Tmux sessions restart their Copilot pane/)).not.toBeInTheDocument()
+
+      fireEvent.change(screen.getByLabelText('Reasoning effort'), { target: { value: 'high' } })
+      await waitFor(() => expect(consequence()).toHaveTextContent(`High effort needs a restart.${waits}`))
+      expect(consequence().textContent).toBe(`High effort needs a restart.${waits}`)
+
+      fireEvent.change(screen.getByLabelText('Reasoning effort'), { target: { value: 'xhigh' } })
+      expect(consequence().textContent).toBe(`xhigh effort needs a restart.${waits}`)
+
+      fireEvent.change(model, { target: { value: 'effortless-model' } })
+      expect(consequence().textContent).toBe('Switches without a restart.')
+
+      fireEvent.change(model, { target: { value: 'fixture-model' } })
+      fireEvent.change(screen.getByLabelText('Reasoning effort'), { target: { value: 'high' } })
+      fireEvent.change(screen.getByLabelText('Agent mode'), { target: { value: 'plan' } })
+      expect(consequence().textContent).toBe(`Plan mode needs a restart.${waits}`)
+    })
+
+    it('promises no in-place switch on a computer that cannot make one', async () => {
+      serveSession({ ...session, runtime })
+      vi.mocked(listComputers).mockResolvedValue([computer])
+      render(<App />)
+      fireEvent.change(await openRuntime(), { target: { value: 'other-model' } })
+      expect(screen.queryByTestId('runtime-consequence')).not.toBeInTheDocument()
+      expect(
+        screen.getByText(
+          'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.',
+        ),
+      ).toBeInTheDocument()
+    })
+
+    it('shows the queued change above the queue and cancels it', async () => {
+      const pending = {
+        ...session,
+        status: 'running' as const,
+        runtime,
+        pendingRuntime: { model: 'other-model', reasoningEffort: 'medium' as const, contextTier: 'default' as const, requestedAt: '2026-07-22T00:00:02.000Z' },
+      }
+      serveSession(pending)
+      vi.mocked(cancelPendingRuntime).mockResolvedValue({ ...pending, pendingRuntime: undefined })
+      render(<App />)
+
+      expect(await screen.findByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel the queued model change' }))
+      await waitFor(() => expect(cancelPendingRuntime).toHaveBeenCalledWith('computer-1', 'session-1'))
+      await waitFor(() =>
+        expect(screen.queryByText('Fixture Model → Other Model after this turn')).not.toBeInTheDocument(),
+      )
+      expect(window.confirm).not.toHaveBeenCalled()
+    })
+
+    it('restarts now for a waiting restart once the stopped tasks are confirmed', async () => {
+      const pending = {
+        ...session,
+        runtime,
+        pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh' as const, contextTier: 'default' as const, requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
+      }
+      serveSession(pending, 2)
+      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
+      vi.mocked(applyPendingRuntimeNow).mockResolvedValue({ ...pending, pendingRuntime: undefined })
+      render(<App />)
+
+      expect(
+        await screen.findByText('Fixture Model → Fixture Model after the background work ends'),
+      ).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
+      expect(confirm).toHaveBeenLastCalledWith('Restart now stops 2 background tasks.')
+      expect(applyPendingRuntimeNow).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
+      await waitFor(() => expect(applyPendingRuntimeNow).toHaveBeenCalledWith('computer-1', 'session-1'))
+      await waitFor(() =>
+        expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument(),
+      )
+    })
+
+    it('offers no restart now when only detached work runs', async () => {
+      serveSession({
+        ...session,
+        runtime,
+        pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh', contextTier: 'default', requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
+      }, 0)
+      render(<App />)
+      expect(await screen.findByText('Fixture Model → Fixture Model after this turn')).toBeInTheDocument()
+      await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+      expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
+    })
+
+    it('shows a failed cancel as the composer shows its errors', async () => {
+      serveSession({
+        ...session,
+        status: 'running',
+        runtime,
+        pendingRuntime: { model: 'other-model', contextTier: 'default', requestedAt: '2026-07-22T00:00:02.000Z' },
+      })
+      vi.mocked(cancelPendingRuntime).mockRejectedValue(new Error('The change was already applied'))
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Cancel the queued model change' }))
+      expect((await screen.findAllByText('The change was already applied')).length).toBeGreaterThan(0)
+      expect(screen.getByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeEnabled()
+    })
   })
 
   it('opens background tasks by shortcut when the status line is off', async () => {

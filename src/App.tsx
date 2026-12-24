@@ -290,6 +290,7 @@ import type {
   WorkspaceSearchResult,
 } from '../shared/contracts'
 import {
+  attachedActiveBackgroundTasks,
   hasActiveBackgroundTasks,
   hasForegroundTurn,
   hasRunningBackgroundAgent,
@@ -319,7 +320,9 @@ import {
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
+  applyPendingRuntimeNow,
   cancelBackgroundTask,
+  cancelPendingRuntime,
   askSession,
   cancelSession,
   checkHubSignIn,
@@ -486,6 +489,7 @@ import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewS
 import { ForkOrigin, ForkSessionDialog } from './session-setup/ForkSessionDialog'
 import type { ForkSessionInput } from '../shared/session-fork'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
+import { useRuntimeModelNames } from './session-setup/use-runtime-model-names'
 import {
   compactTokens,
   computerProviders,
@@ -4856,6 +4860,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [loadingBackgroundTasks, setLoadingBackgroundTasks] = useState(false)
   const [cancellingBackgroundTask, setCancellingBackgroundTask] =
     useState<{ ownerKey: string; taskId: string }>()
+  const [settlingPendingRuntime, setSettlingPendingRuntime] = useState(false)
   const [mutedSessions, setMutedSessions] = useState<string[]>([])
   const mutedSessionsRef = useRef<string[]>([])
   const [mutingSession, setMutingSession] = useState(false)
@@ -6483,6 +6488,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     hasRunningBackgroundAgent(selectedBackgroundTasks)
   const selectedHasActiveBackgroundTasks =
     hasActiveBackgroundTasks(selectedBackgroundTasks)
+  const selectedAttachedBackgroundTasks =
+    attachedActiveBackgroundTasks(selectedBackgroundTasks?.tasks ?? [])
+  const selectedRuntimeModelNames = useRuntimeModelNames(selected)
   const foregroundHandoff = useForegroundHandoff(
     selected, selected ? sessionEventSequenceRef.current.get(sessionKey(selected)) || 0 : 0,
   )
@@ -12297,6 +12305,36 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     window.requestAnimationFrame(() => focusComposer(targetKey))
   }
 
+  /** Cancels the selected session's queued runtime change, or applies it now. */
+  async function settleSelectedPendingRuntime(applyNow: boolean) {
+    if (!selected?.pendingRuntime || settlingPendingRuntime) {
+      return
+    }
+    const count = selectedAttachedBackgroundTasks
+    if (
+      applyNow &&
+      !window.confirm(
+        `Restart now stops ${count} background task${count === 1 ? '' : 's'}.`,
+      )
+    ) {
+      return
+    }
+    const target = selected
+    setSettlingPendingRuntime(true)
+    setError(undefined)
+    try {
+      const updated = await (applyNow ? applyPendingRuntimeNow : cancelPendingRuntime)(
+        target.computerId,
+        target.id,
+      )
+      setSessions((current) => upsertSession(current, updated))
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setSettlingPendingRuntime(false)
+    }
+  }
+
   async function cancelSelectedBackgroundTask(taskId: string) {
     if (!selected || cancellingBackgroundTask) {
       return
@@ -17277,6 +17315,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             selectedComputerOnline={selectedComputerOnline}
             supportsQueuedPromptDispatch={selectedProviderCapability?.supportsQueuedPromptDispatch === true}
             providerCapability={selectedProviderCapability}
+            runtimeModelNames={selectedRuntimeModelNames}
+            attachedBackgroundTasks={selectedAttachedBackgroundTasks}
+            pendingRuntimeBusy={settlingPendingRuntime}
+            onCancelPendingRuntime={() => void settleSelectedPendingRuntime(false)}
+            onApplyPendingRuntimeNow={() => void settleSelectedPendingRuntime(true)}
             queueActionId={queueActionId}
             // Holding a message for a session that is starting waits for nothing.
             sending={selected ? sending : false}
@@ -17876,6 +17919,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }}
         open={runtimeOpen}
         session={selected}
+        providerCapability={selectedProviderCapability}
+        attachedBackgroundTasks={selectedAttachedBackgroundTasks}
       />
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.

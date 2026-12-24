@@ -2930,6 +2930,17 @@ computer. See [the design](design/speech-to-text-models.md).
   runtime options are requested.
 - Runtime option loading MUST reconcile stale terminal status before deciding
   whether Apply is available.
+- While the agent works, a provider advertising `supportsQueuedRuntimeChange`
+  MUST let Model and context queue the change (**Apply after this turn**);
+  other providers keep Apply disabled until idle. Picking another model MUST
+  preselect that model's default effort. For a Copilot terminal session the
+  dialog MUST say, as a polite live line, whether applying switches in place or
+  needs a restart, and how many attached background tasks a restart waits for.
+- The composer MUST summarize a queued runtime change above the queue
+  (`<Old> → <New> after this turn`) with **Cancel**. A terminal restart waiting
+  on attached background tasks reads `after the background work ends` and
+  offers **Restart now**, which first confirms how many attached tasks it
+  stops. Detached background shells are never counted.
 - Shared mode labels MUST NOT imply identical provider semantics. Provider
   differences MUST be documented in `docs/provider-compatibility.md`.
 - A session MUST remain owned by exactly one provider. Agentic Remote MUST NOT

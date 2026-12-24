@@ -726,14 +726,15 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   There is no header badge. The child MUST appear as the computer lists it, in
   its parent's category. Completion MUST be announced once, politely, after
   any open dialog closes; nothing else pops up, and the app MUST NOT navigate
-  on its own. **Open** selects the child and moves focus into it; a child
-  already closed or removed when the reply arrives, or closed while the strip
-  shows, MUST leave no "ready" strip, and a child not listed yet MUST NOT count
-  as closed. **Try again** reopens the dialog afresh, as Fork in the menu does
-  (current model, sizes and defaults), and never retries by itself. Both MUST
-  share one eligibility check (computer online; parent open, not closing,
-  archived or interrupted; no fork of it running) and, when disabled, give the
-  same reason. Dismiss
+  on its own. **Open** selects the child and moves focus into it. The strip
+  doesn't follow the child's state: if the child is no longer listed when Open
+  is pressed (closed elsewhere), Open MUST act as Dismiss and politely announce
+  "That session was closed."; a reply MUST NOT list a child already closed.
+  **Try again** reopens the dialog afresh, as Fork in the menu does (current
+  model, sizes and defaults), and never retries by itself. Both MUST share one
+  eligibility check (computer can fork and is online; parent open, not
+  closing, archived or interrupted; no fork of it running) and, when disabled,
+  give the same reason. Dismiss
   MUST move focus to the message box, or to Session actions instead on phones,
   where the keyboard would open, and while a question or permission takes the
   composer's place. Its name MUST say what it dismisses ("Dismiss fork

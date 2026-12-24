@@ -1532,8 +1532,12 @@ const defaultStatusline: StatuslineSettings = {
 
 const timelineBottomThreshold = 48
 
+const forkUnsupported = 'This computer can’t fork sessions.'
+
 /** Why a session can't be forked now, for both the menu's Fork and Try again. */
-function forkBlockedReason(session: ManagedSession, { online, closing, forking }: { online: boolean, closing: boolean, forking: boolean }) {
+function forkBlockedReason(session: ManagedSession, { supported, online, closing, forking }:
+  { supported: boolean, online: boolean, closing: boolean, forking: boolean }) {
+  if (!supported) return forkUnsupported
   if (forking) return 'A fork of this session is still starting.'
   if (!online) return `${session.computerName} is offline.`
   if (closing) return 'This session is closing.'
@@ -6719,6 +6723,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         computers.find((computer) => computer.id === selected.computerId),
       ).find((provider) => provider.id === (selected.provider || 'copilot'))
     : undefined
+  const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
+  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  const selectedForkBlocked = selected ? forkBlockedReason(selected, {
+    supported: (selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork === true,
+    online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking,
+  }) : undefined
   const selectedHasStaleInteraction =
     selected?.pendingPermission?.stale === true ||
     selected?.pendingUserInput?.stale === true
@@ -9512,7 +9522,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, selectedComputerOnline, uiV2])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, selectedComputerOnline, selectedForkBlocked, uiV2])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -12258,10 +12268,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       try {
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
-        // Closed before its reply arrived: there is nothing to open.
-        if (removedSessions.current.has(sessionKey(child))) return
-        sessionsRef.current = upsertSession(sessionsRef.current, child)
-        setSessions((current) => upsertSession(current, child))
+        // A child closed before its reply arrived isn't listed again.
+        if (!removedSessions.current.has(sessionKey(child))) {
+          sessionsRef.current = upsertSession(sessionsRef.current, child)
+          setSessions((current) => upsertSession(current, child))
+        }
         outcome = { message: `${child.title} is ready.`, child }
         announcement = outcome.message
       } catch (error) {
@@ -16316,14 +16327,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
-  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
-  // A fork closed since it was made has nothing left to open.
-  const shownForkOutcome = selectedForkOutcome?.child && removedSessions.current.has(sessionKey(selectedForkOutcome.child))
-    ? undefined : selectedForkOutcome
-  const selectedForkBlocked = selected
-    ? forkBlockedReason(selected, { online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking })
-    : undefined
   const listedForkingSessions = new Set(computers.flatMap((computer) => [...forkingSessions]
     .filter((key) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
     .map((key) => key.slice(0, key.lastIndexOf('\n')))))
@@ -17027,7 +17030,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           )}
           {selected ? (
             <SessionActions key={selectedKey}>
-              {(selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork ? (
+              {selectedForkBlocked !== forkUnsupported ? (
                 <button className="session-action"
                   aria-describedby={selectedForkBlocked ? 'fork-session-blocked' : undefined}
                   disabled={Boolean(selectedForkBlocked)}
@@ -17425,24 +17428,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <div className="error-banner error-banner--recovery fork-status">
                 <span>Forking this session…</span>
               </div>
-            ) : selected && shownForkOutcome ? (
-              <div className={`error-banner fork-status${shownForkOutcome.child ? ' error-banner--recovery' : ''}`}>
+            ) : selected && selectedForkOutcome ? (
+              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}>
                 <span>
-                  {shownForkOutcome.message}
-                  {shownForkOutcome.retry && selectedForkBlocked
+                  {selectedForkOutcome.message}
+                  {selectedForkOutcome.retry && selectedForkBlocked
                     ? <span id="fork-retry-blocked"> {selectedForkBlocked}</span> : null}
                 </span>
                 <span className="fork-status__actions">
-                  {shownForkOutcome.child ? (
+                  {selectedForkOutcome.child ? (
                     <button className="error-banner__retry" onClick={() => {
-                      const childKey = sessionKey(shownForkOutcome.child!)
+                      const childKey = sessionKey(selectedForkOutcome.child!)
                       setForkOutcome(forkKey(selected))
                       const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
                       if (current) selectSession(current)
+                      // Closed since it was made: as Dismiss, and said why.
+                      const computer = computersRef.current.find(({ id }) => id === selected.computerId)
+                      if (!current && computer) announceForkOutcome('That session was closed.', computer)
                       settleForkFocus(current ? childKey : sessionKey(selected), true)
                     }} type="button">Open</button>
                   ) : null}
-                  {shownForkOutcome.retry ? (
+                  {selectedForkOutcome.retry ? (
                     <button aria-describedby={selectedForkBlocked ? 'fork-retry-blocked' : undefined}
                       className="error-banner__retry" disabled={Boolean(selectedForkBlocked)}
                       onClick={() => retryFork(selected)} type="button">Try again</button>

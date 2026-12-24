@@ -33856,6 +33856,33 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
     })
 
+    it.each(['while it runs', 'after it is refused'])('forgets a fork of an earlier pairing of the same computer (%s)', async (when) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      if (when === 'after it is refused') {
+        await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+        expect(forkStatus()).toHaveTextContent('Couldn’t fork')
+      }
+
+      // Removed and paired again under the same IDs.
+      emit({ type: 'computer.removed', computerId: forkComputer.id })
+      emit({ type: 'computer.updated', computer: { ...forkComputer, lifecycleGeneration: 'paired-again' } })
+      emit({ type: 'session.upserted', session })
+      fireEvent.click(await screen.findByRole('button', { name: /^Project chat,/ }))
+      await screen.findByText('Hello agent')
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkStatus()).toBeNull()
+
+      // A late answer to the old pairing's request lands nowhere.
+      if (when === 'while it runs') await fork.finish(child(session, 'Try a cache'))
+      expect(forkStatus()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      expect(screen.getByRole('button', { name: /^Fork session/ })).toBeEnabled()
+    })
+
     it('reports a refused fork with its reason, and Try again reopens the dialog afresh', async () => {
       const fork = slowFork()
       render(<App />)

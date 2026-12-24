@@ -12155,6 +12155,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setForkRequest(undefined)
   }
 
+  // Fork state belongs to one pairing of the parent's computer, so after a
+  // computer is paired again, even under the same IDs, nothing old shows.
+  function forkKey(session: Pick<ManagedSession, 'computerId' | 'id'>,
+    generation = computers.find(({ id }) => id === session.computerId)?.lifecycleGeneration) {
+    return `${sessionKey(session)}\n${generation ?? ''}`
+  }
+
   function setForking(key: string, forking: boolean) {
     if (forking) forkingSessionsRef.current.add(key)
     else forkingSessionsRef.current.delete(key)
@@ -12204,9 +12211,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!modalOpen) publishForkAnnouncements()
   }, [modalOpen, publishForkAnnouncements])
 
-  function dismissForkOutcome(key: string) {
-    setForkOutcome(key)
-    settleForkFocus(key)
+  function dismissForkOutcome(session: ManagedSession) {
+    setForkOutcome(forkKey(session))
+    settleForkFocus(sessionKey(session))
   }
 
   function retryFork(parent: ManagedSession) {
@@ -12217,7 +12224,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   function submitSessionFork(input: ForkSessionInput) {
     if (!forkRequest) return
     const { parent, computer } = forkRequest
-    const key = sessionKey(parent)
+    const key = forkKey(parent, computer.lifecycleGeneration)
     if (forkingSessionsRef.current.has(key)) throw new Error('A fork of this session is still starting.')
     const isCurrentComputer = () => computersRef.current.some((current) =>
       current.id === computer.id && current.lifecycleGeneration === computer.lifecycleGeneration &&
@@ -12227,7 +12234,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setForkOutcome(key)
     setForkRequest(undefined)
     // Try again's button, the dialog's opener, gives way to "Forking this session…".
-    settleForkFocus(key)
+    settleForkFocus(sessionKey(parent))
     void (async () => {
       let outcome: ForkOutcome
       let announcement: string
@@ -12258,6 +12265,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } finally {
         setForking(key, false)
       }
+      // An answer for a pairing since removed has nowhere to go.
+      if (computersRef.current.find(({ id }) => id === computer.id)?.lifecycleGeneration !== computer.lifecycleGeneration) return
       setForkOutcome(key, outcome)
       announceForkOutcome(announcement)
     })()
@@ -16288,8 +16297,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const selectedForking = Boolean(selected && forkingSessions.has(sessionKey(selected)))
-  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[sessionKey(selected)] : undefined
+  const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
+  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  const listedForkingSessions = new Set(computers.flatMap((computer) => [...forkingSessions]
+    .filter((key) => key.startsWith(`${computer.id}:`) && key.endsWith(`\n${computer.lifecycleGeneration ?? ''}`))
+    .map((key) => key.slice(0, key.lastIndexOf('\n')))))
   const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
   const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
@@ -16451,7 +16463,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 sort={sessionSort}
                 onSortChange={changeSessionSort}
                 closingSessions={closingSessions}
-                forkingSessions={forkingSessions}
+                forkingSessions={listedForkingSessions}
                 hiddenSessions={hiddenSessionKeys}
                 hidingSessions={hidingSessions}
                 onToggleSessionHidden={toggleSessionHidden}
@@ -17399,7 +17411,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   {selectedForkOutcome.child ? (
                     <button className="error-banner__retry" onClick={() => {
                       const childKey = sessionKey(selectedForkOutcome.child!)
-                      setForkOutcome(sessionKey(selected))
+                      setForkOutcome(forkKey(selected))
                       const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
                       if (current) selectSession(current)
                       settleForkFocus(current ? childKey : sessionKey(selected), true)
@@ -17410,7 +17422,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                       className="error-banner__retry" disabled={!selectedComputerOnline}
                       onClick={() => retryFork(selected)} type="button">Try again</button>
                   ) : null}
-                  <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
+                  <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(selected)} type="button">
                     <X size={16} />
                   </button>
                 </span>

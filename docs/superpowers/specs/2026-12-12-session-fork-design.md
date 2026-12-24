@@ -35,7 +35,9 @@ current turn, and does not interrupt the parent.
   | Refused for certain | "Couldn't fork: *reason*." **Try again**, Dismiss | Normal |
   | Unclear | "Couldn't confirm the fork. Check the session list before trying again." Dismiss | Normal |
 
-  One strip per parent, held in memory by session key; a new fork of that
+  One strip per parent, held in memory by session key and the computer's
+  pairing (`lifecycleGeneration`, which survives restarts), so re-pairing a
+  computer under the same IDs drops it; a new fork of that
   parent replaces it and a reload drops it. The parent's Fork action is
   disabled with the reason while its fork runs; forks of different parents
   can overlap. There is no header badge. Away from the parent nothing pops

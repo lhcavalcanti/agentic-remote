@@ -34242,9 +34242,8 @@ describe('App', () => {
       expect(forkStatus()).not.toHaveTextContent('Couldn’t confirm')
       const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
       expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(true)
-      // The notice is about the sign-in; the fork's region says the fork failed.
-      await waitFor(() => expect(announcement()).toHaveTextContent(
-        'Couldn’t fork Project chat: Your sign-in has expired; sign in again to reconnect.'))
+      // The notice gives the reason; the fork's region only names the failed fork.
+      await waitFor(() => expect(announcement()).toHaveTextContent(/^Couldn’t fork Project chat\.$/))
 
       act(() => setHubSignInExpired(false))
       act(() => tryAgain.focus())

@@ -12346,9 +12346,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const status = error instanceof SubmissionError ? error.statusCode : undefined
         const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
         const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
-        if (error instanceof HubSignInExpiredError || (refusal && !(error as SubmissionError).uncertainDelivery)) {
+        const signInExpired = error instanceof HubSignInExpiredError
+        if (signInExpired || (refusal && !(error as SubmissionError).uncertainDelivery)) {
           outcome = { message: `Couldn’t fork: ${reason}`, retry: true }
-          announcement = `Couldn’t fork ${parent.title}: ${reason}`
+          // The sign-in notice, an alert, gives that reason itself.
+          announcement = signInExpired ? `Couldn’t fork ${parent.title}.` : `Couldn’t fork ${parent.title}: ${reason}`
         } else {
           outcome = { message: refusal
             ? `Couldn’t confirm the fork: ${reason} Check the session list before trying again.`

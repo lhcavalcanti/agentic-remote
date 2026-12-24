@@ -228,7 +228,10 @@ export function ComposerActions({
             ))}
           </SessionActions>
           {/* The runtime summary takes the spacer's room rather than a line of its own. */}
-          <RuntimeStatus session={selected} compactTokens={compactTokens} onOpen={onOpenRuntime} />
+          <RuntimeStatus
+            session={selected} compactTokens={compactTokens} onOpen={onOpenRuntime}
+            queuesRuntimeChange={providerCapability?.supportsQueuedRuntimeChange === true}
+          />
         </>
       )}
       {selectedQueueAvailable ? (

@@ -25,6 +25,14 @@ const props = (): ComponentProps<typeof ComposerActions> => ({
 })
 
 describe('refreshed composer actions', () => {
+  it.each([
+    [true, 'applies after this turn'],
+    [undefined, 'applies when idle'],
+  ])('tells a busy session when setup applies (queued runtime change: %s)', (supportsQueuedRuntimeChange, hint) => {
+    render(<ComposerActions {...props()} providerCapability={{ ...props().providerCapability!, supportsQueuedRuntimeChange }} />)
+    expect(screen.getByTestId('composer-runtime')).toHaveAttribute('title', expect.stringMatching(new RegExp(`^Session setup · ${hint}\\.`)))
+  })
+
   it.each([undefined, false, true])('sends a new prompt directly when only background work remains (steering: %s)', (supportsSteering) => {
     const callbacks = {
       ...props(), foregroundTurnActive: false,

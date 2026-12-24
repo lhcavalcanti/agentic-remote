@@ -57,6 +57,14 @@ describe('RuntimeStatus', () => {
     expect(screen.getByRole('button')).toHaveAttribute('title', expect.stringContaining('applies when idle'))
   })
 
+  it('says a busy change applies after this turn when the provider queues it', () => {
+    render(<RuntimeStatus session={{ ...session, status: 'running' }} compactTokens={String} onOpen={vi.fn()} queuesRuntimeChange />)
+    expect(screen.getByText('applies after this turn')).toBeVisible()
+    expect(screen.queryByText('applies when idle')).not.toBeInTheDocument()
+    expect(screen.getByRole('button')).toHaveAccessibleDescription(/^Session setup · applies after this turn\./)
+    expect(screen.getByRole('button')).toHaveAttribute('title', 'Session setup · applies after this turn')
+  })
+
   it('carries the short model name and mode icon a narrow row shows instead', () => {
     const { container } = render(<RuntimeStatus
       session={{ ...session, runtime: { model: 'claude-opus-5.5', mode: 'autopilot' } }}

@@ -76,8 +76,11 @@ history is not transferred between providers.
   and applied where its queue drains. Copilot SDK sessions switch through the
   session RPCs; Claude applies it to the next turn. A Copilot tmux session
   types `/model <id>` for a model-only change (mode and context size kept, the
-  new model's default effort), also when idle or only waiting for background
-  shells, and confirms it from `session.model_change` in the event log; the
+  new model's default effort) where its queue would send next: at an empty,
+  ready prompt, or while Copilot only waits for background shells. Running
+  background agents keep the session working, so the change waits for them;
+  it never restarts for a model-only change. It is confirmed from
+  `session.model_change` in the event log; the
   context window after `/model` is Copilot's choice. Effort, context-size and
   mode changes restart the pane, waiting for attached background tasks unless
   **Restart now** is used (#1075 tracks doing effort and context in place). A

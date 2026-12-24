@@ -115,6 +115,7 @@ test('queues a model change while the agent works and shows the new model once t
   const { fixture, state, session, sessionPath, publish } = await openBusySession(page, baseURL!)
   const chip = page.getByTestId('composer-runtime')
   await expect(chip).toContainText('fixture-model')
+  await expect(chip).toHaveAccessibleDescription(/^Session setup · applies after this turn\./)
 
   await queueFastModel(page, sessionPath)
   await expect(pendingSummary(page)).toBeVisible()

@@ -234,10 +234,30 @@ describe('AgentService managed forks', () => {
     const refused = service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
 
     await expect(refused).rejects.toMatchObject({
-      statusCode: 400, message: 'GPT-5.4 does not offer the long context size. Choose another size or model.',
+      statusCode: 400, message: 'GPT-5.4 does not offer the long context size. Choose 200k tokens or another model.',
     })
     expect(client.forkRequests).toEqual([])
     expect(main.resumeSession).not.toHaveBeenCalled()
+  })
+
+  it('names the one size it offers by its limit when it reports that limit for the size it lacks too', async () => {
+    const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    main.rpc.models.list = async () => ({
+      models: [{
+        id: 'gpt-5.4', name: 'GPT-5.4', supportedReasoningEfforts: ['high'],
+        capabilities: { limits: { max_prompt_tokens: 1_000_000 } },
+      }],
+    }) as never
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', allowAllPermissions: false }
+    })
+
+    await expect(service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' }))
+      .rejects.toMatchObject({
+        statusCode: 400,
+        message: 'GPT-5.4 does not offer the long context size. Choose 1.0m tokens or another model.',
+      })
   })
 
   it('leaves the effort to Copilot when only the context size is chosen and the parent has none', async () => {
@@ -268,6 +288,22 @@ describe('AgentService managed forks', () => {
     expect(child.runtime).toMatchObject({ model: 'gpt-5.4', contextTier: 'long_context' })
     expect(child.runtime?.reasoningEffort).toBeUndefined()
     expect((vi.mocked(main.resumeSession).mock.calls[0] as unknown[])[1]).not.toHaveProperty('reasoningEffort')
+  })
+
+  it.each([
+    ['alone', {}],
+    ['with a context size', { contextTier: 'long_context' as const }],
+  ])('still refuses a parent’s effort its model no longer offers when the request names that model %s', async (_case, size) => {
+    const { client, main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+    offerModels(main, true)
+    await store.update('source', (session) => {
+      session.runtime = { model: 'gpt-5.4', reasoningEffort: 'xhigh', allowAllPermissions: false }
+    })
+
+    await expect(service.forkManagedSession('source', { workspace: 'same-folder', model: 'gpt-5.4', ...size }))
+      .rejects.toMatchObject({ statusCode: 400 })
+    expect(client.forkRequests).toEqual([])
   })
 
   it('still refuses an effort the model does not offer when one is chosen with a context size', async () => {

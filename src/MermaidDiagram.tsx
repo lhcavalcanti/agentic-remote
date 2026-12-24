@@ -32,6 +32,84 @@ let drawing: Promise<unknown> = Promise.resolve()
  */
 const BIND_TIMEOUT_MS = 2_000
 
+const TOOLTIP_MARGIN = 8
+
+/**
+ * The groups Mermaid shows a tooltip for: flowchart and state nodes, and the
+ * groups class diagrams draw, hand-drawn ones included.
+ */
+const TOOLTIP_GROUP = 'g[title]'
+
+/** A tooltip's text as Mermaid shows it, which is as markup. */
+function tooltipText(title: string) {
+  // An inert document: nothing in it runs or loads.
+  const { body } = new DOMParser().parseFromString(title, 'text/html')
+  for (const lineBreak of body.querySelectorAll('br')) {
+    lineBreak.replaceWith(' ')
+  }
+  return body.textContent.replace(/\s+/g, ' ').trim()
+}
+
+/**
+ * Gives each node with a tooltip that text as its description, since the
+ * tooltip itself is pointer-only and hidden from assistive technology. A
+ * linked node is described on its link, the element that takes focus.
+ */
+function describeTooltipNodes(element: Element) {
+  const nodes = element.querySelectorAll(TOOLTIP_GROUP)
+  const svg = element.querySelector('svg')
+  if (!nodes.length || !svg) {
+    return
+  }
+  // Kept apart from the nodes: inside a link, even hidden, a description is
+  // read as part of the name the link takes from its content, before its label.
+  const descriptions = document.createElementNS('http://www.w3.org/2000/svg', 'g')
+  descriptions.setAttribute('aria-hidden', 'true')
+  svg.append(descriptions)
+  nodes.forEach((node, index) => {
+    const description = document.createElementNS('http://www.w3.org/2000/svg', 'desc')
+    description.id = `${svg.id || 'mermaid'}-tooltip-${index}`
+    description.textContent = tooltipText(node.getAttribute('title') ?? '')
+    descriptions.append(description)
+    const link = node.closest('a')
+    ;(link ?? node).setAttribute('aria-describedby', description.id)
+    // A class puts its stereotype's label before its name's.
+    const label = link ? null : node.querySelector('.label-group .label') ?? node.querySelector('.label, text')
+    if (label) {
+      // Otherwise the group is named by its raw title markup.
+      label.id ||= `${description.id}-label`
+      node.setAttribute('aria-labelledby', label.id)
+    }
+  })
+}
+
+/**
+ * Mermaid centres a node's tooltip under the node, so a node near the side or
+ * the bottom of the page would put part of it past that edge. By the bottom it
+ * opens above the node instead.
+ */
+function keepTooltipInView(node: Element | null) {
+  const tooltip = document.querySelector<HTMLElement>('.mermaidTooltip')
+  if (!tooltip) {
+    return
+  }
+  const { left, right, top, bottom, height } = tooltip.getBoundingClientRect()
+  const edge = document.documentElement.clientWidth - TOOLTIP_MARGIN
+  const shift =
+    left < TOOLTIP_MARGIN ? TOOLTIP_MARGIN - left : right > edge ? edge - right : 0
+  if (shift) {
+    tooltip.style.left = `${Number.parseFloat(tooltip.style.left) + shift}px`
+  }
+  const nodeTop = node?.getBoundingClientRect().top
+  if (
+    nodeTop !== undefined &&
+    bottom > document.documentElement.clientHeight - TOOLTIP_MARGIN &&
+    nodeTop - height >= TOOLTIP_MARGIN
+  ) {
+    tooltip.style.top = `${Number.parseFloat(tooltip.style.top) + nodeTop - height - top}px`
+  }
+}
+
 function drawDiagram(
   id: string,
   source: string,
@@ -143,11 +221,37 @@ export function MermaidDiagram({ source }: { source: string }) {
     if (drawn?.source !== source) {
       return
     }
-    if (host.current && drawn.bind) {
-      drawn.bind(host.current)
+    const element = host.current
+    if (element && drawn.bind) {
+      drawn.bind(element)
+      // Binding appends Mermaid's node tooltip to the end of the page, where
+      // it repeats the hover text of the last node under the pointer.
+      document.querySelector('.mermaidTooltip')?.setAttribute('aria-hidden', 'true')
+      describeTooltipNodes(element)
     }
     // Lets the next diagram start, now that this one has what it needs.
     drawn.bound?.()
+    if (!element || !drawn.bind) {
+      return
+    }
+    let hovered: Element | null = null
+    const over = (event: Event) => {
+      hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
+      // Mermaid places the tooltip in the node's own listener, which runs first.
+      keepTooltipInView(hovered)
+    }
+    const leave = () => {
+      hovered = null
+    }
+    element.addEventListener('mouseover', over)
+    element.addEventListener('mouseleave', leave)
+    return () => {
+      element.removeEventListener('mouseover', over)
+      element.removeEventListener('mouseleave', leave)
+      // A node taken out from under the pointer never reports being left, so
+      // its tooltip would stay up over whatever replaced it.
+      hovered?.dispatchEvent(new MouseEvent('mouseout'))
+    }
   }, [drawn, source])
 
   // Shown only for the source that produced it, so a diagram never appears

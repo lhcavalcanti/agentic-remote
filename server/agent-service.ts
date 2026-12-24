@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { contextSizeLabel } from '../shared/context-size.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
@@ -2822,12 +2823,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const models = explicit && model ? (await this.providerRuntimeOptions('copilot')).models : undefined
     const offered = models?.find(({ id }) => id === model)
     if (options.contextTier && offered && !offered.contextTiers.includes(options.contextTier)) {
+      // Named as the menu names sizes, for a catalog that changed after the menu was
+      // shown; the refused size by which it is, as the model's limit for it is its maximum.
+      const sizes = offered.contextTiers.map((offeredTier) => contextSizeLabel(offered, offeredTier))
       throw new RuntimeConfigurationError(`${offered.name} does not offer the ${
-        options.contextTier === 'long_context' ? 'long' : 'standard'} context size. Choose another size or model.`, 400)
+        contextSizeLabel(offered, options.contextTier).toLowerCase()} context size. Choose ${
+        [...sizes, 'another model'].join(' or ')}.`, 400)
     }
+    // Choosing only a size leaves an inherited effort the model no longer offers to Copilot;
+    // one that comes with a chosen model or effort is checked.
+    const onlySize = options.model === undefined && options.reasoningEffort === undefined
+    const keptEffort = onlySize && effort && offered && !offered.reasoningEfforts.includes(effort) ? undefined : effort
     // Only a new model takes the catalog's effort; kept, an unrecorded effort stays Copilot's.
     const selection: Partial<CreationRuntime> = explicit
-      ? await this.creationRuntime(model, effort, contextTier, { models, defaultEffort: options.model !== undefined }) ?? {}
+      ? await this.creationRuntime(model, keptEffort, contextTier, { models, defaultEffort: options.model !== undefined }) ?? {}
       : { model, reasoningEffort: effort, contextTier }
     const runtime: SessionRuntimeInfo = { ...selection, allowAllPermissions: false, mode: 'interactive' }
     const cwd = await this.validateSessionDirectory(parent.cwd)

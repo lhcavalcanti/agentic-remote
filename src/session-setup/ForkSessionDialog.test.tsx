@@ -63,6 +63,25 @@ it('starts at the parent’s context size, and at the model’s standard size fo
   expect(size).toHaveValue('long_context')
 })
 
+it('names the context sizes apart when the model reports no token limits', async () => {
+  vi.mocked(getProviderRuntimeOptions).mockResolvedValue({
+    models: [{ ...models[0], contextTokenLimits: undefined }],
+  })
+  const { dialog } = show()
+  const size = await loadedSize(dialog)
+  expect(within(size).getAllByRole('option').map((option) => option.textContent)).toEqual(['Standard', 'Long'])
+})
+
+it('names the context sizes apart when both report the same token limit', async () => {
+  vi.mocked(getProviderRuntimeOptions).mockResolvedValue({
+    models: [{ ...models[0], contextTokenLimits: { default: 1_000_000, long_context: 1_000_000 } }],
+  })
+  const { dialog } = show()
+  const size = await loadedSize(dialog)
+  expect(within(size).getAllByRole('option').map((option) => option.textContent))
+    .toEqual(['1.0m tokens, standard', '1.0m tokens, long'])
+})
+
 it('holds the context size’s place while the models load, so the dialog does not grow', async () => {
   let answer!: (options: { models: RuntimeModelOption[] }) => void
   vi.mocked(getProviderRuntimeOptions).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))

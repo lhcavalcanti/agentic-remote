@@ -10,7 +10,8 @@ current turn, and does not interrupt the parent.
   Copilot sessions on a computer that advertises fork support. An unavailable
   computer cannot accept a fork.
 - Default the name to `<parent> (fork)` and the model and effort to the
-  parent's. **Context size** (#1022) offers the chosen model's sizes, starting
+  parent's. **Context size** (#1022) offers the chosen model's sizes, labelled as in
+  Change model, starting
   at the parent's while its model is kept and at the model's standard size
   otherwise; it is shown only for a computer advertising
   `supportsForkContextTier`, and holds its place, disabled, while the models
@@ -113,8 +114,13 @@ cannot attempt a fork. The hub refuses a context size or launch identity for a
 computer that does not advertise `supportsForkContextTier` or
 `supportsForkLaunchIdentity`, so an older node's strict schema never sees
 them. A size the chosen model lacks is refused with what to choose instead,
-from one read of the model catalog. Choosing only a size leaves the effort to
+from one read of the model catalog, naming it by which size it is and the
+sizes the model does offer as the menu labels them. A size's limit counts only
+for a size the model offers, since a model reports its maximum as the limit of
+one it lacks. Choosing only a size leaves the effort to
 Copilot when the parent has none.
+A tmux fork starts with `--context`, and an SDK fork resumes with the chosen
+size.
 
 The node uses the isolated runtime and exclusive event boundary already
 used by side questions. If the source starts a turn during the copy, check

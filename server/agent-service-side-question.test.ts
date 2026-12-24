@@ -234,13 +234,13 @@ describe('AgentService managed forks', () => {
     const refused = service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
 
     await expect(refused).rejects.toMatchObject({
-      statusCode: 400, message: 'GPT-5.4 does not offer 1.0m tokens. Choose 200k tokens or another model.',
+      statusCode: 400, message: 'GPT-5.4 does not offer the long context size. Choose 200k tokens or another model.',
     })
     expect(client.forkRequests).toEqual([])
     expect(main.resumeSession).not.toHaveBeenCalled()
   })
 
-  it('refuses a context size by a name apart from the one it offers when both report the same limit', async () => {
+  it('names the one size it offers by its limit when it reports that limit for the size it lacks too', async () => {
     const { main, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
     vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
     main.rpc.models.list = async () => ({
@@ -256,7 +256,7 @@ describe('AgentService managed forks', () => {
     await expect(service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' }))
       .rejects.toMatchObject({
         statusCode: 400,
-        message: 'GPT-5.4 does not offer Long (1.0m tokens). Choose Standard (1.0m tokens) or another model.',
+        message: 'GPT-5.4 does not offer the long context size. Choose 1.0m tokens or another model.',
       })
   })
 

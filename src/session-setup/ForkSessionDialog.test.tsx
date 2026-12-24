@@ -79,7 +79,7 @@ it('names the context sizes apart when both report the same token limit', async 
   const { dialog } = show()
   const size = await loadedSize(dialog)
   expect(within(size).getAllByRole('option').map((option) => option.textContent))
-    .toEqual(['Standard (1.0m tokens)', 'Long (1.0m tokens)'])
+    .toEqual(['1.0m tokens, standard', '1.0m tokens, long'])
 })
 
 it('holds the context size’s place while the models load, so the dialog does not grow', async () => {

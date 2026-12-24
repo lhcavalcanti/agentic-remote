@@ -448,6 +448,48 @@ describe('ClaudeAgentService', () => {
     expect(f.service.store.get(f.id)?.runtime).toMatchObject({ reasoningEffort: 'low', mode: 'interactive' })
   })
 
+  it.each(['cancel', 'direct'] as const)(
+    'still runs the Claude queue when lifecycle work the drain backed off for clears the queued change (%s)',
+    async (clearing) => {
+      const f = await workingClaudeSession()
+      await f.service.sendMessage(f.id, 'Next', true)
+      await f.service.configureRuntime(f.id, {
+        model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+      })
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const lifecycle = f.service['serializeLifecycle'](f.id, () => held)
+      let cleared: Promise<unknown> | undefined
+      try {
+        f.release()
+        await vi.waitFor(() => expect(f.service.store.get(f.id)?.status).toBe('idle'))
+        if (clearing === 'cancel') {
+          // The cancel outlasts the drain's first re-wake.
+          const updateIf = f.service.store.updateIf.bind(f.service.store)
+          vi.spyOn(f.service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            return updateIf(...args)
+          })
+        }
+        cleared = clearing === 'cancel'
+          ? f.service.cancelPendingRuntime(f.id)
+          : f.service.configureRuntime(f.id, { model: 'provider-model', reasoningEffort: 'low', contextTier: 'default' })
+      } finally {
+        release()
+        await lifecycle
+      }
+      await cleared
+
+      await vi.waitFor(() => {
+        expect(f.service.getSession(f.id)?.queuedPrompts ?? []).toEqual([])
+        expect(f.service.getSession(f.id)?.status).toBe('idle')
+      })
+      expect(f.service.store.get(f.id)?.messages.filter(({ role }) => role === 'user').map(({ content }) => content))
+        .toEqual(['Keep working', 'Next'])
+      expect(f.service.store.get(f.id)).not.toHaveProperty('pendingRuntime')
+    },
+  )
+
   it('applies a pending Claude runtime change on an idle session when the hub restarts', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory, false, true, 'claude')

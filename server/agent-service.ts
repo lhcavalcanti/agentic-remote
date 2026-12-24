@@ -4450,9 +4450,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!pending) return true
     const busy = this.lifecycleLocks.get(id)
     if (busy) {
-      void busy.then(() => {
-        if (this.store.get(id)?.pendingRuntime) this.wakeSdkQueue(id)
-      })
+      // Unconditionally: the drain returned without reserving anything, and
+      // the lifecycle work may clear the change without waking the queue.
+      void busy.then(() => this.wakeSdkQueue(id))
       return false
     }
     return this.serializeLifecycle(id, () => this.applyPendingSdkRuntimeSerialized(id, pending.requestedAt))

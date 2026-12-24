@@ -7473,6 +7473,45 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it.each(['cancel', 'direct'] as const)(
+    'still sends the SDK queue when lifecycle work the drain backed off for clears the queued change (%s)',
+    async (clearing) => {
+      const { client, service, id } = await workingSdkSession()
+      await service.sendMessage(id, 'Next', true)
+      await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const lifecycle = service['serializeLifecycle'](id, () => held)
+      let cleared: Promise<unknown> | undefined
+      try {
+        client.session.resolveSessionIdle()
+        await vi.waitFor(() => expect(
+          service.store.get(id)?.status === 'idle' || client.session.sentPrompts.length > 1,
+        ).toBe(true))
+        if (clearing === 'cancel') {
+          // The cancel outlasts the drain's first re-wake.
+          const updateIf = service.store.updateIf.bind(service.store)
+          vi.spyOn(service.store, 'updateIf').mockImplementationOnce(async (...args) => {
+            await new Promise((resolve) => setTimeout(resolve, 20))
+            return updateIf(...args)
+          })
+        }
+        cleared = clearing === 'cancel'
+          ? service.cancelPendingRuntime(id)
+          : service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default' })
+      } finally {
+        release()
+        await lifecycle
+      }
+      await cleared
+
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+      expect(service.store.get(id)).not.toHaveProperty('pendingRuntime')
+      client.session.resolveSessionIdle()
+      await service.stop()
+    },
+  )
+
   it('does not claim the old model when a queued SDK runtime change and its rollback both fail', async () => {
     const { client, service, id } = await workingSdkSession()
     await service.configureRuntime(id, {
@@ -7497,8 +7536,10 @@ describe('AgentService deletion', () => {
   it('applies a pending SDK runtime change on an idle session when the hub restarts', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
+    const firstClient = new FakeCopilotClient()
+    firstClient.models = [configurableModel()]
     const first = new AgentService(
-      new SessionStore(path.join(directory, 'state')), new FakeCopilotClient(), async () => [], async () => undefined,
+      new SessionStore(path.join(directory, 'state')), firstClient, async () => [], async () => undefined,
     )
     await first.start()
     const created = await first.createSession(directory)

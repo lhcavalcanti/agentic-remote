@@ -757,9 +757,9 @@ export class ClaudeAgentService
     if (!pending) return true
     const busy = this.lifecycleLocks.get(id)
     if (busy) {
-      void busy.then(() => {
-        if (this.store.get(id)?.pendingRuntime) this.wakeQueue(id)
-      })
+      // Unconditionally: the drain returned without reserving anything, and
+      // the lifecycle work may clear the change without waking the queue.
+      void busy.then(() => this.wakeQueue(id))
       return false
     }
     return this.serializeLifecycle(id, () => this.applyPendingRuntimeSerialized(id, pending.requestedAt))

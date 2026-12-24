@@ -34205,6 +34205,9 @@ describe('App', () => {
     it.each([
       ['a lost reply', new TypeError('Failed to fetch'), unconfirmed],
       ['a gateway error', new SubmissionError('The gateway could not reach Agentic Remote (502).', 502), unconfirmed],
+      ['an aborted request', new DOMException('The operation was aborted.', 'AbortError'), unconfirmed],
+      // The hub answered, so the fork may be made; only its reply can't be read.
+      ['an unreadable reply', new SyntaxError('Unexpected end of JSON input'), unconfirmed],
       // A refusal the hub can't vouch for keeps its reason.
       ['a pairing change', new SubmissionError('Computer pairing changed while creating the session', 409, undefined, { uncertainDelivery: true }),
         'Couldn’t confirm the fork: Computer pairing changed while creating the session. Check the session list before trying again.'],
@@ -34224,6 +34227,33 @@ describe('App', () => {
       fireEvent.click(status.getByRole('button', { name: 'Dismiss fork status' }))
       expect(forkStatus()).toBeNull()
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('reports a fork the gateway refused for an expired sign-in as refused, with Try again, said once by the notice', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      setHubSignInExpired(true)
+      await fork.fail(new HubSignInExpiredError())
+
+      const refused = 'Couldn’t fork: Your sign-in has expired; sign in again to reconnect.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(refused))
+      expect(forkStatus()).not.toHaveTextContent('Couldn’t confirm')
+      const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
+      expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(true)
+      // The sign-in notice already says why; the fork's region doesn't repeat it.
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(announcement()).toBeEmptyDOMElement()
+
+      act(() => setHubSignInExpired(false))
+      act(() => tryAgain.focus())
+      fireEvent.click(tryAgain)
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      const retry = slowFork()
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+      await retry.finish(child(session, 'Project chat (fork)'))
+      await waitFor(() => expect(forkStatus()).toHaveTextContent('Forked as Project chat (fork).'))
     })
 
     it('keeps each outcome in its own parent, while another session is open and after a parent closes', async () => {

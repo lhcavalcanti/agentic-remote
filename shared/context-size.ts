@@ -12,8 +12,15 @@ export function compactTokens(value: number): string {
   return `${(value / 1_000_000).toFixed(1)}m`
 }
 
-/** How every context-size menu names a tier: by its token limit, or else by which tier it is. */
+/**
+ * How every context-size menu names a tier: by its token limit, by which tier
+ * it is when it reports none, and by both when the tiers report the same one.
+ */
 export function contextSizeLabel(model: Pick<RuntimeModelOption, 'contextTokenLimits'>, tier: ContextTier): string {
-  const limit = model.contextTokenLimits?.[tier]
-  return limit ? `${compactTokens(limit)} tokens` : tier === 'long_context' ? 'Long' : 'Standard'
+  const limits = model.contextTokenLimits
+  const limit = limits?.[tier]
+  const name = tier === 'long_context' ? 'Long' : 'Standard'
+  if (!limit) return name
+  const tokens = `${compactTokens(limit)} tokens`
+  return limits?.default === limits?.long_context ? `${name} (${tokens})` : tokens
 }

@@ -2819,9 +2819,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw new RuntimeConfigurationError(`${offered.name} does not offer ${contextSizeLabel(offered, options.contextTier)}. Choose ${
         [...sizes, 'another model'].join(' or ')}.`, 400)
     }
-    // An inherited effort the model no longer offers is left to Copilot; a chosen one is checked.
-    const keptEffort = options.reasoningEffort === undefined && effort && offered && !offered.reasoningEfforts.includes(effort)
-      ? undefined : effort
+    // Choosing only a size leaves an inherited effort the model no longer offers to Copilot;
+    // one that comes with a chosen model or effort is checked.
+    const onlySize = options.model === undefined && options.reasoningEffort === undefined
+    const keptEffort = onlySize && effort && offered && !offered.reasoningEfforts.includes(effort) ? undefined : effort
     // Only a new model takes the catalog's effort; kept, an unrecorded effort stays Copilot's.
     const selection: Partial<CreationRuntime> = explicit
       ? await this.creationRuntime(model, keptEffort, contextTier, { models, defaultEffort: options.model !== undefined }) ?? {}

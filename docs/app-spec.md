@@ -689,7 +689,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   submission.
 - **Fork session…** MUST offer a **Context size** (#1022) with the context
   sizes the chosen model has, labelled as in Change model by their token
-  limits, or **Standard** and **Long** where the model reports none, starting at the
+  limits, or **Standard** and **Long** where the model reports none, and by
+  both where the two report the same limit, starting at the
   parent's while its model is kept and at the model's standard size otherwise,
   and only where the owning computer advertises `supportsForkContextTier`,
   keeping the field's place while the models load so the dialog does not grow.

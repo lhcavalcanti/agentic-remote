@@ -840,6 +840,21 @@ describe('Mermaid viewer', () => {
     }
   })
 
+  it('puts away at once a tooltip still fading in when its diagram is replaced', async () => {
+    const restore = fadingTooltips()
+    try {
+      const { container, rerender } = await drawn()
+      fireEvent.mouseOver(container.querySelector('g[title]')!)
+
+      rerender(<MermaidDiagram source={'graph TD; A-->C;'} />)
+      expect(tooltipShown()).toBe(false)
+      await pause(60)
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
   it('shows tooltips again once a diagram node is hovered after closing', async () => {
     const restore = fadingTooltips()
     try {

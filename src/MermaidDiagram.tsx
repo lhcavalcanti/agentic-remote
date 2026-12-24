@@ -370,8 +370,12 @@ function useMermaidDrawing(source: string) {
       element.removeEventListener('mouseover', over)
       element.removeEventListener('mouseleave', leave)
       // A node taken out from under the pointer never reports being left, so
-      // its tooltip would stay up over whatever replaced it.
-      hovered?.dispatchEvent(new MouseEvent('mouseout'))
+      // its tooltip would stay up over whatever replaced it, or fade in over
+      // it, were it only told the pointer left.
+      if (hovered) {
+        hovered.dispatchEvent(new MouseEvent('mouseout'))
+        hideMermaidTooltips()
+      }
     }
   }, [drawn, source])
 
@@ -383,7 +387,7 @@ function useMermaidDrawing(source: string) {
 
 // Hides Mermaid's page-level tooltips until Mermaid next shows one, which it
 // does by writing the tooltip's content; that alone tells which elements it
-// gave tooltips to. One watch, however often a dialog closes.
+// gave tooltips to. One watch, however often a drawing is put away.
 let tooltipWatch: MutationObserver | undefined
 function hideMermaidTooltips() {
   tooltipWatch?.disconnect()
@@ -414,12 +418,6 @@ function ExpandedMermaid({
   // and links from state the next drawing replaces, so the copy needs its own.
   const own = useMermaidDrawing(source)
   const svg = own.current?.svg ?? placeholder
-
-  // Closing puts away the tooltip of a node under the pointer, as replacing a
-  // drawing does (useMermaidDrawing). Its fade-out starts a tick later, while
-  // a fade-in can still raise the opacity, so the tooltip is also hidden
-  // outright until Mermaid shows it again.
-  useLayoutEffect(() => () => hideMermaidTooltips(), [])
 
   // Answered on the document, wherever the focus is -- a zoom button that
   // disables itself drops it to the body -- and before the app's own Escape,

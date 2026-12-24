@@ -2998,6 +2998,81 @@ button {
   outline-offset: 1px;
 }
 
+/* In the composer's stack, above the message box: the area gives the sides. */
+.composer-context > .fork-status {
+  margin: 0 0 8px;
+}
+
+.fork-status__actions {
+  display: flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 8px;
+}
+
+/* On a narrow composer the actions take their own row under the text, so a
+   long reason has the full width. In a short viewport the text keeps one line
+   beside the actions (screen readers still get all of it), so the strip stays
+   one row and its actions stay in view. */
+.fork-status__text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+@container composer (max-width: 480px) {
+  .fork-status {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+
+  .fork-status__text {
+    flex-basis: 100%;
+  }
+
+  .fork-status__actions {
+    margin-inline-start: auto;
+  }
+}
+
+@media (max-height: 420px) {
+  .fork-status {
+    flex-wrap: nowrap;
+  }
+
+  .fork-status__text {
+    display: -webkit-box;
+    flex-basis: auto;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 1;
+  }
+}
+
+/* While the on-screen keyboard is open the strip waits, and comes back as it
+   was once the keyboard closes; focus is in a text field meanwhile, so never
+   in the strip. Its announcement doesn't wait. */
+.app-shell--keyboard-open .fork-status {
+  display: none;
+}
+
+@media (pointer: coarse) {
+  .fork-status__actions button {
+    min-block-size: 40px;
+    min-inline-size: 40px;
+  }
+
+  .fork-status__actions .error-banner__retry {
+    display: grid;
+    place-items: center;
+  }
+}
+
+/* The accent's text colour reads 4.3:1 on its own tint in Light; a step
+   towards the ink makes it 4.5:1 or more. */
+.app-shell[data-appearance='light'] .fork-status.error-banner--recovery {
+  color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
+}
+
 .error-banner {
   grid-area: banner;
   display: flex;

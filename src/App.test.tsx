@@ -33837,8 +33837,8 @@ describe('App', () => {
       expect(status.queryByRole('button', { name: 'Try again' })).toBeNull()
       await waitFor(() => expect(announcement()).toHaveTextContent(`Project chat: ${message}`))
       expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
-      act(() => status.getByRole('button', { name: 'Dismiss' }).focus())
-      fireEvent.click(status.getByRole('button', { name: 'Dismiss' }))
+      act(() => status.getByRole('button', { name: 'Dismiss fork status' }).focus())
+      fireEvent.click(status.getByRole('button', { name: 'Dismiss fork status' }))
       expect(forkStatus()).toBeNull()
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
     })
@@ -33885,7 +33885,7 @@ describe('App', () => {
         await startFork('Try a cache')
         await fork.fail(new TypeError('Failed to fetch'))
 
-        const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss' })
+        const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })
         act(() => dismiss.focus())
         fireEvent.click(dismiss)
         expect(forkStatus()).toBeNull()
@@ -33910,6 +33910,24 @@ describe('App', () => {
       expect(announcement()).toBeEmptyDOMElement()
       fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
+    })
+
+    it('holds an outcome back when a dialog opens just as it is announced', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      const forkAction = await findSessionAction('Fork session…')
+
+      await fork.finish(child(session, 'Try a cache'))
+      fireEvent.click(forkAction)
+      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
       await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
     })
 
@@ -33949,7 +33967,7 @@ describe('App', () => {
         pendingUserInput: { requestId: 'fork-q', question: 'Which folder?', choices: ['Here'], allowFreeform: true } } })
       await screen.findByRole('heading', { name: 'Which folder?' })
 
-      const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss' })
+      const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })
       act(() => dismiss.focus())
       fireEvent.click(dismiss)
       await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())

@@ -52,7 +52,13 @@ current turn, and does not interrupt the parent.
 - Dismiss sends focus to the message box, or to Session actions instead on
   phones, where the keyboard would open, and while a question or permission
   card takes the composer's place. Try again puts focus in the dialog, and Open in the
-  child, or back in the parent if the child has gone.
+  child, or back in the parent if the child has gone. The close button is
+  named "Dismiss fork status". On touch the strip's buttons are 40 px or
+  more, and in Light its accent text is mixed towards the ink for 4.5:1.
+- The banner row takes its height from the transcript. A `ResizeObserver` on
+  `.conversation-banners` re-pins the end for a reader who follows it
+  (`pinTimeline`) and shifts `scrollTop` by the change for anyone scrolled
+  up, so neither the strip nor the error banner moves what's being read.
 - An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.

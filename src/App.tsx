@@ -9434,6 +9434,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const pinTimelineIfFollowing = useCallback(() => {
     if (autoScrollRef.current) pinTimeline()
   }, [pinTimeline])
+  // The banners above the transcript take their height from it as they come,
+  // change and go: keep the end in view for a reader who follows it, and keep
+  // what anyone else is reading where it is.
+  const bannersRef = useRef<HTMLDivElement>(null)
+  useLayoutEffect(() => {
+    const banners = bannersRef.current
+    if (!banners || typeof ResizeObserver !== 'function') return
+    let height = banners.getBoundingClientRect().height
+    const observer = new ResizeObserver(() => {
+      const change = banners.getBoundingClientRect().height - height
+      height += change
+      const timeline = timelineRef.current
+      if (!change || !timeline) return
+      if (autoScrollRef.current) pinTimeline()
+      else timeline.scrollTop += change
+    })
+    observer.observe(banners)
+    return () => observer.disconnect()
+  }, [pinTimeline, selectedKey, uiV2])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
       autoScrollSessionRef.current = selectedKey
@@ -12164,18 +12183,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  // Said once no dialog makes the live region inert.
+  // Said once no dialog makes the live region inert, checked again as it is
+  // said: a dialog that opens meanwhile holds it until that dialog closes.
   const pendingForkAnnouncements = useRef<string[]>([])
+  const publishForkAnnouncements = useCallback(() => {
+    if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
+    setCategoryAnnouncement('')
+    window.setTimeout(() => {
+      if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
+      setCategoryAnnouncement(pendingForkAnnouncements.current.join(' '))
+      pendingForkAnnouncements.current = []
+    }, 100)
+  }, [])
   function announceForkOutcome(message: string) {
-    if (innermostDialogFrame() !== undefined) pendingForkAnnouncements.current.push(message)
-    else announceCategory(message)
+    pendingForkAnnouncements.current.push(message)
+    publishForkAnnouncements()
   }
   useEffect(() => {
-    if (modalOpen || !pendingForkAnnouncements.current.length) return
-    const message = pendingForkAnnouncements.current.join(' ')
-    pendingForkAnnouncements.current = []
-    announceCategory(message)
-  }, [modalOpen])
+    if (!modalOpen) publishForkAnnouncements()
+  }, [modalOpen, publishForkAnnouncements])
 
   function dismissForkOutcome(key: string) {
     setForkOutcome(key)
@@ -17112,7 +17138,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
-        <div className="conversation-banners">
+        <div className="conversation-banners" ref={bannersRef}>
           {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
           {selected && selectedForking ? (
             <div className="error-banner error-banner--recovery fork-status">
@@ -17140,7 +17166,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     className="error-banner__retry" disabled={!selectedComputerOnline}
                     onClick={() => retryFork(selected, selectedForkOutcome.retry!)} type="button">Try again</button>
                 ) : null}
-                <button aria-label="Dismiss" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
+                <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
                   <X size={16} />
                 </button>
               </span>

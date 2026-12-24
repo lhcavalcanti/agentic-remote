@@ -729,7 +729,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   disabled with the reason while the parent's computer is offline. Dismiss
   MUST move focus to the message box, or to Session actions instead on phones,
   where the keyboard would open, and while a question or permission takes the
-  composer's place.
+  composer's place. Its name MUST say what it dismisses ("Dismiss fork
+  status"). With a coarse pointer the strip's buttons MUST be at least 40 px
+  tall, and its text MUST keep 4.5:1 contrast in every appearance. The
+  transcript MUST keep its place whenever the conversation's banner row
+  changes height: a reader following the end keeps the end in view, and a
+  reader scrolled up keeps the same text in the same place.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

@@ -1,10 +1,50 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
 
 const parentTitle = 'Plan the knowledge workspace'
+
+/** How far the timeline's end lies below what the reader can see. */
+function belowView(page: Page) {
+  return page.locator('.timeline').evaluate((timeline) =>
+    Math.round(timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight))
+}
+
+/** Waits until a frame has been painted, so a measurement shows what the reader saw. */
+function afterPaint(page: Page) {
+  return page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+}
+
+/** WCAG contrast of an element's text against everything painted behind it. */
+function textContrast(scope: Locator) {
+  return scope.evaluate((element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    const luminance = () => {
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((value) => {
+        const channel = value / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const layers: Element[] = []
+    for (let node: Element | null = element; node; node = node.parentElement) layers.unshift(node)
+    for (const layer of layers) {
+      context.fillStyle = getComputedStyle(layer).backgroundColor
+      context.fillRect(0, 0, 1, 1)
+    }
+    const behind = luminance()
+    context.fillStyle = getComputedStyle(element).color
+    context.fillRect(0, 0, 1, 1)
+    const front = luminance()
+    return (Math.max(behind, front) + 0.05) / (Math.min(behind, front) + 0.05)
+  })
+}
 
 for (const viewport of [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
@@ -169,11 +209,14 @@ for (const viewport of [
         await fork()
         await expect(status).toHaveText('Couldn’t confirm the fork. Check the session list before trying again.')
         await expect(status.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-        await status.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
         await expect(status).toBeHidden()
 
         await fork()
         await expect(status).toContainText('Couldn’t fork: The parent folder is busy.')
+        if (viewport.hasTouch) {
+          expect((await status.getByRole('button', { name: 'Try again', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(40)
+        }
         await status.getByRole('button', { name: 'Try again', exact: true }).click()
         await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Prototype the search panel')
         await expect(dialog.getByRole('radio', { name: /^New worktree/ })).toBeChecked()
@@ -186,6 +229,93 @@ for (const viewport of [
     })
 
     for (const ui of ['classic', 'v2'] as const) {
+      test(`${ui}: keeps the transcript where the reader left it as the fork strip comes and goes`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        const parent = state.sessions.find((session) => session.id === SELECTED_SESSION_ID)!
+        const start = Date.parse(FIXTURE_NOW) - 60 * 60_000
+        parent.messages = Array.from({ length: 30 }, (_, index) => ({
+          id: `long-${index}`,
+          role: index % 2 ? 'assistant' as const : 'user' as const,
+          content: index % 2
+            ? `Checked the plan. ${'Every step is on track and the checks pass. '.repeat(6)}`
+            : `What changed in round ${index / 2 + 1}?`,
+          createdAt: new Date(start + index * 60_000).toISOString(),
+        }))
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, appearance: 'light',
+        })
+        let release = () => {}
+        const held = new Promise<void>((resolve) => { release = resolve })
+        await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+          await held
+          await route.fallback()
+        })
+        const timeline = page.locator('.timeline')
+        const status = page.locator('.fork-status')
+        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+        const fork = async (name: string) => {
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(dialog).toBeHidden()
+        }
+        // The line in the middle of the transcript, and where it is on screen.
+        const markReading = () => timeline.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const line = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)!
+          ;(window as unknown as { reading: Element }).reading = line
+          return Math.round(line.getBoundingClientRect().top)
+        })
+        const readingTop = () => page.evaluate(() =>
+          Math.round((window as unknown as { reading: Element }).reading.getBoundingClientRect().top))
+        try {
+          await page.goto(fixture.url)
+          await expect(timeline).toContainText('round 15')
+          // The reader goes to the latest message, which the view then follows.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeHidden()
+          await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
+
+          // At the latest message, the end stays in view as the strip comes and changes.
+          await fork('Prototype the search panel')
+          await expect(status).toHaveText('Forking this session…')
+          await afterPaint(page)
+          expect(await belowView(page)).toBeLessThanOrEqual(1)
+          expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
+          release()
+          await expect(status).toContainText('Prototype the search panel is ready.')
+          await afterPaint(page)
+          expect(await belowView(page)).toBeLessThanOrEqual(1)
+          const open = status.getByRole('button', { name: 'Open', exact: true })
+          const dismiss = status.getByRole('button', { name: 'Dismiss fork status', exact: true })
+          expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
+          expect(await textContrast(open)).toBeGreaterThanOrEqual(4.5)
+          if (viewport.hasTouch) {
+            expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            const close = (await dismiss.boundingBox())!
+            expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(40)
+          }
+
+          // Scrolled up, what the reader is looking at stays put.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight / 3 })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+          const reading = await markReading()
+          await dismiss.click()
+          await expect(status).toBeHidden()
+          await afterPaint(page)
+          expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
+          await fork('Try a cache')
+          await expect(status).toContainText('Try a cache is ready.')
+          await afterPaint(page)
+          expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
+        } finally {
+          release()
+          fixture.assertHealthy()
+        }
+      })
+
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }

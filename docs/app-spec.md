@@ -2921,16 +2921,31 @@ computer. See [the design](design/speech-to-text-models.md).
   typing `/model <id>`, never by restarting. It types it where the queue would
   send its next entry: once the prompt is empty and ready, or while Copilot only
   waits for background shells. While background agents run the session stays
-  working, so the change waits for that point. Model-only means the mode and
-  context size stay and the effort is the new model's default. The switch
+  working, so the change waits for that point. Model-only means the mode stays,
+  the context size is the one Copilot keeps, and the effort is the new model's
+  default. The switch
   counts only once Copilot logs `session.model_change` (source `model_command`)
   for that model; the session then records the effort and context window
   Copilot chose, and the notice names that window.
 - Other terminal changes (effort, context size, mode) MUST restart the Copilot
   pane with the same session ID and the new flags. #1075 tracks making effort
-  and context switch in place through Copilot's picker. The restart MUST wait
-  until attached background tasks end; **Restart now** restarts at once and
-  stops them. Detached background shells neither delay nor count toward it.
+  and context switch in place through Copilot's picker. Whether a change
+  switches in place or restarts MUST be decided when it applies, against the
+  session's runtime then, so a change carried over from an SDK session or one
+  the pane already partly made takes the right path, and one Copilot already
+  runs with is dropped. The restart MUST wait until attached background tasks
+  end; **Restart now** restarts at once and stops them, and MUST be accepted
+  while only attached background work runs (a foreground turn still refuses
+  it). Detached background shells neither delay nor count toward it.
+- While a change is held (the prompt is not ready, attached background work
+  delays a restart, or a turn is open), queued prompts MUST keep sending on the
+  current settings; the change applies at the next point where the queue would
+  send. A change made directly on an idle session while its queue is sending
+  MUST be applied by that queue, not typed between its steps.
+- A change whose model catalog cannot be read MUST be kept, not failed, and
+  tried again later while the queue keeps sending; **Restart now** answers 503
+  in that case. A change fails as no longer available only when the catalog
+  was read and does not list its model.
 - A queued change that fails MUST NOT hold the queue: it is dropped with a
   notice, `Couldn't switch to <New>: <reason>. Still on <Old>.`, for example
   because the model is no longer available, the conversation is over the new

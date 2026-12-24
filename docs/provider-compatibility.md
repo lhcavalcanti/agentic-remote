@@ -75,17 +75,26 @@ history is not transferred between providers.
 - A runtime change made while the agent works is queued on the owning computer
   and applied where its queue drains. Copilot SDK sessions switch through the
   session RPCs; Claude applies it to the next turn. A Copilot tmux session
-  types `/model <id>` for a model-only change (mode and context size kept, the
-  new model's default effort) where its queue would send next: at an empty,
+  types `/model <id>` for a model-only change (the mode kept, the context size
+  Copilot keeps, the new model's default effort) where its queue would send
+  next: at an empty,
   ready prompt, or while Copilot only waits for background shells. Running
   background agents keep the session working, so the change waits for them;
   it never restarts for a model-only change. It is confirmed from
   `session.model_change` in the event log; the
   context window after `/model` is Copilot's choice. Effort, context-size and
   mode changes restart the pane, waiting for attached background tasks unless
-  **Restart now** is used (#1075 tracks doing effort and context in place). A
-  node that does not advertise `supportsQueuedRuntimeChange` keeps the older
-  behaviour: changes apply only while the session is idle.
+  **Restart now** is used (#1075 tracks doing effort and context in place).
+  **Restart now** works while only attached background work runs. Whether a
+  tmux change switches in place or restarts is decided when it applies, so a
+  change carried over from an SDK session takes the path its settings need.
+  While a change is held (prompt not ready, attached background work before a
+  restart, an open turn), queued prompts keep running on the current settings
+  and the change applies at the next point where the queue would send. A
+  change whose model catalog cannot be read is kept and retried rather than
+  failed, on every provider. A node that does not advertise
+  `supportsQueuedRuntimeChange` keeps the older behaviour: changes apply only
+  while the session is idle.
 - Opening Model and context or App settings reloads the owning provider's model
   catalog. Copilot uses the CLI `models.list` RPC rather than the SDK's
   lifetime-cached `listModels()` helper; Claude uses a fresh `supportedModels()`

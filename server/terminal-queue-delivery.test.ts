@@ -227,7 +227,8 @@ process.stdin.on('data', (data) => {
   }
   const keys = state.pastes.length ? input.match(/[\\r\\x11]/g) : null
   if (keys) {
-    state.submits += keys.length
+    // Enter submits; Ctrl+Q only queues, which no test here expects.
+    for (const key of keys) key === '\\r' ? state.submits += 1 : state.queued = (state.queued ?? 0) + 1
     input = ''
     save()
     if (screens.submitted) draw(screens.submitted)

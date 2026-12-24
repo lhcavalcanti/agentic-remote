@@ -1529,8 +1529,6 @@ const keyboardFocusGapMs = 200
 const forkCategoryHoldMs = 2_000
 // How often a fork listed before its lost answer is asked for again.
 const forkReplayAttempts = 3
-// How long asking again waits for the hub to answer a move of the fork.
-const forkMoveWaitMs = 10_000
 
 /** Whether a hub order lists the session `computerId:sessionId`. */
 function hubOrderLists(order: Record<string, readonly string[]>, key: string) {
@@ -6039,7 +6037,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // again if the hub refuses.
   const [movingForks, setMovingForks] = useState<ReadonlyMap<string, number>>(() => new Map())
   // The latest such move of each, settled once the hub has answered it.
-  const forkMovesRef = useRef(new Map<string, Promise<void>>())
+  const forkMovesRef = useRef(new Map<string, Promise<boolean>>())
+  // Forks to ask for again once such a move is answered, and only if it is refused.
+  const forkReplaysOwedRef = useRef(new Map<string, SessionStartEntry>())
   // Once the hub has placed it, where the hub keeps it is where it is, even out of every category.
   useEffect(() => {
     const categorized = new Set(sessionCategories.categories.flatMap((category) => category.sessions))
@@ -12673,16 +12673,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (let attempt = 0; attempt < forkReplayAttempts; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, forkCategoryHoldMs * attempt))
-      // A move of it the hub has yet to answer goes first: the hub's copy would
-      // make it stale. One the hub never answers waits no longer than this.
-      for (let move = forkMovesRef.current.get(key); move; move = forkMovesRef.current.get(key)) {
-        let timer: number | undefined
-        const answered = await Promise.race([
-          move.then(() => true),
-          new Promise<boolean>((resolve) => { timer = window.setTimeout(() => resolve(false), forkMoveWaitMs) }),
-        ])
-        window.clearTimeout(timer)
-        if (!answered || forkMovesRef.current.get(key) === move) break
+      // Asked again before the hub answers a move of it, the hub's copy would
+      // make the move stale: it waits for that answer, however long it takes.
+      if (forkMovesRef.current.has(key)) {
+        forkReplaysOwedRef.current.set(key, entry)
+        return
       }
       if (!isCurrentPairing(entry.pairing) || !listed() || placed()) break
       try {
@@ -15648,11 +15643,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setRefusedCategoryMove(undefined)
       }
       keyboard?.settled(committed)
+      return committed
     })
     for (const key of moving) forkMovesRef.current.set(key, settled)
     if (moving.length) {
-      void settled.finally(() => {
-        for (const key of moving) if (forkMovesRef.current.get(key) === settled) forkMovesRef.current.delete(key)
+      void settled.then((committed) => {
+        for (const key of moving) {
+          if (forkMovesRef.current.get(key) !== settled) continue
+          forkMovesRef.current.delete(key)
+          const owed = forkReplaysOwedRef.current.get(key)
+          if (!owed) continue
+          forkReplaysOwedRef.current.delete(key)
+          // Accepted, it is where the reader put it; refused, the hub has yet to place it.
+          if (committed) releaseForkCategoryHold(key)
+          else void replayListedFork(owed, key)
+        }
       })
     }
   }

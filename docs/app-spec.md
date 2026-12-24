@@ -717,9 +717,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   moves it, and a drop treats it as there, a session dropped on it going just
   after its parent; a refused move MUST put it back by its parent. One whose
   response is lost after it was listed MUST be asked for again with its launch
-  identity while the hub has placed it in no category, once any move of it is
-  answered or has waited ten seconds, so the hub copies the category; a computer MUST refuse that request once the fork is closed rather
-  than hand it back. Where the hub then keeps it MUST
+  identity while the hub has placed it in no category, and only once the hub
+  has refused any move of it, so the hub copies the category; a computer MUST
+  refuse that request once the fork is closed rather than hand it back. Where
+  the hub then keeps it MUST
   NOT be overridden, nor by a retried fork, as the hub copies a parent's
   category into a fork only once, across restarts, and never over a browser's
   move. A closed

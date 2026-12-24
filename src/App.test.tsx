@@ -16811,7 +16811,7 @@ describe('App', () => {
       expect(forkSession).toHaveBeenCalledTimes(refused ? 2 : 1)
     })
 
-    it('asks again for a fork whose answer was lost once a move of it that never settles has had its time', async () => {
+    it('asks again for a fork whose answer was lost only once a move of it answered however late is refused', async () => {
       const parentKey = `${computer.id}:${parent.id}`
       hubCategories = {
         revision: 2,
@@ -16832,7 +16832,10 @@ describe('App', () => {
       const child = fork({ launchId: input.launchId })
       const childKey = `${computer.id}:${child.id}`
       emit({ type: 'session.upserted', session: child })
-      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      let refuse!: (error: Error) => void
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((_resolve, reject) => {
+        refuse = reject
+      }))
       finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
       await waitFor(() => expect(saveSessionCategoryChange)
         .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
@@ -16840,9 +16843,13 @@ describe('App', () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         await lost.fail('The node did not answer.')
-        await act(async () => { await vi.advanceTimersByTimeAsync(9_999) })
+        // However long the hub takes, asking first would make the move stale.
+        await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
         expect(forkSession).toHaveBeenCalledOnce()
-        await act(async () => { await vi.advanceTimersByTimeAsync(1) })
+        await act(async () => {
+          refuse(new SubmissionError('Ideas changed on another device', 409))
+          await vi.advanceTimersByTimeAsync(0)
+        })
         expect(forkSession).toHaveBeenCalledTimes(2)
       } finally {
         vi.useRealTimers()

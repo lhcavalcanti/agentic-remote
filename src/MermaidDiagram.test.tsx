@@ -946,6 +946,33 @@ describe('Mermaid viewer', () => {
     }
   })
 
+  it('still puts away its fading tooltip after the pointer crossed a node without one elsewhere', async () => {
+    // A hand-drawn flowchart node is titled, but flowcharts bind only g.node.
+    const restore = fadingTooltips({
+      nodes: '<g class="node" title="A tip"><text>A</text></g><g class="rough-node" title="B tip"><text>B</text></g>',
+    })
+    try {
+      const both = (first: string) => (
+        <>
+          <MermaidDiagram source={first} />
+          <MermaidDiagram source={'graph LR; X-->Y;'} />
+        </>
+      )
+      const view = render(both(source))
+      await waitFor(() => expect(view.container.querySelectorAll('.mermaid-diagram svg')).toHaveLength(2))
+      const first = await hoverNode(() => view.container.querySelectorAll('.mermaid-diagram')[0])
+      await waitFor(() => expect(tooltipShown()).toBe(true))
+      fireEvent.mouseOut(first)
+      fireEvent.mouseLeave(first.closest('svg')!.parentElement!)
+      fireEvent.mouseOver(view.container.querySelectorAll('.mermaid-diagram')[1].querySelector('g.rough-node')!)
+
+      view.rerender(both('graph TD; A-->C;'))
+      expect(tooltipShown()).toBe(false)
+    } finally {
+      restore()
+    }
+  })
+
   it('shows tooltips again once a diagram node is hovered after closing', async () => {
     const restore = fadingTooltips()
     try {

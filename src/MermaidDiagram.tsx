@@ -349,6 +349,9 @@ function useMermaidDrawing(source: string) {
       // it repeats the hover text of the last node under the pointer.
       document.querySelector('.mermaidTooltip')?.setAttribute('aria-hidden', 'true')
       describeTooltipNodes(element)
+      for (const tooltip of document.querySelectorAll('.mermaidTooltip')) {
+        tooltipWrites().observe(tooltip, { childList: true, characterData: true, subtree: true })
+      }
     }
     // Lets the next diagram start, now that this one has what it needs.
     drawn.bound?.()
@@ -358,7 +361,9 @@ function useMermaidDrawing(source: string) {
     let hovered: Element | null = null
     const over = (event: Event) => {
       hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
-      if (hovered) tooltipOwner = element
+      // Mermaid shows a tooltip by writing its content, so a titled node it
+      // gave none moves nothing.
+      if (tooltipWrites().takeRecords().length) tooltipOwner = element
       // Mermaid places the tooltip in the node's own listener, which runs first.
       keepTooltipInView(hovered)
     }
@@ -393,8 +398,10 @@ function useMermaidDrawing(source: string) {
 // does by writing the tooltip's content; that alone tells which elements it
 // gave tooltips to. One watch, however often a tooltip is put away.
 let tooltipWatch: MutationObserver | undefined
-// The drawing whose node last raised the tooltip.
+// The drawing whose node last raised the tooltip, told by Mermaid's writes.
 let tooltipOwner: Element | undefined
+let tooltipWriteWatch: MutationObserver | undefined
+const tooltipWrites = () => (tooltipWriteWatch ??= new MutationObserver(() => {}))
 function hideMermaidTooltips() {
   tooltipWatch?.disconnect()
   const tooltips = [...document.querySelectorAll<HTMLElement>('.mermaidTooltip')]

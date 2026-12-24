@@ -4356,24 +4356,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const configuration: ConfigureRuntimeInput = { ...input, mode }
     if (queued) return this.storePendingRuntime(id, stored, model, configuration)
     const limits = this.modelPromptLimits.get(input.model)
-    const persistRuntime = async (appliedMode: AgentMode | undefined) => {
-      const updated = await this.store.update(id, (session) => {
-        session.runtime = {
-          ...session.runtime,
-          model: input.model,
-          reasoningEffort: input.reasoningEffort,
-          contextTier: input.contextTier,
-          mode: appliedMode || agentMode(session.runtime?.mode),
-          contextTokenLimit:
-            input.contextTier === 'long_context'
-              ? limits?.long || limits?.maximum
-              : limits?.default || limits?.maximum,
-          contextEstimated: true,
-        }
-      })
-      this.publish(updated)
-      return this.publicSession(updated)
-    }
 
     if (this.externalSessionIds.has(id)) {
       if (!this.terminalController.configure) {
@@ -4384,37 +4366,138 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       // Reconfiguring relaunched its Copilot process from the app.
       await this.store.claimTerminalRecovery(id)
-    } else {
-      const session = await this.ensureLoaded(id)
-      const previousRuntime = await session.rpc.model.getCurrent()
-      await session.rpc.model.switchTo({
-        modelId: input.model,
+      return this.publicSession(await this.persistRuntime(id, input, mode, limits))
+    }
+    return this.publicSession(await this.applySdkRuntime(id, input, mode, limits))
+  }
+
+  /**
+   * Switches the live SDK session's model and mode, restoring its model when
+   * the mode is refused, then records the runtime. Clearing the pending change
+   * happens in that same write.
+   */
+  private async applySdkRuntime(
+    id: string,
+    input: ConfigureRuntimeInput,
+    mode: AgentMode,
+    limits: ModelPromptLimits | undefined,
+    clearPending = false,
+  ): Promise<SessionDetail> {
+    const session = await this.ensureLoaded(id)
+    const previousRuntime = await session.rpc.model.getCurrent()
+    await session.rpc.model.switchTo({
+      modelId: input.model,
+      reasoningEffort: input.reasoningEffort,
+      contextTier: input.contextTier,
+    })
+    try {
+      await session.rpc.mode.set({ mode })
+    } catch (error) {
+      if (
+        previousRuntime.modelId
+      ) {
+        try {
+          await session.rpc.model.switchTo({
+            modelId: previousRuntime.modelId,
+            reasoningEffort: previousRuntime.reasoningEffort,
+            contextTier: previousRuntime.contextTier,
+          })
+        } catch (rollbackError) {
+          throw new AggregateError(
+            [error, rollbackError],
+            'Runtime configuration failed and the previous model could not be restored',
+          )
+        }
+      }
+      throw error
+    }
+    return this.persistRuntime(id, input, mode, limits, clearPending)
+  }
+
+  private async persistRuntime(
+    id: string,
+    input: ConfigureRuntimeInput,
+    appliedMode: AgentMode | undefined,
+    limits: ModelPromptLimits | undefined,
+    clearPending = false,
+  ): Promise<SessionDetail> {
+    const updated = await this.store.update(id, (session) => {
+      session.runtime = {
+        ...session.runtime,
+        model: input.model,
         reasoningEffort: input.reasoningEffort,
         contextTier: input.contextTier,
+        mode: appliedMode || agentMode(session.runtime?.mode),
+        contextTokenLimit:
+          input.contextTier === 'long_context'
+            ? limits?.long || limits?.maximum
+            : limits?.default || limits?.maximum,
+        contextEstimated: true,
+      }
+      if (clearPending) delete session.pendingRuntime
+    })
+    this.publish(updated)
+    return this.publicSession(updated)
+  }
+
+  /**
+   * Applies the runtime change kept while the agent worked, where the queue
+   * drains. False tells the drain to stop: lifecycle work such as close waits
+   * for the drain's admission, so the drain never queues behind it and tries
+   * again once that work is done.
+   */
+  private async applyPendingSdkRuntime(id: string): Promise<boolean> {
+    const pending = this.store.get(id)?.pendingRuntime
+    if (!pending) return true
+    const busy = this.lifecycleLocks.get(id)
+    if (busy) {
+      void busy.then(() => {
+        if (this.store.get(id)?.pendingRuntime) this.wakeSdkQueue(id)
       })
+      return false
+    }
+    return this.serializeLifecycle(id, () => this.applyPendingSdkRuntimeSerialized(id, pending.requestedAt))
+  }
+
+  private async applyPendingSdkRuntimeSerialized(id: string, requestedAt: string): Promise<boolean> {
+    const stored = await this.store.readAfterWrites(id)
+    const pending = stored.pendingRuntime
+    if (!pending) return true
+    if (pending.requestedAt !== requestedAt || this.activePrompts.has(id) ||
+        (stored.status !== 'idle' && stored.status !== 'error')) {
+      // Replaced, or a turn started meanwhile: the next drain decides.
+      this.sdkDrainRequested.add(id)
+      return false
+    }
+    const modelName = (model: string | undefined) =>
+      model ? this.runtimeModels.get(model)?.name || model : 'the default model'
+    const target = modelName(pending.model)
+    const previous = modelName(stored.runtime?.model)
+    await this.refreshRuntimeModels().catch(() => undefined)
+    let reason: string | undefined
+    if (!this.runtimeModels.has(pending.model)) {
+      reason = 'that model is no longer available'
+    } else {
       try {
-        await session.rpc.mode.set({ mode })
+        await this.applySdkRuntime(
+          id, pending, pending.mode || agentMode(stored.runtime?.mode) || 'interactive',
+          this.modelPromptLimits.get(pending.model), true,
+        )
       } catch (error) {
-        if (
-          previousRuntime.modelId
-        ) {
-          try {
-            await session.rpc.model.switchTo({
-              modelId: previousRuntime.modelId,
-              reasoningEffort: previousRuntime.reasoningEffort,
-              contextTier: previousRuntime.contextTier,
-            })
-          } catch (rollbackError) {
-            throw new AggregateError(
-              [error, rollbackError],
-              'Runtime configuration failed and the previous model could not be restored',
-            )
-          }
-        }
-        throw error
+        reason = (error instanceof Error ? error.message : String(error)).replace(/\.+$/, '')
       }
     }
-    return this.publicSession(await persistRuntime(mode))
+    if (reason === undefined) return true
+    const createdAt = new Date().toISOString()
+    const updated = await this.store.update(id, (session) => {
+      delete session.pendingRuntime
+      session.messages.push({
+        id: randomUUID(), role: 'notice', content: `Couldn't switch to ${target}: ${reason}. Still on ${previous}.`, createdAt,
+      })
+      session.updatedAt = createdAt
+    })
+    this.publish(updated)
+    return true
   }
 
   private async storePendingRuntime(
@@ -12598,6 +12681,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
+        if (current.pendingRuntime && !(await this.applyPendingSdkRuntime(sessionId))) return
         if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
           if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {

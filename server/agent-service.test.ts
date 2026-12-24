@@ -7304,6 +7304,147 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  async function workingSdkSession() {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory)
+    await service.store.update(created.id, (session) => {
+      session.runtime = { ...session.runtime, model: 'fixture-default', contextTier: 'default', mode: 'interactive' }
+    })
+    await service.sendMessage(created.id, 'Keep working')
+    expect(service.store.get(created.id)?.status).toBe('running')
+    return { client, service, id: created.id }
+  }
+
+  it('applies a queued runtime change once the SDK turn ends with nothing queued', async () => {
+    const { client, service, id } = await workingSdkSession()
+    const published: SessionDetail[] = []
+    service.on('event', (event: ServerEvent) => {
+      if (event.type === 'session.upserted' && event.session.id === id) published.push(event.session)
+    })
+    await service.configureRuntime(id, {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan',
+    })
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context' },
+    ])
+    expect(client.session.modeSwitches).toEqual(['plan'])
+    expect(service.store.get(id)?.runtime).toMatchObject({
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan',
+      contextTokenLimit: 100_000,
+    })
+    expect(published.at(-1)).not.toHaveProperty('pendingRuntime')
+    expect(published.at(-1)?.runtime?.model).toBe('fixture-configurable')
+    await service.stop()
+  })
+
+  it('applies a queued runtime change before the SDK queue sends its next prompt', async () => {
+    const { client, service, id } = await workingSdkSession()
+    const switchTo = client.session.rpc.model.switchTo
+    const sentAtSwitch: string[][] = []
+    vi.spyOn(client.session.rpc.model, 'switchTo').mockImplementation(async (input) => {
+      sentAtSwitch.push([...client.session.sentPrompts])
+      return switchTo(input)
+    })
+    await service.sendMessage(id, 'Next', true)
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+    expect(sentAtSwitch).toEqual([['Keep working']])
+    expect(service.store.get(id)).not.toHaveProperty('pendingRuntime')
+    expect(service.store.get(id)?.runtime?.model).toBe('fixture-configurable')
+    client.session.resolveSessionIdle()
+    await service.stop()
+  })
+
+  it('posts a notice and still sends the queue when a queued SDK runtime change fails', async () => {
+    const { client, service, id } = await workingSdkSession()
+    vi.spyOn(client.session.rpc.model, 'switchTo').mockRejectedValueOnce(new Error('Model switch refused.'))
+    await service.sendMessage(id, 'Next', true)
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+    const stored = service.store.get(id)
+    expect(stored).not.toHaveProperty('pendingRuntime')
+    expect(stored?.runtime?.model).toBe('fixture-default')
+    expect(stored?.messages.filter(({ role }) => role === 'notice').map(({ content }) => content)).toEqual([
+      "Couldn't switch to Configurable Model: Model switch refused. Still on fixture-default.",
+    ])
+    client.session.resolveSessionIdle()
+    await service.stop()
+  })
+
+  it('reports a queued SDK runtime change whose model left the catalog', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    client.models = [{ ...configurableModel(), id: 'fixture-other', name: 'Other Model' } as ModelInfo]
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(client.session.runtimeSwitches).toEqual([])
+    expect(service.store.get(id)?.messages.at(-1)).toMatchObject({
+      role: 'notice',
+      content: "Couldn't switch to Configurable Model: that model is no longer available. Still on fixture-default.",
+    })
+    await service.stop()
+  })
+
+  it('waits for lifecycle work before applying a queued SDK runtime change and applies what it then finds', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.sendMessage(id, 'Next', true)
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const lifecycle = service['serializeLifecycle'](id, async () => {
+      await held
+      await service.store.update(id, (session) => {
+        session.pendingRuntime = {
+          model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context',
+          mode: 'interactive', requestedAt: new Date().toISOString(),
+        }
+      })
+    })
+
+    try {
+      client.session.resolveSessionIdle()
+      await vi.waitFor(() => expect(
+        service.store.get(id)?.status === 'idle' || client.session.sentPrompts.length > 1,
+      ).toBe(true))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      expect(client.session.runtimeSwitches).toEqual([])
+      expect(client.session.sentPrompts).toEqual(['Keep working'])
+    } finally {
+      release()
+      await lifecycle
+    }
+
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context' },
+    ])
+    expect(service.store.get(id)).not.toHaveProperty('pendingRuntime')
+    client.session.resolveSessionIdle()
+    await service.stop()
+  })
+
   it('wakes the drain for a runtime change stored just after the SDK turn ended', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

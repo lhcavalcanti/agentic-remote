@@ -351,6 +351,77 @@ describe('ClaudeAgentService', () => {
     await expect(f.service.cancelPendingRuntime(created.id)).resolves.not.toHaveProperty('pendingRuntime')
   })
 
+  async function workingClaudeSession(availableModels: () => ModelInfo[] = models) {
+    let id = ''
+    let release = () => {}
+    const held = new Promise<void>((resolve) => { release = resolve })
+    let runs = 0
+    const f = await fixture(async function* () {
+      runs += 1
+      if (runs === 1) await held
+      for (const message of textResult(id)) yield message
+    }, availableModels)
+    const created = await f.service.createSession(f.directory, false, true, 'claude')
+    id = created.id
+    await f.service.sendMessage(id, 'Keep working')
+    await vi.waitFor(() => expect(f.service.getSession(id)?.status).toBe('running'))
+    return { ...f, id, release }
+  }
+
+  it('applies a queued runtime change once Claude goes idle with nothing queued', async () => {
+    const f = await workingClaudeSession()
+    await f.service.configureRuntime(f.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+
+    f.release()
+
+    await vi.waitFor(() => expect(f.service.store.get(f.id)).not.toHaveProperty('pendingRuntime'))
+    expect(f.service.store.get(f.id)?.runtime).toMatchObject({
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+  })
+
+  it('applies a queued runtime change before Claude runs the next queued prompt', async () => {
+    const f = await workingClaudeSession()
+    await f.service.sendMessage(f.id, 'Next', true)
+    await f.service.configureRuntime(f.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+
+    f.release()
+
+    await vi.waitFor(() => {
+      expect(f.service.getSession(f.id)?.queuedPrompts ?? []).toEqual([])
+      expect(f.service.getSession(f.id)?.status).toBe('idle')
+    })
+    expect(f.queryCalls.at(-1)).toMatchObject({ model: 'provider-model', effort: 'high', permissionMode: 'plan' })
+    expect(f.service.store.get(f.id)).not.toHaveProperty('pendingRuntime')
+  })
+
+  it('posts a notice and still runs the queue when a queued Claude model left the catalog', async () => {
+    let catalog = models()
+    const f = await workingClaudeSession(() => catalog)
+    await f.service.sendMessage(f.id, 'Next', true)
+    await f.service.configureRuntime(f.id, { model: 'provider-model', reasoningEffort: 'high', contextTier: 'default' })
+    catalog = [{ ...models()[0]!, value: 'other-model', displayName: 'Other Model' }]
+
+    f.release()
+
+    await vi.waitFor(() => {
+      expect(f.service.getSession(f.id)?.queuedPrompts ?? []).toEqual([])
+      expect(f.service.getSession(f.id)?.status).toBe('idle')
+    })
+    const stored = f.service.store.get(f.id)
+    expect(stored).not.toHaveProperty('pendingRuntime')
+    expect(stored?.runtime?.model).toBeUndefined()
+    expect(stored?.messages.filter(({ role }) => role === 'notice').map(({ content }) => content)).toEqual([
+      "Couldn't switch to Provider Model: that model is no longer available. Still on the default model.",
+    ])
+    expect(stored?.messages.filter(({ role }) => role === 'user').map(({ content }) => content))
+      .toEqual(['Keep working', 'Next'])
+  })
+
   it('wakes the queue for a runtime change stored just after Claude went idle', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory, false, true, 'claude')

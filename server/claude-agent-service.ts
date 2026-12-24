@@ -99,6 +99,16 @@ import type { SessionReadOptions, TranscriptPage, TranscriptPageQuery } from '..
 
 const execFileAsync = promisify(execFile)
 
+function writeRuntime(session: SessionDetail, input: ConfigureRuntimeInput): void {
+  session.runtime = {
+    ...session.runtime,
+    model: input.model,
+    reasoningEffort: input.reasoningEffort,
+    contextTier: 'default',
+    mode: input.mode || 'interactive',
+  }
+}
+
 function isMissingClaudeSessionError(error: unknown): boolean {
   return (
     error instanceof Error &&
@@ -728,16 +738,64 @@ export class ClaudeAgentService
         throw new Error('Runtime settings can only change while the session is idle')
       }
       if (stored.queuedDispatch) throw queueConflict('Resolve the queued dispatch before changing runtime settings.')
-      stored.runtime = {
-        ...stored.runtime,
-        model: input.model,
-        reasoningEffort: input.reasoningEffort,
-        contextTier: 'default',
-        mode: input.mode || 'interactive',
-      }
+      writeRuntime(stored, input)
     })
     this.publish(updated)
     return this.queuedDispatches.view(updated)
+  }
+
+  /**
+   * Applies the runtime change kept while Claude worked, where the queue
+   * drains. False tells the drain to stop: lifecycle work such as close waits
+   * for the drain's admission, so the drain never queues behind it and tries
+   * again once that work is done.
+   */
+  private async applyPendingRuntime(id: string): Promise<boolean> {
+    const pending = this.store.get(id)?.pendingRuntime
+    if (!pending) return true
+    const busy = this.lifecycleLocks.get(id)
+    if (busy) {
+      void busy.then(() => {
+        if (this.store.get(id)?.pendingRuntime) this.wakeQueue(id)
+      })
+      return false
+    }
+    return this.serializeLifecycle(id, () => this.applyPendingRuntimeSerialized(id, pending.requestedAt))
+  }
+
+  private async applyPendingRuntimeSerialized(id: string, requestedAt: string): Promise<boolean> {
+    const stored = await this.store.readAfterWrites(id)
+    const pending = stored.pendingRuntime
+    if (!pending) return true
+    if (pending.requestedAt !== requestedAt || stored.status !== 'idle' ||
+        this.active.has(id) || this.startingQueries.has(id)) {
+      // Replaced, or a turn started meanwhile: the next drain decides.
+      this.drainRequested.add(id)
+      return false
+    }
+    const modelName = (model: string | undefined) =>
+      model ? this.models.find((candidate) => candidate.id === model)?.name || model : 'the default model'
+    const target = modelName(pending.model)
+    const previous = modelName(stored.runtime?.model)
+    await this.providerRuntimeOptions('claude').catch(() => undefined)
+    const available = this.models.some((candidate) => candidate.id === pending.model)
+    const createdAt = new Date().toISOString()
+    const updated = await this.store.update(id, (session) => {
+      delete session.pendingRuntime
+      if (available) {
+        writeRuntime(session, pending)
+        return
+      }
+      session.messages.push({
+        id: randomUUID(),
+        role: 'notice',
+        content: `Couldn't switch to ${target}: that model is no longer available. Still on ${previous}.`,
+        createdAt,
+      })
+      session.updatedAt = createdAt
+    })
+    this.publish(updated)
+    return true
   }
 
   async cancelPendingRuntime(id: string): Promise<SessionDetail> {
@@ -2852,6 +2910,7 @@ export class ClaudeAgentService
     }
     // A retained queue waits, untouched, for Reopen.
     if (session.interruption || session.archivedAt || session.closedAt) return undefined
+    if (session.pendingRuntime && !(await this.applyPendingRuntime(sessionId))) return undefined
     if (!session.queuedPrompts?.length) {
       return undefined
     }

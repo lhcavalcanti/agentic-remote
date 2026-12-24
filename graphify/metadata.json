@@ -1304,7 +1304,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "dcbb70ec95a2daabac6efc89cb364d020f7d1571db9e16c8430d2eb6e2a1788d",
+    "docs/app-spec.md": "c09b1d288954d3461de297c4681b1401ac6bbae9086f0ef92a415e0e15c56cdc",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1369,7 +1369,7 @@
     "docs/superpowers/specs/2026-11-05-session-knowledge-api-design.md": "5c227345d0162c5a3f82c1a1ce4426612cc7cb8fa4a87613ed901d2bc524a400",
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "92ffa668e793bd4c4a061f157efb4b620decc333d1204be44ce12eb4715e055f",
+    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "7ea2acd7c1a5727724093051e60afcf4f1aef0f885bcb753ae7300caefb84c30",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -2217,8 +2217,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "2d7cb6c95a0dd493a6118619e66dfa3dd5603e8e01d939f1e1ee7bfcbe84751b",
-    "src/App.tsx": "5f9ee1d03a96ddace90fe5de544889539f8c4039651ebaf50441fd2bd815ec21",
+    "src/App.test.tsx": "759b9f6dd928bbea59c01d7cb5dbcdf2e248fd43ac3ee4e614b5cfe228af87f0",
+    "src/App.tsx": "b2da0770f8982761d2f9402ad959c50e60a07274630e0da9105c9afd1ffc98ce",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2993,15 +2993,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "88bbebe95f9ced9087f52d4aeb887d5cf713e625f417ef3199448575c5ee2a10",
+    "GRAPH_REPORT.md": "aed2af862c4930482b665b253652770353741a5abc0199941cc94e0f970f0cdc",
     "communities.json": "46f0ef056be1d89f7e4c44f6874c6b5e11359e0b7d0657158b16604ba4ceebd4",
-    "graph.html": "ad9cfebbdb2723101fbf0e32aa770eafa01f9139d465d2404395a2aed6423db4",
-    "graph.json": "1c49b9c1fbce5b56f2019bfbeeadbd892c2a2bf37f4d5e7720981d617f3e0e1a"
+    "graph.html": "9c47c69d1983bbd734dd6c22ace50ff414ac59ec249a4fb2f39e6d9b97cc4eb8",
+    "graph.json": "f55867fb93d71c654a5a603cdbc66a80a0bb38a24b154336745d01c54293fd52"
   },
   "schema_version": 1,
-  "source_commit": "76e793fbe4e27e62fed2a42a6b372e1087d12c3f",
-  "source_fingerprint": "898ffac8591bfce404ca5300cbb06378e2fa1087c6a785280f7949024ae858fd",
+  "source_commit": "a3b83d0a2ae97e5d8e92b3d096ba2810fd67b4db",
+  "source_fingerprint": "913dfd0050b25a6611fd67194d8415e7c5a20317a07b4ee1d0c851d77c3dfc0b",
   "working_tree_changes": [
-    "e2e/session-fork.pw.ts"
+    "docs/app-spec.md",
+    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
+    "src/App.test.tsx",
+    "src/App.tsx"
   ]
 }

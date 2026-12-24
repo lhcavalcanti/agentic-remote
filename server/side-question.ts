@@ -247,9 +247,10 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
  *
  * A turn is a run started by a prompt, with any steering sent into it; one a
  * compaction landed inside keeps what it did after. A run whose prompt a
- * partial read left out is kept only once a later prompt shows it finished,
- * since nothing else logged marks the end of a run. Undefined when even the
- * latest completed turn without its tools is over budget.
+ * partial read left out is kept only once a later prompt, even one still in
+ * progress, shows it finished, since nothing else logged marks the end of a
+ * run. Undefined when even the latest completed turn without its tools is
+ * over budget.
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
@@ -266,9 +267,12 @@ export function sideQuestionExcerpt(
     if (!current || (event.type === 'user.message' && startsTurn(event))) grouped.push([event])
     else current.push(event)
   }
-  const unfinished = !compacted && grouped.length === 1 &&
-    !(grouped[0][0].type === 'user.message' && startsTurn(grouped[0][0])) &&
-    Boolean(renderTurn(grouped[0], true))
+  const prompt = (event: HistoryEvent) => event.type === 'user.message' && startsTurn(event)
+  // With no compaction and no prompt kept, any prompt in `events` came after
+  // the cut, so after this run.
+  const unfinished = !compacted && grouped.length === 1 && !prompt(grouped[0][0]) &&
+    Boolean(renderTurn(grouped[0], true)) &&
+    !events.some((event) => foreground(event) && prompt(event))
   if (unfinished) return undefined
   const turns = grouped.filter((turn) => renderTurn(turn, true))
   const separator = '\n\n---\n\n'

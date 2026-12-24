@@ -685,6 +685,47 @@ describe('AgentService side questions', () => {
     expect(client.createSession).not.toHaveBeenCalled()
   })
 
+  it('asks about a run whose prompt it left out once a newer prompt shows the run finished', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'finished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { content: 'newer prompt', delivery: 'idle' } },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Then?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.asked[0]).toContain('finished reply')
+    expect(client.asked[0]).not.toContain('newer prompt')
+  })
+
+  it('refuses with 413, opening nothing, when earlier Ask answers alone overflow the model window', async () => {
+    const { client, service, store } = await fixture([], {}, new Map(), 'sdk', { partial: true })
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [
+      { question: 'Before?', answer: 'a'.repeat(30_000) },
+    ])).rejects.toMatchObject({
+      statusCode: 413,
+      message: 'This Ask conversation is too long for the model. Start a new question, or ask in the session itself.',
+    })
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses with 413 before forking when earlier Ask answers overflow the model window', async () => {
+    const { client, service, store } = await fixture()
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [
+      { question: 'Before?', answer: 'a'.repeat(30_000) },
+    ])).rejects.toMatchObject({ statusCode: 413 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
   it('asks over the latest turns when a long turn finished before the fork copied it', async () => {
     const { client, service } = await fixture(
       longHistory(1, 10),

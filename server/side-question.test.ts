@@ -325,6 +325,13 @@ describe('side question excerpt', () => {
     const finished = sideQuestionExcerpt([...remains, ...turn('next')], 10_000)!
     expect(finished.turns).toBe(2)
     expect(finished.text).toContain('remaining reply')
+    const started = sideQuestionExcerpt([
+      ...remains,
+      { id: 'n-user', type: 'user.message', data: { content: 'newer prompt', delivery: 'idle' } },
+    ], 10_000)!
+    expect(started.turns).toBe(1)
+    expect(started.text).toContain('remaining reply')
+    expect(started.text).not.toContain('newer prompt')
   })
 
   it('cannot fit when the latest completed turn alone is over budget', () => {

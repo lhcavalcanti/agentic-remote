@@ -440,6 +440,9 @@ function isRuntimeReasoningEffort(
   )
 }
 
+const SIDE_QUESTION_CONVERSATION_TOO_LONG =
+  'This Ask conversation is too long for the model. Start a new question, or ask in the session itself.'
+
 /**
  * Whether a fork of this history replays, with the question, within the side
  * question context budget. A read that left out the start of a long log fits
@@ -2960,7 +2963,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     if (this.stopped) throw new SideQuestionError('The session service is stopping', 503)
-    if (!this.store.get(id)) throw new SideQuestionError('Session not found', 404)
+    const session = this.store.get(id)
+    if (!session) throw new SideQuestionError('Session not found', 404)
+    const asked = sideQuestionPrompt(text, earlier)
+    const budget = sideQuestionExcerptBudget(session.runtime?.contextTokenLimit)
+    if (sideQuestionEncodedLength(asked) > budget.characters || Buffer.byteLength(asked) > budget.bytes) {
+      throw new SideQuestionError(SIDE_QUESTION_CONVERSATION_TOO_LONG, 413)
+    }
     // One deadline covers every step, so neither the request nor shutdown,
     // which waits for it, can outlast it.
     const deadline = Date.now() + this.sideQuestionTimeoutMs
@@ -3042,10 +3051,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
     const window = this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit
     const budget = sideQuestionExcerptBudget(window)
-    const excerpt = sideQuestionExcerpt(events, {
+    const left = {
       characters: budget.characters - sideQuestionEncodedLength(frame),
       bytes: budget.bytes - Buffer.byteLength(frame),
-    })
+    }
+    if (left.characters < 0 || left.bytes < 0) {
+      throw new SideQuestionError(SIDE_QUESTION_CONVERSATION_TOO_LONG, 413)
+    }
+    const excerpt = sideQuestionExcerpt(events, left)
     if (!excerpt) {
       throw new SideQuestionError(
         "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",

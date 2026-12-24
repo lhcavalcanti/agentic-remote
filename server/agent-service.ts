@@ -217,6 +217,14 @@ import {
   windowSession, type SessionReadOptions, type TranscriptPage, type TranscriptPageQuery,
 } from '../shared/transcript-window.js'
 
+interface SideQuestionRuntime {
+  client: CopilotClientLike
+  started: Promise<void>
+  active: number
+  idleTimer?: ReturnType<typeof setTimeout>
+  closed?: boolean
+}
+
 interface ActivePrompt {
   assistantMessageId: string
   /** Revoked as soon as completion is observed, before asynchronous cleanup. */
@@ -2559,12 +2567,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private sideQuestionIdleMs = SIDE_QUESTION_RUNTIME_IDLE_MS
   private sideQuestionCleanupMs = SIDE_QUESTION_CLEANUP_MS
   private readonly sideQuestionCleanups = new Set<Promise<void>>()
-  private sideQuestionRuntime?: {
-    client: CopilotClientLike
-    started: Promise<void>
-    active: number
-    idleTimer?: ReturnType<typeof setTimeout>
-  }
+  private sideQuestionRuntime?: SideQuestionRuntime
+  // Late cleanup holds the runtime that made the work, even once it is replaced.
+  private readonly sideQuestionRuntimes = new WeakMap<CopilotClientLike, SideQuestionRuntime>()
   private readonly backgroundTaskTracker = new BackgroundTaskTracker()
   // The panel is capped; queue decisions use the full SDK roster for its owner.
   private readonly runningSdkBackgroundAgents = new WeakSet<CopilotSessionLike>()
@@ -3175,10 +3180,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         })
         // Another question may keep the runtime running, so one created even
         // later is deleted when it lands.
-        void creating.then(async (late) => {
+        void creating.then((late) => this.holdSideQuestionRuntime(client, async () => {
           await withSideQuestionTimeout(late.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
           if (late.sessionId === reserved) await this.discardSideQuestionFork(client, reserved)
-        }, () => undefined).catch(() => undefined)
+        }), () => undefined).catch(() => undefined)
         const runtime = this.sideQuestionRuntime
         if (runtime?.client !== client) return
         this.sideQuestionRuntime = undefined
@@ -3247,7 +3252,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     // Another question may keep the runtime running, so a fork made even
     // later is deleted when it lands.
-    void forking.then(discard, () => undefined).catch(() => undefined)
+    void forking.then((fork) => this.holdSideQuestionRuntime(client, () => discard(fork)), () => undefined)
+      .catch(() => undefined)
     const runtime = this.sideQuestionRuntime
     if (runtime?.client !== client) return
     this.sideQuestionRuntime = undefined
@@ -3281,6 +3287,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const started = client.start()
       runtime = { client, started, active: 0 }
       this.sideQuestionRuntime = runtime
+      this.sideQuestionRuntimes.set(client, runtime)
       const current = runtime
       started.catch(() => {
         if (this.sideQuestionRuntime === current) this.sideQuestionRuntime = undefined
@@ -3300,21 +3307,43 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       return await run(runtime.client)
     } finally {
-      runtime.active -= 1
-      if (!runtime.active && this.sideQuestionRuntime !== runtime) {
-        void this.closeSideQuestionRuntime(runtime)
-      } else if (!runtime.active && !this.stopped) {
-        const idle = runtime
-        idle.idleTimer = setTimeout(() => void this.closeSideQuestionRuntime(idle), this.sideQuestionIdleMs)
-        idle.idleTimer.unref?.()
-      }
+      this.releaseSideQuestionRuntime(runtime)
+    }
+  }
+
+  /**
+   * Keeps a runtime running while it deletes something that landed late, so
+   * the last question finishing meanwhile cannot stop it mid-cleanup.
+   */
+  private async holdSideQuestionRuntime(client: CopilotClientLike, work: () => Promise<void>): Promise<void> {
+    const runtime = this.sideQuestionRuntimes.get(client)
+    if (!runtime || runtime.closed) return work()
+    if (runtime.idleTimer) clearTimeout(runtime.idleTimer)
+    runtime.idleTimer = undefined
+    runtime.active += 1
+    try {
+      await work()
+    } finally {
+      this.releaseSideQuestionRuntime(runtime)
+    }
+  }
+
+  private releaseSideQuestionRuntime(runtime: SideQuestionRuntime): void {
+    runtime.active -= 1
+    if (runtime.active) return
+    if (this.sideQuestionRuntime !== runtime || this.stopped) {
+      void this.closeSideQuestionRuntime(runtime)
+    } else {
+      runtime.idleTimer = setTimeout(() => void this.closeSideQuestionRuntime(runtime), this.sideQuestionIdleMs)
+      runtime.idleTimer.unref?.()
     }
   }
 
   private async closeSideQuestionRuntime(
     runtime = this.sideQuestionRuntime,
   ): Promise<void> {
-    if (!runtime || runtime.active) return
+    if (!runtime || runtime.active || runtime.closed) return
+    runtime.closed = true
     if (this.sideQuestionRuntime === runtime) this.sideQuestionRuntime = undefined
     if (runtime.idleTimer) clearTimeout(runtime.idleTimer)
     const started = await withSideQuestionTimeout(runtime.started, this.sideQuestionCleanupMs)

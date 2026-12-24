@@ -879,14 +879,18 @@ describe('AgentService side questions', () => {
     let land!: () => void
     const landed = new Promise<void>((resolve) => { land = resolve })
     const create = client.createSession.getMockImplementation()!
+    let disconnected!: () => void
     client.createSession.mockImplementationOnce(async (config) => {
       await landed
-      return create(config)
+      const late = await create(config)
+      late.disconnect.mockImplementation(() => new Promise<void>((resolve) => { disconnected = resolve }))
+      return late
     })
     await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
     const reserved = client.createSession.mock.calls[0][0].sessionId as string
 
     internals.sideQuestionTimeoutMs = 5_000
+    internals.sideQuestionCleanupMs = 5_000
     let answer!: () => void
     client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
     const other = service.askSession('source', 'Other?')
@@ -895,9 +899,16 @@ describe('AgentService side questions', () => {
     expect(client.stop).not.toHaveBeenCalled()
 
     land()
-    await vi.waitFor(() => expect(client.deleted).toContain(reserved))
+    await vi.waitFor(() => expect(client.created.at(-1)?.disconnect).toHaveBeenCalled())
+    // The last other question finishing must not stop the runtime mid-cleanup.
     answer()
     await expect(other).resolves.toEqual({ answer: 'Other answer', contextTrimmed: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(client.stop).not.toHaveBeenCalled()
+    disconnected()
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+    expect(client.deleted).toContain(reserved)
+    expect(client.deleteSession.mock.invocationCallOrder.at(-1)!).toBeLessThan(client.stop.mock.invocationCallOrder[0])
   })
 
   it('deletes a fork that lands after cleanup gave up while another question kept the runtime', async () => {
@@ -911,6 +922,7 @@ describe('AgentService side questions', () => {
 
     client.forkWith = undefined
     internals.sideQuestionTimeoutMs = 5_000
+    internals.sideQuestionCleanupMs = 5_000
     let answer!: () => void
     client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
     const other = service.askSession('source', 'Other?')
@@ -918,10 +930,21 @@ describe('AgentService side questions', () => {
     await new Promise((resolve) => setTimeout(resolve, 60))
     expect(client.stop).not.toHaveBeenCalled()
 
+    let deleted!: () => void
+    client.deleteWith = async (sessionId) => {
+      if (sessionId === 'late-fork') await new Promise<void>((resolve) => { deleted = resolve })
+      client.deleted.push(sessionId)
+    }
     land?.({ sessionId: 'late-fork' })
-    await vi.waitFor(() => expect(client.deleted).toContain('late-fork'))
+    await vi.waitFor(() => expect(client.deleteSession).toHaveBeenCalledWith('late-fork'))
+    // The last other question finishing must not stop the runtime mid-delete.
     answer()
     await expect(other).resolves.toEqual({ answer: 'Other answer' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(client.stop).not.toHaveBeenCalled()
+    deleted()
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+    expect(client.deleted).toContain('late-fork')
   })
 
   it('asks over the latest turns when the read may have left out where the replay starts', async () => {

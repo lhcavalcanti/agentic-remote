@@ -923,7 +923,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   is known, three quarters of it, estimated at a token per UTF-8 byte except
   three quarters for an ASCII letter or digit and half for a space.
 - A temporary session or fork created after its question gave up MUST be
-  deleted when it lands, even after cleanup stopped waiting for it.
+  deleted when it lands, even after cleanup stopped waiting for it. The runtime
+  MUST keep running until that delete finishes, even if the last other question
+  finishes meanwhile.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure

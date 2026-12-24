@@ -4,6 +4,7 @@ import { PWA_UPDATE_EVENT } from '../src/pwa'
 import {
   FIXTURE_NOW,
   PENDING_SESSION_ID,
+  SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
   setupWorkspaceFixture,
 } from './workspace-fixtures'
@@ -147,6 +148,17 @@ async function widenList(page: Page) {
   if (await resizer.isHidden()) await page.locator('.shell-rail__entry[title="Sessions"]').click()
   await resizer.focus()
   for (let press = 0; press < 12; press += 1) await page.keyboard.press('Shift+ArrowRight')
+}
+
+/** Moves a finger 60 px up from (x, y), as a reader scrolls on a touch screen. */
+async function swipeUp(page: Page, x: number, y: number) {
+  const cdp = await page.context().newCDPSession(page)
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
+  for (let step = 1; step <= 10; step += 1) {
+    await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 6 * step }] })
+  }
+  await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+  await cdp.detach()
 }
 
 async function screenshot(page: Page, name: string) {
@@ -440,6 +452,12 @@ for (const ui of ['classic', 'v2'] as const) {
             .getByRole('button', { name: 'Rename session', exact: true }).click()
           const dialog = page.getByRole('dialog', { name: 'Rename session' })
           await expect(dialog).toBeVisible()
+          // It takes the whole screen, the bar's and the navigation's rows too,
+          // so a taller dialog has all of it.
+          const backdrop = await bounds(page.locator('.dialog-backdrop'))
+          const viewport = page.viewportSize()!
+          expect(backdrop.y, "the dialog's backdrop starts at the top").toBeCloseTo(0, 0)
+          expect(backdrop.y + backdrop.height, "the dialog's backdrop reaches the bottom").toBeCloseTo(viewport.height, 0)
           for (const control of [dialog.getByRole('textbox'), dialog.getByRole('button', { name: 'Rename session', exact: true })]) {
             await expect(control).toBeInViewport()
             const reached = await control.evaluate((element) => {
@@ -838,17 +856,8 @@ test.describe('on a short phone with the notices stacked', () => {
       const navigation = page.locator('.v2-settings-page .settings-navigation')
       await categories.first().scrollIntoViewIfNeeded()
       const before = await navigation.evaluate((element) => element.scrollTop)
-      const cdp = await page.context().newCDPSession(page)
-      const swipeUp = async (box: Box, x: number) => {
-        const y = Math.round(box.y + box.height / 2)
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] })
-        for (let step = 1; step <= 10; step += 1) {
-          await cdp.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y: y - 6 * step }] })
-        }
-        await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
-      }
       const first = await bounds(categories.first())
-      await swipeUp(first, Math.round(first.x + first.width / 2))
+      await swipeUp(page, Math.round(first.x + first.width / 2), Math.round(first.y + first.height / 2))
       await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category' })
         .toBeGreaterThan(before)
       await page.locator('.v2-settings-page .settings-navigation').getByRole('button', { name: /^App/ }).click()
@@ -858,9 +867,40 @@ test.describe('on a short phone with the notices stacked', () => {
       // So does a swipe over a category's settings.
       const onPage = await navigation.evaluate((element) => element.scrollTop)
       const backBox = await bounds(back)
-      await swipeUp(backBox, Math.round(backBox.x + backBox.width + 40))
+      await swipeUp(page, Math.round(backBox.x + backBox.width + 40), Math.round(backBox.y + backBox.height / 2))
       await expect.poll(() => navigation.evaluate((element) => element.scrollTop), { message: 'Settings after a swipe over a category\'s settings' })
         .toBeGreaterThan(onPage)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
+// A phone on its side, with a notice and a long draft, scrolls Oracle to its
+// message box. A swipe over its transcript, already at its end, goes on to
+// scroll the panel, so the message box is in reach of a finger too.
+test.describe('on a short phone with a notice and a long draft', () => {
+  test.use({ hasTouch: true, viewport: { width: 667, height: 375 } })
+
+  for (const ui of ['classic', 'v2'] as const) test(`hands a swipe at the end of Oracle's transcript on to the panel, in ${ui}`, async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+    try {
+      const transcript = await openOracle(page, ui)
+      await page.locator('#oracle-panel').getByRole('textbox', { name: 'Message Oracle' })
+        .fill(Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of a long draft.`).join('\n'))
+      const body = page.locator('#oracle-panel .manager-panel__body')
+      await showUpdate(page)
+      await expect.poll(() => body.evaluate((element) => element.scrollHeight - element.clientHeight), 'Oracle scrolls').toBeGreaterThan(40)
+      // The panel at its start, the transcript at its end.
+      await body.evaluate((element) => { element.scrollTop = 0 })
+      await transcript.evaluate((element) => { element.scrollTop = element.scrollHeight })
+      await expect.poll(() => transcript.evaluate((element) =>
+        element.scrollHeight - element.scrollTop - element.clientHeight)).toBeLessThanOrEqual(1)
+      const box = await bounds(transcript)
+      expect(box.height, 'the transcript in sight').toBeGreaterThan(70)
+      await swipeUp(page, Math.round(box.x + box.width / 2), Math.round(box.y + box.height - 4))
+      await expect.poll(() => body.evaluate((element) => element.scrollTop), 'Oracle after a swipe over its transcript')
+        .toBeGreaterThan(0)
     } finally {
       fixture.assertHealthy()
     }
@@ -873,15 +913,28 @@ for (const ui of ['classic', 'v2'] as const) {
     test.use({ viewport: { width: 1280, height: ui === 'v2' ? 420 : 350 } })
 
     test(`keeps the message box's Send in reach, in ${ui}`, async ({ page }, testInfo) => {
-      const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+      const state = createWorkspaceFixtureState()
+      if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+      const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+      const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', state })
+      await page.goto(fixture.url)
       try {
-        await page.getByRole('textbox', { name: 'Message', exact: true })
-          .fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message.`).join('\n'))
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        await message.fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message.`).join('\n'))
         const send = page.getByRole('button', { name: 'Send message', exact: true })
         await expectInSight(send, 'Send before the notice', true)
         await showUpdate(page)
         await expectClearOfNotices(page, send, 'Send', true)
         await screenshot(page, `short-desktop-${ui}-composer`)
+        // A reply that streams in keeps to the transcript: the pane stays
+        // where the writer is, at the message box and its Send.
+        await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+        session.messages.push({ id: 'streamed', role: 'assistant', content: `Streaming. ${'More of the reply arrives. '.repeat(20)}`, createdAt: FIXTURE_NOW })
+        fixture.emit({ type: 'session.upserted', session: { ...structuredClone(session), revision: (session.revision ?? 1) + 1, updatedAt: FIXTURE_NOW } })
+        await expect(page.locator('.timeline')).toContainText('More of the reply arrives.')
+        await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+        await expect(message).toBeFocused()
+        await expectClearOfNotices(page, send, 'Send after a streamed reply')
       } finally {
         fixture.assertHealthy()
       }
@@ -982,6 +1035,25 @@ test.describe('on a phone with the keyboard open', () => {
               return element.contains(document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2))
             }), `${name} takes a tap`).toBe(true)
           }
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+
+      // The keyboard shortens the pane, not the bar; the focus stays in sight.
+      if (shape.name === 'on its side') test(`keeps the focused message box in sight when the keyboard opens under a notice, in ${ui}`, async ({ page }, testInfo) => {
+        await emulateKeyboard(page)
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
+        try {
+          await showUpdate(page)
+          const before = await barBounds(page)
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await message.focus()
+          await openKeyboard(page, shape.visible)
+          await expect.poll(async () => Math.round((await bounds(page.locator('.app-shell'))).height)).toBe(shape.visible)
+          expect((await barBounds(page)).height, 'the bar keeps its height').toBeCloseTo(before.height, 0)
+          await expect(message).toBeFocused()
+          await expectClearOfNotices(page, message, 'the focused message box')
         } finally {
           fixture.assertHealthy()
         }

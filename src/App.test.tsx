@@ -19523,10 +19523,8 @@ describe('App', () => {
     expect(within(dock).getByRole('button', { name: 'Scroll to latest' })).toBe(jump)
     fireEvent.click(screen.getByRole('button', { name: 'Close Oracle' }))
     expect(dock).not.toHaveAttribute('data-oracle-open')
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    scrollIntoView.mockClear()
     fireEvent.click(jump)
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
+    expect(timeline.scrollTop).toBe(1_000)
 
     // Following again is what puts the way back out of the way.
     timeline.scrollTop = 500
@@ -19538,30 +19536,34 @@ describe('App', () => {
     )
   })
 
-  it('opens at the latest messages and scrolls a new question into view while scrolled up', async () => {
+  it('scrolls a new question into view while scrolled up', async () => {
+    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
     render(<App />)
     await screen.findAllByText('Project chat')
     await waitFor(() =>
       expect(getSession).toHaveBeenCalledWith('computer-1', 'session-1'),
     )
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
-    )
 
     const timeline = document.querySelector<HTMLElement>('.timeline')
     expect(timeline).not.toBeNull()
+    // As in a browser, a scroll stops at the end and is reported.
+    let scrollTop = 100
+    const scrolls: number[] = []
     Object.defineProperties(timeline!, {
       clientHeight: { configurable: true, value: 500 },
       scrollHeight: { configurable: true, value: 1_000 },
-      scrollTop: { configurable: true, value: 100, writable: true },
+      scrollTop: {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => {
+          scrollTop = Math.min(value, 500)
+          scrolls.push(scrollTop)
+          fireEvent.scroll(timeline!)
+        },
+      },
     })
     fireEvent.scroll(timeline!)
     scrollIntoView.mockClear()
-    scrollIntoView.mockImplementation(() => {
-      timeline!.scrollTop = 500
-      fireEvent.scroll(timeline!)
-    })
 
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
@@ -19584,10 +19586,10 @@ describe('App', () => {
     expect(
       await screen.findByText('Choose the deployment target'),
     ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
-    )
-    scrollIntoView.mockClear()
+    await waitFor(() => expect(scrollTop).toBe(500))
+    // Only the timeline scrolls, not a pane around it.
+    expect(scrollIntoView).not.toHaveBeenCalled()
+    scrolls.length = 0
 
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
@@ -19618,7 +19620,7 @@ describe('App', () => {
 
     expect(await screen.findByText('A later transcript update')).toBeInTheDocument()
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
-    expect(scrollIntoView).not.toHaveBeenCalled()
+    expect(scrolls).toEqual([])
   })
 
   it('scrolls a new permission into view while scrolled up', async () => {
@@ -19636,8 +19638,6 @@ describe('App', () => {
       scrollTop: { configurable: true, value: 100, writable: true },
     })
     fireEvent.scroll(timeline!)
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    scrollIntoView.mockClear()
 
     act(() => {
       MockWebSocket.instances[0]?.onmessage?.({
@@ -19662,9 +19662,7 @@ describe('App', () => {
     expect(
       await screen.findByText('Run the deployment command?'),
     ).toBeInTheDocument()
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
-    )
+    await waitFor(() => expect(timeline!.scrollTop).toBe(1_000))
   })
 
   it('preserves a scrolled-up timeline through complete and streaming messages', async () => {
@@ -19682,8 +19680,6 @@ describe('App', () => {
       scrollTop: { configurable: true, value: 100, writable: true },
     })
     fireEvent.scroll(timeline!)
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    scrollIntoView.mockClear()
 
     const streamedMessage = {
       id: 'streamed-message',
@@ -19704,7 +19700,6 @@ describe('App', () => {
     })
     expect(await screen.findByText('A complete response')).toBeInTheDocument()
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
-    expect(scrollIntoView).not.toHaveBeenCalled()
     expect(timeline!.scrollTop).toBe(100)
 
     act(() => {
@@ -19728,7 +19723,6 @@ describe('App', () => {
       await screen.findByText('A complete response with a streamed update'),
     ).toBeInTheDocument()
     await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
-    expect(scrollIntoView).not.toHaveBeenCalled()
     expect(timeline!.scrollTop).toBe(100)
 
     timeline!.scrollTop = 470
@@ -19752,9 +19746,7 @@ describe('App', () => {
     })
 
     expect(await screen.findByText('A later streamed update')).toBeInTheDocument()
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
-    )
+    await waitFor(() => expect(timeline!.scrollTop).toBe(1_000))
   })
 
   it('ignores stale folder responses after switching computers', async () => {
@@ -22636,8 +22628,6 @@ describe('App', () => {
       scrollTop: { configurable: true, value: 100, writable: true },
     })
     fireEvent.scroll(timeline)
-    const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-    scrollIntoView.mockClear()
 
     fireEvent.change(textarea, { target: { value: 'follow this action' } })
     if (key) {
@@ -22655,12 +22645,13 @@ describe('App', () => {
         },
       ),
     )
-    expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
+    expect(timeline.scrollTop).toBe(1_000)
     expect(document.querySelector('.session-item--active')).toHaveTextContent(
       'Project chat',
     )
 
-    scrollIntoView.mockClear()
+    // Content added under the reader, who is still following.
+    timeline.scrollTop = 600
     const live = {
       ...target,
       status: 'running' as const,
@@ -22687,11 +22678,8 @@ describe('App', () => {
     expect(document.querySelector('.session-item--active')).toHaveTextContent(
       'Project chat',
     )
-    await waitFor(() =>
-      expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
-    )
+    await waitFor(() => expect(timeline.scrollTop).toBe(1_000))
 
-    scrollIntoView.mockClear()
     timeline.scrollTop = 100
     fireEvent.scroll(timeline)
     act(() => {
@@ -22715,7 +22703,7 @@ describe('App', () => {
     })
     expect(await screen.findByText('Passive update')).toBeInTheDocument()
     await act(async () => new Promise((resolve) => setTimeout(resolve, 10)))
-    expect(scrollIntoView).not.toHaveBeenCalled()
+    expect(timeline.scrollTop).toBe(100)
 
     await act(async () => {
       resolveSend(live)

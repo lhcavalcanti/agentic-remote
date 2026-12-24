@@ -6212,12 +6212,19 @@ button {
   flex: 1 1 auto;
   flex-direction: column;
   overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 /* Its transcript keeps a few lines rather than fold away; the composer keeps
-   its height, for the body scrolls to it. */
+   its height, for the body scrolls to it. A swipe past the transcript's end
+   goes on to the body, else a transcript filling the panel would hold a
+   finger back from the composer. */
 .app-shell--bottom-notices .manager-panel > .manager-panel__body > .manager-transcript-frame {
   min-height: 96px;
+}
+
+.app-shell--bottom-notices .manager-panel > .manager-panel__body .manager-transcript {
+  overscroll-behavior-y: auto;
 }
 
 .app-shell--bottom-notices .manager-panel > .manager-panel__body > .manager-composer {
@@ -9982,8 +9989,9 @@ button {
   }
 
   /* Explicit end lines: on an absolutely positioned layer an auto end line
-     means the shell's edge, not the end of the row. */
-  .app-shell--bottom-notices > :not(.bottom-notices, .v2-phone-nav) {
+     means the shell's edge, not the end of the row. A dialog keeps the whole
+     shell, its rows of notices and navigation too, which wait behind it. */
+  .app-shell--bottom-notices > :not(.bottom-notices, .v2-phone-nav, .dialog-backdrop) {
     grid-area: 1 / 1 / 2 / 2;
   }
 

@@ -5246,11 +5246,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     observer.observe(bar)
     return () => observer.disconnect()
   }, [bottomNotices])
-  // A pane the bar shortens can leave the focus below its fold; scroll it
-  // back into the pane's sight before the browser paints.
+  // A pane the bar shortens can leave the focus below its fold, as can the
+  // keyboard or a smaller window shortening it further beside the bar; scroll
+  // the focus back into the pane's sight before the browser paints.
   useLayoutEffect(() => {
     if (bottomNoticeHeight) revealInScrollers(document.activeElement)
-  }, [bottomNoticeHeight])
+  }, [bottomNoticeHeight, viewportHeight])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -5266,7 +5267,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     void authoritativeRefreshRef.current().catch(() => undefined)
   }, [])
   const timelineRef = useRef<HTMLDivElement>(null)
-  const bottomRef = useRef<HTMLDivElement>(null)
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
   const autoScrollSessionRef = useRef<string | undefined>(undefined)
@@ -9430,8 +9430,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
       requiredActionScrollRef.current = preserveDisabledAutoScroll
-      bottomRef.current?.scrollIntoView({ block: 'end' })
       if (preserveDisabledAutoScroll) {
+        // Only the timeline scrolls: a pane cut short by the notices stays
+        // where the writer is, at the message box.
+        const timeline = timelineRef.current
+        if (timeline) timeline.scrollTop = timeline.scrollHeight
         releaseFrame = window.requestAnimationFrame(() => {
           requiredActionScrollRef.current = false
         })
@@ -9511,7 +9514,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   /** Returns to the end of the conversation and follows it again. */
   function followLatest() {
     setFollowsLatest(true)
-    bottomRef.current?.scrollIntoView({ block: 'end' })
     pinTimeline()
   }
 
@@ -17211,7 +17213,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               {selected.activity}
             </div>
           ) : null}
-          <div aria-hidden="true" className="timeline-bottom" ref={bottomRef} />
+          <div aria-hidden="true" className="timeline-bottom" />
         </div>
         {/* Over the timeline's bottom right, outside its scroll, so Oracle's
             bubble stays in the corner however short the conversation, and

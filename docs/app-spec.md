@@ -733,6 +733,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   for Dismiss. A reply for a child already closed, here or elsewhere, MUST NOT
   list it again and shows or announces nothing; an announcement held behind a
   dialog is retired when its child closes, even if it is reopened before then.
+  A close and reopen that reach the app together, with nothing drawn between,
+  count as no close: the child is open, so its strip and announcement stay.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not

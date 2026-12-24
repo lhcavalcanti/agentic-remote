@@ -160,7 +160,7 @@ for (const viewport of [
           await page.keyboard.press('Escape')
 
           release()
-          await expect(status).toContainText('Prototype the search panel is ready.')
+          await expect(status).toContainText('Forked as Prototype the search panel.')
           await expect(header).toContainText(parentTitle)
           await status.getByRole('button', { name: 'Open', exact: true }).click()
           await expect(status).toBeHidden()
@@ -224,7 +224,7 @@ for (const viewport of [
         await dialog.getByRole('textbox', { name: 'Name' }).fill('Prototype the search panel')
         await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
         await expect(dialog).toBeHidden()
-        await expect(status).toContainText('Prototype the search panel is ready.')
+        await expect(status).toContainText('Forked as Prototype the search panel.')
         await expect(page.locator('.conversation-header')).toContainText(parentTitle)
         expect(requests).toBe(3)
       } finally { fixture.assertHealthy() }
@@ -300,7 +300,7 @@ for (const viewport of [
               && document.querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])').length === 0
           })).toBe(true)
           release()
-          await expect(status).toContainText('Prototype the search panel is ready.')
+          await expect(status).toContainText('Forked as Prototype the search panel.')
           await afterPaint(page)
           expect(await belowView(page)).toBeLessThanOrEqual(1)
           const open = status.getByRole('button', { name: 'Open', exact: true })
@@ -322,7 +322,7 @@ for (const viewport of [
           await afterPaint(page)
           expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
           await fork('Try a cache')
-          await expect(status).toContainText('Try a cache is ready.')
+          await expect(status).toContainText('Forked as Try a cache.')
           await afterPaint(page)
           expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
 
@@ -348,7 +348,7 @@ for (const viewport of [
         }
       })
 
-      test(`${ui}: a long refusal wraps above the message box beside a question, and Send stays reachable`, async ({ page, baseURL }) => {
+      test(`${ui}: a long refusal wraps above the message box beside a question, and its actions and Send stay reachable`, async ({ page, baseURL }) => {
         test.skip(!viewport.hasTouch, 'Phone widths and a keyboard-height viewport')
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
@@ -375,14 +375,28 @@ for (const viewport of [
           await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
           await expect(status).toContainText(reason)
           await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Rebuild the sources first')
-          for (const width of [390, 320]) {
-            await page.setViewportSize({ width, height: 480 })
+          for (const [width, height] of [[390, 480], [320, 568], [320, 300]]) {
+            await page.setViewportSize({ width, height })
             await afterPaint(page)
             await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeInViewport({ ratio: 1 })
-            await expect(status).toBeInViewport()
+            for (const name of ['Try again', 'Dismiss fork status']) {
+              await expect(status.getByRole('button', { name, exact: true })).toBeInViewport({ ratio: 1 })
+            }
             const strip = (await status.boundingBox())!
             expect(strip.x + strip.width).toBeLessThanOrEqual(width)
-            expect(strip.height).toBeGreaterThan(60)
+            // On a narrow composer the actions take their own row under the text.
+            const text = (await status.locator('.fork-status__text').boundingBox())!
+            const actions = (await status.locator('.fork-status__actions').boundingBox())!
+            expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
+            // In a short viewport the text keeps one line, and is still whole for screen readers.
+            if (height <= 420) {
+              const lineHeight = await status.locator('.fork-status__text').evaluate((element) =>
+                parseFloat(getComputedStyle(element).lineHeight) || 18)
+              expect(text.height).toBeLessThanOrEqual(lineHeight * 1.5)
+              await expect(status.locator('.fork-status__text')).toContainText(reason)
+            } else {
+              await expect(card).toBeInViewport()
+            }
             // The card keeps its place in the transcript; the strip covers none of it.
             const covered = await card.evaluate((element, top) =>
               element.getBoundingClientRect().bottom > top &&
@@ -430,7 +444,7 @@ for (const viewport of [
             title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
           })
           await expect(dialog).toBeHidden()
-          await expect(page.locator('.fork-status')).toContainText(`${parentTitle} (fork) is ready.`)
+          await expect(page.locator('.fork-status')).toContainText(`Forked as ${parentTitle} (fork).`)
         } finally { fixture.assertHealthy() }
       })
     }

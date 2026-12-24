@@ -709,7 +709,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   message is shown. The parent's conversation MUST show one status strip in
   normal flow directly above the message box, in the composer's stack, so it
   covers nothing and comes after the transcript in tab order:
-  "Forking this session…" while the request runs; "*Name* is ready." with
+  "Forking this session…" while the request runs; "Forked as *Name*." with
   **Open** and **Dismiss** on success; "Couldn't fork: *reason*." with
   **Try again** and **Dismiss** on a definite refusal; and "Couldn't confirm
   the fork. Check the session list before trying again." with **Dismiss**
@@ -724,20 +724,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   unless it needs attention, which wins, and Fork MUST be disabled for that
   parent with the reason; forks of other parents MAY run at the same time.
   There is no header badge. The child MUST appear as the computer lists it, in
-  its parent's category. Completion MUST be announced once, politely, after
-  any open dialog closes; nothing else pops up, and the app MUST NOT navigate
-  on its own. **Open** selects the child and moves focus into it. The fork's
-  reply MUST NOT add the child to the list; the hub lists it with its own
-  event, under the list's ordering rules. A ready result MUST show, and be
-  announced, only once its child is listed (a reply that comes first shows
-  its strip with the row), so the strip always agrees with the list. Once the
-  listed child is closed or removed, its strip and any held-back announcement
-  MUST go for good (reopening the child doesn't bring them back), focus in the
-  strip moving as for Dismiss; a child that is never listed shows and
-  announces nothing. An announcement held behind a dialog is retired when its
-  child closes, even if it is reopened before then.
-  A close and reopen that reach the app together, with nothing drawn between,
-  count as no close: the child is open, so its strip and announcement stay.
+  its parent's category; the fork's reply MUST NOT add it to the list, since
+  the hub lists it with its own event. **The strip is a record of the fork,
+  not of the child's state:** it replaces "Forking this session…" when the
+  reply arrives and leaves only by Open, Dismiss, a new fork of that parent or
+  re-pairing the computer, never because the list changed. Completion MUST be
+  announced once, politely, as "Forked *parent* as *Name*." when the reply
+  arrives, held while a dialog is open and dropped only if the computer is
+  paired again; nothing else pops up, and the app MUST NOT navigate on its
+  own. **Open** selects the child and moves focus into it; if the child is no
+  longer listed, it keeps the parent open, removes the strip as Dismiss does,
+  and politely announces "That session isn't in the list any more."
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not
@@ -747,7 +744,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   where the keyboard would open, and while a question or permission takes the
   composer's place. Its name MUST say what it dismisses ("Dismiss fork
   status"). With a coarse pointer the strip's buttons MUST be at least 40 px
-  tall, and its text MUST keep 4.5:1 contrast in every appearance. As the
+  tall, and its text MUST keep 4.5:1 contrast in every appearance. When the
+  composer is 480 px or narrower its buttons MUST take their own row under the
+  text, and in a short viewport (420 px or less, or with the keyboard up) the
+  text MUST show one line, still read in full by screen readers, so the
+  buttons and Send stay in view. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

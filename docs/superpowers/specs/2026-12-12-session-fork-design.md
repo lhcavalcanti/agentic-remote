@@ -31,7 +31,7 @@ current turn, and does not interrupt the parent.
   | State | Strip | Parent's row |
   |---|---|---|
   | Forking | "Forking this session…" | **Forking…**, unless it needs attention |
-  | Done | "*Name* is ready." **Open**, Dismiss | Normal; the child is listed under it |
+  | Done | "Forked as *Name*." **Open**, Dismiss | Normal; the child is listed under it |
   | Refused for certain | "Couldn't fork: *reason*." **Try again**, Dismiss | Normal |
   | Unclear | "Couldn't confirm the fork. Check the session list before trying again." Dismiss | Normal |
 
@@ -52,14 +52,15 @@ current turn, and does not interrupt the parent.
   or interrupted; no fork running) and give the same reason when disabled.
   The reply never lists the child: the hub does, with the child's own event,
   under the list's ordering rules, and a second writer without them could
-  relist a child closed here. A ready result shows, and is announced, only
-  once its child is listed (and not marked removed by a close here), so it
-  always agrees with the list; a reply that comes first shows its strip with
-  the row. The outcome remembers that its child has been listed; from then on
-  "not listed" means closed or removed, and the outcome and any held-back
-  announcement are dropped for good, so a reopened child doesn't revive them;
-  a held-back announcement is retired at the close itself. A child that is
-  never listed shows and announces nothing. Any other
+  relist a child closed here. The success strip is a record of the fork, not
+  of the child's state: "Forked as *Name*." is true whatever happens to the
+  child later, so it replaces "Forking this session…" in the same update as
+  the reply, without waiting for the row, and leaves only by Open, Dismiss, a
+  new fork of that parent or re-pairing, never because the list changed, so
+  focus can't fall out of it. "Forked *parent* as *Name*." is announced at the
+  reply, held behind a dialog and dropped only for a re-paired computer. Open
+  on a child no longer listed keeps the parent open, removes the strip as
+  Dismiss does and announces "That session isn't in the list any more." Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change
@@ -69,8 +70,11 @@ current turn, and does not interrupt the parent.
 - Dismiss sends focus to the message box, or to Session actions instead on
   phones, where the keyboard would open, and while a question or permission
   card takes the composer's place. Try again puts focus in the dialog, and Open in the
-  child, or back in the parent if the child has gone. The close button is
-  named "Dismiss fork status". On touch the strip's buttons are 40 px or
+  child, or, if the child has gone, where Dismiss puts it. The close button is
+  named "Dismiss fork status". At a composer width of 480 px or less the
+  buttons wrap onto their own row under the text, and in a short viewport
+  (420 px or less, or the keyboard up) the text is clamped to one line, still
+  whole in the DOM for screen readers. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader
   scrolled up sees nothing move. For a reader following the end, the layout

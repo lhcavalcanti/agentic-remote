@@ -5,7 +5,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMetadata } from '@github/copilot-sdk'
 import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
+import { markPartialSessionEventRead } from './event-log.js'
 import { SessionStore } from './session-store.js'
+import { SIDE_QUESTION_CONTEXT_BUDGET, sideQuestionSize } from './side-question.js'
 
 type ForkRequest = { sessionId: string; toEventId?: string; name?: string }
 type FixtureEvent = { id?: string; type: string; timestamp?: string; data?: unknown }
@@ -30,6 +32,7 @@ function forkSession(id: string, ask: (question: string) => Promise<{ answer: st
 
 function fakeClient(options: { fork?: boolean } = {}) {
   let forks = 0
+  let creations = 0
   const asked: string[] = []
   let answer: (question: string) => Promise<{ answer: string }> =
     async (question) => ({ answer: `Answer to ${question}` })
@@ -49,7 +52,17 @@ function fakeClient(options: { fork?: boolean } = {}) {
     },
     start: vi.fn(() => client.startWith ? client.startWith() : Promise.resolve()),
     stop: vi.fn(async () => []),
-    createSession: vi.fn(async () => { throw new Error('No SDK sessions in this fixture') }),
+    created: [] as ReturnType<typeof forkSession>[],
+    createSession: vi.fn(async (config: Record<string, unknown>) => {
+      creations += 1
+      const id = typeof config.sessionId === 'string' ? config.sessionId : `ask-${creations}`
+      const session = forkSession(id, (question) => {
+        asked.push(question)
+        return answer(question)
+      })
+      client.created.push(session)
+      return session
+    }),
     resumeSession: vi.fn(async (sessionId: string) => {
       const session = forkSession(sessionId, (question) => {
         asked.push(question)
@@ -83,6 +96,25 @@ function fakeClient(options: { fork?: boolean } = {}) {
   return client
 }
 
+/** Completed synthetic turns, each with one large tool output. */
+function longHistory(turns: number, output: number): FixtureEvent[] {
+  return Array.from({ length: turns }, (_, index) => [
+    { id: `u${index}`, type: 'user.message', data: { content: `prompt ${index}` } },
+    {
+      id: `c${index}`,
+      type: 'assistant.message',
+      data: { content: '', toolRequests: [{ toolCallId: `t${index}`, name: 'synthetic_read', arguments: {} }] },
+    },
+    {
+      id: `r${index}`,
+      type: 'tool.execution_complete',
+      data: { toolCallId: `t${index}`, success: true, result: { content: 'o'.repeat(output) } },
+    },
+    { id: `a${index}`, type: 'assistant.message', data: { content: `reply ${index}` } },
+    { id: `e${index}`, type: 'assistant.turn_end' },
+  ]).flat()
+}
+
 const services: AgentService[] = []
 const directories: string[] = []
 
@@ -98,6 +130,7 @@ async function fixture(
   clientOptions: { fork?: boolean } = {},
   forkEvents = new Map<string, FixtureEvent[]>(),
   backend: 'sdk' | 'terminal' = 'sdk',
+  options: { partial?: boolean } = {},
 ) {
   const directory = await mkdtemp(path.join(tmpdir(), 'side-question-'))
   directories.push(directory)
@@ -126,8 +159,12 @@ async function fixture(
     main as unknown as CopilotClientLike,
     async () => [],
     async () => undefined,
-    async (sessionId: string) =>
-      (sessionId === 'source' ? events : forkEvents.get(sessionId) || []) as never,
+    async (sessionId: string) => {
+      if (sessionId !== 'source') return (forkEvents.get(sessionId) || []) as never
+      const read = [...events]
+      if (options.partial) markPartialSessionEventRead(read)
+      return read as never
+    },
     undefined,
     terminal as never,
     undefined,
@@ -415,16 +452,17 @@ describe('AgentService managed forks', () => {
     expect(store.get(child.id)?.runtime).toMatchObject({ contextTokens: 25, contextTokenLimit: 200, contextEstimated: false })
   })
 
-  it('does not recover a copied ask-user request after a fork refresh', async () => {
+  it('keeps a parent run waiting on ask-user out of the fork', async () => {
     const inherited = [...completed, {
       id: 'parent-question', type: 'tool.execution_start',
       data: {
         toolCallId: 'parent-call', toolName: 'ask_user', arguments: { question: 'A question for the parent' },
       },
     }].map((event, index) => ({ timestamp: `2026-10-12T00:00:0${index}.000Z`, ...event }))
-    const { service, store, directory } = await fixture(inherited, {}, new Map([['fork-1', inherited]]))
+    const { client, service, store, directory } = await fixture(inherited, {}, new Map([['fork-1', inherited.slice(0, 1)]]))
     vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
     const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    expect(client.forkRequests[0]).toMatchObject({ sessionId: 'source', toEventId: 'u1' })
     await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-1', {})
     await service['recoverHiddenUserInput'](child.id)
     expect(store.get(child.id)?.pendingUserInput).toBeUndefined()
@@ -445,7 +483,7 @@ describe('AgentService side questions', () => {
     ])
 
     await expect(service.askSession('source', '  What did we decide?  '))
-      .resolves.toBe('Answer to What did we decide?')
+      .resolves.toEqual({ answer: 'Answer to What did we decide?' })
 
     expect(client.forkRequests).toEqual([{ sessionId: 'source' }])
     expect(client.resumeSession).toHaveBeenCalledWith('fork-1', expect.objectContaining({ streaming: false }))
@@ -480,6 +518,81 @@ describe('AgentService side questions', () => {
     await service.askSession('source', 'Status?')
 
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
+  it('keeps the latest completed turn of a running session in a fork cut before its run', async () => {
+    const completedTurn = [
+      { id: 'u1', type: 'user.message' },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ]
+    const { client, service, store } = await fixture([
+      ...completedTurn,
+      { id: 'u2', type: 'user.message' },
+      { id: 't2', type: 'assistant.turn_start' },
+    ], {}, new Map([['fork-1', completedTurn]]))
+    await store.update('source', (session) => { session.status = 'running' })
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
+  it('leaves out a run that a steering message after an intermediate turn end shows is unfinished', async () => {
+    const { client, service } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { content: 'running', delivery: 'idle' } },
+      { id: 'a2', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'e2', type: 'assistant.turn_end' },
+      { id: 's2', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+    ])
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
+  it('asks over a text record rather than replay native attachments in a fork', async () => {
+    const { client, service } = await fixture([
+      {
+        id: 'u1',
+        type: 'user.message',
+        data: { content: 'look', attachments: [{ type: 'blob', mimeType: 'image/png', data: 'AAAA', displayName: 'x.png' }] },
+      },
+      { id: 'a1', type: 'assistant.message', data: { content: 'seen' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ])
+
+    await expect(service.askSession('source', 'What was it?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('(1 attachment left out)')
+    expect(client.asked[0]).not.toContain('AAAA')
+    expect(client.deleted).toEqual([client.createSession.mock.calls[0][0].sessionId])
+  })
+
+  it('asks over a text record when the replay would crowd the model window, though under the character budget', async () => {
+    const { client, service, store } = await fixture(longHistory(2, 30_000))
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'Window?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('reply 1')
+  })
+
+  it('does not refuse a long thread of plain text that the model window holds', async () => {
+    const { client, service, store } = await fixture()
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 128_000 }
+    })
+    const earlier = Array.from({ length: 6 }, (_, index) => ({ question: `Q${index}?`, answer: 'a'.repeat(16_000) }))
+
+    await expect(service.askSession('source', 'And now?', earlier))
+      .resolves.toMatchObject({ answer: expect.stringContaining('Answer to') })
+    expect(client.asked).toHaveLength(1)
   })
 
   it('deletes the fork when the question fails', async () => {
@@ -520,7 +633,7 @@ describe('AgentService side questions', () => {
     const discovery = service.refreshDiscovery()
 
     release({ answer: 'Nothing new.' })
-    await expect(asking).resolves.toBe('Nothing new.')
+    await expect(asking).resolves.toEqual({ answer: 'Nothing new.' })
     await discovery
     await service.refreshDiscovery()
 
@@ -556,7 +669,7 @@ describe('AgentService side questions', () => {
     const stopping = service.stop()
     expect(client.stop).not.toHaveBeenCalled()
     release({ answer: 'Done.' })
-    await expect(asking).resolves.toBe('Done.')
+    await expect(asking).resolves.toEqual({ answer: 'Done.' })
     await stopping
 
     expect(client.deleted).toEqual(['fork-1'])
@@ -575,7 +688,7 @@ describe('AgentService side questions', () => {
       ]]]),
     )
 
-    await expect(service.askSession('source', 'Still right?')).resolves.toBe('Answer to Still right?')
+    await expect(service.askSession('source', 'Still right?')).resolves.toEqual({ answer: 'Answer to Still right?' })
 
     expect(client.forkRequests).toEqual([
       { sessionId: 'source' },
@@ -605,7 +718,7 @@ describe('AgentService side questions', () => {
     expect(stalledStart.client.forkRequests).toEqual([])
     stalledStart.client.startWith = undefined
     ;(stalledStart.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 5_000
-    await expect(stalledStart.service.askSession('source', 'Again?')).resolves.toBe('Answer to Again?')
+    await expect(stalledStart.service.askSession('source', 'Again?')).resolves.toEqual({ answer: 'Answer to Again?' })
     expect(stalledStart.factory).toHaveBeenCalledTimes(2)
   })
 
@@ -647,6 +760,33 @@ describe('AgentService side questions', () => {
     expect(client.deleted).toEqual(['late-fork'])
   })
 
+  it('keeps the runtime through shutdown until the last question\'s late fork lands and is deleted', async () => {
+    const { client, service } = await fixture()
+    ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 30
+    const order: string[] = []
+    client.stop.mockImplementation(async () => { order.push('stop'); return [] })
+    client.deleteWith = async (sessionId) => {
+      if (order.includes('stop')) throw new Error('Runtime stopped')
+      order.push(`delete ${sessionId}`)
+    }
+    let land: ((value: { sessionId: string }) => void) | undefined
+    let stopping: Promise<void> | undefined
+    client.forkWith = () => {
+      stopping = service.stop()
+      return new Promise((resolve) => { land = resolve })
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(service.askSession('source', 'Last?')).rejects.toMatchObject({ statusCode: 504 })
+      expect(order).toEqual([])
+      land?.({ sessionId: 'late-fork' })
+      await stopping
+      expect(order).toEqual(['delete late-fork', 'stop'])
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   it('stops a runtime that never returns a fork', async () => {
     const { client, service } = await fixture()
     const internals = service as unknown as {
@@ -663,7 +803,7 @@ describe('AgentService side questions', () => {
 
     client.forkWith = undefined
     internals.sideQuestionTimeoutMs = 5_000
-    await expect(service.askSession('source', 'Fresh?')).resolves.toBe('Answer to Fresh?')
+    await expect(service.askSession('source', 'Fresh?')).resolves.toEqual({ answer: 'Answer to Fresh?' })
   })
 
   it('retires a fork it could not delete so a restart never discovers it', async () => {
@@ -672,11 +812,11 @@ describe('AgentService side questions', () => {
     client.deleteWith = async () => { throw new Error('Provider unavailable') }
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
-      await expect(service.askSession('source', 'Kept?')).resolves.toBe('Answer to Kept?')
+      await expect(service.askSession('source', 'Kept?')).resolves.toEqual({ answer: 'Answer to Kept?' })
       expect(store.isRetiredSession('fork-1')).toBe(true)
 
       client.deleteWith = () => new Promise(() => {})
-      await expect(service.askSession('source', 'Hung?')).resolves.toBe('Answer to Hung?')
+      await expect(service.askSession('source', 'Hung?')).resolves.toEqual({ answer: 'Answer to Hung?' })
       expect(store.isRetiredSession('fork-2')).toBe(true)
     } finally {
       errors.mockRestore()
@@ -687,11 +827,334 @@ describe('AgentService side questions', () => {
     const { client, service } = await fixture()
     ;(service as unknown as { sideQuestionCleanupMs: number }).sideQuestionCleanupMs = 20
     client.disconnectWith = () => new Promise(() => {})
-    await expect(service.askSession('source', 'Then?')).resolves.toBe('Answer to Then?')
+    await expect(service.askSession('source', 'Then?')).resolves.toEqual({ answer: 'Answer to Then?' })
     client.stop.mockImplementation(() => new Promise(() => {}))
     const started = performance.now()
     await service.stop()
     expect(performance.now() - started).toBeLessThan(2_000)
+  })
+
+  it('asks a temporary session over the latest turns when the history is too long to fork', async () => {
+    const { client, service, directory, store } = await fixture([
+      ...longHistory(8, 200_000),
+      { id: 'running', type: 'user.message', data: { content: 'unfinished prompt' } },
+    ])
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, model: 'synthetic-model' }
+    })
+
+    await expect(service.askSession('source', 'What changed?', [{ question: 'Before?', answer: 'Yes.' }]))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).toHaveBeenCalledOnce()
+    const config = client.createSession.mock.calls[0][0]
+    expect(config).toMatchObject({
+      workingDirectory: directory, model: 'synthetic-model', availableTools: [], streaming: false,
+    })
+    expect(config).not.toHaveProperty('enableConfigDiscovery')
+    expect(config).not.toHaveProperty('enableFileHooks')
+    expect(await (config.onPermissionRequest as () => Promise<unknown>)()).toEqual({ kind: 'user-not-available' })
+    const [asked] = client.asked
+    expect(asked.length).toBeLessThanOrEqual(SIDE_QUESTION_CONTEXT_BUDGET)
+    // Shortened tool output leaves room for every completed turn.
+    expect(asked).toContain('prompt 0')
+    expect(asked).toContain('reply 7')
+    expect(asked).toMatch(/characters left out/)
+    expect(asked).not.toContain('unfinished prompt')
+    expect(asked).toContain('Question: Before?\nAnswer: Yes.')
+    expect(asked.endsWith('Follow-up question: What changed?')).toBe(true)
+    expect(config.sessionId).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]+$/))
+    expect(client.created[0].disconnect).toHaveBeenCalledOnce()
+    expect(client.deleted).toEqual([config.sessionId])
+    expect(service.listSessions().map((session) => session.id)).toEqual(['source'])
+  })
+
+  it('deletes the temporary session when a shortened question fails', async () => {
+    const { client, service } = await fixture(longHistory(8, 200_000))
+    client.answerWith(async () => { throw new Error('Model unavailable') })
+
+    await expect(service.askSession('source', 'Why?')).rejects.toThrow('Model unavailable')
+
+    expect(client.created[0].disconnect).toHaveBeenCalledOnce()
+    expect(client.deleted).toEqual([client.created[0].sessionId])
+  })
+
+  it('deletes a temporary session that is created after the question gave up', async () => {
+    const { client, service } = await fixture(longHistory(8, 200_000))
+    ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 20
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => { land = resolve })
+    const create = client.createSession.getMockImplementation()!
+    client.createSession.mockImplementationOnce(async (config) => {
+      await landed
+      return create(config)
+    })
+
+    await expect(service.askSession('source', 'Late?')).rejects.toMatchObject({ statusCode: 504 })
+    land()
+    await vi.waitFor(() => expect(client.deleted).toEqual([client.createSession.mock.calls[0][0].sessionId]))
+    expect(client.created[0].disconnect).toHaveBeenCalledOnce()
+    expect(client.asked).toEqual([])
+  })
+
+  it('retires a temporary session that may still be created after cleanup gives up', async () => {
+    const { client, service, store } = await fixture(longHistory(8, 200_000))
+    const internals = service as unknown as {
+      sideQuestionTimeoutMs: number
+      sideQuestionCleanupMs: number
+      deletedSessionIds: Set<string>
+    }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    client.createSession.mockImplementationOnce(() => new Promise(() => {}))
+
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+    const reserved = client.createSession.mock.calls[0][0].sessionId as string
+    expect(internals.deletedSessionIds.has(reserved)).toBe(true)
+    await vi.waitFor(() => expect(store.isRetiredSession(reserved)).toBe(true))
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+  })
+
+  it('deletes a temporary session created after cleanup gave up while another question kept the runtime', async () => {
+    const { client, service, store } = await fixture(longHistory(8, 200_000))
+    const internals = service as unknown as { sideQuestionTimeoutMs: number; sideQuestionCleanupMs: number }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => { land = resolve })
+    const create = client.createSession.getMockImplementation()!
+    let disconnected!: () => void
+    client.createSession.mockImplementationOnce(async (config) => {
+      await landed
+      const late = await create(config)
+      late.disconnect.mockImplementation(() => new Promise<void>((resolve) => { disconnected = resolve }))
+      return late
+    })
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+    const reserved = client.createSession.mock.calls[0][0].sessionId as string
+
+    internals.sideQuestionTimeoutMs = 5_000
+    internals.sideQuestionCleanupMs = 5_000
+    let answer!: () => void
+    client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
+    const other = service.askSession('source', 'Other?')
+    await vi.waitFor(() => expect(client.asked).toHaveLength(1))
+    await vi.waitFor(() => expect(store.isRetiredSession(reserved)).toBe(true))
+    expect(client.stop).not.toHaveBeenCalled()
+
+    land()
+    await vi.waitFor(() => expect(client.created.at(-1)?.disconnect).toHaveBeenCalled())
+    // The last other question finishing must not stop the runtime mid-cleanup.
+    answer()
+    await expect(other).resolves.toEqual({ answer: 'Other answer', contextTrimmed: true })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(client.stop).not.toHaveBeenCalled()
+    disconnected()
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+    expect(client.deleted).toContain(reserved)
+    expect(client.deleteSession.mock.invocationCallOrder.at(-1)!).toBeLessThan(client.stop.mock.invocationCallOrder[0])
+  })
+
+  it('deletes a fork that lands after cleanup gave up while another question kept the runtime', async () => {
+    const { client, service } = await fixture()
+    const internals = service as unknown as { sideQuestionTimeoutMs: number; sideQuestionCleanupMs: number }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    let land: ((value: { sessionId: string }) => void) | undefined
+    client.forkWith = () => new Promise((resolve) => { land = resolve })
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+
+    client.forkWith = undefined
+    internals.sideQuestionTimeoutMs = 5_000
+    internals.sideQuestionCleanupMs = 5_000
+    let answer!: () => void
+    client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
+    const other = service.askSession('source', 'Other?')
+    await vi.waitFor(() => expect(client.asked).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(client.stop).not.toHaveBeenCalled()
+
+    let deleted!: () => void
+    client.deleteWith = async (sessionId) => {
+      if (sessionId === 'late-fork') await new Promise<void>((resolve) => { deleted = resolve })
+      client.deleted.push(sessionId)
+    }
+    land?.({ sessionId: 'late-fork' })
+    await vi.waitFor(() => expect(client.deleteSession).toHaveBeenCalledWith('late-fork'))
+    // The last other question finishing must not stop the runtime mid-delete.
+    answer()
+    await expect(other).resolves.toEqual({ answer: 'Other answer' })
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(client.stop).not.toHaveBeenCalled()
+    deleted()
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+    expect(client.deleted).toContain('late-fork')
+  })
+
+  it('asks over the latest turns when the read may have left out where the replay starts', async () => {
+    const { client, service } = await fixture(longHistory(2, 10), {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Partial?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('reply 1')
+  })
+
+  it('refuses with 422 when a long log shows only a run whose prompt it left out', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses with 422 when steering shows a run whose prompt a long log left out is unfinished', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 's1', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('asks about a run whose prompt it left out once a newer prompt shows the run finished', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'finished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { content: 'newer prompt', delivery: 'idle' } },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Then?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.asked[0]).toContain('finished reply')
+    expect(client.asked[0]).not.toContain('newer prompt')
+  })
+
+  it('refuses with 413, opening nothing, when earlier Ask answers alone overflow the model window', async () => {
+    const { client, service, store } = await fixture([], {}, new Map(), 'sdk', { partial: true })
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [
+      { question: 'Before?', answer: 'a'.repeat(30_000) },
+    ])).rejects.toMatchObject({
+      statusCode: 413,
+      message: 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.',
+    })
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses a lone question too long for the model without naming a thread to clear', async () => {
+    const { client, service, store } = await fixture([], {}, new Map(), 'sdk', { partial: true })
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 10 }
+    })
+
+    await expect(service.askSession('source', 'And?')).rejects.toMatchObject({
+      statusCode: 413,
+      message: 'This question is too long for the model. Ask in the session itself.',
+    })
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses with 413 before forking when earlier Ask answers overflow the model window', async () => {
+    const { client, service, store } = await fixture()
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [
+      { question: 'Before?', answer: 'a'.repeat(30_000) },
+    ])).rejects.toMatchObject({ statusCode: 413 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('asks over the latest turns when a long turn finished before the fork copied it', async () => {
+    const { client, service } = await fixture(
+      longHistory(1, 10),
+      {},
+      new Map([['fork-1', longHistory(8, 200_000)]]),
+    )
+
+    await expect(service.askSession('source', 'Grew?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.resumeSession).not.toHaveBeenCalled()
+    expect(client.deleted[0]).toBe('fork-1')
+    expect(client.createSession).toHaveBeenCalledOnce()
+    expect(client.asked[0].length).toBeLessThanOrEqual(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(client.asked[0]).toContain('reply 7')
+  })
+
+  it('keeps the latest completed turn of a running session in the record from a copy cut before its run', async () => {
+    const { client, service, store } = await fixture(
+      [...longHistory(1, 10), { id: 'run', type: 'user.message' }, { id: 'run-start', type: 'assistant.turn_start' }],
+      {},
+      new Map([['fork-1', longHistory(8, 200_000)]]),
+    )
+    await store.update('source', (session) => { session.status = 'running' })
+
+    await expect(service.askSession('source', 'Grew?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'run' }])
+    expect(client.asked[0]).toContain('reply 7')
+  })
+
+  it('fits the shortened record to the model window', async () => {
+    const { client, service, store } = await fixture(longHistory(40, 200_000))
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 10_000 }
+    })
+
+    await expect(service.askSession('source', 'Window?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    // Within three quarters of the window in estimated tokens.
+    expect(sideQuestionSize(client.asked[0]).tokens).toBeLessThanOrEqual(7_500)
+    expect(client.asked[0]).toContain('reply 39')
+    expect(client.asked[0]).not.toContain('prompt 0\n')
+  })
+
+  it('points to Clear when earlier Ask answers crowd out a latest turn that fits alone', async () => {
+    const { client, service, store } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(16_000) } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ])
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'And?', [{ question: 'Before?', answer: 'a'.repeat(8_000) }]))
+      .rejects.toMatchObject({
+        statusCode: 413,
+        message: 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.',
+      })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+    // Without the earlier answers, the same latest turn is asked about.
+    await expect(service.askSession('source', 'And?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+  })
+
+  it('refuses with 422, opening nothing, when the latest turn alone is too long to ask about', async () => {
+    const { client, service } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(SIDE_QUESTION_CONTEXT_BUDGET) } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ])
+
+    await expect(service.askSession('source', 'Why?')).rejects.toMatchObject({
+      statusCode: 422,
+      message: "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
+    })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
   })
 
   it('refuses empty, oversized, unknown and unsupported questions', async () => {

@@ -310,6 +310,22 @@ export interface QueueState {
   retryAt?: string
 }
 
+/**
+ * A queue that waits until somebody acts (#1052): behind a message that
+ * failed, or may not have arrived, or behind an error on its first message.
+ */
+export interface QueueHold {
+  /** 'unconfirmed': the earlier message may already have arrived. 'failed': it was not sent. */
+  reason: 'unconfirmed' | 'failed'
+  /** Queued messages waiting behind it. */
+  count: number
+  /** Names this hold to Send again or Skip it: the failure's failedAt, or the first queued message's id. */
+  acknowledges: string
+}
+
+/** 'send' delivers the held message again (it may arrive twice); 'skip' drops it and lets the queue go on. */
+export type QueueHoldAction = 'send' | 'skip'
+
 export interface SessionRuntimeInfo {
   model?: string
   reasoningEffort?: string
@@ -516,6 +532,8 @@ export interface SessionSummary {
    */
   recoveryAcknowledgementPending?: boolean
   queueState?: QueueState
+  /** Derived, never stored: absent from older nodes, which offer no way to release it. */
+  queueHold?: QueueHold
   /** A durable dispatch intent. It must never be retried automatically. */
   queuedDispatch?: QueuedPromptDispatch
   /**

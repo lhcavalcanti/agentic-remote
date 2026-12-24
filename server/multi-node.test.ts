@@ -2590,6 +2590,47 @@ describe('multi-node hub', () => {
     }
   })
 
+  it.each(['hub', 'node'] as const)('reports and releases a held queue through the %s routes', async (role) => {
+    const held = { reason: 'unconfirmed' as const, count: 2, acknowledges: 'synthetic-failure-token' }
+    const service = new FakeSessionService({ ...session('held', 'Held'), queueHold: held })
+    const resolve = vi.fn(async (sessionId: string) => ({ ...service.getSession(sessionId)!, queueHold: undefined }))
+    Object.assign(service, { resolveQueueHold: resolve })
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-held-queue-route'), logger: false, role, service,
+    })
+    const base = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/held`
+      : '/node-api/sessions/held'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    try {
+      const sent = await app.inject({
+        method: 'POST', url: `${base}/messages`, headers, payload: { content: 'Synthetic later message', enqueue: true },
+      })
+      expect(sent.statusCode, sent.body).toBe(202)
+      expect(sent.json().held).toEqual(held)
+
+      const invalid = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'discard' },
+      })
+      expect(invalid.statusCode).toBe(400)
+      const released = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'skip' },
+      })
+      expect(released.statusCode, released.body).toBe(200)
+      expect(resolve).toHaveBeenCalledExactlyOnceWith('held', held.acknowledges, 'skip')
+      const body = released.json()
+      expect((role === 'hub' ? body.session : body).queueHold).toBeUndefined()
+
+      Object.assign(service, { resolveQueueHold: undefined })
+      const older = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'send' },
+      })
+      expect(older.statusCode).toBe(409)
+    } finally {
+      await app.close()
+    }
+  })
+
   it.each(['hub', 'node'] as const)('preserves offered choice text through the %s user-input route', async (role) => {
     const service = new FakeSessionService(session('question', 'Question'))
     const reply = vi.spyOn(service, 'replyUserInput')

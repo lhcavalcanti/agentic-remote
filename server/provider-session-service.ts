@@ -28,8 +28,9 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
-import { dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
+import { dispatchConfirmedQueuedPromptOnOwner, queueHoldUnavailable, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -365,6 +366,12 @@ export class ProviderSessionService
     order: string[],
   ): Promise<SessionDetail> {
     return this.serviceFor(sessionId).reorderQueuedPrompts(sessionId, order)
+  }
+
+  resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
+    const service = this.serviceFor(sessionId)
+    if (!service.resolveQueueHold) throw queueHoldUnavailable()
+    return service.resolveQueueHold(sessionId, acknowledges, action)
   }
 
   async steerMessage(sessionId: string, input: SteerMessageInput): Promise<SessionDetail> {

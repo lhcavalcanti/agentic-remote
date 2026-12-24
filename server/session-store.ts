@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   PendingPermission,
   PendingUserInput,
+  QueueHold,
   QueueState,
   QueuedPrompt,
   SessionFileUpload,
@@ -498,10 +499,29 @@ function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff)
 
 const closedUndeliveredNoticePrefix = 'closed-undelivered:'
 const terminalNativeQueueNoticePrefix = 'terminal-native-queue:'
+const skippedMessageNoticePrefix = 'skipped-message:'
 /** Notices the app wrote itself, kept when provider history replaces a transcript. */
 const retainedNoticePrefixes = [
   terminalHandoffNoticePrefix, closedUndeliveredNoticePrefix, terminalNativeQueueNoticePrefix,
+  skippedMessageNoticePrefix,
 ]
+
+/**
+ * What holds the queue until somebody acts (#1052): a message that failed or
+ * may not have arrived, or else an error on the queue's first message. Work
+ * still being delivered or recovered, and a retained session, are not holds.
+ */
+function queueHoldOf(session: Readonly<StoredSession>): QueueHold | undefined {
+  const head = session.queuedPrompts?.[0]
+  if (!head || session.interruption || session.archivedAt || session.closedAt || session.recoverySeed ||
+      session.terminalQueueDispatch || session.sdkQueueAdmission) return undefined
+  const count = session.queuedPrompts!.length
+  const failed = session.failedPrompt
+  if (failed) return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+  return session.queueState?.state === 'error' && session.queueState.promptId === head.id
+    ? { reason: 'failed', count, acknowledges: head.id }
+    : undefined
+}
 
 /**
  * Every message the app accepted for a session and never saw delivered: its
@@ -779,6 +799,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     contextCwd: _contextCwd,
     workspaceTitle: _workspaceTitle,
     executionMode: _executionMode,
+    queueHold: _queueHold,
     ...detail
   } = structuredClone(session)
   if (terminalQueueDispatch && terminalQueueDispatch.startedAt === detail.failedPrompt?.failedAt) {
@@ -789,6 +810,7 @@ function cloneSession(session: StoredSession): SessionDetail {
   }
   if (ownsRecoverySeedFailure(session)) detail.failedPrompt = undefined
   const undelivered = undeliveredPrompts(session)
+  const hold = queueHoldOf(session)
   const restartRecovery = sdkRestartRecovery
     ? {
         state: sdkRestartRecovery.state === 'pending'
@@ -831,6 +853,7 @@ function cloneSession(session: StoredSession): SessionDetail {
       : {}),
     ...(terminalNativeQueue?.length ? { terminalNativeQueued: terminalNativeQueue.length } : {}),
     undeliveredMessages: undelivered.length,
+    ...(hold ? { queueHold: hold } : {}),
     ...(recoverySeed ? { recoverySeedState: recoverySeed.state } : {}),
     ...(restartRecovery ? { restartRecovery } : {}),
   }
@@ -3441,6 +3464,40 @@ export class SessionStore {
         session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
         session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
       }
+    })
+  }
+
+  /**
+   * Releases a held queue (#1052) when `acknowledges` still names the hold:
+   * `skip` drops the message holding it, its text kept in a notice; `retry`
+   * clears an error on the first queued message so it is tried again. A
+   * failed message is sent again through an ordinary acknowledged send.
+   */
+  async releaseQueueHold(sessionId: string, acknowledges: string, action: 'skip' | 'retry'): Promise<SessionDetail> {
+    return this.mutate(sessionId, (stored) => {
+      const hold = queueHoldOf(stored)
+      const failed = stored.failedPrompt
+      if (hold?.acknowledges !== acknowledges || (action === 'retry' && failed)) {
+        throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
+      }
+      stored.queueState = undefined
+      if (action === 'retry') return
+      const skipped = failed?.content ?? stored.queuedPrompts![0]!.content
+      if (failed) {
+        stored.failedPrompt = undefined
+        stored.recoveryResend = undefined
+      } else {
+        stored.queuedPrompts = stored.queuedPrompts!.slice(1)
+        stored.queuedCount = stored.queuedPrompts.length
+      }
+      const createdAt = new Date(this.now()).toISOString()
+      stored.messages.push({
+        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
+        content: `${hold.reason === 'unconfirmed'
+          ? 'You skipped a message that may already have arrived.'
+          : 'You skipped a message that was not sent.'} Its text, in case you need it:\n\n${quotedText(skipped)}`,
+      })
+      stored.updatedAt = createdAt
     })
   }
 

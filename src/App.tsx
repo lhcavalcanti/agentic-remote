@@ -283,6 +283,7 @@ import type {
   SessionOrderSnapshot,
   SessionStatus,
   QueuedPrompt,
+  QueueHoldAction,
   UserInputReplyInput,
   SlashCommand,
   WorkspaceFile,
@@ -352,6 +353,7 @@ import {
   listWorkspace,
   moveSessionToTmux,
   removeQueuedPrompt,
+  resolveQueueHold,
   reorderQueuedPrompts,
   updateQueuedPrompt,
   dispatchQueuedPrompt,
@@ -4642,6 +4644,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
+  const [queueHoldPending, setQueueHoldPending] = useState(false)
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -14526,6 +14529,39 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
+  // #1052: send the message the queue waits behind again, or skip it. The
+  // line answered goes away with the hold, so focus moves as after a fork:
+  // to the message box on a desktop with nothing to answer, otherwise to
+  // Session actions.
+  async function answerQueueHold(action: QueueHoldAction) {
+    const target = selected
+    const hold = target?.queueHold
+    if (!target || !hold || queueHoldPending || selectedRetained) return
+    setQueueHoldPending(true)
+    setError(undefined)
+    let released = false
+    try {
+      const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
+      if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
+      released = true
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : String(caught))
+    } finally {
+      setQueueHoldPending(false)
+    }
+    if (!released) return
+    const key = sessionKey(target)
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      const current = selectedRef.current
+      const waiting = current?.pendingUserInput || current?.pendingPermission
+      if (desktopLayout && !waiting && focusComposer(key)) return
+      document.querySelector<HTMLElement>('.conversation-header .session-actions > button')
+        ?.focus({ preventScroll: true })
+    })
+  }
+
   async function manageQueuedPrompt(promptId: string, edit: boolean) {
     if (!selected || queueActionId || selectedRetained) {
       return
@@ -17343,6 +17379,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onDiscardUnconfirmed={() => {
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
+            onResolveQueueHold={(action) => void answerQueueHold(action)}
+            queueHoldPending={queueHoldPending}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

@@ -2374,6 +2374,89 @@ describe('SessionStore', () => {
   })
 })
 
+describe('SessionStore held queue (#1052)', () => {
+  const at = '2026-12-24T00:00:00.000Z'
+  const queued = (id: string) => ({ id, content: `Synthetic queued ${id}`, createdAt: at })
+
+  async function held(overrides: Partial<import('../shared/contracts.js').SessionDetail>) {
+    const { store } = await createStore()
+    await store.create({
+      id: 'held', cwd: '/tmp/project', title: 'Held', updatedAt: at, status: 'idle', messages: [],
+      queuedPrompts: [queued('one'), queued('two')], queuedCount: 2, ...overrides,
+    }, { backend: 'terminal', managedOpen: true })
+    return store
+  }
+
+  it.each([
+    [{ content: 'Synthetic earlier message', failedAt: 'token-1', uncertain: true }, 'unconfirmed'],
+    [{ content: 'Synthetic earlier message', failedAt: 'token-1' }, 'failed'],
+  ] as const)('reports the queue held behind a failed message (%j)', async (failedPrompt, reason) => {
+    const store = await held({ failedPrompt })
+    expect(store.get('held')?.queueHold).toEqual({ reason, count: 2, acknowledges: 'token-1' })
+    expect(store.list().find((session) => session.id === 'held')?.queueHold).toMatchObject({ reason })
+    await store.close()
+  })
+
+  it('reports the queue held behind an error on its head, and only its head', async () => {
+    const error = { state: 'error' as const, message: 'Synthetic failure.', updatedAt: at }
+    const store = await held({ queueState: { ...error, promptId: 'one' } })
+    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: 'one' })
+    await store.close()
+    const other = await held({ queueState: { ...error, promptId: 'two' } })
+    expect(other.get('held')?.queueHold).toBeUndefined()
+    await other.close()
+  })
+
+  it.each([
+    ['nothing is queued', { queuedPrompts: [], queuedCount: 0 }],
+    ['the session is interrupted', { interruption: { detectedAt: at, previousStatus: 'idle' as const } }],
+  ])('reports no hold when %s', async (_name, overrides) => {
+    const store = await held({
+      failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1', uncertain: true },
+      ...overrides,
+    })
+    expect(store.get('held')?.queueHold).toBeUndefined()
+    await store.close()
+  })
+
+  it('skips the failed message with its text kept in a notice, and refuses a stale hold', async () => {
+    const store = await held({
+      failedPrompt: { content: 'Synthetic ```fenced``` message', failedAt: 'token-1', uncertain: true },
+    })
+    await expect(store.releaseQueueHold('held', 'token-0', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    expect(store.get('held')?.failedPrompt).toBeDefined()
+
+    const released = await store.releaseQueueHold('held', 'token-1', 'skip')
+
+    expect(released.failedPrompt).toBeUndefined()
+    expect(released.queueHold).toBeUndefined()
+    expect(released.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['one', 'two'])
+    const notice = released.messages.at(-1)!
+    expect(notice.role).toBe('notice')
+    expect(notice.content).toMatch(/may already have arrived/)
+    expect(notice.content).toContain('````text\nSynthetic ```fenced``` message\n````')
+    await store.close()
+  })
+
+  it('skips or retries a queue head that failed', async () => {
+    const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
+    const skipping = await held({ queueState: error })
+    const skipped = await skipping.releaseQueueHold('held', 'one', 'skip')
+    expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['two'])
+    expect(skipped).toMatchObject({ queuedCount: 1 })
+    expect(skipped.queueState).toBeUndefined()
+    expect(skipped.messages.at(-1)?.content).toMatch(/was not sent[\s\S]*Synthetic queued one/)
+    await skipping.close()
+
+    const retrying = await held({ queueState: error })
+    const retried = await retrying.releaseQueueHold('held', 'one', 'retry')
+    expect(retried.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['one', 'two'])
+    expect(retried.queueState).toBeUndefined()
+    expect(retried.messages).toEqual([])
+    await retrying.close()
+  })
+})
+
 describe('SessionStore transcript windows', () => {
   const at = '2026-11-24T00:00:00.000Z'
   const line = (index: number): ChatMessage => ({

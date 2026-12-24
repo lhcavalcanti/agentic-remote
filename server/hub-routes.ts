@@ -169,6 +169,11 @@ const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
 })
 
+const resolveQueueHoldSchema = z.object({
+  acknowledges: z.string().min(1).max(64),
+  action: z.enum(['send', 'skip']),
+})
+
 const executeCommandSchema = z.object({
   acknowledgesFailure: z.string().max(64).optional(),
   command: z.string().trim().startsWith('/').max(10_000),
@@ -1314,6 +1319,21 @@ export async function registerHubRoutes(
   )
 
   app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/queue/hold',
+    async (request) => {
+      const input = resolveQueueHoldSchema.parse(request.body)
+      return {
+        session: await manager.resolveQueueHold(
+          pairedComputer(request),
+          request.params.sessionId,
+          input.acknowledges,
+          input.action,
+        ),
+      }
+    },
+  )
+
+  app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/commands',
     async (request) => {
       const input = executeCommandSchema.parse(request.body)
@@ -1352,6 +1372,7 @@ export async function registerHubRoutes(
         : manager.sendMessage(computerId, sessionId, input))
       return reply.code(202).send({
         session,
+        ...(session.queueHold ? { held: session.queueHold } : {}),
         ...(input.deliveryId !== undefined ? {
           receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
         } : {}),

@@ -5347,6 +5347,9 @@ draw()
     expect(warnings).toEqual([{
       line: expect.stringContaining('composer readable: yes'),
       elapsedMs: expect.any(Number),
+    }, {
+      line: `A paste in session ${sessionId} ended without a confirmed submission (paste-unconfirmed)`,
+      elapsedMs: Number.NaN,
     }])
     expect(warnings[0].elapsedMs).toBeGreaterThanOrEqual(1_000)
     expect(warnings[0].elapsedMs).toBeLessThan(2_500)

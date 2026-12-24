@@ -41,7 +41,7 @@ import {
   supportsSessionFile,
 } from './file-upload-routes.js'
 import { NodeIdentityStore } from './node-identity.js'
-import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
+import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, queueHoldUnavailable, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import { pageWholeSession, windowSession } from '../shared/transcript-window.js'
@@ -113,6 +113,11 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+})
+
+const resolveQueueHoldSchema = z.object({
+  acknowledges: z.string().min(1).max(64),
+  action: z.enum(['send', 'skip']),
 })
 
 const sendMessageSchema = z.object({
@@ -966,6 +971,15 @@ export async function registerNodeRoutes(
       )
 
       node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/queue/hold',
+        async (request) => {
+          const input = resolveQueueHoldSchema.parse(request.body)
+          if (!service.resolveQueueHold) throw queueHoldUnavailable()
+          return service.resolveQueueHold(request.params.sessionId, input.acknowledges, input.action)
+        },
+      )
+
+      node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/steer',
         async (request, reply) => {
           const input = steerMessageSchema.parse(request.body)
@@ -993,6 +1007,7 @@ export async function registerNodeRoutes(
           )
           return reply.code(202).send({
             session,
+            ...(session.queueHold ? { held: session.queueHold } : {}),
             ...(input.deliveryId !== undefined ? {
               receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
             } : {}),

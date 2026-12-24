@@ -74,6 +74,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
 import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
@@ -7407,6 +7408,36 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return cleared
   }
 
+  /**
+   * Send again or Skip it on a held queue (#1052), only while `acknowledges`
+   * still names the hold. A failed message goes out again as the composer
+   * resends it, ahead of the queue; anything else is released in the store
+   * and the queue woken.
+   */
+  async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
+    const session = this.getSession(sessionId)
+    if (session?.queueHold?.acknowledges !== acknowledges) {
+      throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
+    }
+    const failed = session.failedPrompt
+    if (action === 'send' && failed) {
+      return failed.content.trim().startsWith('/')
+        ? this.executeCommand(sessionId, failed.content.trim(), false, acknowledges)
+        : this.sendMessage(sessionId, failed.content, false, acknowledges)
+    }
+    const released = await this.admissions.run(sessionId, () =>
+      this.store.releaseQueueHold(sessionId, acknowledges, action === 'send' ? 'retry' : 'skip'))
+    this.publish(released)
+    if (released.queuedPrompts?.length) {
+      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+        this.wakeTerminalQueue(sessionId)
+      } else {
+        this.wakeSdkQueue(sessionId)
+      }
+    }
+    return this.publicSession(released)
+  }
+
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -13989,17 +14020,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? { ...session, queueState: undefined }
         : session
     const failed = session.failedPrompt
-    if (!failed) return session
-    const current = this.store.failedPrompt(session.id)
-    const receipt = this.store.recoveryResend(session.id)
-    const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
-    const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
-      (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
-    return obsolete
-      ? { ...session, failedPrompt: undefined }
-      : accepted
-        ? { ...session, failedPrompt: undefined, recoveryAcknowledgementPending: true }
-        : { ...session, failedPrompt: current }
+    if (failed) {
+      const current = this.store.failedPrompt(session.id)
+      const receipt = this.store.recoveryResend(session.id)
+      const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
+      const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
+        (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
+      session = obsolete
+        ? { ...session, failedPrompt: undefined }
+        : accepted
+          ? { ...session, failedPrompt: undefined, recoveryAcknowledgementPending: true }
+          : { ...session, failedPrompt: current }
+    }
+    // The store derives the hold from what it holds; keep it only while the
+    // failure or error it names is still what this view shows.
+    const hold = session.queueHold
+    const head = session.queuedPrompts?.[0]
+    const shown = hold && (session.failedPrompt
+      ? hold.acknowledges === session.failedPrompt.failedAt
+      : session.queueState?.state === 'error' && session.queueState.promptId === head?.id &&
+        hold.acknowledges === head.id)
+    return hold && !shown ? { ...session, queueHold: undefined } : session
   }
 
   private publishError(sessionId: string, error: unknown): void {

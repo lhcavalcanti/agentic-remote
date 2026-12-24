@@ -268,6 +268,17 @@ afterEach(() => {
 })
 
 describe('session navigation', () => {
+  it('reads a held queue as the row status, with its reason in the tooltip and the row name (#1052)', () => {
+    const listed = new Map([['studio', [{
+      ...session, id: 'held', status: 'idle' as const,
+      queueHold: { reason: 'unconfirmed' as const, count: 2, acknowledges: 'synthetic-token' },
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+    }]]])
+    render(navigation(listed))
+    const row = screen.getByRole('button', { name: /Review the release.*Queue held.*couldn’t confirm that an earlier message arrived/ })
+    expect(within(row).getByTitle(/2 queued messages are on hold/)).toHaveTextContent(/^Queue held/)
+  })
+
   it('uses the projected origin in row accessibility instead of guessing from titles or providers', () => {
     const listed = new Map([['studio', [
       { ...session, id: 'user', provenance: { origin: 'user' as const } },

@@ -112,6 +112,7 @@ import {
   validateSessionDirectory,
   moveSessionToTmux,
   removeQueuedPrompt,
+  resolveQueueHold,
   addComputer,
   reconnectComputer,
   replaceComputer,
@@ -353,6 +354,7 @@ vi.mock('./api', async (importOriginal) => ({
   readBackgroundTask: vi.fn(),
   renameSession: vi.fn(),
   removeQueuedPrompt: vi.fn(),
+  resolveQueueHold: vi.fn(),
   reorderQueuedPrompts: vi.fn(),
   updateQueuedPrompt: vi.fn(),
   dispatchQueuedPrompt: vi.fn(),
@@ -6458,6 +6460,63 @@ describe('App', () => {
     // Navigating again must not discard the dictated text.
     fireEvent.keyDown(textarea, { key: 'ArrowUp' })
     expect(textarea).toHaveValue('Unsent walking notes\n\nTranscribed walking idea')
+  })
+
+  // #1052: the queue waits behind a message that may not have arrived. Either
+  // answer releases it, and focus goes where the fork strip sends it.
+  it.each([
+    { layout: 'desktop', width: 1440, action: 'Send again', sent: 'send' },
+    { layout: 'phone', width: 390, action: 'Skip it', sent: 'skip' },
+  ])('answers a held queue with its token and moves focus ($layout)', async ({ layout, width, action, sent }) => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const released: ManagedSession = { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(released)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: action })
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledWith(
+        heldSession.computerId, heldSession.id, 'synthetic-token', sent,
+      ))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('keeps a held queue offered and says why when the computer refuses the answer', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockRejectedValue(
+      new Error('This queue is no longer held by that message. Look at the session again.'),
+    )
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip it' }))
+    expect((await screen.findAllByText('This queue is no longer held by that message. Look at the session again.'))[0]).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Skip it' })).toBeEnabled())
   })
 
   it('does not let history navigation overwrite a programmatic draft', async () => {

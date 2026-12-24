@@ -29,7 +29,7 @@ const props = (overrides: Partial<ComposerProps> = {}): ComposerProps => ({
   phoneEnterCreatesNewline: false, composerRef: createRef(), audioInputRef: createRef(), sensors: undefined,
   attachmentSize: String, recordingDuration: (seconds) => `0:${String(seconds).padStart(2, '0')}`,
   compactTokens: String, onQueueDragEnd: vi.fn(), onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn(),
-  onDiscardUnconfirmed: vi.fn(), onSaveQueuedPromptEdit: vi.fn(), onCancelQueuedPromptEdit: vi.fn(),
+  onDiscardUnconfirmed: vi.fn(), onResolveQueueHold: vi.fn(), onSaveQueuedPromptEdit: vi.fn(), onCancelQueuedPromptEdit: vi.fn(),
   onDragOver: vi.fn(), onDrop: vi.fn(), onSelectCommand: vi.fn(), onRetryAttachment: vi.fn(),
   onRemoveAttachment: vi.fn(), onBeforeInput: vi.fn(), onCut: vi.fn(), onChange: vi.fn(), onKeyDown: vi.fn(),
   onPaste: vi.fn(), onFileChange: vi.fn(), onStopRecording: vi.fn(), onSubmitSideQuestion: vi.fn(),
@@ -158,5 +158,56 @@ describe('messages waiting in the terminal\'s own queue', () => {
   it('shows nothing when none is waiting', () => {
     render(<Composer {...props()} />)
     expect(screen.queryByText(/in Copilot’s queue in the terminal/i)).toBeNull()
+  })
+})
+
+describe('a queue on hold (#1052)', () => {
+  const held = (reason: 'unconfirmed' | 'failed', count = 3) => {
+    const base = props().selected
+    return { ...base, queueHold: { reason, count, acknowledges: 'synthetic-token' } }
+  }
+
+  it.each([
+    { reason: 'unconfirmed' as const, count: 3,
+      text: '3 queued messages are on hold. We couldn’t confirm that an earlier message arrived. Check the conversation, then send it again or skip it.',
+      send: /can arrive twice/i },
+    { reason: 'failed' as const, count: 1,
+      text: '1 queued message is on hold. A message couldn’t be sent. Check the conversation, then send it again or skip it.',
+      send: /tries that message again/i },
+  ])('says why and offers both answers ($reason)', ({ reason, count, text, send }) => {
+    const onResolveQueueHold = vi.fn()
+    render(<Composer {...props({ selected: held(reason, count), onResolveQueueHold })} />)
+    const region = screen.getByRole('group', { name: 'Queue on hold' })
+    expect(region).toHaveTextContent(text)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(again).toHaveAccessibleDescription(send)
+    again.click()
+    screen.getByRole('button', { name: 'Skip it' }).click()
+    expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
+  })
+
+  it('announces the hold once, not again as its count changes', async () => {
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
+    const live = () => screen.getByTestId('queue-hold-announcement')
+    expect(live()).toHaveAttribute('aria-live', 'polite')
+    await vi.waitFor(() => expect(live()).toHaveTextContent('3 queued messages are on hold.'))
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4) })} />)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(live()).toHaveTextContent('3 queued messages are on hold.')
+    expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 queued messages are on hold.')
+  })
+
+  it('disables both answers while one is pending or the session is retained', () => {
+    const view = render(<Composer {...props({ selected: held('failed'), queueHoldPending: true })} />)
+    expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Skip it' })).toBeDisabled()
+    view.rerender(<Composer {...props({ selected: held('failed'), selectedRetained: true })} />)
+    expect(screen.getByRole('button', { name: 'Skip it' })).toBeDisabled()
+  })
+
+  it('shows nothing without a hold, as from an older computer', () => {
+    render(<Composer {...props()} />)
+    expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
   })
 })

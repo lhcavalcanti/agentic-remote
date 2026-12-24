@@ -5316,6 +5316,25 @@ button {
   cursor: not-allowed;
 }
 
+/* A held queue (#1052): both answers stay large enough to touch and wrap
+   under the text on the narrowest phone. */
+.queue-hold {
+  color: var(--warning);
+  border-color: color-mix(in srgb, var(--warning) 38%, transparent);
+  background: color-mix(in srgb, var(--warning) 9%, transparent);
+}
+
+.queue-hold__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-width: 100%;
+}
+
+.queue-hold__actions .queued-edit-banner__save {
+  min-height: 40px;
+}
+
 .queued-prompt:last-child {
   border-bottom: 0;
 }

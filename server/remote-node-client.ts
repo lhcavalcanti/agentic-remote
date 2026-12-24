@@ -48,6 +48,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { TRANSCRIPTION_MODEL_ACTIONS, type SpeechModelId, type TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
@@ -819,6 +820,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return this.request<SessionDetail>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/queue`,
       { method: 'PUT', body: JSON.stringify({ order }) },
+    )
+  }
+
+  async resolveQueueHold(
+    sessionId: string,
+    acknowledges: string,
+    action: QueueHoldAction,
+  ): Promise<SessionDetail> {
+    return this.request<SessionDetail>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/hold`,
+      { method: 'POST', body: JSON.stringify({ acknowledges, action }) },
     )
   }
 

@@ -42,6 +42,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { listHomeDirectories,
   type DirectoryScope,
@@ -1406,6 +1407,21 @@ export class ClaudeAgentService
     } catch {
       // Keep the valid init report rather than interpreting malformed commands.
     }
+  }
+
+  /** Send again or Skip it on a held queue (#1052); see AgentService.resolveQueueHold. */
+  async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
+    const session = this.store.get(sessionId)
+    if (session?.queueHold?.acknowledges !== acknowledges) {
+      throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
+    }
+    const failed = session.failedPrompt
+    if (action === 'send' && failed) return this.sendMessage(sessionId, failed.content, false, acknowledges)
+    const released = await this.admissions.run(sessionId, () =>
+      this.store.releaseQueueHold(sessionId, acknowledges, action === 'send' ? 'retry' : 'skip'))
+    this.publish(released)
+    this.wakeQueue(sessionId)
+    return this.queuedDispatches.view(released)
   }
 
   async executeCommand(

@@ -433,3 +433,27 @@ describe('session presentation', () => {
     expect(matchesSessionSearch(session, query)).toBe(matches)
   })
 })
+
+describe('a session whose queue is on hold (#1052)', () => {
+  const held = (reason: 'unconfirmed' | 'failed') => ({
+    ...session,
+    queuedCount: 2,
+    queueHold: { reason, count: 2, acknowledges: 'synthetic-token' },
+    failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: reason === 'unconfirmed' },
+  })
+
+  it.each([
+    { reason: 'unconfirmed' as const, why: '2 queued messages are on hold. We couldn’t confirm that an earlier message arrived.' },
+    { reason: 'failed' as const, why: '2 queued messages are on hold. A message couldn’t be sent.' },
+  ])('reads Queue held with the reason, when otherwise idle ($reason)', ({ reason, why }) => {
+    expect(sessionPresentation(held(reason))).toMatchObject({
+      label: 'Queue held', description: why, needsAttention: true, working: false,
+    })
+  })
+
+  it('leaves a question, a permission or a running turn in front of the hold', () => {
+    const pendingPermission = { requestId: 'permission', title: 'Allow access?', options: [] }
+    expect(sessionPresentation({ ...held('failed'), pendingPermission })).toMatchObject({ label: 'Permission' })
+    expect(sessionPresentation({ ...held('failed'), status: 'running' }).label).not.toBe('Queue held')
+  })
+})

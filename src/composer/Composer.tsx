@@ -4,6 +4,7 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
+import { QueueHoldLine } from './QueueHoldLine'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
 
@@ -37,6 +38,8 @@ export function Composer(props: ComposerProps) {
     composerRef,
     audioInputRef,
     onDiscardUnconfirmed,
+    onResolveQueueHold,
+    queueHoldPending,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -130,6 +133,13 @@ export function Composer(props: ComposerProps) {
                 : `${selected.terminalNativeQueued} messages are waiting in Copilot’s queue in the terminal.`}
             </span>
           </div>
+        ) : null}
+        {selected.queueHold ? (
+          <QueueHoldLine
+            disabled={Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained}
+            hold={selected.queueHold}
+            onResolve={onResolveQueueHold}
+          />
         ) : null}
         {selected.queuedPrompts?.length ? <QueuedPromptList {...props} /> : null}
         {heldQueue && (heldQueue.messages.length > 0 || heldQueue.failure) ? (

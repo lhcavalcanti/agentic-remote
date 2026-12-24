@@ -41,6 +41,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import type { ScheduleTarget } from '../shared/schedules.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -61,7 +62,7 @@ import { updateComputerForLaunchIdentity, withSessionCreateBoundary } from './la
 import { activityDetailsUnavailable, updateComputerForActivityDetails } from './activity-details.js'
 import { updateComputerForScheduleWorktrees, type ScheduleWorktreeInput } from '../shared/schedule-worktrees.js'
 import type { ScheduleWorktreeService } from './schedule-worktrees.js'
-import { deleteRetainedSession, type SessionService } from './session-service.js'
+import { deleteRetainedSession, queueHoldUnavailable, type SessionService } from './session-service.js'
 import { steerOnOwner } from './steering.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { listedBackgroundTask, readBackgroundTaskFrom } from './background-task-tracker.js'
@@ -1273,6 +1274,23 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
             sessionId,
             order,
           )
+    return managedSession(session, computer)
+  }
+
+  async resolveQueueHold(
+    computerId: string,
+    sessionId: string,
+    acknowledges: string,
+    action: QueueHoldAction,
+  ): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    let session: SessionDetail
+    if (computerId === this.identity.info.id) {
+      if (!this.localService.resolveQueueHold) throw queueHoldUnavailable()
+      session = await this.localService.resolveQueueHold(sessionId, acknowledges, action)
+    } else {
+      session = await this.requireClient(computerId).resolveQueueHold(sessionId, acknowledges, action)
+    }
     return managedSession(session, computer)
   }
 

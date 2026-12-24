@@ -1749,6 +1749,13 @@ describe('Review 5125727881 runtime boundaries', () => {
       })
       return service.reorderQueuedPrompts(sessionId, ['second', 'first'])
     },
+    resolveQueueHold: async ({ service }, snapshot) => {
+      vi.spyOn(service, 'getSession').mockReturnValue({
+        ...snapshot, queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-head' },
+      })
+      vi.spyOn(service.store, 'releaseQueueHold').mockResolvedValue(snapshot)
+      return service.resolveQueueHold(sessionId, 'synthetic-head', 'skip')
+    },
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot
       return service.sendMessage(sessionId, 'Independent text')

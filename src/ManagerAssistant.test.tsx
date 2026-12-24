@@ -2693,6 +2693,24 @@ describe('ManagerAssistant', () => {
       expect(list.scrollTop).toBe(2400)
     })
 
+    it('keeps following when a scroll it did not see the reader make arrives after the reply grew', async () => {
+      setup(conversation)
+      await openPanel()
+      const list = screen.getByRole('list', { name: 'Oracle conversation' })
+      scrollTo(list, 1600)
+
+      // The pin's own scroll, or scroll anchoring, reported once more text arrived.
+      scrollTo(list, 1600, 2400)
+      expect(list.scrollTop).toBe(2400)
+      scrollTo(list, 2400, 3000)
+      expect(list.scrollTop).toBe(3000)
+      expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+
+      // Scrolling up still leaves the end.
+      scrollTo(list, 1000, 3000)
+      expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+    })
+
     it('offers Scroll to latest away from the end until you return there or reopen Oracle', async () => {
       const { emit } = setup(conversation)
       await openPanel()

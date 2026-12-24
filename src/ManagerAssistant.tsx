@@ -983,12 +983,21 @@ export function ManagerAssistant({
     followingRef.current = following
     setFollowingLatest(following)
   }, [])
+  // Where the transcript last stood, from its last scroll or pin. The browser
+  // reports a pin's scroll later, after more text may have grown the reply, and
+  // scroll anchoring moves the transcript down: only a scroll up is the reader leaving.
+  const lastTopRef = useRef<number | undefined>(undefined)
+  const notePinned = useCallback((list: HTMLElement) => {
+    if (list.scrollHeight) lastTopRef.current = list.scrollTop
+  }, [])
   /** Returns to the end of the conversation and follows it again. */
   const followLatest = useCallback(() => {
     setFollowing(true)
     const list = listRef.current
-    if (list) list.scrollTop = list.scrollHeight
-  }, [setFollowing])
+    if (!list) return
+    list.scrollTop = list.scrollHeight
+    notePinned(list)
+  }, [notePinned, setFollowing])
   // Where bringing the end into view moved a reader who had scrolled up. The
   // scroll that causes is not the reader returning to the end.
   const revealedAtRef = useRef<number | undefined>(undefined)
@@ -1006,6 +1015,7 @@ export function ManagerAssistant({
     transcriptResize.current?.disconnect()
     transcriptResize.current = undefined
     listRef.current = list
+    lastTopRef.current = undefined
     if (!list) return
     const moved = embedded !== transcriptPaneEmbedded.current
     transcriptPaneEmbedded.current = embedded
@@ -1021,12 +1031,14 @@ export function ManagerAssistant({
       const { clientWidth: width, clientHeight: height } = list
       transcriptSize.current = { width, height }
       if (width === previous.width && height === previous.height) return
-      if (followingRef.current) pinKeepingFocus(list)
-      else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
+      if (followingRef.current) {
+        pinKeepingFocus(list)
+        notePinned(list)
+      } else if (previewRef.current && width && width !== previous.width) restoreLayoutAnchor(list)
     })
     observer.observe(list)
     transcriptResize.current = observer
-  }, [embedded, followLatest, restoreLayoutAnchor])
+  }, [embedded, followLatest, notePinned, restoreLayoutAnchor])
   const inputRef = useRef<HTMLTextAreaElement>(null)
   const panelRef = useRef<HTMLElement>(null)
   const layoutFocus = useRef<OracleLayoutFocus | undefined>(undefined)
@@ -1265,8 +1277,11 @@ export function ManagerAssistant({
   // Thinking appearing, keeps a reader who is following at its end.
   useEffect(() => {
     const list = listRef.current
-    if (list && followingRef.current) list.scrollTop = list.scrollHeight
-  }, [snapshot])
+    if (list && followingRef.current) {
+      list.scrollTop = list.scrollHeight
+      notePinned(list)
+    }
+  }, [notePinned, snapshot])
 
   // A confirmation needs an answer, so a new one comes into view even for a
   // reader further up, who stays paused so later text leaves it in view.
@@ -1459,12 +1474,21 @@ export function ManagerAssistant({
   function transcriptScrolled() {
     const list = listRef.current
     if (!list) return
+    const lastTop = lastTopRef.current
+    lastTopRef.current = list.scrollTop
     // The browser can scroll a resized transcript before its observer hears
     // of the resize; that is layout, not a reader leaving the end.
     const size = transcriptSize.current
     if (transcriptResize.current && followingRef.current
       && (list.clientWidth !== size.width || list.clientHeight !== size.height)) {
       pinKeepingFocus(list)
+      notePinned(list)
+      return
+    }
+    if (followingRef.current && lastTop !== undefined && list.scrollTop >= lastTop - 0.5
+      && list.scrollHeight - list.scrollTop - list.clientHeight > followThreshold) {
+      list.scrollTop = list.scrollHeight
+      notePinned(list)
       return
     }
     pausedOffset.current = list.scrollTop

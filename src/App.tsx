@@ -5267,6 +5267,48 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   useLayoutEffect(() => {
     if (bottomNoticeHeight) revealInScrollers(document.activeElement)
   }, [bottomNoticeHeight, viewportHeight])
+  // Cut short by the bar, the conversation scrolls. It stays at its end, its
+  // message box and Send, as the bar, the keyboard or a draft resizes it, until
+  // the reader scrolls up. The browser reports a pin's scroll late, after more
+  // layout may have moved the end: only a scroll up is the reader leaving.
+  const conversationRef = useRef<HTMLElement>(null)
+  useLayoutEffect(() => {
+    const conversation = bottomNotices ? conversationRef.current : null
+    if (!conversation) return
+    let atEnd = true
+    let lastTop: number | undefined
+    const pin = () => {
+      if (!atEnd) return
+      conversation.scrollTop = conversation.scrollHeight
+      lastTop = conversation.scrollTop
+      // A control the reader focused above the message box stays in sight.
+      const focused = document.activeElement
+      if (!focused || !conversation.contains(focused)) return
+      const above = conversation.getBoundingClientRect().top + conversation.clientTop - focused.getBoundingClientRect().top
+      if (above <= 0) return
+      conversation.scrollTop -= Math.ceil(above)
+      lastTop = conversation.scrollTop
+      atEnd = false
+    }
+    const scrolled = () => {
+      const top = conversation.scrollTop
+      const previous = lastTop
+      lastTop = top
+      if (conversation.scrollHeight - top - conversation.clientHeight <= 1) atEnd = true
+      else if (previous !== undefined && top < previous - 0.5) atEnd = false
+      else pin()
+    }
+    pin()
+    conversation.addEventListener('scroll', scrolled, { passive: true })
+    if (typeof ResizeObserver !== 'function') return () => conversation.removeEventListener('scroll', scrolled)
+    const observer = new ResizeObserver(pin)
+    observer.observe(conversation)
+    for (const child of Array.from(conversation.children)) observer.observe(child)
+    return () => {
+      conversation.removeEventListener('scroll', scrolled)
+      observer.disconnect()
+    }
+  }, [bottomNotices])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -16761,7 +16803,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
       <ReaderWorkspace inert={phoneOracleOpen || (v2Phone && sidebarOpen) || (v2Desktop && settingsOpen)}
         mode={workspaceMode} sidePanel={v2Desktop}>
-      <main className="conversation" hidden={workspaceMode === 'expanded'}>
+      <main className="conversation" hidden={workspaceMode === 'expanded'} ref={conversationRef}>
         <header className="conversation-header">
           <button
             aria-label="Open sessions"

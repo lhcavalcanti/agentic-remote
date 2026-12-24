@@ -582,6 +582,44 @@ for (const ui of ['classic', 'v2'] as const) {
           fixture.assertHealthy()
         }
       })
+
+      // A scroll the reader did not make, such as the event for a pin that
+      // lands after the reply grew again, or the browser's scroll anchoring,
+      // once read as the reader leaving the end.
+      if (device.name === 'desktop') for (const notice of [false, true]) test(`keeps Oracle following a streaming reply after a draft, ${notice ? 'under a notice' : 'with no notice'}, in ${ui}`, async ({ page }, testInfo) => {
+        const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, undefined, { oracle: longOracleConversation() })
+        try {
+          if (notice) await showUpdate(page)
+          const transcript = await openOracle(page, ui)
+          const panel = page.locator('#oracle-panel')
+          const message = panel.getByRole('textbox', { name: 'Message Oracle' })
+          const distanceFromEnd = () => transcript.evaluate((element) =>
+            element.scrollHeight - element.scrollTop - element.clientHeight)
+          // Each round failed about half the time.
+          for (let round = 0; round < 6; round += 1) {
+            await message.fill(Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of a draft.`).join('\n'))
+            await panel.locator('button, a[href], textarea, [tabindex="0"]').first().focus()
+            for (let stop = 0; stop < 80 && !await message.evaluate((element) => element === document.activeElement); stop += 1) {
+              await page.keyboard.press('Tab')
+            }
+            await message.fill('')
+            await transcript.evaluate((element) => { element.scrollTop = element.scrollHeight })
+            await expect.poll(distanceFromEnd).toBeLessThanOrEqual(1)
+            const id = `streamed-${round}`
+            let reply = ''
+            for (let delta = 0; delta < 8; delta += 1) {
+              reply += `Part ${delta + 1} of the reply, ${'which keeps on growing as it streams in. '.repeat(3)}\n\n`
+              fixture.emit({ type: 'manager.delta', messageId: id, content: reply })
+            }
+            await expect(transcript.getByText('Part 8 of the reply').last()).toBeVisible()
+            await expect.poll(distanceFromEnd, `round ${round + 1}: the transcript stays at the reply's end`).toBeLessThanOrEqual(1)
+            await expect(panel.getByRole('button', { name: 'Scroll to latest' })).toHaveCount(0)
+            fixture.emit({ type: 'manager.message', message: { id, role: 'assistant', content: reply, createdAt: FIXTURE_NOW } })
+          }
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
     })
   }
 }
@@ -798,6 +836,23 @@ async function stackNotices(page: Page, ui: 'classic' | 'v2') {
 // is left still reaches every control.
 test.describe('on a short phone with the notices stacked', () => {
   test.use({ hasTouch: true, viewport: { width: 667, height: 375 } })
+
+  // The conversation's header and timeline give way before its message box.
+  for (const ui of ['classic', 'v2'] as const) test(`keeps Send in sight, without a scroll, as the notices arrive, in ${ui}`, async ({ page }, testInfo) => {
+    const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui, withReviewsCategory)
+    await refuseCategoryMoves(page)
+    try {
+      const send = page.getByRole('button', { name: 'Send message', exact: true })
+      await expectInSight(send, 'Send before the notices')
+      await showUpdate(page)
+      await expectClearOfNotices(page, send, 'Send beside the update notice')
+      await stackNotices(page, ui)
+      await expectClearOfNotices(page, send, 'Send beside the stacked notices')
+      await screenshot(page, `short-phone-${ui}-send`)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 
   for (const ui of ['classic', 'v2'] as const) test(`keeps Knowledge's Add to draft in reach, in ${ui}`, async ({ page }, testInfo) => {
     const state = createWorkspaceFixtureState()
@@ -1058,7 +1113,8 @@ async function openKeyboard(page: Page, visible: number) {
 }
 
 // The keyboard leaves the app a short window. The bar takes at most 40% of
-// it, scrolling when the notices need more, so the message box keeps room.
+// it, and less when the message box and Send would not fit, scrolling when
+// the notices need more.
 test.describe('on a phone with the keyboard open', () => {
   for (const shape of [
     { name: 'upright', viewport: { width: 390, height: 844 }, visible: 504 },
@@ -1082,7 +1138,7 @@ test.describe('on a phone with the keyboard open', () => {
           expect(bar.height, 'the bar takes at most 40% of what the keyboard leaves').toBeLessThanOrEqual(shape.visible * 0.4 + 1)
           expect(bar.y + bar.height, 'the bar ends above the keyboard').toBeLessThanOrEqual(shape.visible + 0.5)
           const send = page.getByRole('button', { name: 'Send message', exact: true })
-          await expectClearOfNotices(page, send, 'Send', true)
+          await expectClearOfNotices(page, send, 'Send')
           const sendBox = await bounds(send)
           expect(sendBox.y + sendBox.height, 'Send ends above the bar').toBeLessThanOrEqual(bar.y + 0.5)
           await expect(message).toBeFocused()
@@ -1104,7 +1160,8 @@ test.describe('on a phone with the keyboard open', () => {
         }
       })
 
-      // The keyboard shortens the pane, not the bar; the focus stays in sight.
+      // The keyboard shortens the pane, and the bar no more than its notices'
+      // padding; the focus and Send stay in sight.
       if (shape.name === 'on its side') test(`keeps the focused message box in sight when the keyboard opens under a notice, in ${ui}`, async ({ page }, testInfo) => {
         await emulateKeyboard(page)
         const fixture = await openWorkspace(page, testInfo.project.use.baseURL!, ui)
@@ -1115,9 +1172,10 @@ test.describe('on a phone with the keyboard open', () => {
           await message.focus()
           await openKeyboard(page, shape.visible)
           await expect.poll(async () => Math.round((await bounds(page.locator('.app-shell'))).height)).toBe(shape.visible)
-          expect((await barBounds(page)).height, 'the bar keeps its height').toBeCloseTo(before.height, 0)
+          expect((await barBounds(page)).height, 'the bar does not grow').toBeLessThanOrEqual(before.height + 0.5)
           await expect(message).toBeFocused()
           await expectClearOfNotices(page, message, 'the focused message box')
+          await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send')
         } finally {
           fixture.assertHealthy()
         }

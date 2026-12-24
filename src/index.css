@@ -6185,9 +6185,10 @@ button {
 }
 
 /* Cut short by the bar, a pane scrolls to its own controls rather than clip
-   them: the conversation to its Send, Knowledge's reader to its footer. */
+   them: the conversation to its Send, which keeps its whole message box and
+   which it keeps in sight, Knowledge's reader to its footer. */
 .app-shell--bottom-notices > .workspace .conversation {
-  grid-template-rows: auto auto minmax(64px, 1fr) auto minmax(0, auto);
+  grid-template-rows: auto auto minmax(64px, 1fr) auto max-content;
   overflow-y: auto;
 }
 
@@ -9985,7 +9986,11 @@ button {
   .app-shell--bottom-notices {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr) fit-content(40%) var(--v2-phone-nav-space, 0px);
+    /* A short window, on its side or above the keyboard, keeps room for the
+       message box and Send, leaving the bar a notice's height to scroll in. */
+    grid-template-rows: minmax(0, 1fr)
+      fit-content(min(40%, max(48px, 100% - var(--v2-phone-nav-space, 0px) - 132px)))
+      var(--v2-phone-nav-space, 0px);
   }
 
   /* Explicit end lines: on an absolutely positioned layer an auto end line
@@ -10002,6 +10007,12 @@ button {
 
   .app-shell--keyboard-open > .bottom-notices {
     --bottom-notices-safe-area: 0px;
+  }
+
+  /* Above the keyboard each notice keeps to its controls' height. */
+  .app-shell--keyboard-open > .bottom-notices > .update-toast {
+    min-height: 44px;
+    padding-block: 2px;
   }
 
   .app-shell--bottom-notices > .bottom-notices > .update-toast {

@@ -433,6 +433,10 @@ for (const viewport of [
             expect(covered).toBe(false)
           }
           if (ui === 'v2') {
+            // The hidden status row held the tasks count; Session actions offers them instead.
+            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+            await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
+            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
             await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
             await expect(status).toHaveCount(0)
             for (const [width, height, keyboard] of sizes) {

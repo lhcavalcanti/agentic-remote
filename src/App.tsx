@@ -17060,8 +17060,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   </span>
                 </button>
               ) : null}
-              {/* The status line's task count opens them; while it's hidden, this does. */}
-              {selectedSupportsBackgroundTasks && !(statusline.enabled && statusline.backgroundTasks) ? (
+              {/* The status line's task count opens them; while it's hidden, this does. A v2 short
+                  screen gives the status row to a fork strip, so the strip lists them here too. */}
+              {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
+                (uiV2 && (selectedForking || selectedForkOutcome))) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>

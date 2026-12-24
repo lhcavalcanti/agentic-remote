@@ -33822,6 +33822,39 @@ describe('App', () => {
       vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [] })
     })
 
+    it.each([false, true])('lists Background tasks in Session actions while a fork strip shows, since a short v2 screen hides the status row for it (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...forkComputer,
+        providers: forkComputer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
+      }])
+      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+      const fork = slowFork()
+      const { container } = render(<App />)
+      await screen.findByText('Hello agent')
+      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+      const tasksAction = () => within(header.getByRole('group', { name: 'Session actions' }))
+        .queryByRole('button', { name: 'Background tasks' })
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+      expect(forkStatus()).toHaveTextContent('The parent folder is busy.')
+
+      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      if (!uiV2) {
+        expect(tasksAction()).toBeNull()
+        return
+      }
+      fireEvent.click(tasksAction()!)
+      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
+
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
+      expect(forkStatus()).toBeNull()
+      if (!header.queryByRole('group', { name: 'Session actions' })) fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      expect(tasksAction()).toBeNull()
+    })
+
     it.each([false, true])('closes the dialog at once and says in the parent that it is forking (v2 %s)', async (uiV2) => {
       seedHubSettings({ previewFeatures: { uiV2 } })
       const fork = slowFork()

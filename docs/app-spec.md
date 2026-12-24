@@ -753,7 +753,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   text MUST show one line beside the buttons, still read in full by screen
   readers, so the buttons and Send stay in view; there UI v2 MUST hide the
   status row above the message box, and on a phone-width header its
-  provider-and-computer line, while the strip shows, and only then. As the
+  provider-and-computer line, while the strip shows, and only then; while a
+  strip shows in UI v2, Session actions MUST list Background tasks. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 
@@ -3050,8 +3051,9 @@ people sharing a hub share its profile. See
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
-  (`Alt+T`) open them; Session actions lists **Background tasks** only while the
-  status line or its task count is turned off. Row management actions overlay on hover or focus, or open
+  (`Alt+T`) open them; Session actions lists **Background tasks** while the
+  status line or its task count is turned off, and while a fork strip shows
+  (a short screen hides the status row for it). Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.

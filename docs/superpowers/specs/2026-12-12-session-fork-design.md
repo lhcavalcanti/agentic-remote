@@ -79,7 +79,8 @@ current turn, and does not interrupt the parent.
   (420 px or less, or the keyboard up) the text is clamped to one line beside
   the buttons, still whole in the DOM for screen readers, and UI v2 hides the
   status row above the message box (and, on a phone-width header, its
-  provider-and-computer line) while the strip shows. On touch the strip's buttons are 40 px or
+  provider-and-computer line) while the strip shows; Session actions then
+  lists Background tasks, whose count was in that row. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader
   scrolled up sees nothing move. For a reader following the end, the layout

@@ -17,6 +17,7 @@ history is not transferred between providers.
 | Service-restart recovery | Same-ID SDK history/event reconciliation; durable pending-permission RPC when available | Durable queue and lazy provider resume | Provider-specific; neither provider reattaches a lost model stream |
 | Context-preserving recovery | Fresh Copilot session seeded with a bounded text-only brief; prior transcript remains read-only | Not supported | Copilot-only and capability-gated |
 | Model and effort | Supported | Supported | Compatible through provider-specific model lists |
+| Runtime change while the agent works | Queued and applied after the turn; tmux switches the model in place with `/model`, restarts the pane for effort, context or mode once attached background work ends | Queued and applied to the next turn | Requires the node to advertise `supportsQueuedRuntimeChange`; older nodes allow changes only while idle |
 | Context tier | Default and long-context when advertised | Automatic provider-managed context | Provider-specific; Claude advertises only the default UI option |
 | Interactive/plan/autonomous mode | Native Copilot modes | Claude permission-mode mapping | Partial; labels are shared but semantics differ |
 | Permission prompts | SDK and terminal prompts | Agent SDK `canUseTool` | Compatible through the shared approval card |
@@ -71,6 +72,17 @@ history is not transferred between providers.
   detach so Agentic Remote never creates a second owner.
 - Claude model and effort changes apply to the next turn. Claude controls its
   context window, so it does not advertise a long-context tier.
+- A runtime change made while the agent works is queued on the owning computer
+  and applied where its queue drains. Copilot SDK sessions switch through the
+  session RPCs; Claude applies it to the next turn. A Copilot tmux session
+  types `/model <id>` for a model-only change (mode and context size kept, the
+  new model's default effort), also when idle or only waiting for background
+  shells, and confirms it from `session.model_change` in the event log; the
+  context window after `/model` is Copilot's choice. Effort, context-size and
+  mode changes restart the pane, waiting for attached background tasks unless
+  **Restart now** is used (#1075 tracks doing effort and context in place). A
+  node that does not advertise `supportsQueuedRuntimeChange` keeps the older
+  behaviour: changes apply only while the session is idle.
 - Opening Model and context or App settings reloads the owning provider's model
   catalog. Copilot uses the CLI `models.list` RPC rather than the SDK's
   lifetime-cached `listModels()` helper; Claude uses a fresh `supportedModels()`

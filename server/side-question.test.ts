@@ -1,8 +1,12 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  SIDE_QUESTION_RECORD_MAX_LENGTH,
   SideQuestionError,
   sideQuestionBoundary,
   sideQuestionPrompt,
+  sideQuestionRecord,
+  sideQuestionRecordBudget,
+  sideQuestionRecordPrompt,
   withSideQuestionTimeout,
 } from './side-question.js'
 
@@ -68,6 +72,110 @@ describe('side question boundary', () => {
       ])).toBe('running')
     },
   )
+})
+
+describe('side question record', () => {
+  const user = (content: string, attachments?: unknown[]) =>
+    ({ type: 'user.message', data: { content, ...(attachments ? { attachments } : {}) } })
+  const reply = (content: string, extra: Record<string, unknown> = {}) =>
+    ({ type: 'assistant.message', data: { content, ...extra } })
+
+  it('keeps the prompts and replies in order, without tool output or reasoning', () => {
+    const { record } = sideQuestionRecord([
+      { type: 'session.start', data: {} },
+      user('First prompt'),
+      { type: 'assistant.turn_start', data: {} },
+      reply('Looking.', { reasoningText: 'hidden reasoning', toolRequests: [{ name: 'bash' }] }),
+      { type: 'tool.execution_complete', data: { result: { content: 'tool output' } } },
+      reply('First reply'),
+      { type: 'assistant.turn_end', data: {} },
+      user('Second prompt'),
+      reply('Second reply'),
+    ], 1_000)
+    expect(record).toBe([
+      'User: First prompt',
+      'Assistant: Looking.',
+      'Assistant: First reply',
+      'User: Second prompt',
+      'Assistant: Second reply',
+    ].join('\n\n'))
+    expect(record).not.toMatch(/tool output|hidden reasoning/)
+  })
+
+  it('leaves out subagents and empty tool-only replies', () => {
+    const { record } = sideQuestionRecord([
+      user('Prompt'),
+      reply('', { toolRequests: [{ name: 'task' }] }),
+      { type: 'assistant.message', agentId: 'sub', data: { content: 'Subagent says' } },
+      { type: 'user.message', data: { content: 'Subagent task', agentId: 'sub' } },
+      reply('Reply'),
+    ], 1_000)
+    expect(record).toBe('User: Prompt\n\nAssistant: Reply')
+  })
+
+  it('names attachments instead of carrying them', () => {
+    const { record } = sideQuestionRecord([
+      user('See these', [
+        { type: 'blob', displayName: 'screenshot.png', data: 'A'.repeat(5_000), mimeType: 'image/png' },
+        { type: 'file', path: '/work/notes.md', displayName: 'notes.md' },
+        { type: 'directory', path: '/work/src' },
+      ]),
+    ], 1_000)
+    expect(record).toBe('User: See these\n(Attached: screenshot.png, notes.md, src)')
+  })
+
+  it('keeps the newest messages that fit, cutting the oldest one kept', () => {
+    const events = [user('a'.repeat(50)), reply('b'.repeat(50)), user('c'.repeat(50)), reply('d'.repeat(50))]
+    const { record, length } = sideQuestionRecord(events, 140)
+    expect(record.length).toBeLessThanOrEqual(140)
+    expect(record).not.toContain('aaaa')
+    expect(record.endsWith(`Assistant: ${'d'.repeat(50)}`)).toBe(true)
+    expect(record).toContain(`User: ${'c'.repeat(50)}`)
+    expect(record).toMatch(/^\[…\]b+\n\nUser: c/)
+    expect(length).toBeGreaterThan(140)
+  })
+
+  it('keeps the end of a newest message longer than the budget', () => {
+    const { record } = sideQuestionRecord([user('old'), reply(`${'x'.repeat(500)}END`)], 100)
+    expect(record.length).toBe(100)
+    expect(record.startsWith('[…]')).toBe(true)
+    expect(record.endsWith('END')).toBe(true)
+  })
+
+  it('includes a run still under way, since it is only quoted', () => {
+    const { record } = sideQuestionRecord([
+      user('Done'), reply('Finished'), { type: 'assistant.turn_end', data: {} },
+      user('Unfinished'), { type: 'assistant.turn_start', data: {} }, reply('Working', { toolRequests: [{}] }),
+    ], 1_000)
+    expect(record.endsWith('User: Unfinished\n\nAssistant: Working')).toBe(true)
+  })
+
+  it('measures everything the conversation holds, tool output included', () => {
+    const small = sideQuestionRecord([user('Prompt'), reply('Reply')], 1_000)
+    const heavy = sideQuestionRecord([
+      user('Prompt'),
+      { type: 'tool.execution_complete', data: { result: { content: 'o'.repeat(5_000) } } },
+      reply('Reply'),
+    ], 1_000)
+    expect(heavy.record).toBe(small.record)
+    expect(heavy.length).toBeGreaterThan(5_000)
+  })
+
+  it('budgets at most 300,000 characters, or 75% of the context window', () => {
+    expect(SIDE_QUESTION_RECORD_MAX_LENGTH).toBe(300_000)
+    expect(sideQuestionRecordBudget()).toBe(300_000)
+    expect(sideQuestionRecordBudget(1_000_000)).toBe(300_000)
+    expect(sideQuestionRecordBudget(128_000)).toBe(96_000)
+  })
+
+  it('asks after a header and the record, with the earlier answers', () => {
+    const prompt = sideQuestionRecordPrompt('User: Hi', 'Why?', [{ question: 'What?', answer: 'That.' }])
+    expect(prompt.startsWith(
+      'This is the recent part of a longer conversation, for reference. It may end with work still in progress. Answer only the question at the end.',
+    )).toBe(true)
+    expect(prompt.indexOf('User: Hi')).toBeLessThan(prompt.indexOf('Follow-up question: Why?'))
+    expect(prompt.endsWith(sideQuestionPrompt('Why?', [{ question: 'What?', answer: 'That.' }]))).toBe(true)
+  })
 })
 
 describe('side question timeout', () => {

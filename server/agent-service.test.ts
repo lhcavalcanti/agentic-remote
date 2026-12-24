@@ -8066,6 +8066,26 @@ describe('AgentService deletion', () => {
       expect(notices(service.store.get('working'))).toEqual([])
     })
 
+    it.each([
+      ['a /model switch', { model: 'fixture-configurable', contextTier: 'default' }],
+      ['a restart', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }],
+    ] as const)('backs off to 5 s while the model catalog stays unreadable for %s', async (_case, change) => {
+      const { service, client } = await terminalSession()
+      await service.store.updateStatus('working', 'running')
+      await service.configureRuntime('working', change)
+      client.listModelsError = new Error('Catalog offline')
+      await service.store.updateStatus('working', 'idle')
+
+      const delays: number[] = []
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await service['applyPendingTerminalRuntime']('working')
+        delays.push(service['terminalRuntimeRetries'].get('working')?.delay)
+      }
+
+      expect(delays).toEqual([750, 1_500, 3_000, 5_000, 5_000])
+      expect(service.store.get('working')?.pendingRuntime).toMatchObject({ model: 'fixture-configurable' })
+    })
+
     it('notices the compact dialog as soon as it shows', async () => {
       const { service, terminal, state } = await terminalSession({ confirm: false })
       service['terminalModelSwitchConfirmMs'] = 10_000

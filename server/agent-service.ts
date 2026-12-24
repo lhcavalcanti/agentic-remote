@@ -4713,15 +4713,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.retryPendingTerminalRuntime(id)
       return
     }
-    this.clearPendingTerminalRuntimeRetry(id)
     // The stored status can lag the log, which may already show a new turn.
     const work = await this.readTerminalWork(id).catch(() => undefined)
-    if (!work || work.turnOpen || work.attachedTasks) return
-    // Read only now, right before relaunching.
+    if (!work || work.turnOpen || work.attachedTasks) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return
+    }
+    // Read only now, right before relaunching. The retry is kept until the
+    // read succeeds, so an outage backs off.
     if (!(await this.runtimeCatalogRead())) {
       this.retryPendingTerminalRuntime(id)
       return
     }
+    this.clearPendingTerminalRuntimeRetry(id)
     const target = this.runtimeModels.get(pending.model)
     // A relaunch made before an owner restart left Copilot running the change.
     if (target && terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
@@ -4816,12 +4820,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.retryPendingTerminalRuntime(id)
       return
     }
-    this.clearPendingTerminalRuntimeRetry(id)
     const fail = (reason: string) => this.failPendingTerminalRuntime(id, stored, pending, reason)
+    // The retry is kept until the read succeeds, so an outage backs off.
     if (!(await this.runtimeCatalogRead())) {
       this.retryPendingTerminalRuntime(id)
       return
     }
+    this.clearPendingTerminalRuntimeRetry(id)
     const target = this.runtimeModels.get(pending.model)
     if (!target) return fail('that model is no longer available')
     // Copilot already runs with everything the change asks for.

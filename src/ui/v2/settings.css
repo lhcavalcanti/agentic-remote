@@ -477,3 +477,51 @@
     background: var(--panel-soft);
   }
 }
+
+/* Rail order: the desktop rail's entries, each moved one place at a time. */
+:root[data-ui="v2"] .rail-order__list {
+  display: grid;
+  gap: var(--space-1);
+  margin: var(--space-2) 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+:root[data-ui="v2"] .rail-order__entry {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: var(--space-2);
+  padding-inline: var(--space-3) var(--space-1);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+:root[data-ui="v2"] .rail-order__name {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-md);
+  overflow-wrap: anywhere;
+}
+
+/* The impossible move at either end stays focusable, so it is dimmed by its ARIA
+   state; only the chevron dims, so the focus ring keeps its full contrast. */
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"],
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"]:hover {
+  color: var(--muted-strong);
+  border-color: transparent;
+  background: transparent;
+  cursor: not-allowed;
+}
+
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"] svg {
+  opacity: 0.45;
+}
+
+:root[data-ui="v2"] .rail-order__entry--off {
+  color: var(--muted);
+}
+
+:root[data-ui="v2"] .rail-order__actions {
+  margin-top: var(--space-2);
+}

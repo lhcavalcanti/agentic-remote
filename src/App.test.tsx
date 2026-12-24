@@ -5137,6 +5137,36 @@ describe('App', () => {
     expect(js.closest('pre')).not.toBeNull()
   })
 
+  it('copies a diagram exactly as its fence holds it', async () => {
+    // Trailing spaces and blank lines are part of what was written; only the
+    // newline that ends the fence is not.
+    const fenced = 'graph TD; A--  \n\n'
+    const writeText = vi.fn().mockResolvedValue(undefined)
+    const original = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText } })
+    try {
+      const diagramSession = {
+        ...session,
+        messages: [
+          {
+            id: 'diagram-copy',
+            role: 'assistant' as const,
+            content: `\`\`\`mermaid\n${fenced}\n\`\`\``,
+            createdAt: '2026-07-22T00:00:02.000Z',
+          },
+        ],
+      }
+      vi.mocked(listSessions).mockResolvedValue([diagramSession])
+      vi.mocked(getSession).mockResolvedValue(diagramSession)
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Copy source' }))
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith(fenced))
+    } finally {
+      if (original) Object.defineProperty(navigator, 'clipboard', original)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+    }
+  })
+
   it('renders a readable session and markdown response', async () => {
     render(<App />)
 

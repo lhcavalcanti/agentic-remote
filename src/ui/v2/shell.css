@@ -216,6 +216,14 @@
     background: var(--panel-soft);
   }
 
+  /* Oracle's held place while the hub has not confirmed whether it is available. */
+  :root[data-ui="v2"] .shell-rail .shell-rail__entry:disabled {
+    color: var(--muted-strong);
+    background: transparent;
+    cursor: default;
+    opacity: 0.45;
+  }
+
   :root[data-ui="v2"] .shell-rail .oracle-toggle .oracle-toggle__mark {
     color: var(--muted-strong);
   }

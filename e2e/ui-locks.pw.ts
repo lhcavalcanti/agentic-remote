@@ -2792,7 +2792,12 @@ test.describe('v2-shell desktop rail', () => {
       const computers = rail.getByRole('button', { name: 'Manage computers' })
       const oracle = rail.getByRole('button', { name: 'Oracle' })
       await expect(oracle).toBeVisible()
-      expect((await computers.boundingBox())!.y).toBeLessThan((await oracle.boundingBox())!.y)
+      // Oracle sits right after Sessions at the top (#1032); Manage computers stays at the bottom.
+      const sessionsBox = (await railSessions.boundingBox())!
+      const oracleBox = (await oracle.boundingBox())!
+      expect(oracleBox.y).toBeGreaterThan(sessionsBox.y)
+      expect(oracleBox.y - sessionsBox.y).toBeLessThan(sessionsBox.height * 2)
+      expect(oracleBox.y).toBeLessThan((await computers.boundingBox())!.y)
       await computers.evaluate((button) => button.addEventListener('mousedown', (event) => event.preventDefault(), { once: true }))
       await computers.click()
       const computersSettings = page.getByRole('main', { name: 'App settings', exact: true })

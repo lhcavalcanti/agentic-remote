@@ -10,6 +10,7 @@ export const settingNames: Record<SettingsProfileKey, string> = {
   newSessionBackend: 'New-session backend',
   sessionSort: 'Session sort',
   computerOrder: 'Computer order',
+  railOrder: 'Rail order',
   oracleResponseStyle: 'Oracle’s response style',
   notificationScope: 'What notifies you',
   previewFeatures: 'Preview features',

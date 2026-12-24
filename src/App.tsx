@@ -70,6 +70,7 @@ import { AppSettingsDialog } from './settings/AppSettingsDialog'
 import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
 import { DesktopRail } from './ui/v2/components/DesktopRail'
+import type { RailOrderSettingProps } from './settings/RailOrderSetting'
 import { DesktopPanel, type PanelTab } from './ui/v2/components/DesktopPanel'
 import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
@@ -3018,7 +3019,9 @@ function mermaidFencedSource(children: ReactNode): string | undefined {
   if (!/\blanguage-mermaid\b/.test(props.className || '')) {
     return undefined
   }
-  return fencedSource(props.children).trimEnd()
+  // Only the newline that ends the fence; trailing spaces and blank lines
+  // are part of what was written and are copied as written.
+  return fencedSource(props.children).replace(/\n$/, '')
 }
 
 function missingDocumentFragment(fragment: string): string {
@@ -4943,6 +4946,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     [settingsClient],
   )
+  // Only the desktop UI v2 rail has an order to choose.
+  const railOrderSetting = useMemo<RailOrderSettingProps | undefined>(() => v2Desktop ? {
+    value: profile.railOrder,
+    onChange: (order) => saveSetting('railOrder', order),
+    onReset: () => saveSetting('railOrder', null),
+    oracleOff: oracleIndicator.confirmedUnavailable === true,
+  } : undefined, [oracleIndicator.confirmedUnavailable, profile.railOrder, saveSetting, v2Desktop])
   const statusline = useMemo<StatuslineSettings>(
     () => ({ ...defaultStatusline, ...profile.statusline }),
     [profile.statusline],
@@ -12419,7 +12429,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const horizontalScroller =
         target instanceof Element &&
         target.closest(
-          'pre, table, .web-statusline, .queued-prompts__list, .command-menu',
+          'pre, table, .web-statusline, .queued-prompts__list, .command-menu, .mermaid-viewer__canvas, [aria-modal="true"]',
         )
       const ios =
         /iPad|iPhone|iPod/.test(navigator.userAgent) && !installedAsApp()
@@ -15106,7 +15116,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions, .mermaid-viewer__canvas',
       )
     ) {
       return
@@ -16280,6 +16290,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             knowledgeOpen={knowledgeMode !== 'hidden'}
             oracle={oracleIndicator}
             oracleOpen={oracleOpen}
+            order={profile.railOrder}
             unreadCount={notifications.unreadCount}
             onKnowledge={() => settingsOpen ? leaveSettingsForRail('knowledge') : toggleKnowledgePanel()}
             onManageComputers={openManageComputers}
@@ -17912,6 +17923,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : sessionCategories.unavailable ?? 'Waiting for the hub’s categories…'}
         onCollapsedCategoryShowsChange={(next) => void sessionCategories.changeCollapsedShows(
           next, 'Could not change what collapsed categories show')}
+        railOrder={railOrderSetting}
         shortcutOverrides={shortcutOverrides}
         shortcuts={shortcuts}
         onUpdateReady={setUpdateRegistration}

@@ -14965,7 +14965,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (event.key === 'Enter' && !event.shiftKey && !phoneEnterCreatesNewline()) {
         event.preventDefault()
-        void saveQueuedPromptEdit()
+        if (!event.repeat) void saveQueuedPromptEdit()
         return
       }
     }

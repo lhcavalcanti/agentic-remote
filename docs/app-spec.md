@@ -2099,7 +2099,7 @@ Questions and permissions are the highest-priority UI state.
 | Phone/coarse pointer | Insert newline | Insert newline | Queue when available |
 | Desktop | Send immediately | Insert newline | Queue |
 
-A held Enter (a key repeat) MUST NOT send or queue; only a new press does, while
+A held Enter (a key repeat) MUST NOT send, queue, or save a queued message being rewritten; only a new press does, while
 inserted line breaks keep repeating.
 
 The Send button MUST request immediate delivery. While a Copilot SDK or tmux
@@ -2220,8 +2220,9 @@ why, and offers "Send again" and "Skip it", at least 40
 px tall (44 px on phones) and wrapping at 320 px. Before either is pressed,
 Send again says that an unconfirmed message can arrive twice, and Skip it that
 the waiting messages go on and its text stays in the conversation. While an
-answer is pending both stay focusable but refuse it, and a held key (a repeat)
-never answers, so the next hold, which reuses them, needs a new press. The hold is announced politely once, when it starts, and a failed
+answer is pending both stay focusable but refuse it, and a held Enter or Space
+(a repeat) never answers, so the next hold, which reuses them, needs a new
+press; a held Tab still moves on. The hold is announced politely once, when it starts, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the

@@ -18,9 +18,10 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
   const id = useId()
   const reason = queueHoldReason(hold)
   const heldKey = useRef(false)
+  // Only the keys that press a button are held back; a held Tab still moves on.
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    heldKey.current = event.repeat
-    if (event.repeat) event.preventDefault()
+    heldKey.current = event.repeat && (event.key === 'Enter' || event.key === ' ')
+    if (heldKey.current) event.preventDefault()
   }
   const answer = (action: QueueHoldAction) => (event: MouseEvent<HTMLButtonElement>) => {
     // A keyboard click (detail 0) from a repeating key is not a decision.

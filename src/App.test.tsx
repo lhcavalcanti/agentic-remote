@@ -17360,6 +17360,19 @@ describe('App', () => {
     return { ...result, textarea }
   }
 
+  it('saves a queued edit on a new Enter only, not on a held one', async () => {
+    const { textarea, queuedSession, prompts } = await openTargetedQueueEditor()
+    fireEvent.change(textarea, { target: { value: 'second rewritten' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(updateQueuedPrompt).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('second rewritten')
+    vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: queuedSession, prompt: prompts[1] })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledWith(
+      'computer-1', 'session-1', 'q2', 'second rewritten',
+    ))
+  })
+
   it('does not save a queued edit before its pasted attachment finishes uploading', async () => {
     let finishUpload:
       | ((value: { name: string; path: string; size: number }) => void)

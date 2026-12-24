@@ -191,6 +191,13 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold.mock.calls).toEqual([['send']])
   })
 
+  it('lets a held Tab move on through the answers', () => {
+    render(<Composer {...props({ selected: held('unconfirmed') })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(fireEvent.keyDown(again, { key: 'Tab', repeat: true })).toBe(true)
+    expect(fireEvent.keyDown(again, { key: 'Tab', shiftKey: true, repeat: true })).toBe(true)
+  })
+
   it('announces the hold once, not again as its count changes', async () => {
     const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
     const live = () => screen.getByTestId('queue-hold-announcement')

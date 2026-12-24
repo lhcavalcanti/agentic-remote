@@ -585,7 +585,7 @@ function deterministicManagerHub(): ManagerHub {
     listSessions: vi.fn(async () => []),
     listHistory: vi.fn(async () => []),
     readSession: vi.fn(async (_computerId, sessionId) => managed(sessionId)),
-    askSession: vi.fn(async () => 'Not used'),
+    askSession: vi.fn(async () => ({ answer: 'Not used' })),
     validateSessionDirectory: vi.fn(async (_computerId, directory) => directory),
     createSession: vi.fn(async () => managed('created')),
     renameSession: vi.fn(async (_computerId, sessionId, input) =>

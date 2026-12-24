@@ -53,9 +53,11 @@ current turn, and does not interrupt the parent.
   A ready result is valid only while its child is listed. The success
   upserts the child in the same update, so from then on "not listed" means
   closed or removed: the outcome and any held-back announcement are dropped
-  for good, and a reopened child doesn't revive them. A child closed before
-  the reply arrives isn't listed again (`upsertSession` refuses a response
-  older than the close), so nothing is shown or announced. Any other
+  for good, and a reopened child doesn't revive them; a held-back
+  announcement is retired at the close itself. A child closed before the
+  reply arrives isn't listed again, so nothing is shown or announced: a close
+  in this browser marks it removed before its event arrives, and
+  `upsertSession` refuses a response older than a close seen as an event. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

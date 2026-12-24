@@ -12225,9 +12225,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setCategoryAnnouncement('')
     window.setTimeout(() => {
       if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
-      // A fork closed meanwhile is no longer ready.
-      const current = pendingForkAnnouncements.current.filter(({ computerId, generation, child }) =>
-        samePairing(computerId, generation) && (!child || sessionsRef.current.some((session) => sessionKey(session) === child)))
+      const current = pendingForkAnnouncements.current.filter(({ computerId, generation }) => samePairing(computerId, generation))
       pendingForkAnnouncements.current = []
       if (current.length) setCategoryAnnouncement(current.map(({ message }) => message).join(' '))
     }, 100)
@@ -12246,6 +12244,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // outcome goes for good, so reopening it can't bring the strip back.
   useEffect(() => {
     const listed = new Set(sessions.map(sessionKey))
+    // Retired now, so a reopen before the announcement is read can't bring it back.
+    pendingForkAnnouncements.current = pendingForkAnnouncements.current.filter(({ child }) => !child || listed.has(child))
     const gone = Object.keys(forkOutcomes).filter((key) => {
       const { child } = forkOutcomes[key]!
       return child && !listed.has(sessionKey(child))
@@ -12286,9 +12286,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       try {
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
+        // Closed here before its reply arrived, and perhaps before its removal event did.
+        if (removedSessions.current.has(sessionKey(child))) return
         sessionsRef.current = upsertSession(sessionsRef.current, child)
         setSessions((current) => upsertSession(current, child))
-        // Closed before its reply arrived, the list refused it: nothing is ready.
+        // Closed elsewhere before its reply arrived, the list refused it: nothing is ready.
         if (!sessionsRef.current.some((session) => sessionKey(session) === sessionKey(child))) return
         outcome = { message: `${child.title} is ready.`, child }
         announcement = outcome.message

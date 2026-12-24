@@ -730,8 +730,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   result is valid only while its child is listed: once the child is closed or
   removed, its strip and any held-back announcement MUST go for good
   (reopening the child doesn't bring them back), focus in the strip moving as
-  for Dismiss. A reply for a child already closed MUST NOT list it again (the
-  list refuses responses older than the close) and shows or announces nothing.
+  for Dismiss. A reply for a child already closed, here or elsewhere, MUST NOT
+  list it again and shows or announces nothing; an announcement held behind a
+  dialog is retired when its child closes, even if it is reopened before then.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not

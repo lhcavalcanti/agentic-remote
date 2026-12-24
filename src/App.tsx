@@ -12153,14 +12153,29 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // When the control that had focus is gone, as after Dismiss, focus goes to
   // the message box; on a phone, where that opens the keyboard, to the
   // session's actions instead.
-  function settleForkFocus(key: string) {
+  function settleForkFocus(key: string, moving = false) {
     window.requestAnimationFrame(() => {
       const active = document.activeElement
-      if (active && active !== document.body && active.isConnected) return
-      if (desktopLayout && focusComposer(key)) return
+      if (!moving && active && active !== document.body && active.isConnected) return
+      // A question or permission card takes the composer's place.
+      const waiting = selectedRef.current?.pendingUserInput || selectedRef.current?.pendingPermission
+      if (desktopLayout && !waiting && focusComposer(key)) return
       document.querySelector<HTMLElement>('.conversation-header .session-actions > button')?.focus({ preventScroll: true })
     })
   }
+
+  // Said once no dialog makes the live region inert.
+  const pendingForkAnnouncements = useRef<string[]>([])
+  function announceForkOutcome(message: string) {
+    if (innermostDialogFrame() !== undefined) pendingForkAnnouncements.current.push(message)
+    else announceCategory(message)
+  }
+  useEffect(() => {
+    if (modalOpen || !pendingForkAnnouncements.current.length) return
+    const message = pendingForkAnnouncements.current.join(' ')
+    pendingForkAnnouncements.current = []
+    announceCategory(message)
+  }, [modalOpen])
 
   function dismissForkOutcome(key: string) {
     setForkOutcome(key)
@@ -12199,8 +12214,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       } catch (error) {
         // The server answers a fork only once it is made or wholly undone, so a
         // refusal is definite; without an answer, it may still be finishing. A
-        // refusal the hub can't vouch for, as when pairing changed mid-fork or a
-        // remote computer's, is shown with its reason but not as final.
+        // refusal the hub can't vouch for, as when pairing changed mid-fork, is
+        // shown with its reason but not as final.
         const status = error instanceof SubmissionError ? error.statusCode : undefined
         const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
         const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
@@ -12217,7 +12232,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setForking(key, false)
       }
       setForkOutcome(key, outcome)
-      announceCategory(announcement)
+      announceForkOutcome(announcement)
     })()
   }
 
@@ -17117,6 +17132,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                     setForkOutcome(sessionKey(selected))
                     const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
                     if (current) selectSession(current)
+                    settleForkFocus(current ? childKey : sessionKey(selected), true)
                   }} type="button">Open</button>
                 ) : null}
                 {selectedForkOutcome.retry ? (

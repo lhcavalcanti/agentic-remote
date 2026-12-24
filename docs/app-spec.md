@@ -714,19 +714,22 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the fork. Check the session list before trying again." with **Dismiss**
   when the result is unclear (a lost reply, a server error, or a refusal the
   hub marks as uncertain, which keeps its reason), since the computer may
-  still finish it. There is one strip per parent, kept in this browser's
-  memory only; a new fork of that parent replaces it. While the request runs
-  the parent's row MUST read **Forking…** unless it needs attention, which
-  wins, and Fork MUST be disabled for that parent with the reason; forks of
-  other parents MAY run at the same time. There is no header badge. The child
-  MUST appear as the computer lists it, in its parent's category. Completion
-  MUST be announced once, politely; nothing else pops up, and the app MUST
-  NOT navigate on its own. **Open** selects the child. **Try again** reopens
-  the dialog with the same choices, including a context size chosen before
-  the model list loaded, never retries by itself, and MUST be disabled with
-  the reason while the parent's computer is offline. Dismiss MUST move focus
-  to the message box, or on phones to Session actions so the keyboard does
-  not open.
+  still finish it. The hub MUST forward a paired node's 4xx or 501 fork
+  refusal as definite unless the node marks it uncertain. There is one strip
+  per parent, kept in this browser's memory only; a new fork of that parent
+  replaces it. While the request runs the parent's row MUST read **Forking…**
+  unless it needs attention, which wins, and Fork MUST be disabled for that
+  parent with the reason; forks of other parents MAY run at the same time.
+  There is no header badge. The child MUST appear as the computer lists it, in
+  its parent's category. Completion MUST be announced once, politely, after
+  any open dialog closes; nothing else pops up, and the app MUST NOT navigate
+  on its own. **Open** selects the child and moves focus into it. **Try
+  again** reopens the dialog with the same choices, including a context size
+  chosen before the model list loaded, never retries by itself, and MUST be
+  disabled with the reason while the parent's computer is offline. Dismiss
+  MUST move focus to the message box, or to Session actions instead on phones,
+  where the keyboard would open, and while a question or permission takes the
+  composer's place.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

@@ -1,5 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
-import type { ForkSessionInput } from '../shared/session-fork'
+import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork'
 import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
@@ -960,10 +960,6 @@ export async function getProviderRuntimeOptions(
     { cache: 'no-store' },
   )
 }
-
-// A fork is answered only once it is made or wholly undone, so these refuse it
-// outright unless the hub says otherwise, as when pairing changed mid-fork.
-const FORK_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429, 501])
 
 export async function forkSession(
   computerId: string, parentId: string, input: ForkSessionInput, expectedLifecycleGeneration?: string,

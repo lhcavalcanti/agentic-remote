@@ -37,7 +37,8 @@ current turn, and does not interrupt the parent.
   disabled with the reason while its fork runs; forks of different parents
   can overlap. There is no header badge. Away from the parent nothing pops
   up: the child appears in the list in its parent's category
-  (`inheritForkCategory`), and completion is announced once, politely.
+  (`inheritForkCategory`), and completion is announced once, politely, after
+  any open dialog closes, since a dialog makes the page behind it inert.
 - A 4xx refusal (other than 408) or a 501 is definite, as the node rolls a
   failed fork back before answering; **Try again** reopens the dialog with the
   same choices, keeping a context size chosen before the model list loaded,
@@ -45,10 +46,13 @@ current turn, and does not interrupt the parent.
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change
-  mid-fork, whose strip keeps the reason. A remote computer's 409 arrives
-  marked so, since an older node does not say, and reads as unclear.
-- Dismiss sends focus to the message box, or on phones to Session actions so
-  the keyboard does not open; Try again puts focus in the dialog.
+  mid-fork, whose strip keeps the reason. The hub forwards a paired node's
+  fork refusal with the same rule, so a bare 4xx from any node version stays
+  definite and only a node's explicit `uncertainDelivery` reads as unclear.
+- Dismiss sends focus to the message box, or to Session actions instead on
+  phones, where the keyboard would open, and while a question or permission
+  card takes the composer's place. Try again puts focus in the dialog, and Open in the
+  child, or back in the parent if the child has gone.
 - An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.

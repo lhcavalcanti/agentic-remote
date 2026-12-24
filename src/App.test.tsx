@@ -33822,7 +33822,7 @@ describe('App', () => {
     it.each([
       ['a lost reply', new TypeError('Failed to fetch'), unconfirmed],
       ['a gateway error', new SubmissionError('The gateway could not reach Agentic Remote (502).', 502), unconfirmed],
-      // A refusal the hub can't vouch for, as a remote computer's, keeps its reason.
+      // A refusal the hub can't vouch for keeps its reason.
       ['a pairing change', new SubmissionError('Computer pairing changed while creating the session', 409, undefined, { uncertainDelivery: true }),
         'Couldn’t confirm the fork: Computer pairing changed while creating the session. Check the session list before trying again.'],
     ])('says when %s leaves the fork unconfirmed, without offering a retry', async (_label, error, message) => {
@@ -33893,6 +33893,66 @@ describe('App', () => {
       } finally {
         Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
       }
+    })
+
+    it('says an outcome that settles behind a dialog once the dialog closes', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
+
+      await fork.finish(child(session, 'Try a cache'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
+    })
+
+    it('moves the focus into the fork it opens, or keeps it in the parent once that fork is gone', async () => {
+      const first = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await first.finish(child(session, 'Try a cache'))
+      let open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+      fireEvent.click(open)
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+      const second = slowFork()
+      await startFork('Another try')
+      await second.finish({ ...child(session, 'Another try'), id: 'another-fork' })
+      emit({ type: 'session.removed', computerId: computer.id, sessionId: 'another-fork' })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Another try,/ })).toBeNull())
+      open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+      fireEvent.click(open)
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('puts the focus on the session’s actions after Dismiss while the parent asks a question', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new TypeError('Failed to fetch'))
+      emit({ type: 'session.upserted', session: { ...session, status: 'waiting',
+        pendingUserInput: { requestId: 'fork-q', question: 'Which folder?', choices: ['Here'], allowFreeform: true } } })
+      await screen.findByRole('heading', { name: 'Which folder?' })
+
+      const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss' })
+      act(() => dismiss.focus())
+      fireEvent.click(dismiss)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
     })
 
     it.each([false, true])('lets a question the parent is waiting on win its row (v2 %s)', async (uiV2) => {

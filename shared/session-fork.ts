@@ -11,6 +11,12 @@ export const forkSessionSchema = z.object({
 
 export type ForkSessionInput = z.infer<typeof forkSessionSchema>
 
+/**
+ * A fork is answered only once it is made or wholly undone, so these refuse it
+ * outright unless the answer says otherwise, as when pairing changed mid-fork.
+ */
+export const FORK_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429, 501])
+
 export function defaultForkTitle(parentTitle: string): string {
   return `${parentTitle.slice(0, 153).replace(/[\uD800-\uDBFF]$/, '')} (fork)`
 }

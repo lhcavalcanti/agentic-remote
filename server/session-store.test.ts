@@ -3,7 +3,7 @@ import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
-import { SessionStore } from './session-store.js'
+import { queueErrorHoldToken, SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 
@@ -2400,7 +2400,7 @@ describe('SessionStore held queue (#1052)', () => {
   it('reports the queue held behind an error on its head, and only its head', async () => {
     const error = { state: 'error' as const, message: 'Synthetic failure.', updatedAt: at }
     const store = await held({ queueState: { ...error, promptId: 'one' } })
-    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: 'one' })
+    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken({ ...error, promptId: 'one' }) })
     await store.close()
     const other = await held({ queueState: { ...error, promptId: 'two' } })
     expect(other.get('held')?.queueHold).toBeUndefined()
@@ -2441,7 +2441,7 @@ describe('SessionStore held queue (#1052)', () => {
   it('skips or retries a queue head that failed', async () => {
     const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
     const skipping = await held({ queueState: error })
-    const skipped = await skipping.releaseQueueHold('held', 'one', 'skip')
+    const skipped = await skipping.releaseQueueHold('held', queueErrorHoldToken(error), 'skip')
     expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['two'])
     expect(skipped).toMatchObject({ queuedCount: 1 })
     expect(skipped.queueState).toBeUndefined()
@@ -2449,11 +2449,89 @@ describe('SessionStore held queue (#1052)', () => {
     await skipping.close()
 
     const retrying = await held({ queueState: error })
-    const retried = await retrying.releaseQueueHold('held', 'one', 'retry')
+    const retried = await retrying.releaseQueueHold('held', queueErrorHoldToken(error), 'send')
     expect(retried.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['one', 'two'])
     expect(retried.queueState).toBeUndefined()
     expect(retried.messages).toEqual([])
     await retrying.close()
+  })
+
+  it('offers no hold while the failed message is being sent again, or a dispatch owns it', async () => {
+    const failedPrompt = { content: 'Synthetic earlier message', failedAt: 'token-1', uncertain: true }
+    const resending = await held({ failedPrompt })
+    await resending.claimFailedPrompt('held', failedPrompt, failedPrompt.content, 'resend:synthetic')
+    expect(resending.get('held')?.queueHold).toBeUndefined()
+    await expect(resending.releaseQueueHold('held', 'resend:synthetic', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    expect(resending.get('held')?.failedPrompt).toMatchObject({ failedAt: 'resend:synthetic' })
+    await resending.close()
+
+    const dispatching = await held({
+      failedPrompt,
+      queuedDispatch: { attemptId: 'a', promptId: 'zero', content: 'Synthetic dispatch', startedAt: at, state: 'dispatching' },
+    })
+    expect(dispatching.get('held')?.queueHold).toBeUndefined()
+    await expect(dispatching.releaseQueueHold('held', 'token-1', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    await dispatching.close()
+  })
+
+  it('sends a failed message again first in the queue, as the kind of message it was', async () => {
+    const store = await held({
+      status: 'error',
+      failedPrompt: { content: '/synthetic-plain', failedAt: 'token-1', uncertain: true, messageId: 'zero' },
+    })
+    const sent = await store.releaseQueueHold('held', 'token-1', 'send')
+    expect(sent.failedPrompt).toBeUndefined()
+    expect(sent.status).toBe('idle')
+    expect(sent.queuedPrompts?.[0]).toMatchObject({ id: 'zero', content: '/synthetic-plain' })
+    expect(sent.queuedPrompts?.[0]?.command).toBeUndefined()
+    expect(sent.queuedPrompts?.slice(1).map((prompt) => prompt.id)).toEqual(['one', 'two'])
+    expect(sent).toMatchObject({ queuedCount: 3 })
+    await store.close()
+
+    const command = await held({
+      failedPrompt: { content: '/synthetic-command', failedAt: 'token-1', command: true },
+    })
+    const queued = (await command.releaseQueueHold('held', 'token-1', 'send')).queuedPrompts![0]!
+    expect(queued).toMatchObject({ content: '/synthetic-command', command: true })
+    expect(['one', 'two']).not.toContain(queued.id)
+    await command.close()
+  })
+
+  it('skipping a failed message leaves an error on the queue head, and resets the error status', async () => {
+    const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
+    const store = await held({
+      status: 'error', queueState: error,
+      failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1' },
+    })
+    const skipped = await store.releaseQueueHold('held', 'token-1', 'skip')
+    expect(skipped.status).toBe('idle')
+    expect(skipped.queueState).toEqual(error)
+    expect(skipped.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken(error) })
+    await store.close()
+  })
+
+  it('marks the receipt of a skipped queue head as stopped', async () => {
+    const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
+    const store = await held({
+      queueState: error,
+      promptReceipts: [{ deliveryId: 'delivery-one', sessionId: 'held', acceptedAt: at, state: 'queued', promptId: 'one' }],
+    })
+    const skipped = await store.releaseQueueHold('held', queueErrorHoldToken(error), 'skip')
+    expect(skipped.promptReceipts?.[0]).toMatchObject({ state: 'rejected', outcome: 'stopped' })
+    await store.close()
+  })
+
+  it('refuses a hold on a queue head that was edited and failed again', async () => {
+    const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
+    const store = await held({ queueState: error })
+    const stale = store.get('held')!.queueHold!.acknowledges
+    await store.updateQueuedPrompt('held', 'one', 'Synthetic rewritten text')
+    await store.update('held', (session) => {
+      session.queueState = { ...error, updatedAt: '2026-12-24T00:01:00.000Z' }
+    })
+    await expect(store.releaseQueueHold('held', stale, 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    expect(store.get('held')?.queuedPrompts?.[0]?.content).toBe('Synthetic rewritten text')
+    await store.close()
   })
 })
 

@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import { sendReportingHold } from './send-disposition.js'
 import { SKILL_SETTINGS_CAPABILITY } from '../shared/skill-settings.js'
 import type { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
@@ -997,17 +998,17 @@ export async function registerNodeRoutes(
             if (!service.providers().some((provider) => provider.id === providerId &&
                 provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
           }
-          const session = await service.sendMessage(
+          const { session, held } = await sendReportingHold(() => service.sendMessage(
             request.params.sessionId,
             input.content,
             input.enqueue,
             input.acknowledgesFailure,
             input.replaceTerminalDraft,
             ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
-          )
+          ))
           return reply.code(202).send({
             session,
-            ...(session.queueHold ? { held: session.queueHold } : {}),
+            ...(held ? { held } : {}),
             ...(input.deliveryId !== undefined ? {
               receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
             } : {}),

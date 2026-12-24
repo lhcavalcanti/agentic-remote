@@ -56,6 +56,7 @@ import {
   type VoiceBackendSession,
 } from './oracle-voice-session.js'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { noteQueuedPrompt, sendReportingHold } from './send-disposition.js'
 import { RemoteNodeRequestError } from './remote-node-errors.js'
 import { ProviderSessionService } from './provider-session-service.js'
 import { SessionDirectoryError } from './session-directory.js'
@@ -2602,12 +2603,23 @@ describe('multi-node hub', () => {
       ? `/api/computers/${identity.info.id}/sessions/held`
       : '/node-api/sessions/held'
     const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    vi.spyOn(service, 'sendMessage').mockImplementation(async (sessionId: string, _content: string, enqueue?: boolean) => {
+      const current = service.getSession(sessionId)!
+      if (!enqueue) return current
+      noteQueuedPrompt('later')
+      return { ...current, queuedPrompts: [{ id: 'later', content: 'Synthetic later message', createdAt: new Date().toISOString() }] }
+    })
     try {
       const sent = await app.inject({
         method: 'POST', url: `${base}/messages`, headers, payload: { content: 'Synthetic later message', enqueue: true },
       })
       expect(sent.statusCode, sent.body).toBe(202)
       expect(sent.json().held).toEqual(held)
+      const handed = await app.inject({
+        method: 'POST', url: `${base}/messages`, headers, payload: { content: 'Synthetic immediate message' },
+      })
+      expect(handed.statusCode, handed.body).toBe(202)
+      expect(handed.json()).not.toHaveProperty('held')
 
       const invalid = await app.inject({
         method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'discard' },
@@ -2628,6 +2640,26 @@ describe('multi-node hub', () => {
       expect(older.statusCode).toBe(409)
     } finally {
       await app.close()
+    }
+  })
+
+  it('reports the hold a remote computer gave for a forwarded send, and nothing malformed (#1052)', async () => {
+    const client = new RemoteNodeClient({
+      id: 'node', name: 'Fake node', baseUrl: 'http://127.0.0.1:1', token: 'test-only-token',
+    })
+    const held = { reason: 'failed' as const, count: 1, acknowledges: 'synthetic-token' }
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: { ...session('held', 'Held'), queueHold: held } }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held: { reason: 'other' } }, { status: 202 }))
+    try {
+      const send = () => sendReportingHold(() => client.sendMessage('held', { content: 'Synthetic message', enqueue: true }))
+      expect((await send()).held).toEqual(held)
+      expect(await send()).not.toHaveProperty('held')
+      expect(await send()).not.toHaveProperty('held')
+    } finally {
+      fetch.mockRestore()
+      client.stop()
     }
   })
 

@@ -76,6 +76,13 @@ describe('Session response causal ordering', () => {
       .toEqual(queueState)
   })
 
+  it('does not restore a hold that a same-revision event removed (#1052)', () => {
+    const queueHold = { reason: 'unconfirmed' as const, count: 1, acknowledges: 'resend:accepted' }
+    const incoming = rememberSessionResponse({ ...session, failedPrompt: failure, queueHold }, currentSessionEventSequence())
+    const eventAt = nextSessionEventSequence()
+    expect(projectSessionResponse(incoming, session, eventAt).queueHold).toBeUndefined()
+  })
+
   it('keeps the newer recovery acknowledgement state over an older same-revision response', () => {
     const unaccepted = rememberSessionResponse({ ...session, failedPrompt: failure }, currentSessionEventSequence())
     let eventAt = nextSessionEventSequence()

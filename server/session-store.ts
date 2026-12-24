@@ -21,6 +21,7 @@ import type {
   ActivityKind,
 } from '../shared/contracts.js'
 import { resolveDataDirectory } from './paths.js'
+import { noteQueuedPrompt } from './send-disposition.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
@@ -514,13 +515,28 @@ const retainedNoticePrefixes = [
 function queueHoldOf(session: Readonly<StoredSession>): QueueHold | undefined {
   const head = session.queuedPrompts?.[0]
   if (!head || session.interruption || session.archivedAt || session.closedAt || session.recoverySeed ||
-      session.terminalQueueDispatch || session.sdkQueueAdmission) return undefined
+      session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch) return undefined
   const count = session.queuedPrompts!.length
   const failed = session.failedPrompt
-  if (failed) return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+  if (failed) {
+    // A resend in flight owns the failure until it settles.
+    if (session.recoveryResend?.failedAt === failed.failedAt) return undefined
+    return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+  }
   return session.queueState?.state === 'error' && session.queueState.promptId === head.id
-    ? { reason: 'failed', count, acknowledges: head.id }
+    ? { reason: 'failed', count, acknowledges: queueErrorHoldToken(session.queueState) }
     : undefined
+}
+
+/** Names one error on a queue head, so a decision about it cannot apply to a later one. */
+export function queueErrorHoldToken(state: Pick<QueueState, 'promptId' | 'updatedAt'>): string {
+  return `${state.promptId}@${state.updatedAt}`
+}
+
+function settleErrorStatus(session: StoredSession): void {
+  if (session.status !== 'error') return
+  session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
+  session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
 }
 
 /**
@@ -2553,7 +2569,7 @@ export class SessionStore {
     prepend = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
-    return this.mutate(sessionId, (session) => {
+    const queued = await this.mutate(sessionId, (session) => {
       if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })
@@ -2572,6 +2588,8 @@ export class SessionStore {
       session.queuedPrompts = prepend ? [entry, ...queue] : [...queue, entry]
       session.queuedCount = session.queuedPrompts.length
     })
+    noteQueuedPrompt(prompt.id)
+    return queued
   }
 
   reconcileLaunch(launchId: string): LaunchReconciliation | undefined {
@@ -2605,7 +2623,7 @@ export class SessionStore {
     if (!content.trim() || content.length > 200_000) {
       throw Object.assign(new Error('Message must contain between 1 and 200000 characters.'), { statusCode: 400 })
     }
-    return this.change((state) => {
+    const accepted = await this.change((state) => {
       const owner = Object.hasOwn(state.deliveryOwners || {}, deliveryId) ? state.deliveryOwners![deliveryId] : undefined
       if (owner !== undefined) {
         if (owner !== sessionId || !state.sessions[sessionId]?.promptReceipts?.some((receipt) => receipt.deliveryId === deliveryId)) {
@@ -2639,6 +2657,9 @@ export class SessionStore {
       state.sessions[sessionId] = session
       return () => this.requireSession(sessionId)
     })
+    const receipt = accepted.promptReceipts?.find((entry) => entry.deliveryId === deliveryId)
+    if (receipt) noteQueuedPrompt(receipt.promptId)
+    return accepted
   }
 
   async stopLaunchWork(sessionId: string): Promise<SessionDetail> {
@@ -2794,7 +2815,9 @@ export class SessionStore {
           receipt.userMessageId = userId
           receipt.state = 'accepted'
         }
-        session.failedPrompt = { content: head.content, failedAt: createdAt, uncertain: true, messageId: head.id }
+        session.failedPrompt = {
+          content: head.content, failedAt: createdAt, uncertain: true, messageId: head.id, ...(head.command ? { command: true } : {}),
+        }
       }
       session.messages.push(
         { id: userId, role: 'user', content, createdAt, deliveryState: 'pending',
@@ -3114,6 +3137,7 @@ export class SessionStore {
       // Existing recovery state also protects against automatic replay by older runtimes.
       stored.failedPrompt = {
         content: head.content, failedAt: dispatch.startedAt, uncertain: true, messageId: head.id,
+        ...(head.command ? { command: true } : {}),
       }
       stored.terminalQueueDispatch = dispatch
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
@@ -3314,6 +3338,7 @@ export class SessionStore {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
       }
       const queue = stored.queuedPrompts || []
+      const command = queue.find((prompt) => prompt.id === promptId)?.command
       stored.queuedPrompts = queue.filter((prompt) => prompt.id !== promptId)
       stored.queuedCount = stored.queuedPrompts.length
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === promptId)
@@ -3326,6 +3351,7 @@ export class SessionStore {
         failedAt: new Date().toISOString(),
         ...(uncertain ? { uncertain: true } : {}),
         messageId: promptId,
+        ...(command ? { command: true } : {}),
       }
     })
   }
@@ -3343,7 +3369,7 @@ export class SessionStore {
     answers: string | undefined,
     priority = false,
   ): Promise<SessionDetail> {
-    return this.mutate(sessionId, (session) => {
+    const queued = await this.mutate(sessionId, (session) => {
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })
       }
@@ -3362,6 +3388,8 @@ export class SessionStore {
         session.recoveryResend = undefined
       }
     })
+    noteQueuedPrompt(prompt.id)
+    return queued
   }
 
   async claimFailedPrompt(
@@ -3460,34 +3488,52 @@ export class SessionStore {
       session.lastClaimedRecovery = token
       session.failedPrompt = undefined
       session.recoveryResend = undefined
-      if (session.status === 'error') {
-        session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
-        session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
-      }
+      settleErrorStatus(session)
     })
   }
 
   /**
-   * Releases a held queue (#1052) when `acknowledges` still names the hold:
-   * `skip` drops the message holding it, its text kept in a notice; `retry`
-   * clears an error on the first queued message so it is tried again. A
-   * failed message is sent again through an ordinary acknowledged send.
+   * Releases a held queue (#1052) when `acknowledges` still names the hold.
+   * `send` puts a failed message back first in the queue, as the kind of
+   * message it was, or clears the error on the queue's first message so it is
+   * tried again; `skip` drops the message holding it, its text kept in a
+   * notice. Only what the hold names changes, and the queue can drain after.
    */
-  async releaseQueueHold(sessionId: string, acknowledges: string, action: 'skip' | 'retry'): Promise<SessionDetail> {
+  async releaseQueueHold(sessionId: string, acknowledges: string, action: 'skip' | 'send'): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       const hold = queueHoldOf(stored)
       const failed = stored.failedPrompt
-      if (hold?.acknowledges !== acknowledges || (action === 'retry' && failed)) {
+      if (hold?.acknowledges !== acknowledges) {
         throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
       }
-      stored.queueState = undefined
-      if (action === 'retry') return
-      const skipped = failed?.content ?? stored.queuedPrompts![0]!.content
+      settleErrorStatus(stored)
+      const queue = stored.queuedPrompts!
       if (failed) {
         stored.failedPrompt = undefined
         stored.recoveryResend = undefined
       } else {
-        stored.queuedPrompts = stored.queuedPrompts!.slice(1)
+        stored.queueState = undefined
+      }
+      if (action === 'send') {
+        if (failed) {
+          const id = failed.messageId && !queue.some((prompt) => prompt.id === failed.messageId)
+            ? failed.messageId : randomUUID()
+          stored.queuedPrompts = [
+            { id, content: failed.content, createdAt: new Date(this.now()).toISOString(), ...(failed.command ? { command: true } : {}) },
+            ...queue,
+          ]
+          stored.queuedCount = stored.queuedPrompts.length
+        }
+        return
+      }
+      const skipped = failed?.content ?? queue[0]!.content
+      if (!failed) {
+        const receipt = stored.promptReceipts?.find((entry) => entry.promptId === queue[0]!.id)
+        if (receipt) {
+          receipt.state = 'rejected'
+          receipt.outcome = 'stopped'
+        }
+        stored.queuedPrompts = queue.slice(1)
         stored.queuedCount = stored.queuedPrompts.length
       }
       const createdAt = new Date(this.now()).toISOString()

@@ -128,6 +128,9 @@ export function sessionPresentation(
           ? 'waiting'
           : held
             ? session.queueHold?.reason === 'unconfirmed' ? 'unconfirmed' : 'error'
+          // The failure behind a hold waits for this turn; it doesn't outrank it.
+          : session.queueHold && session.status === 'running'
+            ? 'running'
           : session.queueState?.state === 'error'
             ? 'error'
         : session.queuedDispatch?.state === 'uncertain'

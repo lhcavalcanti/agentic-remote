@@ -58,6 +58,7 @@ import {
   type RemoteVoiceClientOptions,
 } from './remote-voice-client.js'
 import { openNodeDictationSocket } from './remote-dictation-client.js'
+import { noteForwardedHold } from './send-disposition.js'
 import { AUDIO_FILENAME_HEADER, AUDIO_TYPE_HEADER } from './node-routes.js'
 import { LONGEST_TRANSCRIPTION_MS } from './transcription-service.js'
 import { parseSubmissionReceipt } from '../shared/submission-error.js'
@@ -923,7 +924,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     input: SendMessageInput,
     assertActive?: () => void,
   ): Promise<SessionDetail> {
-    const response = await this.request<{ session: SessionDetail }>(
+    const response = await this.request<{ session: SessionDetail; held?: unknown }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/messages`,
       {
         method: 'POST',
@@ -937,6 +938,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         throw new RemoteNodeRequestError('The owning computer did not confirm prompt acceptance. Reconcile before retrying.', 502, undefined, true)
       }
     }
+    noteForwardedHold(response?.held)
     return response.session
   }
 

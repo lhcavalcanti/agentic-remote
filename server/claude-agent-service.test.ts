@@ -228,6 +228,28 @@ describe('ClaudeAgentService', () => {
       .toEqual(['first', 'second', 'Queued continuation'])
   })
 
+  it('sends a held failed message again before the queue behind it (#1052)', async () => {
+    let id = ''
+    const f = await fixture(async function* () {
+      for (const message of textResult(id)) yield message
+    })
+    id = (await f.service.createSession(f.directory)).id
+    await f.service.store.update(id, (session) => {
+      session.status = 'error'
+      session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: '2026-10-18T00:00:00Z' }]
+      session.queuedCount = 1
+      session.failedPrompt = { content: 'Synthetic failed message', failedAt: 'synthetic-token' }
+    })
+    expect(f.service.getSession(id)?.queueHold).toMatchObject({ acknowledges: 'synthetic-token' })
+    await f.service.resolveQueueHold(id, 'synthetic-token', 'send')
+    await vi.waitFor(() => {
+      expect(f.service.getSession(id)?.queuedPrompts).toEqual([])
+      expect(f.service.getSession(id)?.status).toBe('idle')
+    })
+    expect(f.service.getSession(id)?.messages.filter((message) => message.role === 'user').map((message) => message.content))
+      .toEqual(['Synthetic failed message', 'Synthetic older message'])
+  })
+
   it('does not archive a session while an admitted send is still in flight', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory)

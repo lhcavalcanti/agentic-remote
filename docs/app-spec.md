@@ -2217,22 +2217,28 @@ A queue held behind a failed or unconfirmed message, or behind a queue head
 that failed, MUST be visible and answerable (#1052). The session's public view
 carries `queueHold` (`reason` unconfirmed or failed, the waiting `count`, and the
 `acknowledges` token: the failed prompt's `failedAt`, otherwise the failed head's
-id), derived from stored state and never stored itself. It is absent while a
-dispatch is in flight, for an interruption, a closed or archived session, an
-accepted recovery, or an empty queue. When the session is otherwise idle and
+id with the time it failed, so a later failure of the same head needs a new
+answer), derived from stored state and never stored itself. It is absent while a
+dispatch or a resend of that failure is in flight, for an interruption, a closed
+or archived session, an accepted recovery, or an empty queue. When the session is otherwise idle and
 nothing needs an answer, the row's status reads "Queue held" with the reason in
 its tooltip and accessible name; a question, permission, waiting or running
-state wins. The composer says how many messages are on hold and why, and offers
-"Send again" and "Skip it", at least 40 px tall and wrapping at 320 px. For an
+state wins; a running turn reads Working, not Error. The composer says how many
+messages are on hold and why, and offers "Send again" and "Skip it", at least 40
+px tall (44 px on phones) and wrapping at 320 px. For an
 unconfirmed message, Send again says before it is pressed that the message can
-arrive twice. The hold is announced politely once, when it starts. Either
-answer MUST carry the token and be refused with 409 when it no longer matches;
-Send again resends the failed message ahead of the queue or retries the failed
-head, and Skip it drops the failed message or head with a notice, then the
-queue drains. Afterwards focus moves to the message box on desktop with nothing
-to answer, otherwise to Session actions. A direct or queued send that is
-accepted while the queue is held answers 202 with `held` so its sender knows it
-waits. An older computer reports no `queueHold`, so no answer is offered.
+arrive twice. The hold is announced politely once, when it starts, and a failed
+head's own banner is then not an alert. Either answer MUST carry the token and
+be refused with 409 when it no longer matches or a resend of it is in flight.
+Send again, in one store change, puts the failed message back first in the
+queue as the kind it was (a command stays a command) or clears the failed head's
+error so it is retried; Skip it drops the failed message, or the head with its
+receipt marked stopped, with a notice. Either one clears a failed status, then
+the queue drains in order. Afterwards focus moves to the message box on desktop with nothing
+to answer, otherwise to Session actions. A send that this request put in
+the queue while the queue is held answers 202 with `held` so its sender knows it
+waits; a send handed straight to the provider does not, and a hub forwards the
+owning computer's answer. An older computer reports no `queueHold`, so no answer is offered.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused

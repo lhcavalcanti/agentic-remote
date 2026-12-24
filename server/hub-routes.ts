@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { sendReportingHold } from './send-disposition.js'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
@@ -1367,12 +1368,12 @@ export async function registerHubRoutes(
       const { computerId, sessionId } = request.params
       const assertPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
       assertPairing?.()
-      const session = await (assertPairing
+      const { session, held } = await sendReportingHold(() => assertPairing
         ? manager.sendMessage(computerId, sessionId, input, assertPairing)
         : manager.sendMessage(computerId, sessionId, input))
       return reply.code(202).send({
         session,
-        ...(session.queueHold ? { held: session.queueHold } : {}),
+        ...(held ? { held } : {}),
         ...(input.deliveryId !== undefined ? {
           receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
         } : {}),

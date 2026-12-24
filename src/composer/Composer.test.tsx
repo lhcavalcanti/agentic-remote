@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { createRef } from 'react'
+import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
 import type { ComposerProps } from './types'
@@ -195,6 +195,21 @@ describe('a queue on hold (#1052)', () => {
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(live()).toHaveTextContent('3 queued messages are on hold.')
     expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 queued messages are on hold.')
+  })
+
+  it('announces the hold in StrictMode too', async () => {
+    render(<StrictMode><Composer {...props({ selected: held('unconfirmed', 3) })} /></StrictMode>)
+    await vi.waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
+      .toHaveTextContent('3 queued messages are on hold.'))
+  })
+
+  it('announces a failed head once, through the hold rather than an alert too', () => {
+    const queueState = { promptId: 'head', state: 'error' as const, message: 'Synthetic failure', updatedAt: 'synthetic' }
+    const view = render(<Composer {...props({ selected: { ...held('failed'), queueState } })} />)
+    expect(screen.getByText('Synthetic failure')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    view.rerender(<Composer {...props({ selected: { ...props().selected, queueState } })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Synthetic failure')
   })
 
   it('disables both answers while one is pending or the session is retained', () => {

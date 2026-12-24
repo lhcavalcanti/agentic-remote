@@ -10066,7 +10066,8 @@ button {
   }
 
   .queued-edit-banner__save,
-  .queued-edit-banner > .icon-button {
+  .queued-edit-banner > .icon-button,
+  .queue-hold__actions .queued-edit-banner__save {
     min-height: 44px;
   }
 

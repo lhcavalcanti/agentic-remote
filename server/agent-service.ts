@@ -106,6 +106,7 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  queueErrorHoldToken,
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
@@ -7410,23 +7411,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Send again or Skip it on a held queue (#1052), only while `acknowledges`
-   * still names the hold. A failed message goes out again as the composer
-   * resends it, ahead of the queue; anything else is released in the store
-   * and the queue woken.
+   * still names the hold. The store releases it in one write -- a failed
+   * message goes back first in the queue -- and the queue is woken to drain.
    */
   async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
-    const session = this.getSession(sessionId)
-    if (session?.queueHold?.acknowledges !== acknowledges) {
-      throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
-    }
-    const failed = session.failedPrompt
-    if (action === 'send' && failed) {
-      return failed.content.trim().startsWith('/')
-        ? this.executeCommand(sessionId, failed.content.trim(), false, acknowledges)
-        : this.sendMessage(sessionId, failed.content, false, acknowledges)
-    }
-    const released = await this.admissions.run(sessionId, () =>
-      this.store.releaseQueueHold(sessionId, acknowledges, action === 'send' ? 'retry' : 'skip'))
+    const stale = () => Object.assign(
+      new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
+    if (this.getSession(sessionId)?.queueHold?.acknowledges !== acknowledges) throw stale()
+    const released = await this.admissions.run(sessionId, () => {
+      // A resend claimed but not yet written owns the failure.
+      if (this.recoveryClaims.has(acknowledges)) throw stale()
+      return this.store.releaseQueueHold(sessionId, acknowledges, action)
+    })
     this.publish(released)
     if (released.queuedPrompts?.length) {
       if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
@@ -14037,9 +14033,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const hold = session.queueHold
     const head = session.queuedPrompts?.[0]
     const shown = hold && (session.failedPrompt
-      ? hold.acknowledges === session.failedPrompt.failedAt
+      ? hold.acknowledges === session.failedPrompt.failedAt && !this.recoveryClaims.has(session.failedPrompt.failedAt)
       : session.queueState?.state === 'error' && session.queueState.promptId === head?.id &&
-        hold.acknowledges === head.id)
+        hold.acknowledges === queueErrorHoldToken(session.queueState))
     return hold && !shown ? { ...session, queueHold: undefined } : session
   }
 

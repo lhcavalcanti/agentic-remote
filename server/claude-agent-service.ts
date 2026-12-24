@@ -1415,10 +1415,8 @@ export class ClaudeAgentService
     if (session?.queueHold?.acknowledges !== acknowledges) {
       throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
     }
-    const failed = session.failedPrompt
-    if (action === 'send' && failed) return this.sendMessage(sessionId, failed.content, false, acknowledges)
     const released = await this.admissions.run(sessionId, () =>
-      this.store.releaseQueueHold(sessionId, acknowledges, action === 'send' ? 'retry' : 'skip'))
+      this.store.releaseQueueHold(sessionId, acknowledges, action))
     this.publish(released)
     this.wakeQueue(sessionId)
     return this.queuedDispatches.view(released)

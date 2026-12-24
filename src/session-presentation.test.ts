@@ -456,4 +456,13 @@ describe('a session whose queue is on hold (#1052)', () => {
     expect(sessionPresentation({ ...held('failed'), pendingPermission })).toMatchObject({ label: 'Permission' })
     expect(sessionPresentation({ ...held('failed'), status: 'running' }).label).not.toBe('Queue held')
   })
+
+  it.each(['failed', 'unconfirmed'] as const)('reads Working while a turn runs in front of a %s hold', (reason) => {
+    expect(sessionPresentation({ ...held(reason), status: 'running' })).toMatchObject({
+      state: 'running', label: 'Working', working: true,
+    })
+    const headError = { ...held(reason), failedPrompt: undefined, status: 'running' as const,
+      queueState: { promptId: 'head', state: 'error' as const, message: 'Synthetic', updatedAt: 'synthetic' } }
+    expect(sessionPresentation(headError)).toMatchObject({ state: 'running', label: 'Working' })
+  })
 })

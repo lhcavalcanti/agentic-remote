@@ -17,17 +17,18 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
   const reason = queueHoldReason(hold)
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
-  const timer = useRef<number | undefined>(undefined)
   // Only a new hold is announced, with the reason it started with; a later
-  // count is not news.
+  // count is not news. It counts as announced only once the timer fires, so a
+  // cancelled first run (StrictMode, a quick re-render) still announces it.
   useEffect(() => {
     if (announced.current === hold.acknowledges) return
-    announced.current = hold.acknowledges
     setAnnouncement('')
-    window.clearTimeout(timer.current)
-    timer.current = window.setTimeout(() => setAnnouncement(reason), 100)
+    const timer = window.setTimeout(() => {
+      announced.current = hold.acknowledges
+      setAnnouncement(reason)
+    }, 100)
+    return () => window.clearTimeout(timer)
   }, [hold.acknowledges, reason])
-  useEffect(() => () => window.clearTimeout(timer.current), [])
   return (
     <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" role="group">
       <span>{reason} {queueHoldInstruction}</span>

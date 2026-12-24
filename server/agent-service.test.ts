@@ -37,7 +37,8 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
-import { SessionStore } from './session-store.js'
+import { queueErrorHoldToken, SessionStore } from './session-store.js'
+import { sendReportingHold } from './send-disposition.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
@@ -14336,13 +14337,56 @@ describe('AgentService deletion', () => {
     })
 
     it('sends the held message again ahead of the queue', async () => {
-      const { service, terminal, sessionId, olderPrompt, persisted } = await heldFixture('failed-prompt')
+      const { service, terminal, sessionId, olderPrompt } = await heldFixture('failed-prompt')
       try {
-        await service.resolveQueueHold(sessionId, token, 'send')
-        expect(terminal.send).toHaveBeenNthCalledWith(1, sessionId, submitted, false, { confirm: expect.any(Function) })
-        expect((await persisted()).failedPrompt).toBeUndefined()
-        expect((await persisted()).queuedPrompts).toEqual([olderPrompt])
+        const released = await service.resolveQueueHold(sessionId, token, 'send')
+        expect(released.failedPrompt).toBeUndefined()
+        expect(released.queuedPrompts?.map((prompt) => prompt.content)).toEqual([submitted, olderPrompt.content])
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalled(), { timeout: 10_000 })
+        expect(terminal.send.mock.calls[0]?.slice(0, 2)).toEqual([sessionId, submitted])
+        expect(terminal.send).not.toHaveBeenCalledWith(sessionId, olderPrompt.content, expect.anything())
       } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a failed SDK message again before the queue behind it', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-sdk-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await store.update(created.id, (session) => {
+          session.status = 'idle'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: submitted, failedAt: token }
+        })
+        expect(service.getSession(created.id)?.queueHold).toMatchObject({ acknowledges: token })
+        const later = await sendReportingHold(() => service.sendMessage(created.id, 'Synthetic later message', true))
+        expect(later.held).toMatchObject({ acknowledges: token, count: 2 })
+        await service.resolveQueueHold(created.id, token, 'send')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted]))
+        client.session.resolveSessionIdle()
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted, 'Synthetic older message']))
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('offers no hold, and refuses Skip, while another send of the failed message is claimed', async () => {
+      const { service, terminal, sessionId, persisted } = await heldFixture('failed-prompt')
+      try {
+        service['recoveryClaims'].set(token, { accepted: false } as never)
+        expect(service.getSession(sessionId)?.queueHold).toBeUndefined()
+        await expect(service.resolveQueueHold(sessionId, token, 'skip')).rejects.toMatchObject({ statusCode: 409 })
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect((await persisted()).failedPrompt).toMatchObject({ failedAt: token })
+      } finally {
+        service['recoveryClaims'].delete(token)
         await service.stop()
       }
     })
@@ -14363,8 +14407,9 @@ describe('AgentService deletion', () => {
     it('tries a failed queue head again', async () => {
       const { service, terminal, sessionId, olderPrompt } = await heldFixture('head-error')
       try {
-        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ reason: 'failed', acknowledges: olderPrompt.id })
-        await service.resolveQueueHold(sessionId, olderPrompt.id, 'send')
+        const acknowledges = queueErrorHoldToken(service.store.get(sessionId)!.queueState!)
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ reason: 'failed', acknowledges })
+        await service.resolveQueueHold(sessionId, acknowledges, 'send')
         await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledWith(sessionId, olderPrompt.content, false), { timeout: 10_000 })
       } finally {
         await service.stop()

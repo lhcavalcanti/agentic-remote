@@ -120,7 +120,8 @@ export function Composer(props: ComposerProps) {
         {selected.queueState ? (
           <div
             className={`queued-edit-banner queued-edit-banner--queue-${selected.queueState.state}`}
-            role={selected.queueState.state === 'error' ? 'alert' : 'status'}
+            // A held queue announces this failure once, through its own line.
+            role={selected.queueState.state !== 'error' ? 'status' : selected.queueHold ? undefined : 'alert'}
           >
             <span>{selected.queueState.message}</span>
           </div>

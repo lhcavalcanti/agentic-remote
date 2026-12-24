@@ -560,6 +560,8 @@ export interface SessionSummary {
     uncertain?: boolean
     /** The message this stands for, shared with its queued or handed-over record. Absent on older records. */
     messageId?: string
+    /** A queued slash command, so sending it again keeps it one. Absent on older records and plain messages. */
+    command?: boolean
   }
   activity?: string
   runtime?: SessionRuntimeInfo

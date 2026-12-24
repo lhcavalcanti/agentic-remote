@@ -2,6 +2,7 @@ import type { AgentProvider, RuntimeReasoningEffort } from './contracts.js'
 import { MAX_AUDIO_OWNER_LABEL_LENGTH, type AudioOwnerSetting } from './audio-owners.js'
 import { notificationScopes, type NotificationScope } from './notifications.js'
 import { previewFeatureNames, type PreviewFeatures } from './feature-flags.js'
+import { RAIL_ORDER_MAX_ENTRIES, RAIL_ORDER_MAX_ID_LENGTH } from './rail-order.js'
 
 /**
  * The hub-owned settings profile: preferences that follow the user to every
@@ -17,6 +18,7 @@ export const settingsProfileKeys = [
   'newSessionBackend',
   'sessionSort',
   'computerOrder',
+  'railOrder',
   'oracleResponseStyle',
   'notificationScope',
   'previewFeatures',
@@ -91,6 +93,11 @@ export interface SettingsProfileValues {
   newSessionBackend?: NewSessionBackendSetting
   sessionSort?: SessionSortSetting
   computerOrder?: string[]
+  /**
+   * Desktop UI v2 rail entries in the order the user chose. May name entries a
+   * newer release added; readers normalize it with `normalizeRailOrder`.
+   */
+  railOrder?: string[]
   oracleResponseStyle?: OracleResponseStyle
   /** Unset sends every notification, as before the setting existed. */
   notificationScope?: NotificationScope
@@ -303,6 +310,21 @@ export function parseSettingValue<K extends SettingsProfileKey>(
           return invalid('has an invalid computer')
         }
         // A duplicate would give one computer two positions.
+        if (seen.has(id)) return invalid(`lists ${id.slice(0, 40)} twice`)
+        seen.add(id)
+      }
+      return valid([...value])
+    }
+    case 'railOrder': {
+      if (!Array.isArray(value)) return invalid('must be a list')
+      if (value.length > RAIL_ORDER_MAX_ENTRIES) {
+        return invalid(`may list at most ${RAIL_ORDER_MAX_ENTRIES} entries`)
+      }
+      const seen = new Set<string>()
+      for (const id of value) {
+        if (typeof id !== 'string' || !id || id.length > RAIL_ORDER_MAX_ID_LENGTH) {
+          return invalid('has an invalid entry')
+        }
         if (seen.has(id)) return invalid(`lists ${id.slice(0, 40)} twice`)
         seen.add(id)
       }

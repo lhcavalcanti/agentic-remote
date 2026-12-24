@@ -204,6 +204,7 @@ async function responseError(
 export async function request<TResult>(
   path: string,
   init?: RequestInit,
+  definiteStatuses?: ReadonlySet<number>,
 ): Promise<TResult> {
   const startedAtSequence = currentSessionEventSequence()
   const headers = new Headers(init?.headers)
@@ -220,7 +221,7 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
+    throw await responseError(response, definiteStatuses, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
@@ -960,12 +961,17 @@ export async function getProviderRuntimeOptions(
   )
 }
 
+// A fork is answered only once it is made or wholly undone, so these refuse it
+// outright unless the hub says otherwise, as when pairing changed mid-fork.
+const FORK_REFUSAL_STATUSES: ReadonlySet<number> = new Set([400, 401, 403, 404, 405, 409, 410, 413, 415, 422, 429, 501])
+
 export async function forkSession(
   computerId: string, parentId: string, input: ForkSessionInput, expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, parentId)}/fork`,
     { method: 'POST', body: JSON.stringify(input), headers: pairingGenerationHeader(expectedLifecycleGeneration) },
+    FORK_REFUSAL_STATUSES,
   )
   return response.session
 }

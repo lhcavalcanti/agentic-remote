@@ -19,18 +19,36 @@ current turn, and does not interrupt the parent.
   widths; **Fork** is the primary action. Tools require approval.
 - Confirming forks in the background (#1022): the dialog closes, the reader
   stays put with focus back on the opener, and the one fork request runs as
-  before. The parent's row and header read **Forking…**, and its Fork action
-  is disabled with the reason until the request settles; forks of different
-  parents can overlap. There is no placeholder row, starting view or held
-  prompt, and no server change: every computer gets the same request.
-- On success, the child appears as the hub lists it, in its parent's category
-  (`inheritForkCategory`), and a polite notice says "*Name* is ready" with
-  **Open**; nothing navigates on its own. A 4xx refusal (other than 408) or a
-  501 is definite, as the node rolls a failed fork back before answering: the
-  notice gives the reason with **Try again**, which reopens the dialog with the
-  same choices. Any other result, including a lost reply or a 5xx that may be
-  the hub failing to reach the node, says the fork couldn't be confirmed and
-  to check the session list; a fork that did finish appears on its own.
+  before. There is no placeholder row, starting view or held prompt, and no
+  server change: every computer gets the same request.
+- Progress and outcome live in one strip inside the parent's conversation, in
+  normal flow where the conversation's error banner sits, styled as that
+  banner. It needs no stacking and can't cover the composer or a dialog:
+
+  | State | Strip | Parent's row |
+  |---|---|---|
+  | Forking | "Forking this session…" | **Forking…**, unless it needs attention |
+  | Done | "*Name* is ready." **Open**, Dismiss | Normal; the child is listed under it |
+  | Refused for certain | "Couldn't fork: *reason*." **Try again**, Dismiss | Normal |
+  | Unclear | "Couldn't confirm the fork. Check the session list before trying again." Dismiss | Normal |
+
+  One strip per parent, held in memory by session key; a new fork of that
+  parent replaces it and a reload drops it. The parent's Fork action is
+  disabled with the reason while its fork runs; forks of different parents
+  can overlap. There is no header badge. Away from the parent nothing pops
+  up: the child appears in the list in its parent's category
+  (`inheritForkCategory`), and completion is announced once, politely.
+- A 4xx refusal (other than 408) or a 501 is definite, as the node rolls a
+  failed fork back before answering; **Try again** reopens the dialog with the
+  same choices, keeping a context size chosen before the model list loaded,
+  and is disabled with the reason while the computer is offline. Any other
+  result, including a lost reply or a 5xx that may be the hub failing to
+  reach the node, is unclear; a fork that did finish appears on its own. So is
+  a refusal the hub marks `uncertainDelivery`, such as a pairing change
+  mid-fork, whose strip keeps the reason. A remote computer's 409 arrives
+  marked so, since an older node does not say, and reads as unclear.
+- Dismiss sends focus to the message box, or on phones to Session actions so
+  the keyboard does not open; Try again puts focus in the dialog.
 - An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.

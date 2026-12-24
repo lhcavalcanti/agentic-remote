@@ -64,6 +64,8 @@ export function ForkSessionDialog({ parent, contextSizes, initial, onSubmit, onC
           ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
         // Kept as the parent's, the size is left to the computer to carry over.
         ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
+        // Until the model is in the catalog, a failed fork's size stands; the computer checks it.
+        ...(contextSizes && !selected && chosenTier ? { contextTier: chosenTier } : {}),
       })
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : 'Could not fork this session.')

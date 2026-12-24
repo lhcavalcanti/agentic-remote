@@ -135,6 +135,17 @@ it('offers no context size when the computer cannot fork with one', async () => 
   expect(onSubmit).toHaveBeenCalledWith({ title: 'Plan the release (fork)', workspace: 'same-folder' })
 })
 
+it('keeps a failed fork’s context size when Fork is confirmed before the models arrive', () => {
+  vi.mocked(getProviderRuntimeOptions).mockReturnValue(new Promise(() => {}))
+  const onSubmit = vi.fn()
+  render(<ForkSessionDialog parent={parent} contextSizes onSubmit={onSubmit} onClose={vi.fn()}
+    initial={{ title: 'Try a cache', workspace: 'same-folder', model: 'short-model', contextTier: 'default' }} />)
+  fireEvent.click(screen.getByRole('button', { name: 'Fork' }))
+  expect(onSubmit).toHaveBeenCalledWith({
+    title: 'Try a cache', workspace: 'same-folder', model: 'short-model', contextTier: 'default',
+  })
+})
+
 it('starts from the choices a failed fork was given', async () => {
   const onSubmit = vi.fn()
   render(<ForkSessionDialog parent={parent} contextSizes onSubmit={onSubmit} onClose={vi.fn()}

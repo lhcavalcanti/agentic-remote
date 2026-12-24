@@ -705,17 +705,28 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   does not advertise the capability, asking for that computer to be updated.
 - Confirming **Fork** (#1022) MUST close the dialog at once and leave the
   reader where they were, with focus back where Fork was opened, while the
-  same single fork request runs. Until it settles the parent's row and header
-  MUST read **Forking…**, and Fork MUST be disabled for that parent with the
-  reason; forks of other parents MAY run at the same time. No placeholder row,
-  starting view, or held message is shown. The child MUST appear as the
-  computer lists it, in its parent's category, and a polite announcement and
-  notice MUST say "*Name* is ready" with **Open**; the app MUST NOT navigate on
-  its own. A definite refusal MUST give the computer's reason with **Try
-  again**, which reopens the dialog with the same choices and never retries by
-  itself. A lost reply or a server error MUST clear Forking… and say the fork
-  couldn't be confirmed and to check the session list before trying again,
-  since the computer may still finish it.
+  same single fork request runs. No placeholder row, starting view, or held
+  message is shown. The parent's conversation MUST show one status strip in
+  normal flow at the conversation banner position, so it covers nothing:
+  "Forking this session…" while the request runs; "*Name* is ready." with
+  **Open** and **Dismiss** on success; "Couldn't fork: *reason*." with
+  **Try again** and **Dismiss** on a definite refusal; and "Couldn't confirm
+  the fork. Check the session list before trying again." with **Dismiss**
+  when the result is unclear (a lost reply, a server error, or a refusal the
+  hub marks as uncertain, which keeps its reason), since the computer may
+  still finish it. There is one strip per parent, kept in this browser's
+  memory only; a new fork of that parent replaces it. While the request runs
+  the parent's row MUST read **Forking…** unless it needs attention, which
+  wins, and Fork MUST be disabled for that parent with the reason; forks of
+  other parents MAY run at the same time. There is no header badge. The child
+  MUST appear as the computer lists it, in its parent's category. Completion
+  MUST be announced once, politely; nothing else pops up, and the app MUST
+  NOT navigate on its own. **Open** selects the child. **Try again** reopens
+  the dialog with the same choices, including a context size chosen before
+  the model list loaded, never retries by itself, and MUST be disabled with
+  the reason while the parent's computer is offline. Dismiss MUST move focus
+  to the message box, or on phones to Session actions so the keyboard does
+  not open.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

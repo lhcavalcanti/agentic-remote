@@ -676,17 +676,16 @@ type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 type ForkRequest = {
   parent: ManagedSession
   computer: ComputerSummary
-  /** The choices of a failed fork, reopened by its notice's Try again. */
+  /** The choices of a refused fork, reopened by Try again. */
   initial?: ForkSessionInput
-  noticeId?: number
 }
-type ForkNotice = {
-  id: number
+/** How the last fork of a parent ended, said in the parent's conversation. */
+type ForkOutcome = {
   message: string
   /** A finished fork, for Open. */
   child?: ManagedSession
-  /** A refused fork, for Try again. */
-  retry?: { parent: ManagedSession; input: ForkSessionInput }
+  /** A refused fork's choices, for Try again. */
+  retry?: ForkSessionInput
 }
 
 function slashShortcut(value: string): string {
@@ -4700,10 +4699,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Each runs on its own once its dialog closes; one per parent from this browser.
   const [forkingSessions, setForkingSessions] = useState<ReadonlySet<string>>(() => new Set())
   const forkingSessionsRef = useRef(new Set<string>())
-  const [forkNotices, setForkNotices] = useState<ForkNotice[]>([])
-  const forkNoticeId = useRef(0)
-  // Set when a notice goes, so the focus it held lands somewhere useful.
-  const forkNoticeFocus = useRef(false)
+  // Kept for this page only, by the parent's session key.
+  const [forkOutcomes, setForkOutcomes] = useState<Readonly<Record<string, ForkOutcome>>>({})
   const [pendingSessionCreations, setPendingSessionCreations] = useState<
     StartingSession[]
   >([])
@@ -5275,32 +5272,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     observer.observe(notice)
     return () => observer.disconnect()
   }, [noticeToast, refusedCategoryMove])
-  // Fork notices go above whichever of those two notices is showing.
-  const refusalToastRef = useRef<HTMLDivElement>(null)
-  const hasForkNotices = forkNotices.length > 0
-  const [forkNoticeLift, setForkNoticeLift] = useState(0)
-  useLayoutEffect(() => {
-    const below = hasForkNotices
-      ? [noticeToastRef.current, refusalToastRef.current].filter((notice): notice is HTMLDivElement => Boolean(notice))
-      : []
-    if (!below.length) {
-      setForkNoticeLift(0)
-      return
-    }
-    const lift = () => setForkNoticeLift(below.reduce((sum, notice) => sum + notice.getBoundingClientRect().height + 8, 0))
-    lift()
-    if (typeof ResizeObserver !== 'function') return
-    const observer = new ResizeObserver(lift)
-    for (const notice of below) observer.observe(notice)
-    return () => observer.disconnect()
-  }, [hasForkNotices, noticeToast, refusedCategoryMove, signInExpired])
-  useEffect(() => {
-    if (!forkNoticeFocus.current) return
-    forkNoticeFocus.current = false
-    if (document.activeElement && document.activeElement !== document.body) return
-    ;(document.querySelector<HTMLElement>('.fork-notice button') ??
-      document.querySelector<HTMLElement>('.conversation-header .session-actions > button'))?.focus({ preventScroll: true })
-  }, [forkNotices])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -12170,22 +12141,40 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setForkingSessions(new Set(forkingSessionsRef.current))
   }
 
-  function dismissForkNotice(id: number) {
-    forkNoticeFocus.current = true
-    setForkNotices((current) => current.filter((notice) => notice.id !== id))
+  function setForkOutcome(key: string, outcome?: ForkOutcome) {
+    setForkOutcomes((current) => {
+      if (outcome) return { ...current, [key]: outcome }
+      if (!(key in current)) return current
+      const { [key]: _gone, ...rest } = current
+      return rest
+    })
   }
 
-  function retryFork(notice: ForkNotice) {
-    if (!notice.retry) return
-    const { parent, input } = notice.retry
+  // When the control that had focus is gone, as after Dismiss, focus goes to
+  // the message box; on a phone, where that opens the keyboard, to the
+  // session's actions instead.
+  function settleForkFocus(key: string) {
+    window.requestAnimationFrame(() => {
+      const active = document.activeElement
+      if (active && active !== document.body && active.isConnected) return
+      if (desktopLayout && focusComposer(key)) return
+      document.querySelector<HTMLElement>('.conversation-header .session-actions > button')?.focus({ preventScroll: true })
+    })
+  }
+
+  function dismissForkOutcome(key: string) {
+    setForkOutcome(key)
+    settleForkFocus(key)
+  }
+
+  function retryFork(parent: ManagedSession, input: ForkSessionInput) {
     const computer = computersRef.current.find(({ id }) => id === parent.computerId)
-    const current = sessionsRef.current.find((session) => sessionKey(session) === sessionKey(parent))
-    if (computer) setForkRequest({ parent: current ?? parent, computer, initial: input, noticeId: notice.id })
+    if (computer) setForkRequest({ parent, computer, initial: input })
   }
 
   function submitSessionFork(input: ForkSessionInput) {
     if (!forkRequest) return
-    const { parent, computer, noticeId } = forkRequest
+    const { parent, computer } = forkRequest
     const key = sessionKey(parent)
     if (forkingSessionsRef.current.has(key)) throw new Error('A fork of this session is still starting.')
     const isCurrentComputer = () => computersRef.current.some((current) =>
@@ -12193,28 +12182,42 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       current.registrationId === computer.registrationId)
     if (!isCurrentComputer()) throw new Error('The parent’s computer changed. Reopen the session before forking.')
     setForking(key, true)
+    setForkOutcome(key)
     setForkRequest(undefined)
-    if (noticeId !== undefined) dismissForkNotice(noticeId)
+    // Try again's button, the dialog's opener, gives way to "Forking this session…".
+    settleForkFocus(key)
     void (async () => {
-      let notice: Omit<ForkNotice, 'id'>
+      let outcome: ForkOutcome
+      let announcement: string
       try {
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
         sessionsRef.current = upsertSession(sessionsRef.current, child)
         setSessions((current) => upsertSession(current, child))
-        notice = { message: `${child.title} is ready`, child }
+        outcome = { message: `${child.title} is ready.`, child }
+        announcement = outcome.message
       } catch (error) {
         // The server answers a fork only once it is made or wholly undone, so a
-        // refusal is definite; without an answer, it may still be finishing.
+        // refusal is definite; without an answer, it may still be finishing. A
+        // refusal the hub can't vouch for, as when pairing changed mid-fork or a
+        // remote computer's, is shown with its reason but not as final.
         const status = error instanceof SubmissionError ? error.statusCode : undefined
-        notice = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
-          ? { message: `Couldn’t fork ${parent.title}: ${error instanceof Error ? error.message : 'the fork failed.'}`, retry: { parent, input } }
-          : { message: 'Couldn’t confirm the fork. Check the session list before trying again.' }
+        const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
+        const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
+        if (refusal && !(error as SubmissionError).uncertainDelivery) {
+          outcome = { message: `Couldn’t fork: ${reason}`, retry: input }
+          announcement = `Couldn’t fork ${parent.title}: ${reason}`
+        } else {
+          outcome = { message: refusal
+            ? `Couldn’t confirm the fork: ${reason} Check the session list before trying again.`
+            : 'Couldn’t confirm the fork. Check the session list before trying again.' }
+          announcement = `${parent.title}: ${outcome.message}`
+        }
       } finally {
         setForking(key, false)
       }
-      setForkNotices((current) => [...current, { ...notice, id: ++forkNoticeId.current }])
-      announceCategory(notice.message)
+      setForkOutcome(key, outcome)
+      announceCategory(announcement)
     })()
   }
 
@@ -16243,14 +16246,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       </span>
     </span>
   ) : null
-  const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
   const selectedForking = Boolean(selected && forkingSessions.has(sessionKey(selected)))
-  const selectedSessionPresentation = headerSession && selected && !headerSessionArchived
+  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[sessionKey(selected)] : undefined
+  const headerSessionArchived = selected?.archivedAt && selectedComputerOnline
+  const selectedHeaderPresentation = headerSession && selected && !headerSessionArchived
     ? sessionPresentation(selected, selectedBackgroundTasks, selectedComputerOnline)
     : null
-  const selectedHeaderPresentation = selectedSessionPresentation && selectedForking && !selectedSessionPresentation.needsAttention
-    ? { ...selectedSessionPresentation, state: 'running' as const, label: 'Forking…', description: 'Forking…' }
-    : selectedSessionPresentation
   const headerPresentation = headerSession ? (
     headerSessionArchived && selected
       ? { state: 'archived', label: 'Archived', description: retainedSessionNotice(selected) }
@@ -16271,13 +16272,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </span>
       ) : null}
       {headerPresentation ? <span className="conversation-header__name">{titleText}</span> : titleText}
-      {/* Classic shows no state here otherwise; v2 says it in its state badge. */}
-      {!headerPresentation && selectedForking ? (
-        <span className="session-state session-state--running conversation-header__forking">
-          <span aria-hidden="true" className="status-dot status-dot--running" />
-          Forking…
-        </span>
-      ) : null}
     </strong>
   )
 
@@ -17103,67 +17097,99 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
-        {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
-
-        {sessionLoadError && !signInExpired ? (
-          <div className="error-banner" role="alert">
-            <span>{sessionLoadError}</span>
-            <button
-              aria-label="Retry loading sessions"
-              className="error-banner__retry"
-              onClick={() => {
-                setLoading(true)
-                setSessionLoadError(undefined)
-                setSessionLoadAttempt((current) => current + 1)
-              }}
-              type="button"
-            >
-              Retry
-            </button>
-          </div>
-        ) : null}
-        {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
-          <div className="error-banner error-banner--recovery" role="status">
-            <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
-          </div>
-        ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
-          : selected?.interruption || selected?.archivedAt ? (
-          <div className="error-banner" role="status">
-            <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
-            <button
-              className="error-banner__retry"
-              disabled={!selectedComputerOnline || reopening}
-              onClick={() => void reopenInterruptedSession()}
-              type="button"
-            >
-              {reopening ? 'Reopening...' : 'Reopen session'}
-            </button>
-          </div>
-        ) : null}
-        {error && !signInExpired ? (
-          <div className="error-banner" role="alert">
-            <span>{error}</span>
-            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
-        {sessionCreationError &&
-        !signInExpired &&
-        !newSessionOpen &&
-        // A starting view that failed says why itself, with what to do next.
-        !selectedStart?.failure &&
-        (!sidebarOpen || sidebarView !== 'sessions') ? (
-          <div className="error-banner" role="alert">
-            <span>{sessionCreationError}</span>
-            <button
-              aria-label="Dismiss session creation error"
-              onClick={() => setSessionCreationError(undefined)}
-            >
-              <X size={16} />
-            </button>
-          </div>
-        ) : null}
+        <div className="conversation-banners">
+          {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
+          {selected && selectedForking ? (
+            <div className="error-banner error-banner--recovery fork-status">
+              <span>Forking this session…</span>
+            </div>
+          ) : selected && selectedForkOutcome ? (
+            <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}>
+              <span>
+                {selectedForkOutcome.message}
+                {selectedForkOutcome.retry && !selectedComputerOnline
+                  ? <span id="fork-retry-offline"> Try again once {selected.computerName} is back online.</span> : null}
+              </span>
+              <span className="fork-status__actions">
+                {selectedForkOutcome.child ? (
+                  <button className="error-banner__retry" onClick={() => {
+                    const childKey = sessionKey(selectedForkOutcome.child!)
+                    setForkOutcome(sessionKey(selected))
+                    const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
+                    if (current) selectSession(current)
+                  }} type="button">Open</button>
+                ) : null}
+                {selectedForkOutcome.retry ? (
+                  <button aria-describedby={selectedComputerOnline ? undefined : 'fork-retry-offline'}
+                    className="error-banner__retry" disabled={!selectedComputerOnline}
+                    onClick={() => retryFork(selected, selectedForkOutcome.retry!)} type="button">Try again</button>
+                ) : null}
+                <button aria-label="Dismiss" onClick={() => dismissForkOutcome(sessionKey(selected))} type="button">
+                  <X size={16} />
+                </button>
+              </span>
+            </div>
+          ) : null}
+          {sessionLoadError && !signInExpired ? (
+            <div className="error-banner" role="alert">
+              <span>{sessionLoadError}</span>
+              <button
+                aria-label="Retry loading sessions"
+                className="error-banner__retry"
+                onClick={() => {
+                  setLoading(true)
+                  setSessionLoadError(undefined)
+                  setSessionLoadAttempt((current) => current + 1)
+                }}
+                type="button"
+              >
+                Retry
+              </button>
+            </div>
+          ) : null}
+          {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
+            <div className="error-banner error-banner--recovery" role="status">
+              <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
+            </div>
+          ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
+            : selected?.interruption || selected?.archivedAt ? (
+            <div className="error-banner" role="status">
+              <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
+              <button
+                className="error-banner__retry"
+                disabled={!selectedComputerOnline || reopening}
+                onClick={() => void reopenInterruptedSession()}
+                type="button"
+              >
+                {reopening ? 'Reopening...' : 'Reopen session'}
+              </button>
+            </div>
+          ) : null}
+          {error && !signInExpired ? (
+            <div className="error-banner" role="alert">
+              <span>{error}</span>
+              <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+          {sessionCreationError &&
+          !signInExpired &&
+          !newSessionOpen &&
+          // A starting view that failed says why itself, with what to do next.
+          !selectedStart?.failure &&
+          (!sidebarOpen || sidebarView !== 'sessions') ? (
+            <div className="error-banner" role="alert">
+              <span>{sessionCreationError}</span>
+              <button
+                aria-label="Dismiss session creation error"
+                onClick={() => setSessionCreationError(undefined)}
+              >
+                <X size={16} />
+              </button>
+            </div>
+          ) : null}
+        </div>
 
         <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
           {!selected && selectedStart ? (
@@ -17998,7 +18024,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // An expired sign-in is the whole story, and its own notice says it.
         <div
           className="update-toast category-refusal-toast"
-          ref={refusalToastRef}
           role="alert"
           style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
         >
@@ -18012,32 +18037,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             <X size={16} />
           </button>
         </div>
-      ) : null}
-      {forkNotices.length ? (
-        // Announced through the polite live region as each one arrives.
-        <section aria-label="Fork notices" className="update-toast fork-notices"
-          style={forkNoticeLift ? { translate: `0 -${forkNoticeLift}px` } : undefined}>
-          {forkNotices.map((notice) => (
-            <div className="fork-notice" key={notice.id}>
-              <span>{notice.message}</span>
-              {notice.child ? (
-                <button className="primary-button" onClick={() => {
-                  const { child } = notice
-                  dismissForkNotice(notice.id)
-                  const current = child && sessionsRef.current.find((session) => sessionKey(session) === sessionKey(child))
-                  if (current) selectSession(current)
-                }} type="button">Open</button>
-              ) : null}
-              {notice.retry ? (
-                <button className="primary-button" onClick={() => retryFork(notice)} type="button">Try again</button>
-              ) : null}
-              <button aria-label={`Dismiss: ${notice.message}`} className="update-toast__dismiss"
-                onClick={() => dismissForkNotice(notice.id)} type="button">
-                <X size={16} />
-              </button>
-            </div>
-          ))}
-        </section>
       ) : null}
       <RenameSessionDialog
         onClose={() => setRenameOpen(false)}

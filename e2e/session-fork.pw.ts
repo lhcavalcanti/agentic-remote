@@ -72,6 +72,7 @@ for (const viewport of [
           if (ui === 'v2') await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
           else await expect(page.locator('.app-shell')).not.toHaveAttribute('data-ui', 'v2')
           const header = page.locator('.conversation-header')
+          const status = page.locator('.fork-status')
           const actions = page.getByRole('button', { name: 'Session actions', exact: true })
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -107,7 +108,8 @@ for (const viewport of [
           await expect(dialog).toBeHidden()
           await expect(actions).toBeFocused()
           await expect(header).toContainText(parentTitle)
-          await expect(header.getByText('Forking…', { exact: true })).toBeVisible()
+          await expect(status).toHaveText('Forking this session…')
+          await expect(header.getByText('Forking…', { exact: true })).toHaveCount(0)
           if (!viewport.isMobile) {
             await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })
               .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toHaveAccessibleName(/Forking…/)
@@ -118,12 +120,10 @@ for (const viewport of [
           await page.keyboard.press('Escape')
 
           release()
-          const notices = page.getByRole('region', { name: 'Fork notices' })
-          await expect(notices).toContainText('Prototype the search panel is ready')
-          await expect(header.getByText('Forking…', { exact: true })).toHaveCount(0)
+          await expect(status).toContainText('Prototype the search panel is ready.')
           await expect(header).toContainText(parentTitle)
-          await notices.getByRole('button', { name: 'Open', exact: true }).click()
-          await expect(notices).toBeHidden()
+          await status.getByRole('button', { name: 'Open', exact: true }).click()
+          await expect(status).toBeHidden()
           await expect(header).toContainText('Prototype the search panel')
           const origin = page.getByRole('link', { name: `Forked from ${parentTitle}`, exact: true })
           await expect(origin).toBeVisible()
@@ -157,7 +157,7 @@ for (const viewport of [
         await page.goto(fixture.url)
         const actions = page.getByRole('button', { name: 'Session actions', exact: true })
         const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
-        const notices = page.getByRole('region', { name: 'Fork notices' })
+        const status = page.locator('.fork-status')
         const fork = async () => {
           await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
@@ -167,19 +167,19 @@ for (const viewport of [
         }
 
         await fork()
-        await expect(notices).toHaveText('Couldn’t confirm the fork. Check the session list before trying again.')
-        await expect(notices.getByRole('button', { name: 'Try again' })).toHaveCount(0)
-        await notices.getByRole('button', { name: /^Dismiss/ }).click()
-        await expect(notices).toBeHidden()
+        await expect(status).toHaveText('Couldn’t confirm the fork. Check the session list before trying again.')
+        await expect(status.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+        await status.getByRole('button', { name: 'Dismiss', exact: true }).click()
+        await expect(status).toBeHidden()
 
         await fork()
-        await expect(notices).toContainText(`Couldn’t fork ${parentTitle}: The parent folder is busy.`)
-        await notices.getByRole('button', { name: 'Try again', exact: true }).click()
+        await expect(status).toContainText('Couldn’t fork: The parent folder is busy.')
+        await status.getByRole('button', { name: 'Try again', exact: true }).click()
         await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Prototype the search panel')
         await expect(dialog.getByRole('radio', { name: /^New worktree/ })).toBeChecked()
         await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
         await expect(dialog).toBeHidden()
-        await expect(notices).toHaveText(/^Prototype the search panel is ready/)
+        await expect(status).toContainText('Prototype the search panel is ready.')
         await expect(page.locator('.conversation-header')).toContainText(parentTitle)
         expect(requests).toBe(3)
       } finally { fixture.assertHealthy() }
@@ -224,7 +224,7 @@ for (const viewport of [
             title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
           })
           await expect(dialog).toBeHidden()
-          await expect(page.getByRole('region', { name: 'Fork notices' })).toContainText(`${parentTitle} (fork) is ready`)
+          await expect(page.locator('.fork-status')).toContainText(`${parentTitle} (fork) is ready.`)
         } finally { fixture.assertHealthy() }
       })
     }

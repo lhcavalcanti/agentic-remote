@@ -410,6 +410,37 @@ describe('bounded terminal form viewport', () => {
     }])
   }, 20_000)
 
+  it('refuses a text field tmux will not load without submitting or repeating its value', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    const secret = 'Confidential model alias'
+    f.steps[1] = { kind: 'text', value: secret }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'refusing-bin')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'if [[ " $* " == *" load-buffer "* || " $* " == *" set-buffer "* ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
+      .then(() => undefined, (caught) => caught)
+    expect(error).toBeInstanceOf(TerminalFormReplyError)
+    expect(error).toMatchObject({ outcome: 'not-submitted', uncertainDelivery: false })
+    const described = error instanceof Error
+      ? [error.message, error.stack, error.cause instanceof Error ? `${error.cause.message}\n${error.cause.stack}` : ''].join('\n')
+      : ''
+    expect(described).toContain('nothing was typed')
+    expect(described).not.toContain('Confidential')
+    expect((await f.receipt()).actions).toEqual([])
+  }, 20_000)
+
   it.each([
     '[Unrelated source approval] →',
     '[Synthetic source publication]→',

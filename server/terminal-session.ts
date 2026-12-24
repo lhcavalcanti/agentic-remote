@@ -475,6 +475,9 @@ const REPLACEMENT_COMPOSER_TIMEOUT_MS = 30_000
 const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 // Polling slows down, and a confirmation is logged as slow, after this long.
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
+// Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
+// only a reference to it, which cannot be confirmed as this message (#1073).
+const MAX_TERMINAL_MESSAGE_BYTES = 20 * 1024
 // Copilot holds its session until it has finished shutting down, a second or
 // two after it is hung up on, and a Copilot started on a session still held
 // asks whether to resume one "in use by another CLI or application".
@@ -1547,13 +1550,7 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal text field could not be verified. Answer in the terminal.')
         }
         const buffer = `agentic-remote-answer-${randomUUID()}`
-        await execTmux([
-          'set-buffer',
-          '-b',
-          buffer,
-          '--',
-          answer,
-        ], { socket: tmuxTargetSocket(owner.target) })
+        await loadTmuxBuffer(buffer, answer, { socket: tmuxTargetSocket(owner.target) })
         await execTmux([
           'paste-buffer',
           '-p',
@@ -2165,7 +2162,7 @@ export class TmuxTerminalSessionController
             live()
             const buffer = `agentic-remote-form-${randomUUID()}`
             const socket = tmuxTargetSocket(owner.target)
-            await execTmux(['set-buffer', '-b', buffer, '--', value], { timeout: 2_000, socket })
+            await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket })
             try {
               await validateInput(field)
               await sendInput(`paste-buffer -p -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
@@ -2700,15 +2697,15 @@ export class TmuxTerminalSessionController
         rootPid: currentOwner.rootPid,
       })
       this.automaticStartupSessions.delete(sessionId)
+      if (Buffer.byteLength(content) > MAX_TERMINAL_MESSAGE_BYTES) {
+        throw Object.assign(
+          new Error('This message is too long for the terminal, so nothing was typed. Keep it under 20 KB, or split it into several messages.'),
+          { statusCode: 413, uncertainDelivery: false },
+        )
+      }
       const buffer = `agentic-remote-${randomUUID()}`
       const socket = tmuxTargetSocket(currentOwner.target)
-      await execTmux([
-        'set-buffer',
-        '-b',
-        buffer,
-        '--',
-        content,
-      ], { socket })
+      await loadTmuxBuffer(buffer, content, { socket })
       try {
         if (existingInput) {
           paneBeforePaste = await this.clearComposerForReplacement(
@@ -6534,6 +6531,30 @@ export function composerTookPaste(
  * row, or until `timeoutMs` has passed, and says how long that took and
  * whether the last capture had a readable composer.
  */
+/**
+ * Puts text in a tmux paste buffer from stdin. As an argument it was refused
+ * past tmux's 16 KiB command limit, and the failure quoted the whole message.
+ */
+async function loadTmuxBuffer(
+  buffer: string,
+  text: string,
+  options: { socket?: string; timeout?: number } = {},
+): Promise<void> {
+  try {
+    const command = execTmux(['load-buffer', '-b', buffer, '-'], options)
+    command.child.stdin?.on('error', () => undefined)
+    command.child.stdin?.end(text)
+    await command
+  } catch {
+    // Nothing was pasted. tmux's own error repeats its command line, so it
+    // is not passed on, as the cause or otherwise.
+    throw Object.assign(
+      new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+      { statusCode: 422, uncertainDelivery: false },
+    )
+  }
+}
+
 async function waitForComposerPaste(
   target: string,
   paneBefore: string,

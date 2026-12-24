@@ -2018,6 +2018,20 @@ Questions and permissions are the highest-priority UI state.
 - Losing a paste acknowledgement MUST report uncertain delivery rather than
   authorize an automatic retry. Readiness MUST be checked again after owner
   validation and before the paste.
+- Text typed into a terminal (a message, a free-text answer or a form field)
+  MUST reach tmux on stdin (`load-buffer -`), never as a command argument:
+  tmux refuses a command over about 16 KiB, and its error repeats the command
+  line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
+  a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
+  error reaches the log, the error or the queue state.
+- A terminal message is limited to 20 KiB (20,480 UTF-8 bytes). Copilot CLI
+  1.0.129 keeps a paste up to that size in its prompt as `[Paste #N - L
+  lines]` and submits it exactly; a larger one it saves to a file in its
+  session and shows only a reference, which cannot be confirmed as this
+  message. A longer message is refused with `413` and `uncertainDelivery:
+  false` before anything is typed, so a direct send keeps its draft and a
+  queued one stays queued with the reason, to edit or remove. Other messages
+  are limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.

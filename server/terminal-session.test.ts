@@ -1335,6 +1335,8 @@ process.stdin.on('data', () => undefined)
       ' ● Waiting for background s… · 19m 57s · 1.8 KiB Claude Opus 5.5 · High · (35%)',
       ' ● Waiting for background shells · 172 B              GPT-6.1 Sol · High · (8%)',
       ' ● Waiting for background shells · 15s · 172 B        GPT-6.1 Sol · High · (8%)',
+      // In a pane of 24 columns.
+      ' ● Waiting for… · 45s ·',
     ]
     const pane = (footer: string) => [
       ' /work/project                                      Session: 0 AIC used',
@@ -1406,6 +1408,12 @@ process.stdin.on('data', () => undefined)
       ' Autopilot · Allow All · ● Waiting    ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
       ' Autopilot · Allow All · ● Waiting for back… · 21s · 87 B ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M context (5%)',
       ' ● Waiting for background shel… · 26s · 87 B ctrl+q enqueue',
+      // In panes of 44 to 24 columns.
+      ' ● Waiting for… · 27s · 101  ctrl+q enqueue',
+      ' ● Waiting for… · 32s ·  ctrl+q enqueue',
+      ' ● Waiting for… ·  ctrl+q enqueue',
+      ' ● Waiting   · ctrl+q enqueue',
+      ' ● Waiti ctrl+q enqueue',
       // The same cuts one character further along.
       ' ● Waiting for… · 2m 50s · 5.3 K ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
       ' ● Waiting for… · 2m 50s · 5. ctrl+q enqueue Claude Opus 5.5 · High · (71%)',

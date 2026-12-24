@@ -1302,7 +1302,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "675153e130d08d33edfa722432ebb919ab1ee7fc373456077403472ab932c58c",
+    "docs/app-spec.md": "6e167cbe5a3fd94625f756b1c6398174297049c03b2a22dbe16710b87dba1d2e",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2093,8 +2093,8 @@
     "server/terminal-question.test.ts": "b9abee901f6788aa907b09ab3e64b337d1de58d2c717b42e7bc4943421cda4e8",
     "server/terminal-queue-delivery.test.ts": "fc45db8cfc844669d8b567c22c8f3da63f7ab00ad8f305be1fcdc70f0259fa23",
     "server/terminal-send-uncertainty.test.ts": "f679f2b7749fecd01a459b8bfad9c6ae1adf2f19998f3ce7ba39e52531d67512",
-    "server/terminal-session.test.ts": "9842181807332b4e4a01b317daf14653fdf739ef317394e8dd8d9bf803a945d6",
-    "server/terminal-session.ts": "84d2480a3e55d97288d639eb84d15f4964b957fc2f46f3e7d432359c0b381414",
+    "server/terminal-session.test.ts": "7b8c71e004a958fabef6478960df6a1204dc50d577671bbef662406693678435",
+    "server/terminal-session.ts": "9554acc953fa3d51024cc3080988fedd028f0f45c314c3a4ff0bf703315b305b",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2989,15 +2989,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d13cdbcf8b1b9993167b00d60374e9fb3ff3d9b7db095acddfbdd0919fd2db98",
+    "GRAPH_REPORT.md": "b53f1ddf1390b20c4e11d5a0935f1892e35fe56f63d35764eec7253167f15161",
     "communities.json": "56a3569d2aa745d9effb9956945b2a0d65895321d869078463f98627a4e31f92",
-    "graph.html": "1875a02ad3ecc092519cb68a3d78afb1c8680b1511566ff4f2c42e0cf693e493",
-    "graph.json": "8693296a3a87616535524c897183f2122b579a103ffaea3347d77a0dd2ca8e2f"
+    "graph.html": "8ad4d400bf4435bc92a41de00d308ea44cf787cfb065e27e63a8ea48821f759d",
+    "graph.json": "de67e677d390bb3b2dc7031cccb239069a78797d60bf6142092d238eebff1587"
   },
   "schema_version": 1,
-  "source_commit": "6ede80dbb619a9720dd50a0d79a591ccff3644b8",
-  "source_fingerprint": "7e52a1f02fe6d77465b399cb3f28f8da568087c06ca99bd1dac10f54972c0e06",
+  "source_commit": "5dbcf9959d0e3eeed55c3207f9dd1b8885b83b69",
+  "source_fingerprint": "f2d919b1b1de5334ea91f5e920c55d675d52fe2377c618091c9528eeaa17e16a",
   "working_tree_changes": [
-    "server/terminal-queue-delivery.test.ts"
+    "docs/app-spec.md",
+    "server/terminal-session.test.ts",
+    "server/terminal-session.ts"
   ]
 }

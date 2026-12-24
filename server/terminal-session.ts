@@ -4044,10 +4044,10 @@ const BUSY_ROW_DETAIL = /^\d+(?:\.\d*)?(?: ?(?:[KMG](?:iB?|B)?|B))?$|^\d+(?:\.\d
  * interrupt key: the hints, a spinner and the status with its cells, the queue
  * key while the prompt holds text, then the model hint. Without the key, only
  * the status marks it, so a row naming anything else, or cut to its spinner,
- * is not read as one. To fit the queue key, Copilot can cut the status away,
- * spinner and all; that key without Ctrl+C is then the mark, since every other
- * row that offers it keeps Ctrl+C. It reads as the keyed row did, as work the
- * event log has to tell apart from the wait.
+ * is not read as one. To fit the queue key after the hints, Copilot can cut the
+ * status away, spinner and all; that key without Ctrl+C is then the mark, since
+ * every other row that offers it keeps Ctrl+C. It reads as the keyed row did,
+ * as work the event log has to tell apart from the wait.
  */
 function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
   const spinner = row.search(/[●○◉◎]/u)
@@ -4071,7 +4071,7 @@ function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
       if (!FOOTER_QUEUE_KEYS.some((hint) => hint.startsWith(queue))) continue
       // Cut to `ctrl+`, it could be the interrupt key.
       queued = queue !== 'ctrl+'
-      status = status.slice(0, queueAt).trim().replace(/\s*·$/u, '')
+      status = status.slice(0, queueAt).trim()
     }
     const wait = { kind: 'working' as const, status, keyless: true as const }
     const shown = busyRowStatus(wait)
@@ -4085,7 +4085,7 @@ function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
  * that marks it cut short; empty once Copilot cut it away.
  */
 function busyRowStatus(row: CopilotBusyRow): string {
-  const cells = (row.status ?? '').split(' · ')
+  const cells = (row.status ?? '').replace(/\s*·$/u, '').split(' · ')
   while (cells.length > 1 && BUSY_ROW_DETAIL.test(cells.at(-1)!)) cells.pop()
   return cells.join(' · ').replace(/…$/u, '').trimEnd()
 }

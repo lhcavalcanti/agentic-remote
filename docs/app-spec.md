@@ -1912,7 +1912,9 @@ Questions and permissions are the highest-priority UI state.
   row. The queue key without Ctrl+C beside it marks the wait too, since every
   other row that offers it keeps Ctrl+C. While the prompt holds text, Copilot
   makes room for the queue key by cutting the last cell anywhere (`5.3 Ki`) or
-  the whole status with its spinner. A queued message pasted during the wait
+  the whole status with its spinner. It drops the spinner only after a hint
+  cell (`Autopilot · Allow All ·  ctrl+q enqueue`), so the queue key alone on
+  the row MUST NOT read as the wait. A queued message pasted during the wait
   MUST still be submitted beside a row cut that short, once the event log
   confirms the wait. Text left unsent in the prompt holds every later message.
 - A footer that a newer Copilot draws differently MUST NOT stop tmux sessions

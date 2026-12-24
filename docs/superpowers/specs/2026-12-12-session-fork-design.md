@@ -75,12 +75,16 @@ current turn, and does not interrupt the parent.
   card takes the composer's place. Try again puts focus in the dialog, and Open in the
   child, or, if the child isn't listed, leaves it on Open. The close button is
   named "Dismiss fork status". At a composer width of 480 px or less the
-  buttons wrap onto their own row under the text, and in a short viewport
-  (420 px or less, or the keyboard up) the text is clamped to one line beside
-  the buttons, still whole in the DOM for screen readers, and UI v2 hides the
-  status row above the message box (and, on a phone-width header, its
-  provider-and-computer line) while the strip shows; Session actions then
-  lists Background tasks, whose count was in that row. On touch the strip's buttons are 40 px or
+  buttons wrap onto their own row under the text, and in a viewport 420 px
+  high or less the text is clamped to one line beside the buttons, still whole
+  in the DOM for screen readers. Decision: while the on-screen keyboard is
+  open the strip isn't shown; it comes back unchanged when the keyboard
+  closes, and the announcement isn't delayed. Decision: in UI v2 at 420 px
+  high or less without the keyboard, the strip takes the status row's place,
+  covering the hidden row's cell at its height, so the header, the transcript
+  and its scroll position don't move. While a strip shows in UI v2, Session
+  actions lists Background tasks, whose count is in that row. The outcome
+  keeps only the child's computer, id and title, for Open. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader
   scrolled up sees nothing move. For a reader following the end, the layout

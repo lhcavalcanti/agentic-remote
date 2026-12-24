@@ -677,8 +677,8 @@ type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 /** How the last fork of a parent ended, said in the parent's conversation. */
 type ForkOutcome = {
   message: string
-  /** The fork made, for Open. A record of the fork, not of the child's state. */
-  child?: ManagedSession
+  /** The fork made, for Open: only what finds it. A record of the fork, not of the child's state. */
+  child?: Pick<ManagedSession, 'computerId' | 'id' | 'title'>
   /** Refused for certain, so Try again reopens the dialog. */
   retry?: true
 }
@@ -12246,7 +12246,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // The strip records the fork, so its child may not be listed yet, or may
   // have been closed since; the strip records that too, and Open works once
   // the child is listed.
-  function openForkedSession(parent: ManagedSession, child: ManagedSession) {
+  function openForkedSession(parent: ManagedSession, child: NonNullable<ForkOutcome['child']>) {
     const childKey = sessionKey(child)
     const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
     if (!current) {
@@ -12287,7 +12287,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
         // The reply doesn't list the child; the hub's own event does.
-        outcome = { message: `Forked as ${child.title}.`, child }
+        outcome = { message: `Forked as ${child.title}.`, child: { computerId: child.computerId, id: child.id, title: child.title } }
         announcement = `Forked ${parent.title} as ${child.title}.`
       } catch (error) {
         // The server answers a fork only once it is made or wholly undone, so a

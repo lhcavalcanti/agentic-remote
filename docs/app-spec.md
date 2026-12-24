@@ -749,12 +749,15 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   status"). With a coarse pointer the strip's buttons MUST be at least 40 px
   tall, and its text MUST keep 4.5:1 contrast in every appearance. When the
   composer is 480 px or narrower its buttons MUST take their own row under the
-  text; in a short viewport (420 px or less, or with the keyboard up) the
-  text MUST show one line beside the buttons, still read in full by screen
-  readers, so the buttons and Send stay in view; there UI v2 MUST hide the
-  status row above the message box, and on a phone-width header its
-  provider-and-computer line, while the strip shows, and only then; while a
-  strip shows in UI v2, Session actions MUST list Background tasks. As the
+  text; in a viewport 420 px high or less the text MUST show one line beside
+  the buttons, still read in full by screen readers. While the on-screen
+  keyboard is open the strip is not shown, by decision: it waits and comes
+  back unchanged when the keyboard closes, and its announcement is still made
+  when the fork ends. By decision, in UI v2 at 420 px high or less without the
+  keyboard, the strip takes the status row's place: the row keeps its cell,
+  hidden, and the strip covers it at the row's height, so no other height and
+  no scroll position changes. While a strip shows in UI v2, Session actions
+  MUST list Background tasks. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

@@ -357,8 +357,8 @@ for (const viewport of [
         }
       })
 
-      test(`${ui}: a long refusal wraps above the message box beside a question, and its actions and Send stay reachable`, async ({ page, baseURL }) => {
-        test.skip(!viewport.hasTouch, 'Phone widths and a keyboard-height viewport')
+      test(`${ui}: on short screens the strip waits for the keyboard, and in v2 takes the status row’s place`, async ({ page, baseURL }) => {
+        test.skip(!viewport.hasTouch, 'Phone sizes, an on-screen keyboard and short windows')
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
         const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
@@ -374,75 +374,112 @@ for (const viewport of [
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
           route.fulfill({ status: 409, json: { error: reason } }))
         const status = page.locator('.fork-status')
-        try {
-          await page.goto(fixture.url)
-          const card = page.locator('.user-input-card')
-          await expect(card).toBeVisible()
+        const shell = page.locator('.app-shell')
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        const statusRow = page.locator('.conversation > :is(.phone-statusline, .web-statusline)')
+        const timeline = page.locator('.timeline')
+        const box = async (target: Locator) => {
+          const { x, y, width, height } = (await target.boundingBox())!
+          return [x, y, width, height].map(Math.round)
+        }
+        const actionsReachable = async () => {
+          for (const target of [send, ...['Try again', 'Dismiss fork status']
+            .map((name) => status.getByRole('button', { name, exact: true }))]) {
+            await expect(target).toBeInViewport({ ratio: 1 })
+            expect(await tappable(target)).toBe(true)
+          }
+        }
+        const fork = async () => {
           await page.getByRole('button', { name: 'Session actions', exact: true }).click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
-          const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
-          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
           await expect(status).toContainText(reason)
-          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await afterPaint(page)
+        }
+        const dismiss = async () => {
+          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+          await expect(status).toHaveCount(0)
+          await afterPaint(page)
+        }
+        // The keyboard opens as the message box takes focus and the viewport shrinks.
+        const keyboard = async (width: number, height: number) => {
+          await message.blur()
+          await page.setViewportSize({ width, height: 844 })
+          await message.focus()
+          await page.setViewportSize({ width, height })
+          await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+        }
+        const closeKeyboard = async (width: number) => {
+          await message.blur()
+          await page.setViewportSize({ width, height: 844 })
+          await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+        }
+        try {
+          await page.goto(fixture.url)
+          await expect(page.locator('.user-input-card')).toBeVisible()
           await message.fill('Rebuild the sources first')
-          const shell = page.locator('.app-shell')
-          const statusRow = page.locator('.phone-statusline')
-          const send = page.getByRole('button', { name: 'Send message', exact: true })
-          // The keyboard is up while the message box has focus and the viewport shrinks.
-          const sizes = [[390, 470, true], [320, 568, true], [320, 300, true], [844, 390, false]] as const
-          const resize = async (width: number, height: number, keyboard: boolean) => {
-            if (keyboard) await message.focus()
-            else await message.blur()
+
+          // With the keyboard open the strip waits, leaving the message box and Send where they were.
+          const keyboardSizes = [[390, 470], [320, 300]] as const
+          const withoutStrip: number[][][] = []
+          for (const [width, height] of keyboardSizes) {
+            await keyboard(width, height)
+            withoutStrip.push([await box(message), await box(send)])
+          }
+          await closeKeyboard(390)
+          await fork()
+          for (const [index, [width, height]] of keyboardSizes.entries()) {
+            await keyboard(width, height)
+            await expect(status).toBeHidden()
+            expect([await box(message), await box(send)]).toEqual(withoutStrip[index])
+            await closeKeyboard(width)
+            await expect(status).toBeVisible()
+            await expect(status.locator('.fork-status__text')).toHaveText(`Couldn’t fork: ${reason}`)
+          }
+
+          // A narrow phone of normal height puts the actions on their own row under the text.
+          await page.setViewportSize({ width: 320, height: 568 })
+          await afterPaint(page)
+          await actionsReachable()
+          const text = (await status.locator('.fork-status__text').boundingBox())!
+          const actions = (await status.locator('.fork-status__actions').boundingBox())!
+          expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
+          await dismiss()
+
+          // A short window keeps the text to one line beside the actions; in v2 the strip takes
+          // the status row's cell, so nothing else moves, and Session actions offers the tasks.
+          for (const [width, height] of [[844, 390], [1200, 400]] as const) {
             await page.setViewportSize({ width, height })
-            if (!keyboard) await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
             await afterPaint(page)
-          }
-          for (const [width, height, keyboard] of sizes) {
-            await resize(width, height, keyboard)
-            for (const target of [send, ...['Try again', 'Dismiss fork status']
-              .map((name) => status.getByRole('button', { name, exact: true }))]) {
-              await expect(target).toBeInViewport({ ratio: 1 })
-              expect(await tappable(target)).toBe(true)
+            const scrollTop = () => timeline.evaluate((element) => Math.round(element.scrollTop))
+            const before = [await box(timeline), await scrollTop(), await box(message), await box(send)]
+            const row = ui === 'v2' ? await box(statusRow) : undefined
+            if (ui === 'v2') await expect(statusRow).toBeVisible()
+            await fork()
+            await actionsReachable()
+            const strip = status.locator('.fork-status__text')
+            const line = await strip.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight) || 18)
+            const oneLine = (await strip.boundingBox())!
+            expect(oneLine.height).toBeLessThanOrEqual(line * 1.5)
+            await expect(strip).toContainText(reason)
+            if (ui === 'v2') {
+              await expect(statusRow).toBeHidden()
+              const [, stripY, , stripHeight] = await box(status)
+              expect(Math.abs(stripY - row![1])).toBeLessThanOrEqual(1)
+              expect(Math.abs(stripHeight - row![3])).toBeLessThanOrEqual(1)
+              expect([await box(timeline), await scrollTop(), await box(message), await box(send)]).toEqual(before)
+              await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+              await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
+              await page.getByRole('button', { name: 'Session actions', exact: true }).click()
             }
-            const strip = (await status.boundingBox())!
-            expect(strip.x + strip.width).toBeLessThanOrEqual(width)
-            const text = (await status.locator('.fork-status__text').boundingBox())!
-            const actions = (await status.locator('.fork-status__actions').boundingBox())!
-            const short = height <= 420 || await shell
-              .evaluate((element) => element.classList.contains('app-shell--keyboard-open'))
-            // v2 gives a short screen's status row to the strip; it comes back without one.
-            if (ui === 'v2') await expect(statusRow).toBeVisible({ visible: !short })
-            if (short) {
-              // A short viewport keeps the text to one line beside the actions; it is still whole for screen readers.
-              const lineHeight = await status.locator('.fork-status__text').evaluate((element) =>
-                parseFloat(getComputedStyle(element).lineHeight) || 18)
-              expect(text.height).toBeLessThanOrEqual(lineHeight * 1.5)
-              expect(actions.y).toBeLessThan(text.y + text.height)
-              await expect(status.locator('.fork-status__text')).toContainText(reason)
-            } else {
-              // On a narrow composer the actions take their own row under the text.
-              expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
-            }
-            // The card keeps its place in the transcript; the strip covers none of it. In v2 at
-            // 320×300 and 844×390 the transcript has no room left: the message box area overlays
-            // its 40 px floor.
-            if (ui === 'v2' && height <= 390) continue
-            const covered = await card.evaluate((element, top) =>
-              element.getBoundingClientRect().bottom > top &&
-              element.closest('.timeline')!.getBoundingClientRect().bottom > top, strip.y)
-            expect(covered).toBe(false)
-          }
-          if (ui === 'v2') {
-            // The hidden status row held the tasks count; Session actions offers them instead.
-            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-            await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
-            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-            await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
-            await expect(status).toHaveCount(0)
-            for (const [width, height, keyboard] of sizes) {
-              await resize(width, height, keyboard)
+            await dismiss()
+            if (ui === 'v2') {
               await expect(statusRow).toBeVisible()
-              await expect(page.locator('.conversation-header__identity')).toBeVisible()
+              expect([await box(timeline), await scrollTop(), await box(message), await box(send)]).toEqual(before)
             }
           }
         } finally { fixture.assertHealthy() }

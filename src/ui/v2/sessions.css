@@ -977,18 +977,3 @@
     }
   }
 }
-
-/* With a fork status in a short viewport, or with the keyboard up, the
-   header's identity line gives its height to the strip too: on a phone the
-   status row alone leaves it a few pixels short. */
-@container conversation (max-width: 440px) {
-  :root[data-ui="v2"] .app-shell--keyboard-open .conversation:has(.composer-area .fork-status) .conversation-header__identity {
-    display: none;
-  }
-
-  @media (max-height: 420px) {
-    :root[data-ui="v2"] .conversation:has(.composer-area .fork-status) .conversation-header__identity {
-      display: none;
-    }
-  }
-}

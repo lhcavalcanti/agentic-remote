@@ -362,19 +362,6 @@
     background: linear-gradient(to left, var(--bg), transparent);
   }
 
-  /* In a short viewport or with the keyboard up, a fork status above the
-     message box takes the status row's height: the header and the message box
-     leave it nothing otherwise. The row holds no live region. */
-  :root[data-ui="v2"] .app-shell--keyboard-open .conversation:has(.composer-area .fork-status) > .phone-statusline {
-    display: none;
-  }
-
-  @media (max-height: 420px) {
-    :root[data-ui="v2"] .conversation:has(.composer-area .fork-status) > .phone-statusline {
-      display: none;
-    }
-  }
-
   :root[data-ui="v2"] .composer-area .queued-prompts:not(.held-messages) {
     display: flex;
     flex-direction: column;
@@ -534,5 +521,27 @@
 
   :root[data-ui="v2"] .manager-composer__toolbar .oracle-mode > button {
     padding-inline: var(--space-1);
+  }
+}
+
+/* In a short window a fork status takes the status row's place: the row keeps
+   its cell, hidden, and the strip covers that cell at the row's height (with
+   its tasks button), just above the message box area. No other height
+   changes, so the header, the transcript and its scroll position stay put.
+   The row holds no live region; Session actions lists Background tasks while
+   a strip shows. */
+@media (max-height: 420px) {
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area .fork-status) > :is(.phone-statusline, .web-statusline) {
+    visibility: hidden;
+  }
+
+  :root[data-ui="v2"] .conversation:has(> :is(.phone-statusline, .web-statusline)) .composer-context > .fork-status {
+    position: absolute;
+    inset-block-end: 100%;
+    inset-inline: max(var(--composer-gutter), var(--app-safe-area-left)) max(var(--composer-gutter), var(--app-safe-area-right));
+    box-sizing: border-box;
+    block-size: calc(var(--target-min) + 2 * var(--space-1));
+    margin: 0;
+    padding-block: var(--space-1);
   }
 }

@@ -133,7 +133,7 @@ export function SideQuestionPanel({
                   </ReactMarkdown>
                   {entry.contextTrimmed ? (
                     <p className="side-question__note">
-                      This conversation is long, so earlier context was left out of this answer.
+                      Some of this session was left out of this answer, such as earlier turns, long tool output, or attachments.
                     </p>
                   ) : null}
                 </div>

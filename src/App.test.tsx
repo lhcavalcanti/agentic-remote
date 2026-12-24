@@ -20049,7 +20049,9 @@ describe('App', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
       askFromBar('Long ago?')
       const trimmed = (await within(thread()!).findByText('From recent turns.')).closest('li')!
-      expect(trimmed).toHaveTextContent(/earlier context was left out/i)
+      expect(trimmed).toHaveTextContent(
+        'Some of this session was left out of this answer, such as earlier turns, long tool output, or attachments.',
+      )
 
       askFromBar('Recent?')
       const whole = (await within(thread()!).findByText('From everything.')).closest('li')!

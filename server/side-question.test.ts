@@ -190,12 +190,18 @@ describe('side question history', () => {
       .toBeGreaterThanOrEqual(2_000)
   })
 
-  it('estimates tokens at one per two UTF-8 bytes, rounded up', () => {
-    expect(sideQuestionSize('abcd')).toEqual({ characters: 4, tokens: 2 })
-    expect(sideQuestionSize('漢')).toEqual({ characters: 1, tokens: 2 })
-    expect(sideQuestionSize('"')).toEqual({ characters: 2, tokens: 1 })
+  it('estimates tokens at a UTF-8 byte each, three quarters for ASCII letters and digits and half for spaces', () => {
+    expect(sideQuestionSize('abcd')).toEqual({ characters: 4, tokens: 3 })
+    expect(sideQuestionSize('a b')).toEqual({ characters: 3, tokens: 2 })
+    expect(sideQuestionSize('漢')).toEqual({ characters: 1, tokens: 3 })
+    expect(sideQuestionSize('"\n')).toEqual({ characters: 4, tokens: 2 })
     expect(sideQuestionReplaySize(turn('w', { prompt: '漢'.repeat(1_000), reply: '' })).tokens)
-      .toBeGreaterThanOrEqual(1_500)
+      .toBeGreaterThanOrEqual(3_000)
+    // Base64 takes about 0.72 tokens a character, more than a token per two bytes.
+    const encoded = Buffer.from(Array.from({ length: 3_000 }, (_, index) => (index * 151 + 7) % 256)).toString('base64')
+    expect(sideQuestionSize(encoded).tokens).toBeGreaterThanOrEqual(0.75 * encoded.length)
+    // Prose stays well under a token per byte.
+    expect(sideQuestionSize('the quick brown fox '.repeat(100)).tokens).toBe(1_400)
   })
 
   it('cannot size a partial read, which only a long log has', () => {
@@ -377,6 +383,19 @@ describe('side question excerpt', () => {
     expect(started.turns).toBe(1)
     expect(started.text).toContain('remaining reply')
     expect(started.text).not.toContain('newer prompt')
+  })
+
+  it('cannot fit when steering shows the only run the read holds, whose prompt it left out, is unfinished', () => {
+    const steered: HistoryEvent[] = [
+      { id: 'r-reply', type: 'assistant.message', data: { content: 'remaining reply' } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+      { id: 's', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+    ]
+    expect(sideQuestionExcerpt(steered, 10_000)).toBeUndefined()
+    expect(sideQuestionExcerpt([
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
+      ...steered,
+    ], 10_000)).toBeUndefined()
   })
 
   it('cannot fit when the latest completed turn alone is over budget', () => {

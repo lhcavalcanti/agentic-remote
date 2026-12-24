@@ -3173,6 +3173,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.store.retireSessionIds([reserved]).catch((error: unknown) => {
           console.error(`Could not retire side-question session ${reserved}`, error)
         })
+        // Another question may keep the runtime running, so one created even
+        // later is deleted when it lands.
+        void creating.then(async (late) => {
+          await withSideQuestionTimeout(late.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
+          if (late.sessionId === reserved) await this.discardSideQuestionFork(client, reserved)
+        }, () => undefined).catch(() => undefined)
         const runtime = this.sideQuestionRuntime
         if (runtime?.client !== client) return
         this.sideQuestionRuntime = undefined
@@ -3230,12 +3236,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<void> {
     const landed = await withSideQuestionTimeout(forking, this.sideQuestionCleanupMs)
       .catch(() => undefined)
+    const discard = async (fork: { sessionId: string }) => {
+      if (!this.isProvisionalFork(fork.sessionId, sourceId)) return
+      this.deletedSessionIds.add(fork.sessionId)
+      await this.discardSideQuestionFork(client, fork.sessionId)
+    }
     if (landed) {
-      if (!this.isProvisionalFork(landed.sessionId, sourceId)) return
-      this.deletedSessionIds.add(landed.sessionId)
-      await this.discardSideQuestionFork(client, landed.sessionId)
+      await discard(landed)
       return
     }
+    // Another question may keep the runtime running, so a fork made even
+    // later is deleted when it lands.
+    void forking.then(discard, () => undefined).catch(() => undefined)
     const runtime = this.sideQuestionRuntime
     if (runtime?.client !== client) return
     this.sideQuestionRuntime = undefined

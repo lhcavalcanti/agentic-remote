@@ -912,14 +912,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
   A steering message after a run's intermediate turn end leaves that whole
-  run out.
+  run out; when a long log's read starts inside that run, Ask is refused with
+  `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other
   is asked about in a temporary tool-free session with no history, over a text
   record of the latest completed turns: oldest dropped first, long tool calls
   and output shortened, attachments left out, and the answer marked as trimmed.
   The budget is 786,432 JSON-encoded characters and, when the model's window
-  is known, three quarters of it, estimated at one token per two UTF-8 bytes.
+  is known, three quarters of it, estimated at a token per UTF-8 byte except
+  three quarters for an ASCII letter or digit and half for a space.
+- A temporary session or fork created after its question gave up MUST be
+  deleted when it lands, even after cleanup stopped waiting for it.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure

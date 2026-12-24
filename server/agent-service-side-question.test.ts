@@ -7,7 +7,7 @@ import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { markPartialSessionEventRead } from './event-log.js'
 import { SessionStore } from './session-store.js'
-import { SIDE_QUESTION_CONTEXT_BUDGET } from './side-question.js'
+import { SIDE_QUESTION_CONTEXT_BUDGET, sideQuestionSize } from './side-question.js'
 
 type ForkRequest = { sessionId: string; toEventId?: string; name?: string }
 type FixtureEvent = { id?: string; type: string; timestamp?: string; data?: unknown }
@@ -871,6 +871,59 @@ describe('AgentService side questions', () => {
     await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
   })
 
+  it('deletes a temporary session created after cleanup gave up while another question kept the runtime', async () => {
+    const { client, service, store } = await fixture(longHistory(8, 200_000))
+    const internals = service as unknown as { sideQuestionTimeoutMs: number; sideQuestionCleanupMs: number }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    let land!: () => void
+    const landed = new Promise<void>((resolve) => { land = resolve })
+    const create = client.createSession.getMockImplementation()!
+    client.createSession.mockImplementationOnce(async (config) => {
+      await landed
+      return create(config)
+    })
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+    const reserved = client.createSession.mock.calls[0][0].sessionId as string
+
+    internals.sideQuestionTimeoutMs = 5_000
+    let answer!: () => void
+    client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
+    const other = service.askSession('source', 'Other?')
+    await vi.waitFor(() => expect(client.asked).toHaveLength(1))
+    await vi.waitFor(() => expect(store.isRetiredSession(reserved)).toBe(true))
+    expect(client.stop).not.toHaveBeenCalled()
+
+    land()
+    await vi.waitFor(() => expect(client.deleted).toContain(reserved))
+    answer()
+    await expect(other).resolves.toEqual({ answer: 'Other answer', contextTrimmed: true })
+  })
+
+  it('deletes a fork that lands after cleanup gave up while another question kept the runtime', async () => {
+    const { client, service } = await fixture()
+    const internals = service as unknown as { sideQuestionTimeoutMs: number; sideQuestionCleanupMs: number }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    let land: ((value: { sessionId: string }) => void) | undefined
+    client.forkWith = () => new Promise((resolve) => { land = resolve })
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+
+    client.forkWith = undefined
+    internals.sideQuestionTimeoutMs = 5_000
+    let answer!: () => void
+    client.answerWith(() => new Promise((resolve) => { answer = () => resolve({ answer: 'Other answer' }) }))
+    const other = service.askSession('source', 'Other?')
+    await vi.waitFor(() => expect(client.asked).toHaveLength(1))
+    await new Promise((resolve) => setTimeout(resolve, 60))
+    expect(client.stop).not.toHaveBeenCalled()
+
+    land?.({ sessionId: 'late-fork' })
+    await vi.waitFor(() => expect(client.deleted).toContain('late-fork'))
+    answer()
+    await expect(other).resolves.toEqual({ answer: 'Other answer' })
+  })
+
   it('asks over the latest turns when the read may have left out where the replay starts', async () => {
     const { client, service } = await fixture(longHistory(2, 10), {}, new Map(), 'sdk', { partial: true })
 
@@ -884,6 +937,18 @@ describe('AgentService side questions', () => {
     const { client, service } = await fixture([
       { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
       { id: 'e1', type: 'assistant.turn_end' },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
+  it('refuses with 422 when steering shows a run whose prompt a long log left out is unfinished', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 's1', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
     ], {}, new Map(), 'sdk', { partial: true })
 
     await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
@@ -969,22 +1034,22 @@ describe('AgentService side questions', () => {
 
     await expect(service.askSession('source', 'Window?'))
       .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
-    // Estimated at a token per two UTF-8 bytes, within three quarters of the window.
-    expect(Math.ceil(Buffer.byteLength(client.asked[0]) / 2)).toBeLessThanOrEqual(7_500)
+    // Within three quarters of the window in estimated tokens.
+    expect(sideQuestionSize(client.asked[0]).tokens).toBeLessThanOrEqual(7_500)
     expect(client.asked[0]).toContain('reply 39')
     expect(client.asked[0]).not.toContain('prompt 0\n')
   })
 
   it('points to Clear when earlier Ask answers crowd out a latest turn that fits alone', async () => {
     const { client, service, store } = await fixture([
-      { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(20_000) } },
+      { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(16_000) } },
       { id: 'e1', type: 'assistant.turn_end' },
     ])
     await store.update('source', (session) => {
       session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
     })
 
-    await expect(service.askSession('source', 'And?', [{ question: 'Before?', answer: 'a'.repeat(12_000) }]))
+    await expect(service.askSession('source', 'And?', [{ question: 'Before?', answer: 'a'.repeat(8_000) }]))
       .rejects.toMatchObject({
         statusCode: 413,
         message: 'This Ask thread is too long for the model. Choose Clear to start a new one, or ask in the session itself.',

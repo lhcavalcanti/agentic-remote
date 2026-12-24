@@ -72,19 +72,33 @@ export function sideQuestionEncodedLength(text: string): number {
  *
  * `characters` are JSON-encoded characters, so escapes cannot push a request
  * past the provider's field limit however the runtime serializes it. `tokens`
- * estimates the model window taken at one token per two UTF-8 bytes: about
- * twice what common tokenizers give English text or code, and at least what
- * they give CJK text, at three bytes and one to two tokens a character. It is
- * an estimate, not a bound; the quarter of the window the budget holds back
- * also covers the runtime's own instructions and the answer.
+ * estimates the model window taken: a token per UTF-8 byte, the most a
+ * byte-level tokenizer produces, except three quarters for an ASCII letter or
+ * digit and half for a space. Measured with cl100k and o200k, that is at
+ * least the real count for prose, code, JSON, base64, hex and non-Latin text,
+ * about three times it for prose and code, and short of it only for text such
+ * as one letter a line, by a seventh; the quarter of the window the budget
+ * holds back covers that, the runtime's own instructions, and the answer.
  */
 export interface SideQuestionSize {
   characters: number
   tokens: number
 }
 
+function estimatedTokens(text: string): number {
+  let tokens = 0
+  for (const character of text) {
+    const code = character.codePointAt(0)!
+    if (code === 0x20) tokens += 0.5
+    else if ((code >= 0x30 && code <= 0x39) || (code >= 0x41 && code <= 0x5a) || (code >= 0x61 && code <= 0x7a)) {
+      tokens += 0.75
+    } else tokens += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4
+  }
+  return Math.ceil(tokens)
+}
+
 export function sideQuestionSize(text: string): SideQuestionSize {
-  return { characters: sideQuestionEncodedLength(text), tokens: Math.ceil(Buffer.byteLength(text) / 2) }
+  return { characters: sideQuestionEncodedLength(text), tokens: estimatedTokens(text) }
 }
 
 /**
@@ -131,6 +145,16 @@ function serialized(value: unknown): string {
 export function sideQuestionBoundary(
   events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
 ): string | undefined {
+  return boundary(events).id
+}
+
+/**
+ * The boundary, and whether the read starts inside the unfinished run, so
+ * that nothing it holds is complete.
+ */
+function boundary(
+  events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
+): { id?: string; insideRun: boolean } {
   let lastTurnEnd = -1
   for (let index = events.length - 1; index >= 0; index -= 1) {
     if (events[index].type === 'assistant.turn_end' && foreground(events[index])) {
@@ -140,14 +164,15 @@ export function sideQuestionBoundary(
   }
   const pending = events.findIndex((event, index) => index > lastTurnEnd &&
     event.type === 'user.message' && event.id && foreground(event))
-  if (pending < 0) return undefined
-  if (field(events[pending].data, 'delivery') !== 'steering') return events[pending].id
+  if (pending < 0) return { insideRun: false }
+  if (field(events[pending].data, 'delivery') !== 'steering') return { id: events[pending].id, insideRun: false }
   for (let index = lastTurnEnd; index >= 0; index -= 1) {
     const event = events[index]
-    if (event.type === 'user.message' && foreground(event) && startsTurn(event)) return event.id
+    if (event.type === 'user.message' && foreground(event) && startsTurn(event)) {
+      return { id: event.id, insideRun: false }
+    }
   }
-  // The read starts inside the run: none of it is complete.
-  return events.find((event) => event.id)?.id
+  return { id: events.find((event) => event.id)?.id, insideRun: true }
 }
 
 /** The history a side question may use: everything before an unfinished turn. */
@@ -296,7 +321,8 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
  * partial read left out is kept only once a later prompt, even one still in
  * progress, shows it finished, since nothing else logged marks the end of a
  * run. Undefined when even the latest completed turn without its tools is
- * over budget.
+ * over budget, or when steering shows the run the read starts inside is
+ * unfinished.
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
@@ -305,6 +331,7 @@ export function sideQuestionExcerpt(
   const limit = typeof budget === 'number'
     ? { characters: budget, tokens: Number.POSITIVE_INFINITY }
     : budget
+  if (boundary(events).insideRun) return undefined
   const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events))
   const grouped: HistoryEvent[][] = []
   for (const event of replay) {

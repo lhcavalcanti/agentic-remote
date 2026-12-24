@@ -12244,13 +12244,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   // The strip records the fork, so its child may not be listed yet, or may
-  // have been closed since; the strip says so and stays, and Open works once
+  // have been closed since; the strip records that too, and Open works once
   // the child is listed.
   function openForkedSession(parent: ManagedSession, child: ManagedSession) {
     const childKey = sessionKey(child)
     const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
     if (!current) {
-      const message = `Forked as ${child.title}. It isn’t in the list right now.`
+      const message = `Forked as ${child.title}. It wasn’t in the list when you pressed Open.`
       setForkOutcome(forkKey(parent), { message, child })
       const computer = computersRef.current.find(({ id }) => id === parent.computerId)
       if (computer) announceForkOutcome(message, computer.id, computer.lifecycleGeneration)

@@ -61,7 +61,9 @@ current turn, and does not interrupt the parent.
   reply, held behind a dialog and dropped only for a re-paired computer. Open
   on a child that isn't listed, whether not yet or closed since, keeps the
   parent, the strip and the focus; the strip reads, and announces, "Forked as
-  *Name*. It isn't in the list right now.", and Open works once it's listed. Any other
+  *Name*. It wasn't in the list when you pressed Open.", and Open works once
+  it's listed. The strip's text describes what happened at that moment and
+  isn't updated when the list changes. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

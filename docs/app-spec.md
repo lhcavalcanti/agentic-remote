@@ -735,7 +735,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   own. **Open** selects the child and moves focus into it; if the child isn't
   listed (not yet, or closed since), it keeps the parent open, the strip and
   the focus, and the strip reads and politely announces "Forked as *Name*. It
-  isn't in the list right now.", so Open works once the hub lists it.
+  wasn't in the list when you pressed Open.", so Open works once the hub lists
+  it. The strip's text describes what happened at that moment and isn't
+  updated when the list changes.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not

@@ -33938,7 +33938,7 @@ describe('App', () => {
       expect(forkStatus()).toHaveTextContent('Forked as Try a cache.')
     })
 
-    it('keeps the strip and the focus when its fork closes elsewhere, and Open then says it isn’t in the list', async () => {
+    it('keeps the strip and the focus when its fork closes elsewhere, and Open then says it wasn’t in the list', async () => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
@@ -33956,7 +33956,7 @@ describe('App', () => {
       expect(open).toHaveFocus()
 
       fireEvent.click(open)
-      const notListed = 'Forked as Try a cache. It isn’t in the list right now.'
+      const notListed = 'Forked as Try a cache. It wasn’t in the list when you pressed Open.'
       await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
       await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
       expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
@@ -33975,7 +33975,7 @@ describe('App', () => {
       act(() => open.focus())
 
       fireEvent.click(open)
-      const notListed = 'Forked as Try a cache. It isn’t in the list right now.'
+      const notListed = 'Forked as Try a cache. It wasn’t in the list when you pressed Open.'
       await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
       await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
       expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')

@@ -73,6 +73,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
@@ -127,6 +128,7 @@ import {
   stopActiveCopilotSession,
 } from './active-sessions.js'
 import {
+  findFirstSessionEvent,
   forgetSessionEvents,
   readSessionEvents,
   readSessionWorkspaceMetadata,
@@ -139,8 +141,14 @@ import {
   SIDE_QUESTION_RUNTIME_IDLE_MS,
   SIDE_QUESTION_TIMEOUT_MS,
   SideQuestionError,
+  foreground,
+  isForegroundPrompt,
   sideQuestionBoundary,
+  sideQuestionConversationLength,
   sideQuestionPrompt,
+  sideQuestionRecord,
+  sideQuestionRecordBudget,
+  sideQuestionRecordPrompt,
   withSideQuestionTimeout,
 } from './side-question.js'
 import { listHomeDirectories,
@@ -830,6 +838,11 @@ export function messagesFromHistory(events: readonly SessionEvent[]): ChatMessag
   const builder = createTranscriptBuilder()
   builder.apply(events)
   return builder.messages()
+}
+
+/** The transcript an Ask record quotes: the session's own, without its subagents' prompts or replies. */
+export function sideQuestionTranscript(events: readonly SessionEvent[]): ChatMessage[] {
+  return messagesFromHistory(events.filter(foreground))
 }
 
 /** A row as handed out: a frozen copy the builder never changes afterwards. */
@@ -2516,6 +2529,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private sideQuestionIdleMs = SIDE_QUESTION_RUNTIME_IDLE_MS
   private sideQuestionCleanupMs = SIDE_QUESTION_CLEANUP_MS
   private readonly sideQuestionCleanups = new Set<Promise<void>>()
+  /** Scans of a log's head for a side question's record, which stop stops. */
+  private readonly sideQuestionScans = new Set<AbortController>()
   private sideQuestionRuntime?: {
     client: CopilotClientLike
     started: Promise<void>
@@ -2939,12 +2954,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * SDK session nor a tmux one is touched; a turn still under way is left out
    * of the fork, since a question asked over it is answered as that turn.
    * Discovery waits while the fork exists, and the fork is always deleted.
+   *
+   * A conversation too long for the query is asked about once more, over a
+   * written record of its latest prompts and replies in a fork that ends
+   * before the first prompt.
    */
   async askSession(
     id: string,
     question: string,
     earlier: readonly SideQuestionExchange[] = [],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const text = question.trim()
     if (!text) throw new SideQuestionError('Ask a question first.', 400)
     if (text.length > SIDE_QUESTION_MAX_LENGTH) {
@@ -2960,7 +2979,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
-    const boundary = sideQuestionBoundary(await inTime(this.sessionEventReader(id)))
+    const events = await inTime(this.sessionEventReader(id))
+    const boundary = sideQuestionBoundary(events)
     return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
       const fork = client.rpc.sessions?.fork
       if (!fork) {
@@ -2969,40 +2989,98 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           501,
         )
       }
-      const forks: string[] = []
-      const forkFrom = (sessionId: string, toEventId?: string) =>
-        this.copyCopilotFork(client, sessionId, toEventId, inTime, forks)
-      let forked: CopilotSessionLike | undefined
+      let refused: unknown
+      const askInFork = async (
+        toEventId: string | undefined,
+        prompt: string,
+        recheck: boolean,
+        sending?: () => void,
+      ) => {
+        const forks: string[] = []
+        const forkFrom = (sessionId: string, cut?: string) =>
+          this.copyCopilotFork(client, sessionId, cut, inTime, forks)
+        let forked: CopilotSessionLike | undefined
+        try {
+          let forkId = await forkFrom(id, toEventId)
+          // A prompt can start between reading the history and forking it. The
+          // fork's own copy says what it holds, and one that ends in an
+          // unfinished turn is forked again before it.
+          const late = recheck ? sideQuestionBoundary(await inTime(this.sessionEventReader(forkId))) : undefined
+          if (late) forkId = await forkFrom(forkId, late)
+          const resuming = client.resumeSession(forkId, {
+            streaming: false,
+            onPermissionRequest: () => ({ kind: 'user-not-available' }),
+            onExitPlanModeRequest: () => ({ approved: false }),
+          })
+          forked = await inTime(resuming).catch((error: unknown) => {
+            void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
+            throw error
+          })
+          const ask = forked.rpc.ui?.ephemeralQuery
+          if (!ask) {
+            throw new SideQuestionError(
+              'Side questions need a newer GitHub Copilot on this computer.',
+              501,
+            )
+          }
+          sending?.()
+          return (await inTime(ask({ question: prompt }).catch((error: unknown) => {
+            if (!this.stopped) refused = error
+            throw error
+          }))).answer
+        } finally {
+          if (forked) {
+            await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
+              .catch(() => undefined)
+          }
+          for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
+        }
+      }
       try {
-        let forkId = await forkFrom(id, boundary)
-        // A prompt can start between reading the history and forking it. The
-        // fork's own copy says what it holds, and one that ends in an
-        // unfinished turn is forked again before it.
-        const late = sideQuestionBoundary(await inTime(this.sessionEventReader(forkId)))
-        if (late) forkId = await forkFrom(forkId, late)
-        const resuming = client.resumeSession(forkId, {
-          streaming: false,
-          onPermissionRequest: () => ({ kind: 'user-not-available' }),
-          onExitPlanModeRequest: () => ({ approved: false }),
-        })
-        forked = await inTime(resuming).catch((error: unknown) => {
-          void resuming.then((late) => late.disconnect(), () => undefined).catch(() => undefined)
+        return { answer: await askInFork(boundary, sideQuestionPrompt(text, earlier), true) }
+      } catch (error) {
+        // Cleaning up the first fork can outlast the deadline or meet shutdown.
+        const retrying = () => error === refused && !this.stopped && Date.now() < deadline
+        if (!retrying()) throw error
+        const budget = sideQuestionRecordBudget(this.store.get(id)?.runtime?.contextTokenLimit)
+        const length = sideQuestionConversationLength(events)
+        const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(events), budget) : ''
+        // Tool output can fill the window read, leaving no prompt or reply.
+        if (length <= budget || !record) throw error
+        // A fork cannot be empty, so the record's fork keeps what precedes the log's first prompt.
+        // Any later prompt would be the wrong cut, so a scan that fails or finds none keeps the refusal.
+        let first: string | undefined
+        const scan = new AbortController()
+        this.sideQuestionScans.add(scan)
+        try {
+          first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt, scan.signal)))?.id
+        } catch {
           throw error
-        })
-        const ask = forked.rpc.ui?.ephemeralQuery
-        if (!ask) {
-          throw new SideQuestionError(
-            'Side questions need a newer GitHub Copilot on this computer.',
-            501,
-          )
+        } finally {
+          // A scan the deadline left behind stops reading.
+          scan.abort()
+          this.sideQuestionScans.delete(scan)
         }
-        return (await inTime(ask({ question: sideQuestionPrompt(text, earlier) }))).answer
-      } finally {
-        if (forked) {
-          await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
-            .catch(() => undefined)
+        if (!first || !retrying()) throw error
+        const category = error instanceof Error
+          ? `${error.name}${'code' in error ? ` ${String(error.code)}` : ''}`
+          : typeof error
+        console.warn(
+          `Side question in session ${id} was refused (${category}); asking over a record of ` +
+          `${record.length} of ${length} characters (budget ${budget})`,
+        )
+        // Until the second query is sent, any failure, shutdown and the
+        // deadline included, keeps the refusal; once sent, its own error.
+        let sent = false
+        try {
+          const answer = await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false, () => {
+            if (!retrying()) throw error
+            sent = true
+          })
+          return { answer, contextTrimmed: true }
+        } catch (second) {
+          throw sent ? second : error
         }
-        for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
       }
     }))
   }
@@ -3524,6 +3602,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.resourceReads.stop()
     this.resourceEpoch += 1
     this.stopped = true
+    for (const scan of this.sideQuestionScans) scan.abort()
     this.stopTask ??= this.stopSettled()
     return this.stopTask
   }

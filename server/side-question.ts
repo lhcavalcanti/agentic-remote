@@ -10,7 +10,9 @@
  *
  * A history too long to replay is not forked: a temporary session with no
  * history is asked instead, over a shortened record of the latest completed
- * turns that fits SIDE_QUESTION_CONTEXT_BUDGET.
+ * turns that fits SIDE_QUESTION_CONTEXT_BUDGET and the model's window. Sizes
+ * are counted as JSON-encoded characters, so escapes cannot push a request
+ * past the provider's limit however the runtime serializes it.
  */
 
 import type { SideQuestionExchange } from '../shared/contracts.js'
@@ -41,6 +43,13 @@ export const SIDE_QUESTION_CLEANUP_MS = 10_000
  */
 export const SIDE_QUESTION_CONTEXT_BUDGET = 786_432
 
+/**
+ * Fewest characters a token is assumed to hold when fitting a shortened record
+ * to the model's window. English prose averages about four; code, escapes and
+ * non-Latin text run lower, so this errs towards a shorter record.
+ */
+export const SIDE_QUESTION_CHARS_PER_TOKEN = 2
+
 /** Longest tool call or tool output kept whole in a shortened record. */
 export const SIDE_QUESTION_TOOL_TEXT_MAX = 2_000
 
@@ -57,6 +66,26 @@ function field(data: unknown, key: string): unknown {
 
 function text(value: unknown): string {
   return typeof value === 'string' ? value : ''
+}
+
+/** Characters `text` takes once encoded as a JSON string, without its quotes. */
+export function sideQuestionEncodedLength(text: string): number {
+  return JSON.stringify(text).length - 2
+}
+
+/**
+ * Most a shortened record and its question may take, in encoded characters:
+ * the provider's field budget, or a quarter less than the model's window holds
+ * at SIDE_QUESTION_CHARS_PER_TOKEN, whichever is smaller.
+ */
+export function sideQuestionExcerptBudget(contextTokenLimit?: number): number {
+  if (!contextTokenLimit || !Number.isFinite(contextTokenLimit) || contextTokenLimit <= 0) {
+    return SIDE_QUESTION_CONTEXT_BUDGET
+  }
+  return Math.min(
+    SIDE_QUESTION_CONTEXT_BUDGET,
+    Math.floor(contextTokenLimit * 0.75) * SIDE_QUESTION_CHARS_PER_TOKEN,
+  )
 }
 
 function serialized(value: unknown): string {
@@ -97,46 +126,76 @@ export function completedSideQuestionHistory<T extends HistoryEvent>(events: rea
   return events.slice(0, events.findIndex((event) => event.id === boundary))
 }
 
-/** Where replay starts: after the last successful compaction, with its summary. */
-function replayed<T extends HistoryEvent>(events: readonly T[]): { summary: string; events: T[] } {
+/**
+ * Where replay starts: after the last successful compaction, with its summary.
+ * `compacted` says whether there was one.
+ */
+function replayed<T extends HistoryEvent>(
+  events: readonly T[],
+): { summary: string; events: T[]; compacted: boolean } {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event.type === 'session.compaction_complete' && foreground(event) &&
         field(event.data, 'success') === true) {
-      return { summary: text(field(event.data, 'summaryContent')), events: events.slice(index + 1) }
+      return {
+        summary: text(field(event.data, 'summaryContent')),
+        events: events.slice(index + 1),
+        compacted: true,
+      }
     }
   }
-  return { summary: '', events: [...events] }
+  return { summary: '', events: [...events], compacted: false }
 }
 
 /**
- * An overestimate, in characters, of what a fork of this history sends the
- * model: the conversation since the last compaction with every tool call,
- * tool output, and carried reasoning in full.
+ * An overestimate, in encoded characters, of what a fork of this history sends
+ * the model: the conversation since the last compaction with every tool call,
+ * tool output, model-facing binary result, and carried reasoning in full.
+ *
+ * A `partial` history, one whose read left out the start of a long log, is
+ * sized only when a compaction inside it shows where replay starts; otherwise
+ * replay may reach back past it, and the size is unbounded.
  */
-export function sideQuestionReplaySize(events: readonly HistoryEvent[]): number {
-  const { summary, events: replay } = replayed(events)
-  let size = summary.length
+export function sideQuestionReplaySize(
+  events: readonly HistoryEvent[],
+  options: { partial?: boolean } = {},
+): number {
+  const { summary, events: replay, compacted } = replayed(events)
+  if (options.partial && !compacted) return Number.POSITIVE_INFINITY
+  const length = sideQuestionEncodedLength
+  let size = length(summary)
   for (const event of replay) {
     if (!foreground(event)) continue
     const data = event.data
     if (event.type === 'user.message') {
-      size += (text(field(data, 'transformedContent')) || text(field(data, 'content'))).length
+      size += length(text(field(data, 'transformedContent')) || text(field(data, 'content')))
     } else if (event.type === 'assistant.message') {
-      size += text(field(data, 'content')).length + text(field(data, 'reasoningOpaque')).length +
-        text(field(data, 'reasoningText')).length
+      size += length(text(field(data, 'content'))) + length(text(field(data, 'reasoningOpaque'))) +
+        length(text(field(data, 'reasoningText')))
       const requests = field(data, 'toolRequests')
       if (Array.isArray(requests)) {
         for (const request of requests) {
-          size += text(field(request, 'name')).length + serialized(field(request, 'arguments')).length
+          size += length(text(field(request, 'name'))) + length(serialized(field(request, 'arguments')))
         }
       }
     } else if (event.type === 'tool.execution_complete') {
       const result = field(data, 'result')
-      size += serialized(field(result, 'content') ?? field(data, 'error')).length
+      size += length(serialized(field(result, 'content') ?? field(data, 'error')))
+      size += length(serialized(field(result, 'binaryResultsForLlm')))
     }
   }
   return size
+}
+
+/**
+ * Whether a user message starts a turn of its own. A steering message joins
+ * the run it was sent into, and a memory is context the runtime adds; a message
+ * from a runtime that does not record how it was delivered starts one.
+ */
+function startsTurn(event: HistoryEvent): boolean {
+  const delivery = field(event.data, 'delivery')
+  if (delivery === 'idle' || delivery === 'queued') return true
+  return delivery === undefined && field(event.data, 'source') !== 'memory'
 }
 
 /** A shortened record of the latest completed turns. */
@@ -162,7 +221,7 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
   for (const event of events) {
     const data = event.data
     if (event.type === 'user.message') {
-      parts.push(`User:\n${text(field(data, 'content'))}`)
+      if (field(data, 'source') !== 'memory') parts.push(`User:\n${text(field(data, 'content'))}`)
     } else if (event.type === 'assistant.message') {
       const content = text(field(data, 'content'))
       if (content) parts.push(`Assistant:\n${content}`)
@@ -184,28 +243,34 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
 }
 
 /**
- * The latest completed turns, newest kept first, within `budget` characters.
- * User and assistant text is kept whole; tool calls and output are shortened,
- * or a turn's tools left out entirely, before the turn itself is. Undefined
- * when even the latest turn without its tools is over budget.
+ * The latest completed turns, newest kept first, within `budget` encoded
+ * characters. User and assistant text is kept whole; tool calls and output are
+ * shortened, or a turn's tools left out entirely, before the turn itself is.
+ * A turn is a run started by a prompt, with any steering sent into it; one a
+ * compaction landed inside keeps what it did after. Undefined when even the
+ * latest turn without its tools is over budget.
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
   budget: number,
 ): SideQuestionExcerpt | undefined {
   const { summary, events: replay } = replayed(completedSideQuestionHistory(events))
-  const turns: HistoryEvent[][] = []
+  const grouped: HistoryEvent[][] = []
   for (const event of replay) {
     if (!foreground(event)) continue
-    if (event.type === 'user.message') turns.push([event])
-    else turns.at(-1)?.push(event)
+    const current = grouped.at(-1)
+    if (!current || (event.type === 'user.message' && startsTurn(event))) grouped.push([event])
+    else current.push(event)
   }
+  const turns = grouped.filter((turn) => renderTurn(turn, true))
   const separator = '\n\n---\n\n'
+  const separatorLength = sideQuestionEncodedLength(separator)
   const kept: string[] = []
   let used = 0
-  const fits = (piece: string) => used + (kept.length ? separator.length : 0) + piece.length <= budget
+  const cost = (piece: string) => (kept.length ? separatorLength : 0) + sideQuestionEncodedLength(piece)
+  const fits = (piece: string) => used + cost(piece) <= budget
   const keep = (piece: string) => {
-    used += (kept.length ? separator.length : 0) + piece.length
+    used += cost(piece)
     kept.unshift(piece)
   }
   for (let index = turns.length - 1; index >= 0; index -= 1) {

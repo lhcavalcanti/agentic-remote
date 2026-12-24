@@ -164,6 +164,7 @@ async function fixture() {
   async function source(turns: number, options: { toolOutput?: number; prompt?: number } = {}) {
     output = options.toolOutput ?? 0
     const builder = loopbackClient(home, loopback.provider)
+    cleanup.push(() => builder.stop())
     await builder.start()
     const tool = defineTool('synthetic_read', {
       description: 'Reads synthetic data',

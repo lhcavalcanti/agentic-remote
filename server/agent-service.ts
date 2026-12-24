@@ -128,6 +128,7 @@ import {
 } from './active-sessions.js'
 import {
   forgetSessionEvents,
+  isPartialSessionEventRead,
   readSessionEvents,
   readSessionWorkspaceMetadata,
   sessionEventLogVersion,
@@ -142,7 +143,9 @@ import {
   SideQuestionError,
   completedSideQuestionHistory,
   sideQuestionBoundary,
+  sideQuestionEncodedLength,
   sideQuestionExcerpt,
+  sideQuestionExcerptBudget,
   sideQuestionExcerptPrompt,
   sideQuestionPrompt,
   sideQuestionReplaySize,
@@ -435,6 +438,22 @@ function isRuntimeReasoningEffort(
     value === 'xhigh' ||
     value === 'max'
   )
+}
+
+/**
+ * Whether a fork of this history replays, with the question, within the side
+ * question context budget. A read that left out the start of a long log fits
+ * only if a compaction inside it shows where replay starts.
+ */
+function fitsSideQuestionReplay(
+  events: readonly SessionEvent[],
+  question: string,
+  earlier: readonly SideQuestionExchange[],
+): boolean {
+  const replay = sideQuestionReplaySize(completedSideQuestionHistory(events), {
+    partial: isPartialSessionEventRead(events),
+  })
+  return replay + sideQuestionEncodedLength(sideQuestionPrompt(question, earlier)) <= SIDE_QUESTION_CONTEXT_BUDGET
 }
 
 function terminalAnswerRefused(cause?: unknown): Error {
@@ -2948,26 +2967,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
     const events = await inTime(this.sessionEventReader(id))
-    const completed = completedSideQuestionHistory(events)
-    if (sideQuestionReplaySize(completed) + sideQuestionPrompt(text, earlier).length > SIDE_QUESTION_CONTEXT_BUDGET) {
-      // Too long to replay: a temporary session is asked over the latest
-      // completed turns instead. Allowing the most digits an omitted count can
-      // have keeps the prompt within budget whatever is left out.
-      const overhead = sideQuestionExcerptPrompt(
-        { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, earlier,
-      ).length
-      const excerpt = sideQuestionExcerpt(completed, SIDE_QUESTION_CONTEXT_BUDGET - overhead)
-      if (!excerpt) {
-        throw new SideQuestionError(
-          "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
-          413,
-        )
-      }
-      const answer = await this.askTemporarySession(id, sideQuestionExcerptPrompt(excerpt, text, earlier), inTime)
-      return { answer, contextTrimmed: true }
+    if (!fitsSideQuestionReplay(events, text, earlier)) {
+      return this.askSideQuestionExcerpt(id, events, text, earlier, inTime)
     }
     const boundary = sideQuestionBoundary(events)
-    return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
+    const forked = await this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (
+      client,
+    ): Promise<{ answer: string } | { copied: SessionEvent[] }> => {
       const fork = client.rpc.sessions?.fork
       if (!fork) {
         throw new SideQuestionError(
@@ -2981,10 +2987,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let forked: CopilotSessionLike | undefined
       try {
         let forkId = await forkFrom(id, boundary)
-        // A prompt can start between reading the history and forking it. The
-        // fork's own copy says what it holds, and one that ends in an
-        // unfinished turn is forked again before it.
-        const late = sideQuestionBoundary(await inTime(this.sessionEventReader(forkId)))
+        // A turn can start or finish between reading the history and forking
+        // it. The fork's own copy says what it holds: one grown too long to
+        // replay is asked about as a shortened record instead, and one that
+        // ends in an unfinished turn is forked again before it.
+        const copied = await inTime(this.sessionEventReader(forkId))
+        if (!fitsSideQuestionReplay(copied, text, earlier)) return { copied }
+        const late = sideQuestionBoundary(copied)
         if (late) forkId = await forkFrom(forkId, late)
         const resuming = client.resumeSession(forkId, {
           streaming: false,
@@ -3011,6 +3020,36 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
       }
     }))
+    if ('answer' in forked) return { answer: forked.answer }
+    return this.askSideQuestionExcerpt(id, forked.copied, text, earlier, inTime)
+  }
+
+  /**
+   * Asks a temporary session over the latest completed turns, for a history
+   * too long to replay, or refuses with 413 if even the latest one is too long.
+   */
+  private async askSideQuestionExcerpt(
+    id: string,
+    events: readonly SessionEvent[],
+    text: string,
+    earlier: readonly SideQuestionExchange[],
+    inTime: <T>(work: Promise<T>) => Promise<T>,
+  ): Promise<SideQuestionAnswer> {
+    // Allowing the most digits an omitted count can have keeps the prompt
+    // within budget whatever is left out.
+    const overhead = sideQuestionEncodedLength(sideQuestionExcerptPrompt(
+      { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, earlier,
+    ))
+    const window = this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit
+    const excerpt = sideQuestionExcerpt(events, sideQuestionExcerptBudget(window) - overhead)
+    if (!excerpt) {
+      throw new SideQuestionError(
+        "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
+        413,
+      )
+    }
+    const answer = await this.askTemporarySession(id, sideQuestionExcerptPrompt(excerpt, text, earlier), inTime)
+    return { answer, contextTrimmed: true }
   }
 
   /**
@@ -3027,7 +3066,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const runtime = source.runtime
     const tier = runtime?.contextTier
     return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
+      // Its identity is reserved before it exists, so discovery never adopts
+      // it and one that is still being created when cleanup gives up can be
+      // retired.
+      const reserved = randomUUID()
+      if (!this.isProvisionalFork(reserved, sourceId)) {
+        throw new SideQuestionError('Could not reserve a temporary session identity.', 500)
+      }
+      this.deletedSessionIds.add(reserved)
       const creating = client.createSession({
+        sessionId: reserved,
         workingDirectory: source.cwd,
         ...(runtime?.model ? { model: runtime.model } : {}),
         ...(isRuntimeReasoningEffort(runtime?.reasoningEffort) ? { reasoningEffort: runtime.reasoningEffort } : {}),
@@ -3039,14 +3087,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         onExitPlanModeRequest: () => ({ approved: false }),
       })
       const temporary = await inTime(creating).catch((error: unknown) => {
-        this.settleLateSideQuestionSession(client, creating, sourceId)
+        this.settleLateSideQuestionSession(client, creating, reserved)
         throw error
       })
       try {
-        if (!this.isProvisionalFork(temporary.sessionId, sourceId)) {
+        if (temporary.sessionId !== reserved) {
           throw new SideQuestionError('Copilot returned an invalid or existing session identity.', 502)
         }
-        this.deletedSessionIds.add(temporary.sessionId)
         const ask = temporary.rpc.ui?.ephemeralQuery
         if (!ask) {
           throw new SideQuestionError('Side questions need a newer GitHub Copilot on this computer.', 501)
@@ -3055,23 +3102,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       } finally {
         await withSideQuestionTimeout(temporary.disconnect(), this.sideQuestionCleanupMs)
           .catch(() => undefined)
-        if (this.deletedSessionIds.has(temporary.sessionId)) {
-          await this.discardSideQuestionFork(client, temporary.sessionId)
-        }
+        if (temporary.sessionId === reserved) await this.discardSideQuestionFork(client, reserved)
       }
     }))
   }
 
-  /** Discovery waits until a temporary session made too late is deleted. */
+  /**
+   * Discovery waits until a temporary session made too late is deleted. One
+   * still not made when cleanup gives up is retired, since it may yet land.
+   */
   private settleLateSideQuestionSession(
     client: CopilotClientLike,
     creating: Promise<CopilotSessionLike>,
-    sourceId: string,
+    reserved: string,
   ): void {
     const settle = async () => {
       const landed = await withSideQuestionTimeout(creating, this.sideQuestionCleanupMs)
         .catch(() => undefined)
       if (!landed) {
+        await this.store.retireSessionIds([reserved]).catch((error: unknown) => {
+          console.error(`Could not retire side-question session ${reserved}`, error)
+        })
         const runtime = this.sideQuestionRuntime
         if (runtime?.client !== client) return
         this.sideQuestionRuntime = undefined
@@ -3079,9 +3130,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         return
       }
       await withSideQuestionTimeout(landed.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
-      if (!this.isProvisionalFork(landed.sessionId, sourceId)) return
-      this.deletedSessionIds.add(landed.sessionId)
-      await this.discardSideQuestionFork(client, landed.sessionId)
+      if (landed.sessionId === reserved) await this.discardSideQuestionFork(client, reserved)
     }
     const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
     this.sideQuestionCleanups.add(cleanup)

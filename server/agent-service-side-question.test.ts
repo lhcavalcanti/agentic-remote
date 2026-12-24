@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { SessionMetadata } from '@github/copilot-sdk'
 import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
+import { markPartialSessionEventRead } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { SIDE_QUESTION_CONTEXT_BUDGET } from './side-question.js'
 
@@ -52,8 +53,10 @@ function fakeClient(options: { fork?: boolean } = {}) {
     start: vi.fn(() => client.startWith ? client.startWith() : Promise.resolve()),
     stop: vi.fn(async () => []),
     created: [] as ReturnType<typeof forkSession>[],
-    createSession: vi.fn(async (_config: Record<string, unknown>) => {
-      const session = forkSession(`ask-${++creations}`, (question) => {
+    createSession: vi.fn(async (config: Record<string, unknown>) => {
+      creations += 1
+      const id = typeof config.sessionId === 'string' ? config.sessionId : `ask-${creations}`
+      const session = forkSession(id, (question) => {
         asked.push(question)
         return answer(question)
       })
@@ -127,6 +130,7 @@ async function fixture(
   clientOptions: { fork?: boolean } = {},
   forkEvents = new Map<string, FixtureEvent[]>(),
   backend: 'sdk' | 'terminal' = 'sdk',
+  options: { partial?: boolean } = {},
 ) {
   const directory = await mkdtemp(path.join(tmpdir(), 'side-question-'))
   directories.push(directory)
@@ -155,8 +159,12 @@ async function fixture(
     main as unknown as CopilotClientLike,
     async () => [],
     async () => undefined,
-    async (sessionId: string) =>
-      (sessionId === 'source' ? events : forkEvents.get(sessionId) || []) as never,
+    async (sessionId: string) => {
+      if (sessionId !== 'source') return (forkEvents.get(sessionId) || []) as never
+      const read = [...events]
+      if (options.partial) markPartialSessionEventRead(read)
+      return read as never
+    },
     undefined,
     terminal as never,
     undefined,
@@ -605,8 +613,9 @@ describe('AgentService side questions', () => {
     expect(asked).not.toContain('unfinished prompt')
     expect(asked).toContain('Question: Before?\nAnswer: Yes.')
     expect(asked.endsWith('Follow-up question: What changed?')).toBe(true)
+    expect(config.sessionId).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]+$/))
     expect(client.created[0].disconnect).toHaveBeenCalledOnce()
-    expect(client.deleted).toEqual(['ask-1'])
+    expect(client.deleted).toEqual([config.sessionId])
     expect(service.listSessions().map((session) => session.id)).toEqual(['source'])
   })
 
@@ -617,7 +626,7 @@ describe('AgentService side questions', () => {
     await expect(service.askSession('source', 'Why?')).rejects.toThrow('Model unavailable')
 
     expect(client.created[0].disconnect).toHaveBeenCalledOnce()
-    expect(client.deleted).toEqual(['ask-1'])
+    expect(client.deleted).toEqual([client.created[0].sessionId])
   })
 
   it('deletes a temporary session that is created after the question gave up', async () => {
@@ -633,9 +642,65 @@ describe('AgentService side questions', () => {
 
     await expect(service.askSession('source', 'Late?')).rejects.toMatchObject({ statusCode: 504 })
     land()
-    await vi.waitFor(() => expect(client.deleted).toEqual(['ask-1']))
+    await vi.waitFor(() => expect(client.deleted).toEqual([client.createSession.mock.calls[0][0].sessionId]))
     expect(client.created[0].disconnect).toHaveBeenCalledOnce()
     expect(client.asked).toEqual([])
+  })
+
+  it('retires a temporary session that may still be created after cleanup gives up', async () => {
+    const { client, service, store } = await fixture(longHistory(8, 200_000))
+    const internals = service as unknown as {
+      sideQuestionTimeoutMs: number
+      sideQuestionCleanupMs: number
+      deletedSessionIds: Set<string>
+    }
+    internals.sideQuestionTimeoutMs = 20
+    internals.sideQuestionCleanupMs = 20
+    client.createSession.mockImplementationOnce(() => new Promise(() => {}))
+
+    await expect(service.askSession('source', 'Stuck?')).rejects.toMatchObject({ statusCode: 504 })
+    const reserved = client.createSession.mock.calls[0][0].sessionId as string
+    expect(internals.deletedSessionIds.has(reserved)).toBe(true)
+    await vi.waitFor(() => expect(store.isRetiredSession(reserved)).toBe(true))
+    await vi.waitFor(() => expect(client.stop).toHaveBeenCalledOnce())
+  })
+
+  it('asks over the latest turns when the read may have left out where the replay starts', async () => {
+    const { client, service } = await fixture(longHistory(2, 10), {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Partial?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([])
+    expect(client.asked[0]).toContain('reply 1')
+  })
+
+  it('asks over the latest turns when a long turn finished before the fork copied it', async () => {
+    const { client, service } = await fixture(
+      longHistory(1, 10),
+      {},
+      new Map([['fork-1', longHistory(8, 200_000)]]),
+    )
+
+    await expect(service.askSession('source', 'Grew?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.resumeSession).not.toHaveBeenCalled()
+    expect(client.deleted[0]).toBe('fork-1')
+    expect(client.createSession).toHaveBeenCalledOnce()
+    expect(client.asked[0].length).toBeLessThanOrEqual(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(client.asked[0]).toContain('reply 7')
+  })
+
+  it('fits the shortened record to the model window', async () => {
+    const { client, service, store } = await fixture(longHistory(40, 200_000))
+    await store.update('source', (session) => {
+      session.runtime = { ...session.runtime, contextTokenLimit: 20_000 }
+    })
+
+    await expect(service.askSession('source', 'Window?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.asked[0].length).toBeLessThanOrEqual(20_000 * 2)
+    expect(client.asked[0]).toContain('reply 39')
+    expect(client.asked[0]).not.toContain('prompt 0\n')
   })
 
   it('refuses with 413, opening nothing, when the latest turn alone is too long to ask about', async () => {

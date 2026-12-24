@@ -1,10 +1,13 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  SIDE_QUESTION_CONTEXT_BUDGET,
   SIDE_QUESTION_TOOL_TEXT_MAX,
   SideQuestionError,
   completedSideQuestionHistory,
   sideQuestionBoundary,
+  sideQuestionEncodedLength,
   sideQuestionExcerpt,
+  sideQuestionExcerptBudget,
   sideQuestionExcerptPrompt,
   sideQuestionPrompt,
   sideQuestionReplaySize,
@@ -139,6 +142,38 @@ describe('side question history', () => {
     ])).toBeGreaterThan(2_000)
   })
 
+  it('counts model-facing binary tool results', () => {
+    expect(sideQuestionReplaySize([
+      ...turn('img'),
+      {
+        id: 'img-done',
+        type: 'tool.execution_complete',
+        data: {
+          toolCallId: 'img-tool',
+          success: true,
+          result: { content: 'x', binaryResultsForLlm: [{ type: 'image', data: 'b'.repeat(50_000), mimeType: 'image/png' }] },
+        },
+      },
+    ])).toBeGreaterThan(50_000)
+  })
+
+  it('counts characters as they are encoded for the provider', () => {
+    expect(sideQuestionEncodedLength('a"b\\c\n')).toBe(9)
+    expect(sideQuestionReplaySize(turn('q', { prompt: '"'.repeat(1_000), reply: '' }))).toBeGreaterThanOrEqual(2_000)
+  })
+
+  it('cannot size a partial read unless the replay starts inside it', () => {
+    const history = [...turn('one'), ...turn('two')]
+    expect(sideQuestionReplaySize(history, { partial: true })).toBe(Number.POSITIVE_INFINITY)
+    const compacted = [
+      ...turn('old'),
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
+      ...turn('new'),
+    ]
+    expect(sideQuestionReplaySize(compacted, { partial: true })).toBe(sideQuestionReplaySize(compacted))
+    expect(sideQuestionReplaySize(compacted)).toBeLessThan(1_000)
+  })
+
   it('ignores a compaction that did not succeed', () => {
     const before = turn('old', { prompt: 'x'.repeat(10_000) })
     expect(sideQuestionReplaySize([
@@ -224,6 +259,53 @@ describe('side question excerpt', () => {
     expect(excerpt.text).toContain('prompt one')
     expect(excerpt.text).not.toContain('prompt bg')
     expect(excerpt.text).not.toContain('still running')
+  })
+
+  it('keeps a steered turn together, refusing rather than dropping its prompt', () => {
+    const steered: HistoryEvent[] = [
+      { id: 's-user', type: 'user.message', data: { content: `original ${'p'.repeat(5_000)}`, delivery: 'idle' } },
+      { id: 's-reply', type: 'assistant.message', data: { content: 'first reply' } },
+      { id: 's-end', type: 'assistant.turn_end' },
+      { id: 's-steer', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+      { id: 's-after', type: 'assistant.message', data: { content: 'after steer' } },
+      { id: 's-end2', type: 'assistant.turn_end' },
+    ]
+    const roomy = sideQuestionExcerpt([...turn('old'), ...steered], 20_000)!
+    expect(roomy).toMatchObject({ turns: 2, omittedTurns: 0 })
+    expect(roomy.text.indexOf('original')).toBeLessThan(roomy.text.indexOf('after steer'))
+    expect(sideQuestionExcerpt([...turn('old'), ...steered], 2_000)).toBeUndefined()
+  })
+
+  it('keeps what a turn did after a compaction landed inside it', () => {
+    const excerpt = sideQuestionExcerpt([
+      ...turn('old'),
+      { id: 'c-user', type: 'user.message', data: { content: 'prompt c', delivery: 'idle' } },
+      { id: 'c-before', type: 'assistant.message', data: { content: 'before compaction' } },
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'summary text' } },
+      { id: 'c-memory', type: 'user.message', data: { content: 'memory note', source: 'memory' } },
+      { id: 'c-after', type: 'assistant.message', data: { content: 'after compaction' } },
+      { id: 'c-end', type: 'assistant.turn_end' },
+    ], 10_000)!
+    expect(excerpt.turns).toBe(1)
+    expect(excerpt.text).toContain('summary text')
+    expect(excerpt.text).toContain('after compaction')
+    expect(excerpt.text).not.toContain('memory note')
+  })
+
+  it('measures its budget in encoded characters', () => {
+    expect(sideQuestionExcerpt(turn('q', { prompt: '"'.repeat(3_000) }), 5_000)).toBeUndefined()
+    const excerpt = sideQuestionExcerpt(
+      Array.from({ length: 10 }, (_, index) => turn(`t${index}`, { prompt: '\n'.repeat(500) })).flat(),
+      5_000,
+    )!
+    expect(sideQuestionEncodedLength(excerpt.text)).toBeLessThanOrEqual(5_000)
+  })
+
+  it('fits the excerpt to the model window as well as the provider field limit', () => {
+    expect(sideQuestionExcerptBudget()).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(sideQuestionExcerptBudget(1_000_000)).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(sideQuestionExcerptBudget(128_000)).toBeLessThanOrEqual(128_000 * 2)
+    expect(sideQuestionExcerptBudget(128_000)).toBeGreaterThan(128_000)
   })
 
   it('cannot fit when the latest completed turn alone is over budget', () => {

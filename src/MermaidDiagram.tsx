@@ -359,22 +359,30 @@ function useMermaidDrawing(source: string) {
       return
     }
     let hovered: Element | null = null
+    // Runs before any node's own listener, so a tooltip Mermaid writes next
+    // is known to come from this drawing.
+    const enter = () => {
+      pointerDrawing = element
+    }
     const over = (event: Event) => {
       hovered = event.target instanceof Element ? event.target.closest(TOOLTIP_GROUP) : null
-      // Mermaid shows a tooltip by writing its content, so a titled node it
-      // gave none moves nothing.
-      if (tooltipWrites().takeRecords().length) tooltipOwner = element
+      // A browser has already delivered Mermaid's write to the watch by now;
+      // a synthetic event has not.
+      claimTooltip(tooltipWrites().takeRecords())
       // Mermaid places the tooltip in the node's own listener, which runs first.
       keepTooltipInView(hovered)
     }
     const leave = () => {
       hovered = null
     }
+    element.addEventListener('mouseover', enter, true)
     element.addEventListener('mouseover', over)
     element.addEventListener('mouseleave', leave)
     return () => {
+      element.removeEventListener('mouseover', enter, true)
       element.removeEventListener('mouseover', over)
       element.removeEventListener('mouseleave', leave)
+      if (pointerDrawing === element) pointerDrawing = undefined
       // A node taken out from under the pointer never reports being left.
       hovered?.dispatchEvent(new MouseEvent('mouseout'))
       // Mermaid's one page-level tooltip may still be fading in, shown, or
@@ -398,10 +406,17 @@ function useMermaidDrawing(source: string) {
 // does by writing the tooltip's content; that alone tells which elements it
 // gave tooltips to. One watch, however often a tooltip is put away.
 let tooltipWatch: MutationObserver | undefined
-// The drawing whose node last raised the tooltip, told by Mermaid's writes.
+// The drawing whose node last raised the tooltip. Mermaid shows a tooltip by
+// writing its content, and only from a node's mouseover, so the drawing the
+// pointer last entered owns each write; a titled node Mermaid gave no tooltip
+// moves nothing. Putting it away changes only its style, which is not watched.
 let tooltipOwner: Element | undefined
+let pointerDrawing: Element | undefined
 let tooltipWriteWatch: MutationObserver | undefined
-const tooltipWrites = () => (tooltipWriteWatch ??= new MutationObserver(() => {}))
+function claimTooltip(records: MutationRecord[]) {
+  if (records.length && pointerDrawing) tooltipOwner = pointerDrawing
+}
+const tooltipWrites = () => (tooltipWriteWatch ??= new MutationObserver(claimTooltip))
 function hideMermaidTooltips() {
   tooltipWatch?.disconnect()
   const tooltips = [...document.querySelectorAll<HTMLElement>('.mermaidTooltip')]
@@ -524,8 +539,6 @@ function MermaidPanel({
   const [copyStatus, setCopyStatus] = useState<'Copied' | 'Copy failed'>()
   const copyTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const mounted = useRef(false)
-  const zoomInButton = useRef<HTMLButtonElement>(null)
-  const zoomOutButton = useRef<HTMLButtonElement>(null)
   const viewId = useId()
   const canvas = useRef<HTMLDivElement>(null)
 
@@ -538,13 +551,7 @@ function MermaidPanel({
   }, [])
 
   function changeZoom(next: number) {
-    const level = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next))
-    setZoom(level)
-    // A button that disables itself drops the focus to the body; the other
-    // zoom button keeps it where the reader was working.
-    const active = document.activeElement
-    if (level >= ZOOM_MAX && active === zoomInButton.current) zoomOutButton.current?.focus()
-    if (level <= ZOOM_MIN && active === zoomOutButton.current) zoomInButton.current?.focus()
+    setZoom(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next)))
   }
 
   async function copy() {
@@ -626,11 +633,13 @@ function MermaidPanel({
           {showingSource ? null : (
             <>
               <button
+                // At a limit the button keeps the focus, so further presses
+                // do nothing rather than land on the other one.
+                aria-disabled={zoomable && zoom <= ZOOM_MIN ? true : undefined}
                 aria-label="Zoom out"
                 className="mermaid-viewer__tool"
-                disabled={!zoomable || zoom <= ZOOM_MIN}
+                disabled={!zoomable}
                 onClick={() => changeZoom(zoom - ZOOM_STEP)}
-                ref={zoomOutButton}
                 title="Zoom out"
                 type="button"
               >
@@ -640,11 +649,11 @@ function MermaidPanel({
                 {zoom}%
               </span>
               <button
+                aria-disabled={zoomable && zoom >= ZOOM_MAX ? true : undefined}
                 aria-label="Zoom in"
                 className="mermaid-viewer__tool"
-                disabled={!zoomable || zoom >= ZOOM_MAX}
+                disabled={!zoomable}
                 onClick={() => changeZoom(zoom + ZOOM_STEP)}
-                ref={zoomInButton}
                 title="Zoom in"
                 type="button"
               >

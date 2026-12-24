@@ -3137,13 +3137,14 @@ button {
   cursor: pointer;
 }
 
-.mermaid-viewer__tool:hover:not(:disabled) {
+.mermaid-viewer__tool:hover:not(:disabled, [aria-disabled='true']) {
   border-color: var(--border);
   background: var(--panel-soft);
   color: var(--text);
 }
 
-.mermaid-viewer__tool:disabled {
+.mermaid-viewer__tool:disabled,
+.mermaid-viewer__tool[aria-disabled='true'] {
   opacity: 0.4;
   cursor: default;
 }
@@ -3288,6 +3289,9 @@ button {
   background: var(--panel-soft) !important;
   box-shadow: var(--shadow-popover);
   color: var(--text);
+  /* Mermaid fades it with script. A CSS transition, even reduced motion's
+     near-zero one, would keep it visible for a frame after it is hidden. */
+  transition: none !important;
 }
 
 /* A diagram that will not parse yet — half-written, or still streaming — is

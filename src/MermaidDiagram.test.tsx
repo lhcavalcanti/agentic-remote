@@ -497,14 +497,14 @@ describe('Mermaid viewer', () => {
 
     for (let step = 0; step < 8; step += 1) fireEvent.click(zoomIn)
     expect(level).toHaveTextContent('300%')
-    expect(zoomIn).toBeDisabled()
+    expect(zoomIn).toHaveAttribute('aria-disabled', 'true')
     const host = container.querySelector<HTMLElement>('.mermaid-diagram')!
     expect(host.style.getPropertyValue('--mermaid-zoom')).toBe('3')
 
     for (let step = 0; step < 10; step += 1) fireEvent.click(zoomOut)
     expect(level).toHaveTextContent('50%')
-    expect(zoomOut).toBeDisabled()
-    expect(zoomIn).toBeEnabled()
+    expect(zoomOut).toHaveAttribute('aria-disabled', 'true')
+    expect(zoomIn).not.toHaveAttribute('aria-disabled')
     expect(host.style.getPropertyValue('--mermaid-zoom')).toBe('0.5')
   })
 
@@ -603,17 +603,22 @@ describe('Mermaid viewer', () => {
     expect(thread).not.toHaveBeenCalled()
   })
 
-  it('keeps the focus on the zoom controls when one reaches its bound', async () => {
+  it('keeps the focus on a zoom button at its limit and ignores further presses', async () => {
     await drawn()
     const zoomIn = screen.getByRole('button', { name: 'Zoom in' })
     const zoomOut = screen.getByRole('button', { name: 'Zoom out' })
+    const level = screen.getByRole('status', { name: 'Zoom level' })
     zoomIn.focus()
-    for (let step = 0; step < 8; step += 1) fireEvent.click(zoomIn)
-    expect(zoomIn).toBeDisabled()
-    expect(zoomOut).toHaveFocus()
-    for (let step = 0; step < 10; step += 1) fireEvent.click(zoomOut)
-    expect(zoomOut).toBeDisabled()
+    for (let step = 0; step < 10; step += 1) fireEvent.click(zoomIn)
+    expect(level).toHaveTextContent('300%')
+    expect(zoomIn).toHaveAttribute('aria-disabled', 'true')
+    expect(zoomIn).toBeEnabled()
     expect(zoomIn).toHaveFocus()
+    zoomOut.focus()
+    for (let step = 0; step < 12; step += 1) fireEvent.click(zoomOut)
+    expect(level).toHaveTextContent('50%')
+    expect(zoomOut).toHaveAttribute('aria-disabled', 'true')
+    expect(zoomOut).toHaveFocus()
   })
 
   it('lets the keyboard reach the drawing to scroll it', async () => {

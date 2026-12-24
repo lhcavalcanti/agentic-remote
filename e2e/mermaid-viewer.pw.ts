@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { uiContextOptions, uiViewports } from './ui-scenes'
 import {
+  FIXTURE_NOW,
   KNOWLEDGE_FILE_PATH,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
@@ -286,6 +287,154 @@ test.describe('Mermaid viewer in a Knowledge document', () => {
   })
 })
 
+// The first diagram's node raises a tooltip; the second's either does too, or
+// is drawn by hand, which titles its nodes without giving them one.
+const TIPPED = ['graph LR', '  Ask[Ask] --> Answer[Answer]', '  click Answer "https://example.com/answer" "First tip"'].join('\n')
+const OTHER_TIPPED = ['graph LR', '  Hint[Hint] --> Rest[Rest]', '  click Hint "https://example.com/hint" "Second tip"'].join('\n')
+const HAND_DRAWN = [
+  '%%{init: {"look": "handDrawn"}}%%',
+  'graph LR',
+  '  Plain[Plain] --> Rest[Rest]',
+  '  click Plain "https://example.com/plain" "Never shown"',
+].join('\n')
+const SWAPPED = ['graph LR', '  Swapped[Swapped] --> Done[Done]'].join('\n')
+
+/** A conversation whose two replies each hold a diagram; the first can be replaced while it is on screen. */
+async function openTwoDiagrams(page: Page, baseURL: string, second: string) {
+  const state = createWorkspaceFixtureState()
+  const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+  const reply = (id: string, diagram: string, minute: number) =>
+    ({ id, role: 'assistant' as const, content: fence(diagram), createdAt: `2026-09-04T16:${minute}:00.000Z` })
+  session.messages.push(reply('first-diagram', TIPPED, 17), reply('second-diagram', second, 18))
+  const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL, state, knowledgeMode: 'hidden' })
+  await page.goto('/')
+  const viewers = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+  await expect(viewers.nth(1).locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+  let revision = session.revision ?? 1
+  const replaceFirst = () => {
+    revision += 1
+    const messages = session.messages.map((message) =>
+      message.id === 'first-diagram' ? { ...message, content: fence(SWAPPED) } : message)
+    fixture.emit({ type: 'session.upserted', session: { ...structuredClone(session), messages, revision, updatedAt: FIXTURE_NOW } })
+  }
+  return { fixture, first: viewers.nth(0), second: viewers.nth(1), replaceFirst }
+}
+
+const tooltip = (page: Page) => page.locator('.mermaidTooltip')
+
+async function expectTooltipUp(page: Page, text: string) {
+  await expect(tooltip(page)).toHaveText(text)
+  await expect.poll(() => tooltip(page).evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
+}
+
+/**
+ * Samples the tooltip every frame from now until `selector` matches (or
+ * stops matching), and reports it in that frame and in the frame before. The
+ * frame before tells that it was still on its way out rather than faded.
+ */
+async function watchTooltipUntil(page: Page, selector: string, present: boolean) {
+  await page.evaluate(([selector, present]) => {
+    const sample = () => {
+      const element = document.querySelector('.mermaidTooltip')
+      const style = element && getComputedStyle(element)
+      return {
+        shown: !!style && style.visibility !== 'hidden' && Number(style.opacity) > 0,
+        text: element?.textContent ?? '',
+      }
+    }
+    ;(window as unknown as { tooltipWatch: Promise<unknown> }).tooltipWatch = new Promise((resolve) => {
+      let before = sample()
+      const frame = () => {
+        if (!!document.querySelector(selector) === present) return resolve({ before, after: sample() })
+        before = sample()
+        requestAnimationFrame(frame)
+      }
+      requestAnimationFrame(frame)
+    })
+  }, [selector, present] as const)
+  return () => page.evaluate(() => (window as unknown as {
+    tooltipWatch: Promise<{ before: { shown: boolean, text: string }, after: { shown: boolean, text: string } }>
+  }).tooltipWatch)
+}
+
+// Real pointer input throughout: a trusted event runs the page's pending
+// observers between listeners, which synthetic dispatch does not.
+test.describe('Mermaid viewer tooltip lifecycle under a real pointer', () => {
+  test.use({ viewport: uiViewports[0].viewport })
+  const answer = '.timeline g.node[title][id*="-Answer-"]'
+
+  test('puts away a fading tooltip when its diagram is replaced after the pointer left', async ({ page, baseURL }) => {
+    const { fixture, first, replaceFirst } = await openTwoDiagrams(page, baseURL!, OTHER_TIPPED)
+    try {
+      await first.locator('g.node[title]').hover()
+      await expectTooltipUp(page, 'First tip')
+      const watched = await watchTooltipUntil(page, answer, false)
+      await page.mouse.move(2, 2)
+      replaceFirst()
+      const { before, after } = await watched()
+      expect(before.shown).toBe(true)
+      expect(after.shown).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('still puts it away after the pointer crossed a titled node without a tooltip in another diagram', async ({ page, baseURL }) => {
+    const { fixture, first, second, replaceFirst } = await openTwoDiagrams(page, baseURL!, HAND_DRAWN)
+    try {
+      const plain = second.locator('g[title]').first()
+      await expect(plain).toHaveAttribute('title', 'Never shown')
+      await first.locator('g.node[title]').hover()
+      await expectTooltipUp(page, 'First tip')
+      const watched = await watchTooltipUntil(page, answer, false)
+      await plain.hover()
+      replaceFirst()
+      const { before, after } = await watched()
+      expect(before).toEqual({ shown: true, text: 'First tip' })
+      expect(after.shown).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('leaves another diagram\'s tooltip up when one is replaced', async ({ page, baseURL }) => {
+    const { fixture, first, second, replaceFirst } = await openTwoDiagrams(page, baseURL!, OTHER_TIPPED)
+    try {
+      await first.locator('g.node[title]').hover()
+      await expectTooltipUp(page, 'First tip')
+      await second.locator('g.node[title]').hover()
+      await expectTooltipUp(page, 'Second tip')
+      const watched = await watchTooltipUntil(page, answer, false)
+      replaceFirst()
+      expect((await watched()).after).toEqual({ shown: true, text: 'Second tip' })
+      await expect(first.locator('g.node[id*="-Swapped-"]')).toBeAttached({ timeout: 30_000 })
+      await expectTooltipUp(page, 'Second tip')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('puts away a fading tooltip when the expanded dialog closes after the pointer left the node', async ({ page, baseURL }) => {
+    const { fixture, first } = await openTwoDiagrams(page, baseURL!, OTHER_TIPPED)
+    try {
+      await first.getByRole('button', { name: 'Expand diagram' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      const node = dialog.locator('.mermaid-diagram g.node[title]')
+      await node.hover()
+      await expectTooltipUp(page, 'First tip')
+      const watched = await watchTooltipUntil(page, '[role="dialog"] .mermaid-diagram', false)
+      const box = (await dialog.boundingBox())!
+      await page.mouse.move(box.x + 4, box.y + box.height - 4)
+      await page.keyboard.press('Escape')
+      const { before, after } = await watched()
+      expect(before.shown).toBe(true)
+      expect(after.shown).toBe(false)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+})
+
 const WIDE = [
   'graph LR',
   '  Draft --> Review --> Gate --> Train --> Rollout --> Verify --> Promote --> Production --> Done',
@@ -554,6 +703,32 @@ test.describe('Mermaid viewer canvas on desktop', () => {
       await page.keyboard.press('ArrowUp')
       await expect(canvas).toBeFocused()
       await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('')
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
+  test('Enter pressed past a zoom limit stops there, with the focus still on the button', async ({ page, baseURL }) => {
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(DIAGRAM) })
+    try {
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+      const level = viewer.getByRole('status', { name: 'Zoom level' })
+      const zoomIn = viewer.getByRole('button', { name: 'Zoom in' })
+      const zoomOut = viewer.getByRole('button', { name: 'Zoom out' })
+      const limits = [
+        { button: zoomIn, other: zoomOut, presses: 10, limit: '300%' },
+        { button: zoomOut, other: zoomIn, presses: 12, limit: '50%' },
+      ]
+      for (const { button, other, presses, limit } of limits) {
+        await button.focus()
+        for (let press = 0; press < presses; press += 1) await page.keyboard.press('Enter')
+        await expect(level).toHaveText(limit)
+        await expect(button).toBeFocused()
+        await expect(button).toHaveAttribute('aria-disabled', 'true')
+        await expect(other).not.toHaveAttribute('aria-disabled', 'true')
+        expect(await button.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeLessThan(0.5)
+      }
     } finally {
       fixture.assertHealthy()
     }

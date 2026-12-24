@@ -8,27 +8,40 @@ import {
   type SessionCategoryChange,
 } from '../shared/session-categories'
 import { fetchSessionCategories, saveCollapsedCategoryShows, saveSessionCategoryChange } from './api'
+import { withinHubSnapshotTimeout } from './hub-reachability'
 
 export interface SessionCategoriesState {
   /** What the hub committed, with this browser's changes still on their way applied on top. */
   categories: readonly SessionCategory[]
   /** What a collapsed category keeps in sight, the hub's choice with this browser's on its way. */
   collapsedShows: CollapsedCategoryShows
+  /** What the hub has committed so far, without this browser's changes on their way. */
+  committedCategories: () => readonly SessionCategory[]
   /** Whether the hub keeps categories; an older or unusable one does not. */
   available: boolean
   /** Why the hub keeps no categories, once it has said so. */
   unavailable?: string
   /** Takes a snapshot from the hub; an older revision is a late delivery and is ignored. */
   apply: (snapshot: SessionCategoriesSnapshot) => void
-  /** Reads the hub's categories again, as after a reconnect. */
-  sync: () => Promise<void>
+  /**
+   * Reads the hub's categories again, as after a reconnect; resolves whether
+   * the hub answered. A `bounded` read is called off after 15 seconds.
+   */
+  sync: (options?: { bounded?: boolean }) => Promise<boolean>
   /**
    * Shows a change at once and sends it. A refused change puts back what the
    * hub committed and reports `failure` with the reason, to `report`, with
    * what caused it, when the change comes with one, and otherwise to
-   * `onError`; it resolves whether the hub committed it.
+   * `onError`; it resolves whether the hub committed it. A `bounded` change
+   * the hub has not answered in 15 seconds is called off and refused, so that
+   * it either reached the hub by then or never will.
    */
-  change: (change: SessionCategoryChange, failure: string, report?: FailureReport) => Promise<boolean>
+  change: (
+    change: SessionCategoryChange,
+    failure: string,
+    report?: FailureReport,
+    options?: { bounded?: boolean },
+  ) => Promise<boolean>
   /** Chooses what a collapsed category keeps in sight, shown and sent as `change` is. */
   changeCollapsedShows: (collapsedShows: CollapsedCategoryShows, failure: string) => Promise<boolean>
 }
@@ -104,9 +117,10 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     render()
   }, [render])
 
-  const sync = useCallback(async () => {
+  const sync = useCallback(async (options?: { bounded?: boolean }) => {
     try {
-      apply(await fetchSessionCategories())
+      apply(await (options?.bounded ? withinHubSnapshotTimeout(fetchSessionCategories) : fetchSessionCategories()))
+      return true
     } catch (error) {
       const status = (error as { statusCode?: unknown }).statusCode
       // A hub from before categories, or one that cannot use its file: no
@@ -118,7 +132,9 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
         setAvailable(false)
         setUnavailable(status === 404 ? 'This hub does not keep categories' : message(error))
         render()
+        return true
       }
+      return false
     }
   }, [apply, render])
 
@@ -164,6 +180,7 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     update: SessionCategoryChange,
     failure: string,
     report?: FailureReport,
+    options?: { bounded?: boolean },
   ): Promise<boolean> => {
     if (!kept(failure, report)) return Promise.resolve(false)
     try {
@@ -172,7 +189,10 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
       reportFailure(onErrorRef.current, report, `${failure}: ${message(error)}`, error)
       return Promise.resolve(false)
     }
-    return send({ change: update }, (revision) => saveSessionCategoryChange(revision, update), failure, report)
+    const save = (revision: number) => options?.bounded
+      ? withinHubSnapshotTimeout((signal) => saveSessionCategoryChange(revision, update, signal))
+      : saveSessionCategoryChange(revision, update)
+    return send({ change: update }, save, failure, report)
   }, [kept, send])
 
   const changeCollapsedShows = useCallback((shows: CollapsedCategoryShows, failure: string): Promise<boolean> => {
@@ -180,5 +200,7 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     return send({ collapsedShows: shows }, (revision) => saveCollapsedCategoryShows(revision, shows), failure)
   }, [kept, send])
 
-  return { categories, collapsedShows, available, unavailable, apply, sync, change, changeCollapsedShows }
+  const committedCategories = useCallback(() => acknowledged.current.categories, [])
+
+  return { categories, collapsedShows, committedCategories, available, unavailable, apply, sync, change, changeCollapsedShows }
 }

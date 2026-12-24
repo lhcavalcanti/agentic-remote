@@ -16,12 +16,16 @@ function startingContextTier(option: RuntimeModelOption | undefined, parentTier:
   return option?.contextTiers.find((tier) => tier === parentTier) ?? 'default'
 }
 
-export function ForkSessionDialog({ parent, contextSizes, pending, onSubmit, onClose }: {
+/**
+ * Collects a fork's settings. The fork starts in the background once this
+ * closes, or, while `pending`, is waited for here.
+ */
+export function ForkSessionDialog({ parent, contextSizes, pending = false, onSubmit, onClose }: {
   parent: ManagedSession
   /** Whether the owning computer takes a context size for a fork. */
   contextSizes: boolean
-  pending: boolean
-  onSubmit: (input: ForkSessionInput) => Promise<void>
+  pending?: boolean
+  onSubmit: (input: ForkSessionInput) => void | Promise<void>
   onClose: () => void
 }) {
   const workspaceName = useId()
@@ -50,31 +54,27 @@ export function ForkSessionDialog({ parent, contextSizes, pending, onSubmit, onC
   const tiers = contextSizes ? selected?.contextTiers ?? [] : []
   const tier = chosenTier ?? startingContextTier(selected, model === parentModel ? parentTier : undefined)
 
-  async function submit() {
-    if (pending || !title.trim()) return
+  function submit() {
+    if (!title.trim() || pending) return
     setError(undefined)
-    try {
-      await onSubmit({
-        title: title.trim(),
-        workspace,
-        ...(model !== parentModel && model ? { model } : {}),
-        ...((model !== parentModel || effort !== parentEffort) && knownEfforts.has(effort)
-          ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
-        // Kept as the parent's, the size is left to the computer to carry over.
-        ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
-      })
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : 'Could not fork this session.')
-    }
+    void Promise.resolve(onSubmit({
+      title: title.trim(),
+      workspace,
+      ...(model !== parentModel && model ? { model } : {}),
+      ...((model !== parentModel || effort !== parentEffort) && knownEfforts.has(effort)
+        ? { reasoningEffort: effort as RuntimeReasoningEffort } : {}),
+      // Kept as the parent's, the size is left to the computer to carry over.
+      ...(tiers.length && (model !== parentModel || tier !== (parentTier ?? 'default')) ? { contextTier: tier } : {}),
+    })).catch((caught: unknown) => setError(caught instanceof Error ? caught.message : String(caught)))
   }
 
   return (
     <DialogFrame className="session-fork-dialog" title="Fork session" onClose={onClose}>
       <p className="dialog-message">Start a separate session from the last completed turn in <strong>{parent.title}</strong>. The parent keeps running.</p>
-      <form aria-busy={pending} onSubmit={(event) => { event.preventDefault(); void submit() }}>
+      <form aria-busy={pending} onSubmit={(event) => { event.preventDefault(); submit() }}>
         <label className="field">
           <span>Name</span>
-          <input className="dialog-input" readOnly={pending} maxLength={160} required value={title} onChange={(event) => setTitle(event.target.value)} />
+          <input className="dialog-input" maxLength={160} readOnly={pending} required value={title} onChange={(event) => setTitle(event.target.value)} />
         </label>
         <fieldset className="session-fork-workspace" disabled={pending}>
           <legend>Workspace</legend>
@@ -131,7 +131,7 @@ export function ForkSessionDialog({ parent, contextSizes, pending, onSubmit, onC
         {error ? <p className="form-error" role="alert">{error}</p> : null}
         <div className="dialog__actions">
           <button className="secondary-button" disabled={pending} type="button" onClick={onClose}>Cancel</button>
-          <button className="primary-button" disabled={!title.trim()} aria-disabled={pending || undefined} type="submit">
+          <button aria-disabled={pending || undefined} className="primary-button" disabled={!title.trim()} type="submit">
             {pending ? 'Forking…' : 'Fork'}
           </button>
         </div>

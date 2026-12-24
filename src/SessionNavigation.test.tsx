@@ -1072,6 +1072,44 @@ describe('session categories in the list', () => {
     expect(categoryActions.onToggleCategory).toHaveBeenCalledWith('lab', true)
   })
 
+  it('lists a starting fork under its parent, in the category that holds the parent', () => {
+    const starting = (parent: ManagedSession, title: string): PendingSessionCreation => ({
+      id: `pending-${parent.id}`, computerId: parent.computerId, cwd: parent.cwd, provider: 'copilot',
+      executionMode: 'tmux', title, forkedFrom: { sessionId: parent.id, title: parent.title },
+    })
+    render(<NavigationHarness categories={[lab([worker])]}
+      pendingCreations={[starting(worker, 'Build docs (fork)'), starting(session, 'Review the release (fork)')]} />)
+
+    const inCategory = within(within(sectionNamed('Homelab')).getByRole('group', { name: 'Forks of Build docs' }))
+    expect(inCategory.getByRole('status', { name: 'Forking Build docs as Build docs (fork) on Build node' })).toHaveTextContent('Build docs (fork)')
+    const studio = within(screen.getByRole('region', { name: 'Studio' }))
+    expect(within(studio.getByRole('group', { name: 'Forks of Review the release' }))
+      .getByRole('status', { name: 'Forking Review the release as Review the release (fork) on Studio' })).toBeVisible()
+    expect(screen.getAllByRole('status', { name: /^Forking/ })).toHaveLength(2)
+  })
+
+  it.each([
+    ['its computer', (_later: ManagedSession) => undefined],
+    ['a category', (later: ManagedSession) => [lab([worker, later])]],
+  ])('keeps a failed fork above a fork of its parent made after it, in %s', (_where, categories) => {
+    const later: ManagedSession = {
+      ...worker, id: 'later', title: 'Later fork',
+      forkedFrom: { sessionId: worker.id, title: worker.title, forkedAt: '2026-07-23T00:00:00.000Z' },
+    }
+    const earlier: PendingSessionCreation = {
+      id: 'pending-earlier', computerId: worker.computerId, cwd: worker.cwd, provider: 'copilot',
+      executionMode: 'tmux', title: 'Earlier fork', failure: 'Fork refused.',
+      forkedFrom: { sessionId: worker.id, title: worker.title }, forksBefore: [],
+    }
+    render(<NavigationHarness categories={categories(later)} pendingCreations={[earlier]}
+      sessions={new Map([['studio', [session, question]], ['worker', [worker, later]], ['travel', [offline]]])} />)
+
+    const forks = within(screen.getByRole('group', { name: 'Forks of Build docs' }))
+    const failed = forks.getByRole('status', { name: /as Earlier fork on Build node$/ })
+    const ready = forks.getByRole('button', { name: /^Later fork,/ })
+    expect(failed.compareDocumentPosition(ready) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+  })
+
   it('sums up a closed category and keeps what needs you in sight, with how many more it holds', () => {
     const quiet = { ...worker, id: 'quiet', title: 'Quiet work' }
     const busy = { ...worker, id: 'busy', title: 'Busy work', status: 'running' as const }

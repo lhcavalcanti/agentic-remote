@@ -1504,7 +1504,9 @@ export async function setupWorkspaceFixture(
         computers: options.sessionForks ? fixtureComputers.map((computer) => ({
           ...computer,
           providers: computer.providers?.map((provider) =>
-            provider.id === 'copilot' ? { ...provider, supportsSessionFork: true, supportsForkContextTier: true } : provider),
+            provider.id === 'copilot' ? {
+              ...provider, supportsSessionFork: true, supportsForkContextTier: true, supportsForkLaunchIdentity: true,
+            } : provider),
         })) : fixtureComputers,
       })
       return
@@ -2124,6 +2126,7 @@ export async function setupWorkspaceFixture(
           ...(input.contextTier ? { contextTier: input.contextTier } : {}),
         },
         forkedFrom: { sessionId: session.id, title: session.title, forkedAt: FIXTURE_NOW },
+        ...(input.launchId ? { launchId: input.launchId } : {}),
       }
       sessions.push(child)
       emit({ type: 'session.upserted', session: child })

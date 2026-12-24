@@ -6,6 +6,7 @@ import {
   forkAncestorOf,
   groupSessionForks,
   pendingForkAnchor,
+  placeStartingForks,
   reorderSessionLaneWithHiddenFollowers,
   sessionNavigationView,
   stepVisibleSession,
@@ -49,6 +50,17 @@ describe('fork groups for visible Sessions rows', () => {
     // Searching or closing can remove the parent from this view.
     expect(groupSessionForks([lookalike, firstFork])).toEqual([
       { session: lookalike, children: [] }, { session: firstFork, children: [] },
+    ])
+  })
+
+  it('places a starting fork before the forks of its parent made after it was asked for', () => {
+    const older = { session: child('older', first), children: [] }
+    const newer = { session: child('newer', first), children: [] }
+    const failed = { id: 'failed', forksBefore: ['older'] }
+    const unknown = { id: 'unknown' }
+    const waiting = { id: 'waiting', forksBefore: ['older', 'newer'] }
+    expect(placeStartingForks([older, newer], [failed, unknown, waiting])).toEqual([
+      { row: older }, { starting: failed }, { row: newer }, { starting: unknown }, { starting: waiting },
     ])
   })
 
@@ -381,6 +393,18 @@ describe('categories in the session navigation view', () => {
       expect(moved().more).toBe(3)
       expect(moved('attention').sessions.map((entry) => entry.id)).toContain('quiet-2')
       expect(moved('none')).toMatchObject({ sessions: [], more: 8, countsOnly: true })
+    })
+
+    it('keeps a session with a fork starting in sight with it, and its fork in the category even counted only', () => {
+      const starting = (collapsedShows?: CollapsedCategoryShows) =>
+        sessionNavigationView(computers, new Map([['one', members]]), {}, '', 'all', undefined, unread, {
+          categories: [lab(members, true)], selectedKey: 'one:open', startingForkParents: new Set(['one:quiet-2']),
+          collapsedShows,
+        }).categories[0]
+      expect(starting().sessions.map((entry) => entry.id)).toContain('quiet-2')
+      expect(starting('none')).toMatchObject({ sessions: [], more: 8, countsOnly: true })
+      // Out of sight or not, the fork stays in its parent's category rather than going to its computer.
+      expect(starting('none').forkParents).toEqual(members.map((entry) => `one:${entry.id}`))
     })
 
     it('still says the open session is in it when that session is hidden, though its counts leave it out', () => {

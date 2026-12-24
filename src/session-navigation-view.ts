@@ -45,6 +45,11 @@ export interface SessionCategorySection {
   /** Collapsed to its counts, whether the open session is in it, hidden or not. */
   hidesSelected: boolean
   /**
+   * The sessions whose starting forks it lists: those it shows, and collapsed,
+   * all of its own, so a fork never leaves its parent's category for being out of sight.
+   */
+  forkParents: readonly string[]
+  /**
    * The most recently active of its sessions the list includes, whether or
    * not it is shown: a new session in the category starts beside it.
    */
@@ -90,6 +95,8 @@ export interface CategorizedSessions {
   keptKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
+  /** Sessions with a fork starting or failed, which a collapsed category keeps in sight with it. */
+  startingForkParents?: ReadonlySet<string>
 }
 
 export interface SessionNavigationView {
@@ -146,6 +153,25 @@ export function pendingForkAnchor(rows: readonly SessionForkRow[], before?: stri
   if (!before) return undefined
   const family = rows.find((row) => sessionForkDisplayOrder([row]).some((session) => sessionKey(session) === before))
   return family ? sessionKey(family.session) : undefined
+}
+
+/**
+ * Lists a parent's starting forks among its forks: each before the first fork
+ * that its parent did not have when it was asked for, so a fork made later
+ * never takes its place. One that does not say which forks it followed goes last.
+ */
+export function placeStartingForks<T extends { id: string; forksBefore?: readonly string[] }>(
+  forks: readonly SessionForkRow[],
+  starting: readonly T[],
+): Array<{ row: SessionForkRow } | { starting: T }> {
+  const placed: Array<{ row: SessionForkRow } | { starting: T }> = []
+  let waiting = [...starting]
+  for (const row of forks) {
+    const before = waiting.filter(({ forksBefore }) => forksBefore && !forksBefore.includes(row.session.id))
+    placed.push(...before.map((creation) => ({ starting: creation })), { row })
+    waiting = waiting.filter((creation) => !before.includes(creation))
+  }
+  return [...placed, ...waiting.map((creation) => ({ starting: creation }))]
 }
 
 /** Group only the rows this section already shows; do not change filtering or counts. */
@@ -259,16 +285,17 @@ export function sessionNavigationView(
     }
     if (filtering) {
       const shown = included.filter((entry) => matches(entry, entry.computer)).map(({ session }) => session)
-      return shown.length ? [{ ...section, ...expanded, sessions: shown }] : []
+      return shown.length ? [{ ...section, ...expanded, sessions: shown, forkParents: shown.map(sessionKey) }] : []
     }
-    if (!category.collapsed) return [{ ...section, ...expanded, sessions: included.map(({ session }) => session) }]
+    const all = included.map(({ session }) => session)
+    if (!category.collapsed) return [{ ...section, ...expanded, sessions: all, forkParents: all.map(sessionKey) }]
     // Needs you before unread, then the open session, each in the list's order;
     // counts only keeps none of them.
     const kept = new Set(shows === 'none' ? [] : [
       ...included.filter(({ state }) => state.needsAttention),
       ...shows === 'attention' ? [] : included.filter((entry) => entry.unread && !entry.state.needsAttention),
     ].slice(0, COLLAPSED_CATEGORY_ROWS).map(({ session }) => sessionKey(session)))
-    for (const key of [categorized.selectedKey, categorized.keptKey]) {
+    for (const key of [categorized.selectedKey, categorized.keptKey, ...categorized.startingForkParents ?? []]) {
       if (key && shows !== 'none' && included.some(({ session }) => sessionKey(session) === key)) kept.add(key)
     }
     if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
@@ -283,6 +310,7 @@ export function sessionNavigationView(
       countsOnly: shows === 'none',
       // Hidden or not: the header is all that says where the open session is.
       hidesSelected: shows === 'none' && states.some(({ session }) => sessionKey(session) === categorized.selectedKey),
+      forkParents: all.map(sessionKey),
     }]
   })
   const groups = computers.map((computer) => {

@@ -65,6 +65,7 @@ import {
   clearConversation,
   recoverConversation,
   createSession,
+  forkSession,
   configureRuntime,
   closeSession,
   deleteSession,
@@ -382,6 +383,7 @@ vi.mock('./api', async (importOriginal) => ({
   replaceComputer: vi.fn(),
   removeComputer: vi.fn(),
   createSession: vi.fn(),
+  forkSession: vi.fn(),
   configureRuntime: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
@@ -687,6 +689,12 @@ async function openSessionActions() {
 }
 
 /** Answers the Close confirmation: to reopen later, or for good. */
+/** Presses a button the way a reader does, so focus is on it when it goes away. */
+function pressFocused(button: HTMLElement) {
+  act(() => button.focus())
+  fireEvent.click(button)
+}
+
 function confirmClose(choice: 'Close session' | 'Delete permanently' | 'Cancel' = 'Close session') {
   fireEvent.click(
     within(screen.getByRole('dialog', { name: 'Close session' })).getByRole('button', { name: choice }),
@@ -15917,9 +15925,11 @@ describe('App', () => {
       expect(sendMessage).not.toHaveBeenCalled()
       expect(createSession).toHaveBeenCalledOnce()
 
-      fireEvent.click(within(main).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(message()).toHaveFocus())
+      pressFocused(within(main).getByRole('button', { name: 'Try again' }))
 
       await waitFor(() => expect(createSession).toHaveBeenCalledTimes(2))
+      await waitFor(() => expect(message()).toHaveFocus())
       expect(vi.mocked(createSession).mock.calls[1]).toEqual(vi.mocked(createSession).mock.calls[0])
       // A computer that does not say it keeps launch identities would refuse one.
       expect(vi.mocked(createSession).mock.calls[0][1]).not.toHaveProperty('launchId')
@@ -15936,6 +15946,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Fresh session,/ }))
         .toHaveAttribute('aria-current', 'page'))
       expect(message()).toHaveValue('Draft through it')
+      expect(message()).toHaveFocus()
     })
 
     it('starts under one launch identity, so Try again after a lost answer finds the session it made', async () => {
@@ -15995,11 +16006,13 @@ describe('App', () => {
       send('Held for nothing')
       write('Draft for nothing')
       await creation.fail('Folder is not available')
+      await waitFor(() => expect(message()).toHaveFocus())
 
-      fireEvent.click(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
 
       await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ }))
         .toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(message()).toHaveFocus())
       expect(screen.queryByRole('status', { name: /session on development in ~$/ })).toBeNull()
       expect(screen.queryByRole('region', { name: 'Held messages' })).toBeNull()
       expect(message()).toHaveValue('')
@@ -16148,6 +16161,866 @@ describe('App', () => {
         expect(screen.getByRole('button', { name: 'Attach file or audio recording' })).toBeEnabled(),
       )
       expect(uploadSessionFile).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('forking in the background', () => {
+    const forkComputer: ComputerSummary = {
+      ...computer,
+      providers: computer.providers?.map((provider) => provider.id === 'copilot'
+        ? { ...provider, supportsSessionFork: true, supportsForkContextTier: true, supportsForkLaunchIdentity: true }
+        : provider),
+    }
+    const parent: ManagedSession = {
+      ...session, provider: 'copilot',
+      runtime: { model: 'long-model', reasoningEffort: 'high', contextTier: 'long_context' },
+    }
+
+    function fork(overrides: Partial<ManagedSession> = {}): ManagedSession {
+      return {
+        ...parent, id: 'fork-1', title: 'Project chat (fork)', messages: [], status: 'idle',
+        forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-07-23T00:00:00.000Z' },
+        updatedAt: '2026-07-23T00:00:00.000Z',
+        ...overrides,
+      }
+    }
+
+    /** A fork that answers only when the test says so. */
+    function slowFork() {
+      let finish!: (created: ManagedSession) => void
+      let fail!: (error: Error) => void
+      vi.mocked(forkSession).mockReturnValueOnce(new Promise((resolve, reject) => {
+        finish = resolve
+        fail = reject
+      }))
+      return {
+        finish: (created: ManagedSession) => act(async () => {
+          finish(created)
+          await Promise.resolve()
+        }),
+        fail: (message: string) => act(async () => {
+          fail(new Error(message))
+          await Promise.resolve()
+        }),
+      }
+    }
+
+    beforeEach(() => {
+      vi.mocked(listComputers).mockResolvedValue([forkComputer])
+      vi.mocked(listSessions).mockResolvedValue([parent])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => id === parent.id ? parent : fork({ id }))
+      vi.mocked(getProviderRuntimeOptions).mockResolvedValue({
+        models: [{
+          id: 'long-model', name: 'Long model', reasoningEfforts: ['medium', 'high'],
+          contextTiers: ['default', 'long_context'], contextTokenLimits: { default: 200_000, long_context: 1_000_000 },
+        }],
+      })
+    })
+
+    async function forkFromHeader(name?: string) {
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      await waitFor(() => expect(dialog.getByRole('combobox', { name: 'Context size' })).toBeEnabled())
+      if (name) fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: name } })
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+    }
+
+    const parentRow = () => screen.getByRole('button', { name: /^Project chat,/ })
+    const forks = () => within(screen.getByRole('group', { name: 'Forks of Project chat' }))
+    const announced = () => document.querySelector('.session-category-announcement')
+
+    it('closes at once, keeps the parent open, and lists the fork under it until it is ready', async () => {
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+
+      expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull()
+      expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork) on development' })).toHaveTextContent('Project chat (fork)')
+      expect(within(screen.getByRole('main')).queryByRole('status', { name: 'Starting session' })).toBeNull()
+      const [[computerId, parentId, input, generation]] = vi.mocked(forkSession).mock.calls
+      expect([computerId, parentId, generation]).toEqual([computer.id, parent.id, forkComputer.lifecycleGeneration])
+      // The parent's size, kept, is left for the computer to carry over.
+      expect(input).toEqual({
+        title: 'Project chat (fork)', workspace: 'same-folder',
+        launchId: expect.stringMatching(/^[A-Za-z0-9]/),
+      })
+
+      // The owner lists the child before it answers the request.
+      const child = fork({ launchId: input.launchId })
+      const socket = MockWebSocket.instances.at(-1)!
+      act(() => socket.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: child }) } as MessageEvent))
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
+
+      await pending.finish(child)
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      await waitFor(() => expect(announced()).toHaveTextContent('Project chat (fork) is ready'))
+    })
+
+    it('finishes two forks started one after the other', async () => {
+      const first = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await forkFromHeader('Project chat (fork 2)')
+      // Each is told apart by the name it was given.
+      expect(forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork) on development' })).toBeVisible()
+      expect(forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork 2) on development' })).toBeVisible()
+      // One computer starts one at a time.
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+      await first.finish(fork({ id: 'fork-1', launchId: firstInput.launchId }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+      expect(secondInput.launchId).not.toBe(firstInput.launchId)
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork 2\),/ })).toBeVisible())
+      expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+      expect(forks().queryByRole('status', { name: /^Forking/ })).toBeNull()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('keeps a fork that becomes ready above a later one still starting', async () => {
+      const first = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+
+      await first.finish(fork({ id: 'fork-1', launchId: firstInput.launchId }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork\),/ })
+      const starting = forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork 2) on development' })
+      expect(ready.compareDocumentPosition(starting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('sends the next fork once the first is listed, though the first one’s answer hangs', async () => {
+      const first = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , firstInput]] = vi.mocked(forkSession).mock.calls
+      emit({ type: 'session.upserted', session: fork({ launchId: firstInput.launchId }) })
+
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork 2\),/ })).toBeVisible())
+      await first.finish(fork({ launchId: firstInput.launchId }))
+      expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+      expect(forks().queryByRole('status')).toBeNull()
+    })
+
+    it('keeps an opened starting fork under its parent in a closed category', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: true, sessions: [parentKey] }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+
+      fireEvent.click(within(lab().getByRole('status', { name: /^Forking/ })).getByRole('button'))
+      expect(lab().getByRole('status', { name: /^Forking/ })).toBeVisible()
+      expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible()
+    })
+
+    it('keeps a fork that failed with its reason, to try again or discard', async () => {
+      const failing = slowFork()
+      const retried = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('The worktree could not be created.')
+
+      const failed = forks().getByRole('status', { name: 'Could not fork Project chat as Project chat (fork) on development' })
+      expect(failed).toHaveTextContent('Failed')
+      expect(failed).not.toHaveTextContent('Could not fork')
+      expect(failed).toHaveAttribute('title', expect.stringContaining('The worktree could not be created.'))
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(screen.queryByRole('alert')).toBeNull()
+      await waitFor(() => expect(announced())
+        .toHaveTextContent('Couldn’t fork Project chat: The worktree could not be created.'))
+
+      fireEvent.click(within(failed).getByRole('button'))
+      const main = within(screen.getByRole('main'))
+      expect(main.getByRole('heading', { name: 'Couldn’t start the fork' }).closest('[role="status"]')).not.toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+      expect(main.getByRole('heading', { name: 'Couldn’t start the fork' })).toBeVisible()
+      expect(main.getByText('The worktree could not be created.')).toBeVisible()
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+      pressFocused(main.getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [[, , firstInput], [, , retryInput]] = vi.mocked(forkSession).mock.calls
+      expect(retryInput).toEqual(firstInput)
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+      await retried.finish(fork({ launchId: firstInput.launchId }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat \(fork\),/ }))
+        .toHaveAttribute('aria-current', 'page'))
+      expect(screen.getByLabelText('Message')).toHaveFocus()
+    })
+
+    it('lists a starting fork where its session will sort, under Recent too', async () => {
+      hubSettings.values = { sessionSort: 'recent' }
+      const older = fork({ id: 'fork-0', title: 'Project chat (older)', updatedAt: '2026-07-22T00:00:00.000Z' })
+      vi.mocked(listSessions).mockResolvedValue([parent, older])
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const olderRow = () => forks().getByRole('button', { name: /^Project chat \(older\),/ })
+      const starting = await forks().findByRole('button', { name: /Forking/ })
+      expect(starting.compareDocumentPosition(olderRow()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      await pending.finish(fork({ launchId: input.launchId, updatedAt: '2026-07-23T00:00:00.000Z' }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork\),/ })
+      expect(ready.compareDocumentPosition(olderRow()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('keeps a failed fork in its place when the next fork of the parent becomes ready', async () => {
+      const failing = slowFork()
+      const second = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [, , secondInput]] = vi.mocked(forkSession).mock.calls
+
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork 2\),/ })
+      const failed = forks().getByRole('status', { name: 'Could not fork Project chat as Project chat (fork) on development' })
+      expect(failed.compareDocumentPosition(ready) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('leaves the reader writing to a fork that Try again starts at once', async () => {
+      const failing = slowFork()
+      vi.mocked(forkSession).mockImplementationOnce(async (_computerId, _sessionId, input) =>
+        fork({ launchId: input.launchId }))
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat \(fork\),/ }))
+        .toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+    })
+
+    it('discards a fork that failed and returns to the parent', async () => {
+      const failing = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Discard' }))
+
+      expect(screen.queryByRole('group', { name: 'Forks of Project chat' })).toBeNull()
+      expect(parentRow()).toHaveAttribute('aria-current', 'page')
+      expect(forkSession).toHaveBeenCalledOnce()
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveFocus())
+    })
+
+    it.each([false, true])('heads an opened fork with its name and state while it starts and once it failed (UI v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 } })
+      const failing = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      openStartingFork()
+      const title = () => document.querySelector('.conversation-header__title')
+      expect(title()).toHaveTextContent('Project chat (fork)')
+      expect(title()).not.toHaveTextContent('New session')
+      expect(title()).toHaveTextContent('Forking')
+
+      await failing.fail('Fork refused.')
+      expect(title()).toHaveTextContent('Project chat (fork)')
+      expect(title()).not.toHaveTextContent('New session')
+      expect(title()).toHaveTextContent('Failed')
+    })
+
+    const emit = (event: unknown) => act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent)
+    })
+    const openStartingFork = () =>
+      fireEvent.click(within(forks().getByRole('status', { name: /^Forking/ })).getByRole('button'))
+
+    it('says politely that a fork failed while its starting view is open', async () => {
+      const failing = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      openStartingFork()
+      await failing.fail('Fork refused.')
+
+      const main = within(screen.getByRole('main'))
+      expect(main.getByRole('heading', { name: 'Couldn’t start the fork' }).closest('[role="status"]')).not.toBeNull()
+      expect(screen.queryByRole('alert')).toBeNull()
+    })
+
+    it('takes a listed child as the fork when its answer is lost, with what was written for it', async () => {
+      const lost = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      openStartingFork()
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Keep this' } })
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      emit({ type: 'session.upserted', session: fork({ launchId: input.launchId }) })
+      await lost.fail('The connection was lost.')
+
+      expect(forks().queryByRole('status')).toBeNull()
+      expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByLabelText('Message')).toHaveValue('Keep this')
+      expect(announced()).not.toHaveTextContent('Couldn’t fork')
+    })
+
+    describe('on a computer without launch identities', () => {
+      beforeEach(() => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => provider.id === 'copilot'
+            ? { ...provider, supportsSessionFork: true, supportsForkContextTier: true } : provider),
+        }])
+      })
+
+      it('waits in the dialog for the fork and then opens it, taking nothing from the list', async () => {
+        const pending = slowFork()
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        const dialog = within(screen.getByRole('dialog', { name: 'Fork session' }))
+        expect(dialog.getByRole('button', { name: 'Forking…' })).toHaveAttribute('aria-disabled', 'true')
+        await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+        expect(vi.mocked(forkSession).mock.calls[0][2]).not.toHaveProperty('launchId')
+        expect(screen.queryByRole('status', { name: /^Forking/ })).toBeNull()
+        expect(parentRow()).toHaveAttribute('aria-current', 'page')
+
+        // Listed before the answer, it is only itself: nothing tells it from another tab's fork.
+        emit({ type: 'session.upserted', session: fork() })
+        expect(screen.getByRole('dialog', { name: 'Fork session' })).toBeVisible()
+        expect(parentRow()).toHaveAttribute('aria-current', 'page')
+
+        await pending.finish(fork())
+        await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+        expect(forks().getAllByRole('button', { name: /^Project chat \(fork\),/ })).toHaveLength(1)
+        expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ })).toHaveAttribute('aria-current', 'page')
+      })
+
+      it('keeps the dialog open with the reason a fork was refused, and forks the parent again', async () => {
+        vi.mocked(forkSession).mockRejectedValueOnce(
+          new SubmissionError('New worktree needs a Git repository. Choose Same folder.', 409))
+        render(<App />)
+        await screen.findByLabelText('Message')
+        await forkFromHeader()
+        const dialog = within(screen.getByRole('dialog', { name: 'Fork session' }))
+        expect(await dialog.findByRole('alert')).toHaveTextContent('New worktree needs a Git repository. Choose Same folder.')
+        expect(screen.queryByRole('group', { name: 'Forks of Project chat' })).toBeNull()
+        expect(dialog.getByRole('button', { name: 'Fork' })).not.toHaveAttribute('aria-disabled')
+
+        vi.mocked(forkSession).mockImplementationOnce(async () => fork())
+        fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+        await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ }))
+          .toHaveAttribute('aria-current', 'page'))
+        expect(forkSession).toHaveBeenCalledTimes(2)
+        expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull()
+      })
+    })
+
+    it('keeps a fork listed before its category arrives under its parent in the category', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      expect(lab().getByRole('status', { name: /^Forking/ })).toBeVisible()
+
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({ type: 'session.upserted', session: child })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+
+      // The hub copies the parent's category before it answers.
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 3, categories: [{ ...hubCategories.categories[0], sessions: [parentKey, `${computer.id}:${child.id}`] }] },
+      })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+      await pending.finish(child)
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+    })
+
+    it('leaves a fork where the hub moved it out of its parent’s category while its answer is on the way', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({ type: 'session.upserted', session: child })
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 3, categories: [{ ...hubCategories.categories[0], sessions: [parentKey, `${computer.id}:${child.id}`] }] },
+      })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+
+      // Moved out, as saved by the hub, while the fork's own answer hangs.
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 4, categories: [{ ...hubCategories.categories[0], sessions: [parentKey] }] },
+      })
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+      await pending.finish(child)
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+    })
+
+    it('takes a fork waiting by its parent out of the category when it is dragged onto its computer', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+
+      finishReorder('session-navigation', `session:${childKey}`, `computer:${computer.id}`)
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenLastCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }, expect.any(AbortSignal)))
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+      await pending.finish(child)
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+    })
+
+    it('holds no fork its parent’s category already had before it was listed', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const pending = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 3, categories: [{ ...hubCategories.categories[0], sessions: [parentKey, `${computer.id}:${child.id}`] }] },
+      })
+      emit({ type: 'session.upserted', session: child })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+
+      // Another tab moves it out while this one's answer hangs.
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 4, categories: [{ ...hubCategories.categories[0], sessions: [parentKey] }] },
+      })
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+      await pending.finish(child)
+      expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+    })
+
+    it('asks again for a fork listed before its answer was lost, so the hub copies its parent’s category', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const lost = slowFork()
+      const replay = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({ type: 'session.upserted', session: child })
+      await lost.fail('The node did not answer.')
+
+      // The same launch names the same fork: asked again, the hub answers it and copies the category.
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [, [computerId, parentId, replayed]] = vi.mocked(forkSession).mock.calls
+      expect([computerId, parentId, replayed]).toEqual([computer.id, parent.id, input])
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+      await replay.finish(child)
+      emit({
+        type: 'session.categories.updated',
+        categories: { revision: 3, categories: [{ ...hubCategories.categories[0], sessions: [parentKey, `${computer.id}:${child.id}`] }] },
+      })
+      expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+      expect(announced()).not.toHaveTextContent('Couldn’t fork')
+    })
+
+    it('asks once for a fork listed before its answer arrives', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      const answered = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({ type: 'session.upserted', session: child })
+      await answered.finish(child)
+
+      // Answered, the hub has copied the category: there is nothing to ask again.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(forkSession).toHaveBeenCalledOnce()
+    })
+
+    it('keeps a starting fork in its parent’s closed category once another session is opened', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      const other: ManagedSession = { ...parent, id: 'session-2', title: 'Other chat' }
+      vi.mocked(listSessions).mockResolvedValue([parent, other])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+        id === parent.id ? parent : id === other.id ? other : fork({ id }))
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: true, sessions: [parentKey] }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+
+      fireEvent.click(screen.getByRole('button', { name: /^Other chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Other chat,/ })).toHaveAttribute('aria-current', 'page'))
+      expect(lab().getByRole('status', { name: /^Forking/ })).toBeVisible()
+      expect(screen.getAllByRole('status', { name: /^Forking/ })).toHaveLength(1)
+    })
+
+    it('puts a fork waiting by its parent back there when the hub refuses moving it', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+
+      vi.mocked(saveSessionCategoryChange).mockRejectedValueOnce(new SubmissionError('Ideas changed on another device', 409))
+      finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal)))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible())
+      expect(within(screen.getByRole('region', { name: 'Category Ideas' }))
+        .queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
+    })
+
+    it.each([
+      ['refused', true],
+      ['accepted', false],
+    ])('asks again for a fork whose answer was lost only once a move of it is %s', async (_outcome, refused) => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      if (refused) slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      let answer!: { accept: (snapshot: typeof hubCategories) => void, refuse: (error: Error) => void }
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((accept, refuse) => {
+        answer = { accept, refuse }
+      }))
+      finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal)))
+
+      await lost.fail('The node did not answer.')
+      // Asked again now, the hub's copy would make the move it is waiting on stale.
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(forkSession).toHaveBeenCalledOnce()
+
+      await act(async () => {
+        if (refused) answer.refuse(new SubmissionError('Ideas changed on another device', 409))
+        else answer.accept({ revision: 3, categories: [hubCategories.categories[0], { ...hubCategories.categories[1], sessions: [childKey] }] })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+      })
+      expect(forkSession).toHaveBeenCalledTimes(refused ? 2 : 1)
+    })
+
+    it.each([
+      ['asks again for it when the hub has placed it nowhere', false],
+      ['leaves it where the hub kept the move', true],
+    ])('gives up on a move of a fork whose answer was lost after 15 seconds and %s', async (_case, landed) => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      if (!landed) slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        expect(saveSessionCategoryChange)
+          .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal))
+        const signal = vi.mocked(saveSessionCategoryChange).mock.calls.at(-1)![2] as AbortSignal
+        await lost.fail('The node did not answer.')
+        // Asked before the hub answers the move, the hub's copy would make it stale.
+        await act(async () => { await vi.advanceTimersByTimeAsync(14_000) })
+        expect(forkSession).toHaveBeenCalledOnce()
+        if (landed) {
+          hubCategories = {
+            revision: 3,
+            categories: [
+              { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+              { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [childKey] },
+            ],
+          }
+        }
+        // The hub's categories take a moment to read, as over the network.
+        vi.mocked(fetchSessionCategories).mockImplementation(() => new Promise((resolve) => {
+          setTimeout(() => resolve(structuredClone(hubCategories)), 500)
+        }))
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+        expect(signal.aborted).toBe(true)
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+      } finally {
+        vi.useRealTimers()
+      }
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(landed ? 1 : 2))
+      if (landed) {
+        expect(within(screen.getByRole('region', { name: 'Category Ideas' }))
+          .getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+        expect(forkSession).toHaveBeenCalledOnce()
+      }
+    })
+
+    it('reads the categories again when the read after a called-off move of a fork goes unanswered', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        await lost.fail('The node did not answer.')
+        // The hub stops answering reads of its categories for a while.
+        let answering = false
+        vi.mocked(fetchSessionCategories).mockImplementation(() => answering
+          ? new Promise((resolve) => { setTimeout(() => resolve(structuredClone(hubCategories)), 500) })
+          : new Promise(() => {}))
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+        expect(forkSession).toHaveBeenCalledOnce()
+        answering = true
+        await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      } finally {
+        vi.useRealTimers()
+      }
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+    })
+
+    it('lists a fork asked for again after the forks its parent has by then, where it will stay', async () => {
+      const failing = slowFork()
+      const second = slowFork()
+      const retried = slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      await failing.fail('Fork refused.')
+      await forkFromHeader('Project chat (fork 2)')
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      const [[, , firstInput], [, , secondInput]] = vi.mocked(forkSession).mock.calls
+      await second.finish(fork({ id: 'fork-2', title: 'Project chat (fork 2)', launchId: secondInput.launchId }))
+      const newer = await forks().findByRole('button', { name: /^Project chat \(fork 2\),/ })
+
+      fireEvent.click(within(forks().getByRole('status', { name: /^Could not fork/ })).getByRole('button'))
+      pressFocused(within(screen.getByRole('main')).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(3))
+      const starting = forks().getByRole('status', { name: 'Forking Project chat as Project chat (fork) on development' })
+      expect(newer.compareDocumentPosition(starting) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+
+      await retried.finish(fork({ launchId: firstInput.launchId }))
+      const ready = await forks().findByRole('button', { name: /^Project chat \(fork\),/ })
+      expect(forks().getByRole('button', { name: /^Project chat \(fork 2\),/ })
+        .compareDocumentPosition(ready) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it.each([
+      ['another category', (parentKey: string, _otherKey: string, thirdKey: string) => [parentKey, thirdKey], undefined],
+      ['the same category', (parentKey: string, otherKey: string, thirdKey: string) => [otherKey, thirdKey, parentKey], 2],
+    ])('drops a session from %s onto a fork waiting by its parent just after the parent', async (_from, members, sameIndex) => {
+      const parentKey = `${computer.id}:${parent.id}`
+      const other: ManagedSession = { ...parent, id: 'session-2', title: 'Other chat' }
+      const third: ManagedSession = { ...parent, id: 'session-3', title: 'Third chat' }
+      const otherKey = `${computer.id}:${other.id}`
+      const thirdKey = `${computer.id}:${third.id}`
+      vi.mocked(listSessions).mockResolvedValue([parent, other, third])
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: members(parentKey, otherKey, thirdKey) }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      emit({ type: 'session.upserted', session: child })
+
+      finishReorder('session-navigation', `session:${otherKey}`, `session:${computer.id}:${child.id}`)
+      await waitFor(() => expect(saveSessionCategoryChange).toHaveBeenLastCalledWith(2, {
+        type: 'move', sessions: [otherKey], categoryId: 'lab', index: sameIndex ?? 1,
+      }))
+    })
+
+    it('drops nothing into its parent’s category for a fork shown under its computer while it moves out', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      const other: ManagedSession = { ...parent, id: 'session-2', title: 'Other chat' }
+      vi.mocked(listSessions).mockResolvedValue([parent, other])
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      finishReorder('session-navigation', `session:${childKey}`, `computer:${computer.id}`)
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }, expect.any(AbortSignal)))
+      await waitFor(() => expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull())
+
+      // Shown under its computer, what is dropped on it stays there with it.
+      finishReorder('session-navigation', `session:${computer.id}:${other.id}`, `session:${childKey}`)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(lab().queryByRole('button', { name: /^Other chat,/ })).toBeNull()
+    })
+
+    it('sends no launch identity or context size to a computer that does not take them', async () => {
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...computer,
+        providers: computer.providers?.map((provider) => provider.id === 'copilot'
+          ? { ...provider, supportsSessionFork: true } : provider),
+      }])
+      vi.mocked(forkSession).mockResolvedValueOnce(fork())
+      render(<App />)
+      await screen.findByLabelText('Message')
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      await dialog.findByRole('option', { name: 'Long model' })
+      expect(dialog.queryByRole('combobox', { name: 'Context size' })).toBeNull()
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+      await waitFor(() => expect(forkSession).toHaveBeenCalledWith(
+        computer.id, parent.id, { title: 'Project chat (fork)', workspace: 'same-folder' }, undefined,
+      ))
+      await waitFor(() => expect(forks().getByRole('button', { name: /^Project chat \(fork\),/ }))
+        .toHaveAttribute('aria-current', 'page'))
     })
   })
 
@@ -26953,13 +27826,31 @@ describe('App', () => {
         fireEvent.click(await screen.findByRole('button', { name: `Category actions for ${name}` }))
         return screen.getByRole('menuitem', { name: `New session in ${name}` })
       }
+      // As the hub does: it seats each session it is told of in its order,
+      // and says so to every browser.
+      const seat = (created: ManagedSession) => {
+        hubSessionOrder = {
+          ...hubSessionOrder,
+          revision: hubSessionOrder.revision + 1,
+          order: {
+            ...hubSessionOrder.order,
+            [created.computerId]: [...(hubSessionOrder.order[created.computerId] ?? []), key(created)],
+          },
+        }
+        emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+      }
+      // As the hub answers a start: only once its order lists the session.
+      const answerSeated = (created: ManagedSession) => {
+        seat(created)
+        return created
+      }
 
       it('starts it on the computer and in the folder of the category\'s latest session, and puts it there', async () => {
         const latest = { ...other, cwd: '/home/tester/src/lab', updatedAt: '2026-07-23T00:00:00.000Z' }
         listed([session, latest, third])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [third, latest])] }
         const started = { ...session, id: 'started', title: 'lab', cwd: '/home/tester/src/lab', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, latest, third, started].find((candidate) => candidate.id === id) ?? session)
 
@@ -27007,6 +27898,7 @@ describe('App', () => {
         await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
 
         await act(async () => {
+          seat(started)
           finish(started)
           await Promise.resolve()
         })
@@ -27015,6 +27907,327 @@ describe('App', () => {
         openList()
         expect(within(region('Category Homelab')).getByRole('button', { name: /^Started,/ }))
           .toHaveAttribute('aria-current', 'page')
+      })
+
+      it('puts a session the socket lists before its answer in the category once the hub orders it', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        // As the hub does: only a session its order lists may be placed.
+        const place = vi.mocked(saveSessionCategoryChange).getMockImplementation()!
+        vi.mocked(saveSessionCategoryChange).mockImplementation(async (revision, change) => {
+          if (change.type === 'move' && change.sessions.some((entry) =>
+            !Object.values(hubSessionOrder.order).some((lane) => lane.includes(entry)))) {
+            throw new SubmissionError(`Session ${change.sessions[0]} is not in the session list; reload the session list`, 409)
+          }
+          return place(revision, change)
+        })
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+
+        // The socket lists it before the hub has seated it in its order, and
+        // the hub is slow to.
+        vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+        try {
+          emit({ type: 'session.upserted', session: { ...started, launchId } })
+          await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+        } finally {
+          vi.useRealTimers()
+        }
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+        seat(started)
+
+        await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        expect(within(screen.getByRole('main')).queryByText(/Could not put Started in Homelab/)).toBeNull()
+        expect(saveSessionCategoryChange).toHaveBeenCalledOnce()
+      })
+
+      it('says why a started session is not in the category when the hub could not order it', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        const place = vi.mocked(saveSessionCategoryChange).getMockImplementation()!
+        vi.mocked(saveSessionCategoryChange).mockImplementation(async (revision, change) => {
+          if (change.type === 'move' && change.sessions.some((entry) =>
+            !Object.values(hubSessionOrder.order).some((lane) => lane.includes(entry)))) {
+            throw new SubmissionError(`Session ${change.sessions[0]} is not in the session list; reload the session list`, 409)
+          }
+          return place(revision, change)
+        })
+
+        // Nor can the order be saved from here.
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The hub answers only once it has seated the session or given up;
+        // this one could not save the seat.
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        // No move the hub must refuse is queued, to take other changes down with it.
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
+      it('settles a started session against the hub\'s latest order, not a late read of an older one', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        const place = vi.mocked(saveSessionCategoryChange).getMockImplementation()!
+        vi.mocked(saveSessionCategoryChange).mockImplementation(async (revision, change) => {
+          if (change.type === 'move' && change.sessions.some((entry) =>
+            !Object.values(hubSessionOrder.order).some((lane) => lane.includes(entry)))) {
+            throw new SubmissionError(`Session ${change.sessions[0]} is not in the session list; reload the session list`, 409)
+          }
+          return place(revision, change)
+        })
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The read of the hub's order is slow, and answers with an older order
+        // that lists the session, after a newer update that no longer does.
+        const before = structuredClone(hubSessionOrder)
+        const stale = {
+          ...before,
+          revision: before.revision + 1,
+          order: { ...before.order, [started.computerId]: [...(before.order[started.computerId] ?? []), key(started)] },
+        }
+        let answerRead!: (snapshot: typeof stale) => void
+        vi.mocked(fetchSessionOrder).mockReturnValueOnce(new Promise((resolve) => { answerRead = resolve }))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(answerRead).toBeTypeOf('function'))
+        hubSessionOrder = { ...before, revision: before.revision + 2 }
+        emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+        await act(async () => {
+          answerRead(stale)
+          await Promise.resolve()
+        })
+
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
+      it('keeps waiting to place a started session when the hub\'s order cannot be read', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // The hub has answered, but its order cannot be read just now.
+        const reads = vi.mocked(fetchSessionOrder).mock.calls.length
+        vi.mocked(fetchSessionOrder).mockRejectedValue(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(vi.mocked(fetchSessionOrder).mock.calls.length).toBeGreaterThan(reads))
+
+        // Its next update lists the session, which then goes into the category.
+        seat(started)
+        await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))
+        expect(within(screen.getByRole('main')).queryByText(/Could not put Started in Homelab/)).toBeNull()
+      })
+
+      it('says a started session is not placed when a later read of the hub\'s order still leaves it out', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // Every read after the answer fails...
+        const reads = vi.mocked(fetchSessionOrder).mock.calls.length
+        vi.mocked(fetchSessionOrder).mockRejectedValue(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(vi.mocked(fetchSessionOrder).mock.calls.length).toBeGreaterThan(reads))
+
+        // ...until a reconnect reads an order that still leaves it out.
+        vi.mocked(fetchSessionOrder).mockResolvedValueOnce(structuredClone(hubSessionOrder))
+        await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+          {}, { timeout: 500 },
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
+      })
+
+      it('does not let a read of the hub\'s order started before it answered say a started session is not placed', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        // A reconnect reads the order before the hub has seated the session...
+        let answerRead!: (snapshot: typeof hubSessionOrder) => void
+        vi.mocked(fetchSessionOrder).mockReturnValueOnce(new Promise((resolve) => { answerRead = resolve }))
+        await act(async () => { MockWebSocket.instances.at(-1)?.onopen?.() })
+        await waitFor(() => expect(answerRead).toBeTypeOf('function'))
+        const before = structuredClone(hubSessionOrder)
+
+        // ...and answers only after the hub has, when its own reads fail.
+        const reads = vi.mocked(fetchSessionOrder).mock.calls.length
+        vi.mocked(fetchSessionOrder).mockRejectedValue(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        await waitFor(() => expect(vi.mocked(fetchSessionOrder).mock.calls.length).toBeGreaterThan(reads))
+        await act(async () => {
+          answerRead(before)
+          await Promise.resolve()
+        })
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        expect(within(screen.getByRole('main')).queryByText(/couldn’t put it in Homelab/)).toBeNull()
+
+        // The hub's next update lists the session, which then goes into the category.
+        seat(started)
+        await waitFor(() => expect(hubCategories.categories[0].sessions).toEqual([key(other), key(started)]))
+        expect(within(screen.getByRole('main')).queryByText(/couldn’t put it in Homelab/)).toBeNull()
+      })
+
+      it('reads the hub\'s order again after a failed read, to say why a session it could not order is not placed', async () => {
+        vi.mocked(listComputers).mockResolvedValue([{
+          ...computer,
+          providers: computer.providers?.map((provider) => ({ ...provider, supportsLaunchIdentity: true })),
+        }])
+        listed([session, other])
+        hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
+        const started = { ...other, id: 'started', title: 'Started', messages: [] }
+        let finish!: (created: ManagedSession) => void
+        vi.mocked(createSession).mockReturnValueOnce(new Promise((resolve) => {
+          finish = resolve
+        }))
+        vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
+          [session, other, started].find((candidate) => candidate.id === id) ?? session)
+        vi.mocked(saveSessionOrderLane).mockRejectedValue(new SubmissionError('The session order could not be saved', 500))
+
+        render(<App />)
+        await screen.findByLabelText('Message')
+        fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
+        const { launchId } = vi.mocked(createSession).mock.calls[0][1]
+        emit({ type: 'session.upserted', session: { ...started, launchId } })
+
+        vi.mocked(fetchSessionOrder).mockRejectedValueOnce(new Error('Failed to fetch'))
+        await act(async () => {
+          finish({ ...started, launchId })
+          await Promise.resolve()
+        })
+        expect(await within(screen.getByRole('main')).findByText(
+          'Started Started, but couldn’t put it in Homelab. Choose Refresh sessions and Oracle in the session list, then move it to Homelab.',
+          {}, { timeout: 4_000 },
+        )).toBeVisible()
+        expect(saveSessionCategoryChange).not.toHaveBeenCalled()
       })
 
       it('starts it with the model, mode, and backend New session uses', async () => {
@@ -27027,7 +28240,7 @@ describe('App', () => {
         listed([session, other])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
         const started = { ...other, id: 'started', title: 'Started', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, other, started].find((candidate) => candidate.id === id) ?? session)
 
@@ -27085,7 +28298,7 @@ describe('App', () => {
         listed([session, other])
         hubCategories = { revision: 1, categories: [category('lab', 'Homelab', [other])] }
         const started = { ...other, id: 'started', title: 'Started', messages: [] }
-        vi.mocked(createSession).mockResolvedValue(started)
+        vi.mocked(createSession).mockImplementation(async () => answerSeated(started))
         vi.mocked(getSession).mockImplementation(async (_computerId, id) =>
           [session, other, started].find((candidate) => candidate.id === id) ?? session)
         vi.mocked(saveSessionCategoryChange).mockRejectedValueOnce(new SubmissionError(
@@ -27094,6 +28307,7 @@ describe('App', () => {
         render(<App />)
         await screen.findByLabelText('Message')
         fireEvent.click(await startIn('Homelab'))
+        await waitFor(() => expect(createSession).toHaveBeenCalledOnce())
 
         expect(await within(screen.getByRole('main')).findByText(
           'Could not put Started in Homelab: Session computer-1:started is not in the session list; reload the session list',

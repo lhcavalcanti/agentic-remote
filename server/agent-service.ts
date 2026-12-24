@@ -2817,6 +2817,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSideQuestions: true,
         supportsSessionFork: true,
         supportsForkContextTier: true,
+        supportsForkLaunchIdentity: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
       },
@@ -2825,9 +2826,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async forkManagedSession(id: string, input: ForkSessionInput): Promise<SessionDetail> {
     const options = forkSessionSchema.parse(input)
-    const child = await this.runSessionCreation(() => this.serializeLifecycle(id, () =>
-      this.forkManagedSerialized(id, options)))
-    return this.publicSession(child)
+    const session = await this.launchCreations.run(this.store, options.launchId, () =>
+      this.runSessionCreation(() => this.serializeLifecycle(id, () => this.forkManagedSerialized(id, options))))
+    // A launch identity names one fork; reused for another parent, it is not that one's.
+    if (session.forkedFrom?.sessionId !== id) {
+      throw new SideQuestionError('This launch identity started another session; fork again.', 409)
+    }
+    // Asked for again once closed, it is not handed back as a new fork; Recently closed keeps it.
+    if (session.closedAt) {
+      throw new SideQuestionError('This fork has been closed; reopen it from Recently closed.', 409)
+    }
+    return this.publicSession(session)
   }
 
   private async forkManagedSerialized(id: string, options: ForkSessionInput): Promise<SessionDetail> {
@@ -2930,6 +2939,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const now = new Date().toISOString()
         const child = await this.store.create({
           id: forkId, cwd: forkCwd, title, updatedAt: now, isOpen: true, status: 'idle',
+          ...(options.launchId !== undefined ? { launchId: options.launchId } : {}),
           messages: messagesFromHistory(events),
           runtime: runtimeProjectionFromEvents(events, events.length)(runtime, this.modelPromptLimits),
           forkedFrom: { sessionId: id, title: parent.title, forkedAt },

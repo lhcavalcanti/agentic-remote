@@ -233,9 +233,9 @@ describe('AgentService managed forks', () => {
     }) as never
   }
 
-  it('advertises a fork context size', async () => {
+  it('advertises a fork context size and launch identity', async () => {
     const { service } = await fixture()
-    expect(service.providers()[0]).toMatchObject({ supportsForkContextTier: true })
+    expect(service.providers()[0]).toMatchObject({ supportsForkContextTier: true, supportsForkLaunchIdentity: true })
   })
 
   it.each(['sdk', 'terminal'] as const)('starts a %s fork with the requested context size', async (backend) => {
@@ -369,6 +369,41 @@ describe('AgentService managed forks', () => {
     await service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
 
     expect(catalog).toHaveBeenCalledOnce()
+  })
+
+  it('makes one fork per launch identity, so a retry after a lost answer finds it', async () => {
+    const { client, service, store, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+    const again = await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+
+    expect(child).toMatchObject({ id: 'fork-1', launchId: 'fork-launch-1' })
+    expect(again.id).toBe('fork-1')
+    expect(client.forkRequests).toHaveLength(1)
+    expect(store.reconcileLaunch('fork-launch-1')?.sessionId).toBe('fork-1')
+  })
+
+  it('refuses a launch identity asked for again once its fork is closed, rather than handing it back', async () => {
+    const { client, service, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+    await service.closeSession('fork-1')
+
+    await expect(service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('closed') })
+    expect(client.forkRequests).toHaveLength(1)
+  })
+
+  it('refuses a launch identity reused to fork another session', async () => {
+    const { client, service, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+    await expect(service.forkManagedSession('fork-1', { workspace: 'same-folder', launchId: 'fork-launch-1' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('another session') })
+    expect(client.forkRequests).toHaveLength(1)
   })
 
   it('trims a new unfinished turn from the copy and retires only the provisional identity', async () => {

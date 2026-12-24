@@ -2391,6 +2391,11 @@ button {
   cursor: wait;
 }
 
+/* The accent alone is under 4.5:1 on the row's tint in Light. */
+.app-shell[data-appearance='light'] .session-item--creating .session-state--running {
+  color: color-mix(in srgb, var(--accent-foreground) 65%, var(--text));
+}
+
 /* The row opens the session it stands for, starting or not. */
 .session-item--creating > .session-item__open {
   grid-column: 1 / -1;
@@ -2785,6 +2790,41 @@ button {
 .conversation-header__title span {
   color: var(--muted);
   font-size: 11px;
+}
+
+/* Classic heads a session being started with its state beside its name. */
+:root:not([data-ui="v2"]) .conversation-header__title-line {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+}
+
+:root:not([data-ui="v2"]) .conversation-header__title-line > strong {
+  min-width: 0;
+}
+
+:root:not([data-ui="v2"]) .conversation-header__title-line .conversation-header__name {
+  color: inherit;
+  font-size: inherit;
+}
+
+:root:not([data-ui="v2"]) .conversation-header__state {
+  display: inline-flex;
+  flex: 0 0 auto;
+}
+
+:root:not([data-ui="v2"]) .conversation-header__state .session-state {
+  margin-left: 0;
+  font-size: 10px;
+}
+
+:root:not([data-ui="v2"]) .conversation-header__state .session-state--running {
+  color: var(--accent-foreground);
+}
+
+:root:not([data-ui="v2"]) .conversation-header__state .session-state--error {
+  color: var(--danger);
 }
 
 .session-origin-badge {

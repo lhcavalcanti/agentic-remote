@@ -1500,6 +1500,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     if (input.contextTier !== undefined && !copilot.supportsForkContextTier) {
       throw Object.assign(new Error(`Update ${computer.name} to choose a fork’s context size.`), { statusCode: 409 })
     }
+    if (input.launchId !== undefined && !copilot.supportsForkLaunchIdentity) throw updateComputerForLaunchIdentity()
     const assertPairing = captureSessionCreationPairing(this, computerId)
     const guard = () => { assertPairing(); assertActive?.() }
     guard()

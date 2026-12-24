@@ -424,6 +424,30 @@ describe('ClaudeAgentService', () => {
       .toEqual(['Keep working', 'Next'])
   })
 
+  it.each([
+    ['cannot be read', () => { throw new Error('Catalog offline') }],
+    ['is empty', () => []],
+  ])('keeps a queued Claude runtime change while the model catalog %s, and still runs the queue', async (_case, broken) => {
+    let catalog: () => ModelInfo[] = models
+    const f = await workingClaudeSession(() => catalog())
+    await f.service.sendMessage(f.id, 'Next', true)
+    await f.service.configureRuntime(f.id, { model: 'provider-model', reasoningEffort: 'high', contextTier: 'default' })
+    catalog = broken
+
+    f.release()
+
+    await vi.waitFor(() => {
+      expect(f.service.getSession(f.id)?.queuedPrompts ?? []).toEqual([])
+      expect(f.service.getSession(f.id)?.status).toBe('idle')
+    })
+    const stored = f.service.store.get(f.id)
+    expect(stored?.pendingRuntime).toMatchObject({ model: 'provider-model', reasoningEffort: 'high' })
+    expect(stored?.runtime?.model).toBeUndefined()
+    expect(stored?.messages.filter(({ role }) => role === 'notice')).toEqual([])
+    expect(stored?.messages.filter(({ role }) => role === 'user').map(({ content }) => content))
+      .toEqual(['Keep working', 'Next'])
+  })
+
   it('keeps a direct Claude runtime change made before the drain applies the queued one', async () => {
     const f = await workingClaudeSession()
     await f.service.configureRuntime(f.id, {

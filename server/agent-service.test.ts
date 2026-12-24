@@ -7410,6 +7410,29 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('keeps a queued SDK runtime change while the model catalog cannot be read, and still sends the queue', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.sendMessage(id, 'Next', true)
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    client.listModelsError = new Error('Catalog offline')
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+    expect(client.session.runtimeSwitches).toEqual([])
+    expect(service.store.get(id)?.pendingRuntime).toMatchObject({ model: 'fixture-configurable' })
+    expect(service.store.get(id)?.messages.filter(({ role }) => role === 'notice')).toEqual([])
+
+    client.listModelsError = undefined
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' },
+    ])
+    await service.stop()
+  })
+
   it('waits for lifecycle work before applying a queued SDK runtime change and applies what it then finds', async () => {
     const { client, service, id } = await workingSdkSession()
     await service.sendMessage(id, 'Next', true)
@@ -7849,7 +7872,7 @@ describe('AgentService deletion', () => {
           ...session.runtime, model: 'fixture-default', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
         }
       })
-      return { service, terminal, state, directory, readEvents }
+      return { service, terminal, state, directory, readEvents, client }
     }
 
     it('switches an idle session with /model instead of relaunching it', async () => {
@@ -8004,6 +8027,23 @@ describe('AgentService deletion', () => {
       expect(notices(stored)).toEqual([
         "Couldn't switch to Configurable Model: the conversation (~170k tokens) is over its 136k limit. Still on fixture-default.",
       ])
+    })
+
+    it('keeps the change while the model catalog cannot be read, and still sends the queue', async () => {
+      const { service, terminal, client } = await terminalSession()
+      await service.store.updateStatus('working', 'running')
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      await service.store.enqueuePrompt('working', {
+        id: 'queued', content: 'next terminal prompt', createdAt: new Date().toISOString(),
+      })
+      client.listModelsError = new Error('Catalog offline')
+      await service.store.updateStatus('working', 'idle')
+
+      await service['drainTerminalQueue']('working')
+
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['next terminal prompt'])
+      expect(service.store.get('working')?.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
+      expect(notices(service.store.get('working'))).toEqual([])
     })
 
     it('says so when Copilot never confirms the switch, typing it once', async () => {
@@ -8261,6 +8301,24 @@ describe('AgentService deletion', () => {
 
         expect(terminal.configure).not.toHaveBeenCalled()
         expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      it('keeps a restart while the model catalog cannot be read, and still sends the queue', async () => {
+        const { service, terminal, client } = await terminalSession()
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        await service.store.enqueuePrompt('working', {
+          id: 'queued', content: 'next terminal prompt', createdAt: new Date().toISOString(),
+        })
+        client.listModelsError = new Error('Catalog offline')
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['next terminal prompt'])
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ reasoningEffort: 'high', restart: true })
+        expect(notices(service.store.get('working'))).toEqual([])
       })
 
       it('says why a restart failed, drops it, and still sends the queue', async () => {

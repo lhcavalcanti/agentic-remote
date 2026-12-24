@@ -3929,6 +3929,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return loading
   }
 
+  /**
+   * Whether the model catalog could be read now. A kept change whose model
+   * an unread catalog does not list has not gone: it waits for a later try.
+   */
+  private runtimeCatalogRead(): Promise<boolean> {
+    return this.refreshRuntimeModels().then(() => true, () => false)
+  }
+
   private async loadRuntimeModels(): Promise<void> {
     // listModels() caches for the client's lifetime. Ask the CLI directly so
     // opening a settings panel discovers changes without restarting sessions.
@@ -4523,7 +4531,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       model ? this.runtimeModels.get(model)?.name || model : 'the default model'
     const target = modelName(pending.model)
     let previous: string | undefined = modelName(stored.runtime?.model)
-    await this.refreshRuntimeModels().catch(() => undefined)
+    // Unread, the catalog says nothing about the model: the change waits for
+    // the next drain, and the queue goes on meanwhile.
+    if (!(await this.runtimeCatalogRead())) return true
     let reason: string | undefined
     if (!this.runtimeModels.has(pending.model)) {
       reason = 'that model is no longer available'
@@ -4656,7 +4666,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.clearPendingTerminalRuntimeRetry(id)
       return
     }
-    await this.refreshRuntimeModels().catch(() => undefined)
+    if (!(await this.runtimeCatalogRead())) {
+      this.retryPendingTerminalRuntime(id)
+      return
+    }
     const target = this.runtimeModels.get(pending.model)
     // A relaunch made before an owner restart left Copilot running the change.
     if (target && terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
@@ -4717,7 +4730,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.assertTerminalQueueSettled(id)
       this.queuedDispatches.assertAvailable(id)
       this.clearPendingTerminalRuntimeRetry(id)
-      await this.refreshRuntimeModels().catch(() => undefined)
+      if (!(await this.runtimeCatalogRead())) {
+        throw new RuntimeConfigurationError('Runtime models are temporarily unavailable. Try again.', 503)
+      }
       await this.restartForPendingTerminalRuntime(id, stored, pending)
       return this.publicSession(await this.store.readAfterWrites(id))
     })
@@ -4752,7 +4767,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.clearPendingTerminalRuntimeRetry(id)
     const fail = (reason: string) => this.failPendingTerminalRuntime(id, stored, pending, reason)
-    await this.refreshRuntimeModels().catch(() => undefined)
+    if (!(await this.runtimeCatalogRead())) {
+      this.retryPendingTerminalRuntime(id)
+      return
+    }
     const target = this.runtimeModels.get(pending.model)
     if (!target) return fail('that model is no longer available')
     const used = stored.runtime?.contextTokens

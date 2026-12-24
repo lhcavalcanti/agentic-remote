@@ -779,8 +779,11 @@ export class ClaudeAgentService
       model ? this.models.find((candidate) => candidate.id === model)?.name || model : 'the default model'
     const target = modelName(pending.model)
     const previous = modelName(stored.runtime?.model)
-    await this.providerRuntimeOptions('claude').catch(() => undefined)
-    const available = this.models.some((candidate) => candidate.id === pending.model)
+    const catalog = await this.providerRuntimeOptions('claude').then(({ models }) => models, () => [])
+    // Unread or empty, the catalog says nothing about the model: the change
+    // waits for the next drain, and the queue goes on meanwhile.
+    if (catalog.length === 0) return true
+    const available = catalog.some((candidate) => candidate.id === pending.model)
     const createdAt = new Date().toISOString()
     const updated = await this.store.update(id, (session) => {
       delete session.pendingRuntime

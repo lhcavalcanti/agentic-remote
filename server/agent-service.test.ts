@@ -13110,6 +13110,85 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('refuses a terminal message over the paste limit before it can be queued', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => {
+        throw Object.assign(new Error('The terminal owner disappeared.'), {
+          statusCode: 409,
+          uncertainDelivery: false,
+        })
+      }),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [{
+        type: 'session.idle',
+        id: 'idle',
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        data: {},
+        ephemeral: true,
+      }],
+      async () => 'events-v1',
+      terminal,
+    )
+    const refusal = {
+      statusCode: 413,
+      uncertainDelivery: false,
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+    }
+    // Copilot counts each tab as four spaces: 20,000 bytes with 200 tabs is 20,600.
+    const tabbed = `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`
+    const oversized = 'o'.repeat(20_481)
+    try {
+      await service.start()
+      const queued = await service.sendMessage(sessionId, 'keep this queued', true)
+      const promptId = queued.queuedPrompts?.[0]?.id
+      expect(promptId).toBeDefined()
+      terminal.send.mockClear()
+      terminal.sendWhenIdle.mockClear()
+
+      await expect(service.sendMessage(sessionId, oversized, true)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, tabbed, false)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, oversized, true, undefined, false, randomUUID())).rejects.toMatchObject(refusal)
+      await expect(service.updateQueuedPrompt(sessionId, promptId!, tabbed)).rejects.toMatchObject(refusal)
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, oversized)).rejects.toMatchObject(refusal)
+
+      const session = service.getSession(sessionId)
+      expect(session?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['keep this queued'])
+      expect(session?.promptReceipts ?? []).toEqual([])
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(JSON.stringify(session)).not.toContain('ooooooooo')
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('keeps a non-retryable terminal queue failure visible on the session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

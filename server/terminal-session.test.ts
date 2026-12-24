@@ -3089,7 +3089,11 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     expect(controller.sending(sessionId)).toBe(false)
   }, 15_000)
 
-  it('refuses a message Copilot would save to a file before typing or loading any of it', async () => {
+  it.each([
+    ['one byte over', largestTerminalMessage(1)],
+    // 20,000 bytes, but Copilot counts its 200 tabs as four spaces each.
+    ['tab-expanded over', `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`],
+  ])('refuses a message Copilot would save to a file before typing or loading any of it (%s)', async (_case, content) => {
     const { controller, sessionId, output, directory } = await deliveryFixture(false)
     const realTmux = (await execFileAsync('sh', ['-c', 'command -v tmux'])).stdout.trim()
     const bin = path.join(directory, 'bin')
@@ -3103,12 +3107,10 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     vi.stubEnv('REAL_TMUX', realTmux)
     vi.stubEnv('ARGV_LOG', argv)
     vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
-    const content = largestTerminalMessage(1)
-    expect(Buffer.byteLength(content)).toBe(20_481)
     await expect(controller.send(sessionId, content, false)).rejects.toMatchObject({
       statusCode: 413,
       uncertainDelivery: false,
-      message: 'This message is too long for the terminal, so nothing was typed. Keep it under 20 KB, or split it into several messages.',
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
     })
     expect((await readFile(argv, 'utf8')).split('\n')).not.toContain('load-buffer')
     expect(await readFile(output, 'utf8')).toBe('')

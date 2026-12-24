@@ -2024,14 +2024,20 @@ Questions and permissions are the highest-priority UI state.
   line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
   a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
   error reaches the log, the error or the queue state.
-- A terminal message is limited to 20 KiB (20,480 UTF-8 bytes). Copilot CLI
-  1.0.129 keeps a paste up to that size in its prompt as `[Paste #N - L
-  lines]` and submits it exactly; a larger one it saves to a file in its
-  session and shows only a reference, which cannot be confirmed as this
-  message. A longer message is refused with `413` and `uncertainDelivery:
-  false` before anything is typed, so a direct send keeps its draft and a
-  queued one stays queued with the reason, to edit or remove. Other messages
-  are limited to 200,000 characters.
+- A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
+  tab as four spaces, as Copilot does. The text is counted as sent, so an
+  `Attached file:` line the composer added is included. Copilot CLI 1.0.129
+  keeps a paste up to that size in its prompt as `[Paste #N - L lines]` and
+  submits it exactly; a larger one it saves to a file in its session and
+  shows only a reference, which cannot be confirmed as this message. A longer
+  message is refused with `413`, `uncertainDelivery: false` and "This message
+  is too long for the terminal (limit 20 KB). Attach it as a file instead."
+  before anything is typed. Sending, queueing, editing a queued message and
+  Send now with a rewrite are all refused up front, so a direct send keeps its draft and nothing
+  oversized waits in the queue; one queued by an older version is held with
+  the same reason when its turn comes, to edit or remove. An attached text
+  file has no such limit: Copilot reads it with its tools. Other messages are
+  limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.

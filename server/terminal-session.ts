@@ -477,7 +477,18 @@ const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
 // Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
 // only a reference to it, which cannot be confirmed as this message (#1073).
+// It counts UTF-8 bytes after turning each tab into four spaces.
 const MAX_TERMINAL_MESSAGE_BYTES = 20 * 1024
+
+export function assertTerminalMessageFits(content: string): void {
+  const tabs = content.split('\t').length - 1
+  if (Buffer.byteLength(content) + 3 * tabs > MAX_TERMINAL_MESSAGE_BYTES) {
+    throw Object.assign(
+      new Error('This message is too long for the terminal (limit 20 KB). Attach it as a file instead.'),
+      { statusCode: 413, uncertainDelivery: false },
+    )
+  }
+}
 // Copilot holds its session until it has finished shutting down, a second or
 // two after it is hung up on, and a Copilot started on a session still held
 // asks whether to resume one "in use by another CLI or application".
@@ -2697,12 +2708,7 @@ export class TmuxTerminalSessionController
         rootPid: currentOwner.rootPid,
       })
       this.automaticStartupSessions.delete(sessionId)
-      if (Buffer.byteLength(content) > MAX_TERMINAL_MESSAGE_BYTES) {
-        throw Object.assign(
-          new Error('This message is too long for the terminal, so nothing was typed. Keep it under 20 KB, or split it into several messages.'),
-          { statusCode: 413, uncertainDelivery: false },
-        )
-      }
+      assertTerminalMessageFits(content)
       const buffer = `agentic-remote-${randomUUID()}`
       const socket = tmuxTargetSocket(currentOwner.target)
       await loadTmuxBuffer(buffer, content, { socket })

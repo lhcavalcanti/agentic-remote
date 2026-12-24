@@ -199,6 +199,7 @@ import {
   TerminalApprovalDeliveryUncertain,
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
+  assertTerminalMessageFits,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
   type TerminalApprovalRequest,
@@ -5337,6 +5338,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           if (!existing?.promptReceipts?.some((receipt) => receipt.deliveryId === deliveryId)) {
             if (this.stopped || this.deletingSessions.has(sessionId)) throw queueConflict('The session service is stopping.')
             this.assertSendNotHeld(sessionId)
+            this.assertFitsTerminal(sessionId, rawContent)
           }
           const accepted = await this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
           this.admissions.markCommitted(sessionId)
@@ -5376,6 +5378,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!content) {
       throw new Error('Message cannot be empty')
     }
+    this.assertFitsTerminal(sessionId, content)
     if (replaceTerminalDraft && enqueue) {
       throw Object.assign(
         new Error('Terminal draft replacement is only available for immediate sends.'),
@@ -6627,6 +6630,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<RemovedQueuedPrompt> {
     this.assertNotRetained(sessionId, 'changing its queue')
     const content = await this.normalizeQueuedContent(sessionId, rawContent)
+    this.assertFitsTerminal(sessionId, content)
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
       const { session, prompt } = await this.store.updateQueuedPrompt(
@@ -6637,6 +6641,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.publish(session)
       return { session: this.publicSession(session), prompt }
     }))
+  }
+
+  // Refused on the way in, so an oversized message never waits in the queue.
+  private assertFitsTerminal(sessionId: string, content: string): void {
+    if (
+      this.store.backend(sessionId) === 'terminal' ||
+      this.externalSessionIds.has(sessionId) ||
+      this.movingSdkToTerminal.has(sessionId)
+    ) assertTerminalMessageFits(content)
   }
 
   private validateQueuedContent(
@@ -12656,6 +12669,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw queueConflict('The session is no longer available.')
     }
     this.assertNotRetained(sessionId, 'dispatching its queue')
+    this.assertFitsTerminal(sessionId, target.content)
     // Refuse before marking a drain; the move wakes the settled owner.
     if (this.movingSdkToTerminal.has(sessionId)) {
       throw queueConflict('The session is moving to tmux. Your rewrite was not sent.')

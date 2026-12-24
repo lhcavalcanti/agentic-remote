@@ -3047,6 +3047,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
         // A turn that finished before the fork was copied is part of what was refused.
         const latest = await inTime(this.sessionEventReader(id)).catch(() => events)
+        if (!retrying()) throw error
         const length = sideQuestionConversationLength(latest)
         const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(latest), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.

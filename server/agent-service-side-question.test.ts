@@ -697,6 +697,28 @@ describe('AgentService side questions', () => {
       expect(logHead.aborted).toBe(true)
     })
 
+    it('starts no scan when the service stops while the history is read again', async () => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      const internals = service as unknown as {
+        stopped: boolean
+        sessionEventReader: (id: string) => Promise<unknown>
+      }
+      const read = internals.sessionEventReader
+      let reads = 0
+      internals.sessionEventReader = async (id) => {
+        if (id === 'source' && (reads += 1) === 2) internals.stopped = true
+        return read(id)
+      }
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+
+      expect(reads).toBe(2)
+      expect(logHead.started).toBe(false)
+      expect(client.asked).toHaveLength(1)
+      internals.stopped = false
+    })
+
     it('stops the scan for the first prompt when the service stops, keeping the refusal', async () => {
       const { client, service } = await fixture(long())
       rejectFirst(client)

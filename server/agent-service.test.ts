@@ -13185,6 +13185,18 @@ describe('AgentService deletion', () => {
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
         .rejects.toMatchObject(refusal)
       expect(wake).not.toHaveBeenCalled()
+      // The command catalog can change between the check and the dispatch:
+      // what is typed is what was checked, and an expansion that was not
+      // checked first is still counted before anything is typed.
+      const normalize = vi.spyOn(
+        service as unknown as { normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string> },
+        'normalizeQueuedContent',
+      )
+      const expanded = `/allow-all ${'\u20ac'.repeat(6_824)}`
+      normalize.mockRejectedValueOnce(new Error('The command list is not available.'))
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
       wake.mockRestore()
 
       const session = service.getSession(sessionId)
@@ -13207,6 +13219,16 @@ describe('AgentService deletion', () => {
       expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/model'])
       const padded = await service.sendMessage(sessionId, `padded${' '.repeat(21_000)}`, true, undefined, false, randomUUID())
       expect(padded.queuedPrompts?.at(-1)?.content).toBe('padded')
+
+      // Checked as /allow-all; a later lookup must not change what is typed.
+      terminal.send.mockClear()
+      const draining = (service as unknown as { drainingSessions: Set<string> }).drainingSessions
+      await vi.waitFor(() => expect(draining.has(sessionId)).toBe(false), { timeout: 10_000 })
+      normalize.mockResolvedValueOnce('/allow-all').mockResolvedValueOnce(expanded)
+      await expect(service.dispatchQueuedPrompt(sessionId, padded.queuedPrompts!.at(-1)!.id, '/yolo'))
+        .resolves.toMatchObject({ outcome: 'sent' })
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/allow-all'])
+      normalize.mockRestore()
     } finally {
       await service.stop()
     }

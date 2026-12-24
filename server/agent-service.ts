@@ -12717,6 +12717,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
         let commandRefusal: unknown
+        // A command's expansion checked before the claim is the one typed.
+        let checkedCommand: string | undefined
+        let tooLong = false
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
@@ -12727,11 +12730,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             // full, before the queue item is claimed. A refused rewrite must
             // not wake the queue to send the original.
             if (terminal) {
-              const typed = command
-                ? await this.normalizeQueuedContent(sessionId, content, true).catch(() => content)
-                : content
+              checkedCommand = command
+                ? await this.normalizeQueuedContent(sessionId, content, true).catch(() => undefined)
+                : undefined
               try {
-                assertTerminalMessageFits(typed)
+                assertTerminalMessageFits(checkedCommand ?? content)
               } catch (error) {
                 resumeQueue = false
                 throw error
@@ -12741,13 +12744,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           },
           async (prompt, delivery) => {
             const content = prompt.command
-              ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
+              ? checkedCommand ?? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
                 if (!delivery.closed && !delivery.timedOut) commandRefusal = error
                 throw error
               })
               : prompt.content
             if (delivery.closed || delivery.timedOut) {
               throw queueConflict('The dispatch attempt ended before delivery.')
+            }
+            if (terminal && prompt.command && checkedCommand === undefined) {
+              try {
+                assertTerminalMessageFits(content)
+              } catch (error) {
+                tooLong = true
+                commandRefusal = error
+                throw error
+              }
             }
             const current = this.store.get(sessionId)
             if (!current) throw queueConflict('The session was removed before dispatch.')
@@ -12767,7 +12779,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
-        resumeQueue = true
+        resumeQueue = !tooLong
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
           throw commandRefusal
         }

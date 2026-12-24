@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -6,6 +6,29 @@ import type { SessionMetadata } from '@github/copilot-sdk'
 import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
+
+// The log's first prompt, as the scan of its head finds it.
+const logHead = vi.hoisted(() => ({
+  scan: 'finds' as 'finds' | 'reads' | 'hangs' | 'fails' | 'none',
+  started: false,
+  aborted: false,
+}))
+vi.mock('./event-log.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./event-log.js')>()
+  return {
+    ...actual,
+    findFirstSessionEvent: (...args: Parameters<typeof actual.findFirstSessionEvent>) => {
+      logHead.started = true
+      args[2]?.addEventListener('abort', () => { logHead.aborted = true })
+      return logHead.scan === 'finds' ? Promise.resolve({ id: 'u1', type: 'user.message' })
+        : logHead.scan === 'hangs' ? new Promise<never>((_resolve, reject) =>
+          args[2]?.addEventListener('abort', () => reject(args[2]!.reason)))
+        : logHead.scan === 'fails' ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+        : logHead.scan === 'none' ? Promise.resolve(undefined)
+        : actual.findFirstSessionEvent(...args)
+    },
+  }
+})
 
 type ForkRequest = { sessionId: string; toEventId?: string; name?: string }
 type FixtureEvent = { id?: string; type: string; timestamp?: string; data?: unknown }
@@ -87,6 +110,10 @@ const services: AgentService[] = []
 const directories: string[] = []
 
 afterEach(async () => {
+  logHead.scan = 'finds'
+  logHead.started = false
+  logHead.aborted = false
+  vi.unstubAllEnvs()
   for (const service of services.splice(0)) await service.stop()
   for (const directory of directories.splice(0)) {
     await rm(directory, { recursive: true, force: true })
@@ -445,7 +472,7 @@ describe('AgentService side questions', () => {
     ])
 
     await expect(service.askSession('source', '  What did we decide?  '))
-      .resolves.toBe('Answer to What did we decide?')
+      .resolves.toEqual({ answer: 'Answer to What did we decide?' })
 
     expect(client.forkRequests).toEqual([{ sessionId: 'source' }])
     expect(client.resumeSession).toHaveBeenCalledWith('fork-1', expect.objectContaining({ streaming: false }))
@@ -492,6 +519,256 @@ describe('AgentService side questions', () => {
     expect(client.deleted).toEqual(['fork-1'])
   })
 
+  describe('when the conversation is too long for the query', () => {
+    const tooLong = () => Object.assign(new Error('Request body too large'), { code: 413 })
+    const long = (size = 200_000) => [
+      { id: 's1', type: 'session.start', data: {} },
+      { id: 'u1', type: 'user.message', data: { content: `Old prompt ${'a'.repeat(size)}` } },
+      { id: 'm1', type: 'assistant.message', data: { content: 'Old reply' } },
+      { id: 'e1', type: 'assistant.turn_end', data: {} },
+      { id: 'u2', type: 'user.message', data: { content: `New prompt ${'b'.repeat(size)}` } },
+      { id: 'm2', type: 'assistant.message', data: { content: 'New reply' } },
+      { id: 'e2', type: 'assistant.turn_end', data: {} },
+    ]
+    const rejectFirst = (client: ReturnType<typeof fakeClient>) => {
+      let calls = 0
+      client.answerWith(async (question) => {
+        calls += 1
+        if (calls === 1) throw tooLong()
+        return { answer: `From the record (${question.length})` }
+      })
+    }
+
+    it('asks once more over a written record of the latest messages', async () => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'What changed?', [{ question: 'Before?', answer: 'Yes.' }]))
+        .resolves.toEqual({ answer: expect.stringMatching(/^From the record/), contextTrimmed: true })
+
+      expect(client.forkRequests).toEqual([{ sessionId: 'source' }, { sessionId: 'source', toEventId: 'u1' }])
+      expect(client.asked).toHaveLength(2)
+      const record = client.asked[1]
+      expect(record.startsWith('This is the recent part of a longer conversation')).toBe(true)
+      expect(record.length).toBeLessThan(310_000)
+      expect(record).toContain('New reply')
+      // The old prompt is where the budget runs out: its start is cut.
+      expect(record).toContain('[…]aaaa')
+      expect(record).not.toContain('Old prompt')
+      expect(record.endsWith('Follow-up question: What changed?')).toBe(true)
+      expect(client.resumed.map((session) => session.disconnect.mock.calls.length)).toEqual([1, 1])
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      expect(service.listSessions().map((session) => session.id)).toEqual(['source'])
+      expect(warn).toHaveBeenCalledOnce()
+      expect(String(warn.mock.calls[0])).not.toMatch(/prompt|reply|What changed/)
+      warn.mockRestore()
+    })
+
+    it('fits the record to three quarters of the model context window', async () => {
+      const { client, service, store } = await fixture(long(60_000))
+      await store.update('source', (session) => {
+        session.runtime = { ...session.runtime, contextTokenLimit: 40_000 }
+      })
+      rejectFirst(client)
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).resolves.toMatchObject({ contextTrimmed: true })
+
+      expect(client.asked[1].length).toBeLessThan(30_000 + 500)
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('keeps the error of a short conversation, asked once', async () => {
+      const { client, service } = await fixture([
+        { id: 'u1', type: 'user.message', data: { content: 'Short' } },
+        { id: 'e1', type: 'assistant.turn_end', data: {} },
+      ])
+      client.answerWith(async () => { throw tooLong() })
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.deleted).toEqual(['fork-1'])
+    })
+
+    it('does not ask again after its own timeout', async () => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 20
+      client.answerWith(() => new Promise(() => {}))
+
+      await expect(service.askSession('source', 'Still there?')).rejects.toMatchObject({ statusCode: 504 })
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(1)
+    })
+
+    it('returns the second error when the record is refused too, and deletes both forks', async () => {
+      const { client, service } = await fixture(long())
+      let calls = 0
+      client.answerWith(async () => {
+        calls += 1
+        throw calls === 1 ? tooLong() : new Error('Model unavailable')
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Model unavailable')
+      expect(client.asked).toHaveLength(2)
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('does not ask again once the service stops or the deadline passes during cleanup', async () => {
+      const stopping = await fixture(long())
+      rejectFirst(stopping.client)
+      stopping.client.deleteWith = async (forkId) => {
+        stopping.client.deleted.push(forkId)
+        ;(stopping.service as unknown as { stopped: boolean }).stopped = true
+      }
+      await expect(stopping.service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(stopping.client.forkRequests).toHaveLength(1)
+      ;(stopping.service as unknown as { stopped: boolean }).stopped = false
+
+      const late = await fixture(long())
+      ;(late.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 200
+      rejectFirst(late.client)
+      late.client.deleteWith = async (forkId) => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        late.client.deleted.push(forkId)
+      }
+      await expect(late.service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(late.client.forkRequests).toHaveLength(1)
+    })
+
+    it('keeps the error when tool output leaves no prompt or reply to record', async () => {
+      const { client, service, directory } = await fixture([
+        { id: 't1', type: 'tool.execution_complete', data: { result: { content: 'o'.repeat(400_000) } } },
+        { id: 'e1', type: 'assistant.turn_end', data: {} },
+      ])
+      // The prompts are in the log, before the window that was read.
+      vi.stubEnv('COPILOT_HOME', directory)
+      await mkdir(path.join(directory, 'session-state', 'source'), { recursive: true })
+      await writeFile(path.join(directory, 'session-state', 'source', 'events.jsonl'), [
+        { id: 's1', type: 'session.start', data: {} },
+        { id: 'u1', type: 'user.message', data: { content: 'Long ago' } },
+      ].map((event) => `${JSON.stringify(event)}\n`).join(''))
+      rejectFirst(client)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+    })
+
+    it.each([
+      ['runs out of time', 'hangs'],
+      ['fails', 'fails'],
+      ['finds no prompt', 'none'],
+    ] as const)('keeps the refusal when the scan for the first prompt %s', async (_, scan) => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 200
+      rejectFirst(client)
+      logHead.scan = scan
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(1)
+      // The scan stops reading once the question is over.
+      expect(logHead.aborted).toBe(true)
+    })
+
+    it('stops the scan for the first prompt when the service stops, keeping the refusal', async () => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      logHead.scan = 'hangs'
+      const asking = service.askSession('source', 'Why?')
+      await vi.waitFor(() => expect(logHead.started).toBe(true))
+      const stopping = service.stop()
+      await expect(asking).rejects.toThrow('Request body too large')
+      await stopping
+      expect(logHead.aborted).toBe(true)
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(1)
+    })
+
+    it.each([
+      ['the second fork is made', 'fork'],
+      ['the second fork is resumed', 'resume'],
+    ] as const)('does not ask again when shutdown begins while %s', async (_, step) => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      const stop = () => { (service as unknown as { stopped: boolean }).stopped = true }
+      if (step === 'fork') {
+        client.forkWith = async (request) => {
+          if (request.toEventId === 'u1') stop()
+          return { sessionId: `fork-${client.forkRequests.length}` }
+        }
+      } else {
+        const resume = client.resumeSession.getMockImplementation()!
+        client.resumeSession.mockImplementation(async (sessionId: string) => {
+          if (sessionId === 'fork-2') stop()
+          return resume(sessionId)
+        })
+      }
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(2)
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      ;(service as unknown as { stopped: boolean }).stopped = false
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it.each([
+      ['the second fork', 'fork'],
+      ['resuming the second fork', 'resume'],
+    ] as const)('keeps the refusal when %s runs out of time, and deletes both forks', async (_, step) => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 1_000
+      rejectFirst(client)
+      if (step === 'fork') {
+        // The fork lands after the deadline and is deleted then.
+        client.forkWith = async (request) => {
+          const sessionId = `fork-${client.forkRequests.length}`
+          if (request.toEventId === 'u1') await new Promise((resolve) => setTimeout(resolve, 1_300))
+          return { sessionId }
+        }
+      } else {
+        const resume = client.resumeSession.getMockImplementation()!
+        client.resumeSession.mockImplementation((sessionId: string) =>
+          sessionId === 'fork-2' ? new Promise(() => {}) : resume(sessionId))
+      }
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(2)
+      await vi.waitFor(() => expect(client.deleted).toEqual(['fork-1', 'fork-2']), { timeout: 2_000 })
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('returns the timeout of a second query that was sent', async () => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 1_000
+      let calls = 0
+      client.answerWith(async () => {
+        calls += 1
+        if (calls === 1) throw tooLong()
+        return new Promise(() => {})
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toMatchObject({ statusCode: 504 })
+      expect(client.asked).toHaveLength(2)
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('does not ask again when forking fails', async () => {
+      const { client, service } = await fixture(long())
+      client.forkWith = async () => { throw tooLong() }
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.forkRequests).toHaveLength(1)
+    })
+  })
+
   it('abandons a question that is not answered in time', async () => {
     const { client, service } = await fixture()
     ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 20
@@ -520,7 +797,7 @@ describe('AgentService side questions', () => {
     const discovery = service.refreshDiscovery()
 
     release({ answer: 'Nothing new.' })
-    await expect(asking).resolves.toBe('Nothing new.')
+    await expect(asking).resolves.toEqual({ answer: 'Nothing new.' })
     await discovery
     await service.refreshDiscovery()
 
@@ -556,7 +833,7 @@ describe('AgentService side questions', () => {
     const stopping = service.stop()
     expect(client.stop).not.toHaveBeenCalled()
     release({ answer: 'Done.' })
-    await expect(asking).resolves.toBe('Done.')
+    await expect(asking).resolves.toEqual({ answer: 'Done.' })
     await stopping
 
     expect(client.deleted).toEqual(['fork-1'])
@@ -575,7 +852,7 @@ describe('AgentService side questions', () => {
       ]]]),
     )
 
-    await expect(service.askSession('source', 'Still right?')).resolves.toBe('Answer to Still right?')
+    await expect(service.askSession('source', 'Still right?')).resolves.toEqual({ answer: 'Answer to Still right?' })
 
     expect(client.forkRequests).toEqual([
       { sessionId: 'source' },
@@ -605,7 +882,7 @@ describe('AgentService side questions', () => {
     expect(stalledStart.client.forkRequests).toEqual([])
     stalledStart.client.startWith = undefined
     ;(stalledStart.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 5_000
-    await expect(stalledStart.service.askSession('source', 'Again?')).resolves.toBe('Answer to Again?')
+    await expect(stalledStart.service.askSession('source', 'Again?')).resolves.toEqual({ answer: 'Answer to Again?' })
     expect(stalledStart.factory).toHaveBeenCalledTimes(2)
   })
 
@@ -663,7 +940,7 @@ describe('AgentService side questions', () => {
 
     client.forkWith = undefined
     internals.sideQuestionTimeoutMs = 5_000
-    await expect(service.askSession('source', 'Fresh?')).resolves.toBe('Answer to Fresh?')
+    await expect(service.askSession('source', 'Fresh?')).resolves.toEqual({ answer: 'Answer to Fresh?' })
   })
 
   it('retires a fork it could not delete so a restart never discovers it', async () => {
@@ -672,11 +949,11 @@ describe('AgentService side questions', () => {
     client.deleteWith = async () => { throw new Error('Provider unavailable') }
     const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
     try {
-      await expect(service.askSession('source', 'Kept?')).resolves.toBe('Answer to Kept?')
+      await expect(service.askSession('source', 'Kept?')).resolves.toEqual({ answer: 'Answer to Kept?' })
       expect(store.isRetiredSession('fork-1')).toBe(true)
 
       client.deleteWith = () => new Promise(() => {})
-      await expect(service.askSession('source', 'Hung?')).resolves.toBe('Answer to Hung?')
+      await expect(service.askSession('source', 'Hung?')).resolves.toEqual({ answer: 'Answer to Hung?' })
       expect(store.isRetiredSession('fork-2')).toBe(true)
     } finally {
       errors.mockRestore()
@@ -687,7 +964,7 @@ describe('AgentService side questions', () => {
     const { client, service } = await fixture()
     ;(service as unknown as { sideQuestionCleanupMs: number }).sideQuestionCleanupMs = 20
     client.disconnectWith = () => new Promise(() => {})
-    await expect(service.askSession('source', 'Then?')).resolves.toBe('Answer to Then?')
+    await expect(service.askSession('source', 'Then?')).resolves.toEqual({ answer: 'Answer to Then?' })
     client.stop.mockImplementation(() => new Promise(() => {}))
     const started = performance.now()
     await service.stop()

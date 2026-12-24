@@ -690,7 +690,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - **Fork session…** MUST offer a **Context size** (#1022) with the context
   sizes the chosen model has, labelled as in Change model by their token
   limits, or **Standard** and **Long** where the model reports none, and by
-  both, the limit first, where the two it offers report the same limit; a
+  both, the limit first, where the two it offers read the same limit; a
   model's limit for a size it lacks MUST NOT count, as it is the model's
   maximum. It starts at the
   parent's while its model is kept and at the model's standard size otherwise,

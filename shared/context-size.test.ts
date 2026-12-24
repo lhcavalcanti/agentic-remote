@@ -18,6 +18,12 @@ describe('contextSizeLabel', () => {
       .toEqual(['272k tokens, standard', '272k tokens, long'])
   })
 
+  it('names two sizes whose limits read the same apart', () => {
+    const model = { contextTiers: ['default' as const, 'long_context' as const], contextTokenLimits: { default: 200_000, long_context: 200_400 } }
+    expect([contextSizeLabel(model, 'default'), contextSizeLabel(model, 'long_context')])
+      .toEqual(['200k tokens, standard', '200k tokens, long'])
+  })
+
   it('names sizes that report no limit by which size they are', () => {
     const model = { contextTiers: ['default' as const, 'long_context' as const] }
     expect([contextSizeLabel(model, 'default'), contextSizeLabel(model, 'long_context')]).toEqual(['Standard', 'Long'])

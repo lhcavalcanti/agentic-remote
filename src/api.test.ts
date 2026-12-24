@@ -36,6 +36,7 @@ import {
   removeComputer,
   removeQueuedPrompt,
   fetchSessionCategories,
+  forkSession,
   saveSessionCategoryChange,
   removeManagerFile,
   readKnowledgeFile,
@@ -270,6 +271,21 @@ describe('API request headers', () => {
       '/api/oracle-voice/tickets',
       expect.objectContaining({ method: 'POST', cache: 'no-store' }),
     )
+  })
+
+  it('takes a fork refusal as definite unless the hub says the fork may have been made', async () => {
+    const input = { title: 'Try a cache', workspace: 'same-folder' as const }
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ error: 'Open a Copilot session before forking it.' }, { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({
+      error: 'Computer pairing changed while creating the session.', uncertainDelivery: true,
+    }, { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    // A body cut short may have said so.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"Computer pairing chan', { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream unavailable', { status: 502 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 502, uncertainDelivery: true })
   })
 
   it.each([502, 503, 504])('marks a gateway %i as retryable for hub reads only', async (status) => {

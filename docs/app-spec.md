@@ -918,6 +918,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   session. A thread whose earlier answers leave no room for the question
   MUST instead be refused with `413`, naming **Clear**, and offer no retry,
   since a retry or a new question in the thread sends those answers again.
+  A session whose latest completed turn alone is too large MUST be refused
+  with `422` and keep its retry, since a later turn may fit.
 - Side questions MUST dock above the message bar, not open over the
   conversation. While the thread is open the message bar asks aside: it is
   labelled as a side question, shares the thread's dashed outline, offers

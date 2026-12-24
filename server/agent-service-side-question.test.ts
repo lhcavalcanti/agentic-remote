@@ -822,13 +822,13 @@ describe('AgentService side questions', () => {
     expect(client.asked[0]).toContain('reply 1')
   })
 
-  it('refuses with 413 when a long log shows only a run whose prompt it left out', async () => {
+  it('refuses with 422 when a long log shows only a run whose prompt it left out', async () => {
     const { client, service } = await fixture([
       { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
       { id: 'e1', type: 'assistant.turn_end' },
     ], {}, new Map(), 'sdk', { partial: true })
 
-    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 413 })
+    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
     expect(client.forkRequests).toEqual([])
     expect(client.createSession).not.toHaveBeenCalled()
   })
@@ -917,14 +917,14 @@ describe('AgentService side questions', () => {
     expect(client.asked[0]).not.toContain('prompt 0\n')
   })
 
-  it('refuses with 413, opening nothing, when the latest turn alone is too long to ask about', async () => {
+  it('refuses with 422, opening nothing, when the latest turn alone is too long to ask about', async () => {
     const { client, service } = await fixture([
       { id: 'u1', type: 'user.message', data: { content: 'x'.repeat(SIDE_QUESTION_CONTEXT_BUDGET) } },
       { id: 'e1', type: 'assistant.turn_end' },
     ])
 
     await expect(service.askSession('source', 'Why?')).rejects.toMatchObject({
-      statusCode: 413,
+      statusCode: 422,
       message: "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
     })
     expect(client.forkRequests).toEqual([])

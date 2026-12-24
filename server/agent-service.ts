@@ -3064,7 +3064,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Asks a temporary session over the latest completed turns, for a history
-   * too long to replay, or refuses with 413 if even the latest one is too long.
+   * too long to replay, or refuses with 422 if even the latest one is too long.
    */
   private async askSideQuestionExcerpt(
     id: string,
@@ -3091,7 +3091,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!excerpt) {
       throw new SideQuestionError(
         "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
-        413,
+        422,
       )
     }
     const answer = await this.askTemporarySession(id, sideQuestionExcerptPrompt(excerpt, text, earlier), inTime)

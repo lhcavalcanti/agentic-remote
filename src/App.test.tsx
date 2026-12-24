@@ -20129,6 +20129,21 @@ describe('App', () => {
       expect(within(thread()!).queryByRole('button', { name: 'Try again' })).not.toBeInTheDocument()
     })
 
+    it('offers Try again when only the latest turn is too large, since a newer turn may fit', async () => {
+      vi.mocked(listComputers).mockResolvedValue([sideComputer])
+      vi.mocked(askSession).mockRejectedValueOnce(new SubmissionError('Latest turn too large', 422))
+      render(<App />)
+      await screen.findByText('Hello agent')
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+      fireEvent.change(screen.getByLabelText('Side question'), {
+        target: { value: 'Still there?' },
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'Ask side question' }))
+
+      expect(await within(thread()!).findByRole('alert')).toHaveTextContent('Latest turn too large')
+      expect(within(thread()!).getByRole('button', { name: 'Try again' })).toBeInTheDocument()
+    })
+
     it('offers /ask only where the computer answers it and otherwise sends it on', async () => {
       render(<App />)
       const textarea = await screen.findByLabelText('Message')

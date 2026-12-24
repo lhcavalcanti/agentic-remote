@@ -307,13 +307,13 @@ describe('side questions on the bundled Copilot runtime', () => {
     expect(await appended(id, before)).toEqual(notice)
   }, 120_000)
 
-  it('refuses with 413, sending nothing, when the latest turn alone is too long', async () => {
+  it('refuses with 422, sending nothing, when the latest turn alone is too long', async () => {
     const { loopback, source, service, sessions, log } = await fixture()
     const id = await source(1, { prompt: SIDE_QUESTION_CONTEXT_BUDGET })
     const before = await log(id)
     const agent = await service(id)
 
-    await expect(agent.askSession(id, 'Synthetic question?')).rejects.toMatchObject({ statusCode: 413 })
+    await expect(agent.askSession(id, 'Synthetic question?')).rejects.toMatchObject({ statusCode: 422 })
 
     expect(loopback.asks).toEqual([])
     expect(await sessions()).toEqual([id])

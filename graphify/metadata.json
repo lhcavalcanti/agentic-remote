@@ -1711,7 +1711,7 @@
     "fixtures/voice/pt-BR-short-male-noisy.wav": "63a8d253514aaf2c6fa1ec1718058b8f64db3019203938cf80026507a70f9237",
     "fixtures/voice/silence-2s.wav": "9c805a5c322dc46e932d112658e7b4cff78ca3a8671c7b25cc190d47c2b62e9c",
     "index.html": "f32e27c772dd498dfc833c302dd18b1921ebd92ded02b6ca5e96a3e489559fb9",
-    "package.json": "15cee1e7a7a885015765986e323e2c8fda16ecf0c96fc1c37d76043a36499731",
+    "package.json": "a96a40c255aa0b5f4c4a44d18da00f6e07d82837ce0e815bf4ea6c26321e770b",
     "playwright-config.test.ts": "f1360f60dc94e20a4c502cb80d9cd4c996a9cd1c9fef35f80a90a5eeb589aa27",
     "playwright.config.ts": "179169c8ee984af7ebcb4487c5c477aec0943f91bcabb07682f3251e7e20703a",
     "playwright.real-voice.config.ts": "6871b6d374f85441e55ba253727a12b7fd25d32b6fffd3ec95cc35050f630ffa",
@@ -2194,8 +2194,8 @@
     "shared/transcription-models.ts": "9b0f9429703f900ab6d9f4a3b7331a40bb3a7af71218a0ae4ec9cf625eba151a",
     "shell/README.md": "dcf5503d5d63d96141b16af9cf196462b2c04ceabfd96332bac5ee497e38afc4",
     "shell/index.html": "8061d602bed5d4dbaf2d8f74b82cb012ada934e1eda19e5756a6c9f7c326e307",
-    "shell/package.json": "24ee8262fdeb10b16d1d849193c7b1eb3b7c0d5c182aa1bf01533224fcb8aca5",
-    "shell/src-tauri/Cargo.toml": "fb2649043407a0077c3456ce89574a997a0884d6781e19509e5f6c58eee829b6",
+    "shell/package.json": "0f56f78e9dd803128e76c490fafc53f9a3c69c24c703729f3d4db677ffa512a6",
+    "shell/src-tauri/Cargo.toml": "e75e82b8ac625093af037ae44b71a4c7d03bef366191d093ee52863721766564",
     "shell/src-tauri/build.rs": "0986b6a87cd5c7e9ebf3c21e8960baf76ee81dbf7aa31aec97bafbb8005f0dc6",
     "shell/src-tauri/capabilities/desktop.json": "78f8601131ac2042ba7b2c18d76a8c7668ed0fb3ad075f008826e1bfe28af0e2",
     "shell/src-tauri/capabilities/settings-local.json": "9464161e00bcfa57dd4c560c9d1b0813a1de1480e0a0427f854b7146fceb47a3",
@@ -2203,7 +2203,7 @@
     "shell/src-tauri/src/config.rs": "a4d6a7d899f38f8c1f1bc301402965cce26e0ca2cff01d862d9645b019ca4ea4",
     "shell/src-tauri/src/lib.rs": "e5a8dcfa36a4324355fc6e9377a0b56eaa28f0183948aaedfcbc5eabbbfff2d9",
     "shell/src-tauri/src/main.rs": "dd4880c0ce027b954644bd093c2ef67007bce49f8770392d810a2000d4f79612",
-    "shell/src-tauri/tauri.conf.json": "76a39b0eeaf518ab99b7f630bbd61d86564165d540b2d962be1205b85918b0a6",
+    "shell/src-tauri/tauri.conf.json": "ff87c09466129eec3cbee69d73a2db5063d86840080aeb2ce0d403f043003c8f",
     "shell/src/settings.css": "f2b070b5267f777b0b62a6f7786010af768a9b3501160960f8cfad24aa87948c",
     "shell/src/settings.ts": "ea2a3f73315ca61015d012bd67519c19a7dd9814c7d315534e9c21269eb4c5f4",
     "shell/tsconfig.json": "50ff4be71f7b5ad0aceb43ff1d914baf31b71e92386bb681b59fce159076b67d",
@@ -2987,20 +2987,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0f9746aeb55c426d00dcf0e03f218bde307f584858d9eb1f7ae3a0e6be958811",
+    "GRAPH_REPORT.md": "afee03045142470893b9a1dbb14adfc04e8144592476f734ca6deb6f701ca144",
     "communities.json": "ea671d0a79c58b29578ea3cd0d5869cc9365bda79142da74cc385a5d74068322",
-    "graph.html": "cceca8504bd88810f19b6ab75204f7c7e53cba5c57e2ea701175e402015609fb",
-    "graph.json": "53f16be7558416ab479427750b6c79f5041e33114cd96e475f67e2d43c5fd10b"
+    "graph.html": "8639ebe8be1508645cae50369b6cd12815e21188cd88b60be5482c0d27472ffb",
+    "graph.json": "2fe3f492420c7272cc17723096005eb858a5b8ecbc032d4d1269a2862147aa53"
   },
   "schema_version": 1,
-  "source_commit": "a82cdf3b6e820bde45ab0906676f411b72283795",
-  "source_fingerprint": "bef67143b462ace774df93ed6559452610cc5fca63870ef9aebaf181cb19393c",
+  "source_commit": "d7a0a4ff2cbef5da7cc30b3179ef1dfc3386cd5a",
+  "source_fingerprint": "f4b8e6d0fe67c220dc8917a09bedcb4e61bbd63a6a31e78efe973dfbee41993a",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "e2e/rail-order.pw.ts",
-    "src/App.tsx",
-    "src/settings/RailOrderSetting.test.tsx",
-    "src/settings/RailOrderSetting.tsx",
-    "src/ui/v2/settings.css"
+    "package.json",
+    "shell/package.json",
+    "shell/src-tauri/Cargo.toml",
+    "shell/src-tauri/tauri.conf.json"
   ]
 }

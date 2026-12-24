@@ -42,6 +42,32 @@ export function normalizeRailOrder(saved: readonly string[] | undefined): RailEn
   return order
 }
 
+/**
+ * The list to save after a change to the known entries: an entry only a newer
+ * release knows stays right after the known entry it followed (first when
+ * nothing did), so this release does not erase it. The surplus past the stored
+ * bound is dropped from the end, keeping every known entry.
+ */
+export function withUnknownRailEntries(saved: readonly string[] | undefined, order: readonly RailEntryId[]): string[] {
+  const after = new Map<string | undefined, string[]>()
+  let anchor: string | undefined
+  for (const id of new Set(saved)) {
+    if (isRailEntryId(id)) anchor = id
+    else after.set(anchor, [...(after.get(anchor) ?? []), id])
+  }
+  let room = RAIL_ORDER_MAX_ENTRIES - order.length
+  const merged: string[] = []
+  for (const id of [undefined, ...order]) {
+    if (id !== undefined) merged.push(id)
+    for (const unknown of after.get(id) ?? []) {
+      if (room <= 0) break
+      merged.push(unknown)
+      room -= 1
+    }
+  }
+  return merged
+}
+
 /** Swaps an entry with its neighbour; at either end the order is returned unchanged. */
 export function moveRailEntry(order: readonly RailEntryId[], id: RailEntryId, step: -1 | 1): RailEntryId[] {
   const next = [...order]

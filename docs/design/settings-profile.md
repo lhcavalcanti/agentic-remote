@@ -73,7 +73,7 @@ reaches all devices at once (see app-spec §10).
 - A later per-session or per-project scope becomes its own key, applied after
 this one. The existing hub-side session mute already works that way. See [Oracle → Prompt composition](session-manager.md#prompt-composition).
 
-`railOrder` keeps IDs it does not know, so an order saved by a newer release survives an older one. Readers normalize it (`shared/rail-order.ts`): unknown entries and repeats are ignored, and an entry the list does not name goes right after the entry it follows by default. A release from before the setting ignores the key when it loads the profile and shows its own order; its next settings write drops the key.
+`railOrder` keeps IDs it does not know, so an order saved by a newer release survives an older one. Readers normalize it (`shared/rail-order.ts`): unknown entries and repeats are ignored, and an entry the list does not name goes right after the entry it follows by default. A move in Rail order writes the unknown IDs back, each after the known entry it followed (`withUnknownRailEntries`), dropping only any surplus beyond 32; Reset to default removes the key. A release from before the setting ignores the key when it loads the profile and shows its own order; its next settings write drops the key.
 
 `system` follows the device's `prefers-color-scheme` live, and an unset appearance means the same thing. Choosing Graphite or Light pins the appearance on every device.
 

@@ -5,7 +5,9 @@ import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { defaultHubFeatureFlags, effectivePreviewFeatures, type PreviewFeatures } from '../../shared/feature-flags'
 import { PreviewFeaturesContext } from '../preview-features'
+import { Settings } from 'lucide-react'
 import { RailOrderSetting } from './RailOrderSetting'
+import { SettingsNavigation } from './SettingsNavigation'
 import { navigableSettingsSections, settingsSectionLabels, type SettingsSectionProps } from './sections'
 
 afterEach(cleanup)
@@ -67,6 +69,15 @@ describe('Rail order', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Knowledge moved to position 1 of 7.')
   })
 
+  it('keeps entries saved by a newer release when moving others', () => {
+    const onChange = vi.fn()
+    render(<Harness initial={['timeline', 'sessions', 'oracle', 'agenda', 'knowledge']} onChange={onChange} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Move Knowledge up' }))
+    expect(onChange).toHaveBeenLastCalledWith([
+      'timeline', 'sessions', 'knowledge', 'oracle', 'agenda', 'recentlyClosed', 'host', 'notifications', 'scheduler',
+    ])
+  })
+
   it('reads a saved order through normalization and resets it to the default', () => {
     const onReset = vi.fn()
     render(<Harness initial={['scheduler', 'unknown', 'sessions', 'sessions']} onReset={onReset} />)
@@ -78,6 +89,22 @@ describe('Rail order', () => {
     expect(entries()[0]).toBe('Sessions')
     expect(screen.getByRole('status')).toHaveTextContent('Rail order reset to default.')
     expect(reset).toHaveFocus()
+  })
+
+  it('names the list for VoiceOver, which drops unmarked lists, and is found by its move labels', () => {
+    render(<SettingsNavigation
+      sections={[{ id: 'interface', title: 'Interface', scope: 'hub', icon: Settings, searchLabels: ['Accent color', 'Rail order', 'Move up', 'Move down'], render: () => <>
+        <section className="app-settings-section"><h4>Accent color</h4></section>
+        <Harness />
+      </> }]}
+      sectionProps={{} as SettingsSectionProps}
+    />)
+    expect(screen.getByRole('list', { name: 'Rail order' })).toHaveAttribute('role', 'list')
+    for (const query of ['move up', 'Move down']) {
+      fireEvent.change(screen.getByRole('searchbox'), { target: { value: query } })
+      expect(screen.getByRole('heading', { name: 'Rail order' })).toBeVisible()
+      expect(screen.queryByRole('heading', { name: 'Accent color' })).toBeNull()
+    }
   })
 
   it('is found in Interface only on the desktop rail', () => {

@@ -1,7 +1,7 @@
 import { Bell, BookOpen, CalendarClock, ChevronDown, ChevronUp, History, List, Monitor, type LucideIcon } from 'lucide-react'
 import { useId, useLayoutEffect, useRef, useState } from 'react'
 import type { PreviewFeature } from '../../shared/feature-flags'
-import { moveRailEntry, normalizeRailOrder, type RailEntryId } from '../../shared/rail-order'
+import { moveRailEntry, normalizeRailOrder, withUnknownRailEntries, type RailEntryId } from '../../shared/rail-order'
 import { OracleIcon } from '../oracle-icon'
 import { usePreviewFeatures } from '../preview-features'
 import { SettingScope } from './controls'
@@ -19,7 +19,8 @@ const railEntries: Record<RailEntryId, { name: string; icon: LucideIcon | typeof
 export interface RailOrderSettingProps {
   /** The saved order; unset is the default order. */
   value: readonly string[] | undefined
-  onChange: (order: RailEntryId[]) => void
+  /** Receives the new order, with any entries only a newer release knows kept in place. */
+  onChange: (order: string[]) => void
   onReset: () => void
 }
 
@@ -47,7 +48,7 @@ export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingP
   const move = (entry: RailEntryId, step: -1 | 1) => {
     const next = moveRailEntry(order, entry, step)
     pendingFocus.current = { entry, step }
-    onChange(next)
+    onChange(withUnknownRailEntries(value, next))
     setAnnouncement(`${railEntries[entry].name} moved to position ${next.indexOf(entry) + 1} of ${next.length}.`)
   }
 
@@ -58,9 +59,11 @@ export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingP
         <SettingScope synced />
       </div>
       <p className="dialog-message">
-        The order of the entries at the top of the rail. Manage computers and App settings stay at the bottom.
+        The order of the entries at the top of the rail; change it with Move up and Move down. Manage computers and App
+        settings stay at the bottom.
       </p>
-      <ol aria-labelledby={`${id}-heading`} className="rail-order__list">
+      {/* Safari leaves a list without markers out of the accessibility tree's lists unless the role is explicit. */}
+      <ol aria-labelledby={`${id}-heading`} className="rail-order__list" role="list">
         {order.map((entry, index) => {
           const { name, icon: Icon, preview } = railEntries[entry]
           const off = preview !== undefined && !effective[preview]

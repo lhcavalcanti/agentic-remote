@@ -547,7 +547,8 @@
     inset-block-end: 100%;
     inset-inline: max(var(--composer-gutter), var(--app-safe-area-left)) max(var(--composer-gutter), var(--app-safe-area-right));
     box-sizing: border-box;
-    block-size: calc(var(--target-min) + 2 * var(--space-1));
+    /* Fills the row's cell, however tall the row is (App.tsx copies its height). */
+    block-size: max(calc(var(--target-min) + 2 * var(--space-1)), var(--fork-status-row-size, 0px));
     margin: 0;
     padding-block: var(--space-1);
   }

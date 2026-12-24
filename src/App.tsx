@@ -555,6 +555,19 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   return node
 }
 
+// In a short v2 window the fork strip covers the status row's cell
+// (ui/v2/composer.css). The row is outside the strip's containing block, so
+// its height is copied for the strip to fill the whole cell.
+function fillStatusRow(strip: HTMLDivElement | null) {
+  const row = strip?.closest('.conversation')
+    ?.querySelector<HTMLElement>(':scope > :is(.phone-statusline, .web-statusline)')
+  if (!strip || !row || typeof ResizeObserver !== 'function') return
+  const observer = new ResizeObserver(() =>
+    strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`))
+  observer.observe(row)
+  return () => observer.disconnect()
+}
+
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -17439,11 +17452,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // A fork's progress and outcome sit just above the message box, so the
             // transcript gives up its bottom edge and nothing being read moves.
             notice={selected && selectedForking ? (
-              <div className="error-banner error-banner--recovery fork-status">
+              <div className="error-banner error-banner--recovery fork-status" ref={fillStatusRow}>
                 <span className="fork-status__text">Forking this session…</span>
               </div>
             ) : selected && selectedForkOutcome ? (
-              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}>
+              <div className={`error-banner fork-status${selectedForkOutcome.child ? ' error-banner--recovery' : ''}`}
+                ref={fillStatusRow}>
                 <span className="fork-status__text">
                   {selectedForkOutcome.message}
                   {selectedForkOutcome.retry && selectedForkBlocked

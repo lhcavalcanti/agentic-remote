@@ -367,8 +367,9 @@ for (const viewport of [
           requestId: 'fork-question', question: 'Which index should I rebuild first?',
           choices: ['Sources', 'Notes'], allowFreeform: true,
         }
+        // The app's keyboard focus gap expires by the clock, so the clock has to run.
         const fixture = await setupWorkspaceFixture(page, {
-          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, realClock: true,
         })
         const reason = 'The parent folder is busy with another checkout. '.repeat(5).trim()
         await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
@@ -443,6 +444,7 @@ for (const viewport of [
 
           // A narrow phone of normal height puts the actions on their own row under the text.
           await page.setViewportSize({ width: 320, height: 568 })
+          await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
           await afterPaint(page)
           await actionsReachable()
           const text = (await status.locator('.fork-status__text').boundingBox())!
@@ -454,9 +456,20 @@ for (const viewport of [
           // the status row's cell, so nothing else moves, and Session actions offers the tasks.
           for (const [width, height] of [[844, 390], [1200, 400]] as const) {
             await page.setViewportSize({ width, height })
-            await afterPaint(page)
+            await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
             const scrollTop = () => timeline.evaluate((element) => Math.round(element.scrollTop))
-            const before = [await box(timeline), await scrollTop(), await box(message), await box(send)]
+            const layout = async () => [await box(timeline), await scrollTop(), await box(message), await box(send)]
+            // Read mid-transcript, away from the end the timeline follows, so only the strip could move it.
+            await timeline.evaluate((element) => {
+              element.scrollTop = Math.floor((element.scrollHeight - element.clientHeight) / 2)
+            })
+            let before = await layout()
+            await expect.poll(async () => {
+              const previous = JSON.stringify(before)
+              await page.waitForTimeout(600)
+              before = await layout()
+              return JSON.stringify(before) === previous
+            }, { timeout: 10_000 }).toBe(true)
             const row = ui === 'v2' ? await box(statusRow) : undefined
             if (ui === 'v2') await expect(statusRow).toBeVisible()
             await fork()
@@ -471,7 +484,7 @@ for (const viewport of [
               const [, stripY, , stripHeight] = await box(status)
               expect(Math.abs(stripY - row![1])).toBeLessThanOrEqual(1)
               expect(Math.abs(stripHeight - row![3])).toBeLessThanOrEqual(1)
-              expect([await box(timeline), await scrollTop(), await box(message), await box(send)]).toEqual(before)
+              expect(await layout()).toEqual(before)
               await page.getByRole('button', { name: 'Session actions', exact: true }).click()
               await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
               await page.getByRole('button', { name: 'Session actions', exact: true }).click()
@@ -479,7 +492,7 @@ for (const viewport of [
             await dismiss()
             if (ui === 'v2') {
               await expect(statusRow).toBeVisible()
-              expect([await box(timeline), await scrollTop(), await box(message), await box(send)]).toEqual(before)
+              expect(await layout()).toEqual(before)
             }
           }
         } finally { fixture.assertHealthy() }
@@ -540,6 +553,34 @@ for (const viewport of [
           await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
           await afterPaint(page)
           expect(Math.round((await statusRow.boundingBox())!.height)).toBeLessThan(Math.round(row.height))
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'docked', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .web-statusline')
+        try {
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow.locator('.web-statusline__tasks')).toBeVisible()
+          const row = (await statusRow.boundingBox())!
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
         } finally { fixture.assertHealthy() }
       })
 

@@ -756,7 +756,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   when the fork ends. By decision, in UI v2 at 420 px high or less without the
   keyboard, the strip takes the status row's place: the row keeps its cell,
   hidden, and the strip covers it at the row's height, so no other height and
-  no scroll position changes. There, with the keyboard closed, the row is
+  no scroll position changes. A row taller than that minimum, wrapped beside a
+  docked panel or with the tasks count on, is filled entirely, with the strip's
+  content centered in it. There, with the keyboard closed, the row is
   always at least the strip's height (40 px with a mouse, 52 px on touch),
   with or without a strip; the
   8 to 20 px this adds without the tasks count is an accepted cost. With the

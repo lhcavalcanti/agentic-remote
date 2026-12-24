@@ -82,7 +82,9 @@ current turn, and does not interrupt the parent.
   closes, and the announcement isn't delayed. Decision: in UI v2 at 420 px
   high or less without the keyboard, the strip takes the status row's place,
   covering the hidden row's cell at its height, so the header, the transcript
-  and its scroll position don't move. With the keyboard closed, the row there
+  and its scroll position don't move. The strip fills a taller row (wrapped
+  beside a docked panel, or with the tasks count on) and centers its content;
+  the strip's own height is only the minimum. With the keyboard closed, the row there
   is always at least the strip's height, with or without a strip (8 to 20 px more without the tasks
   count, an accepted cost); with the status line off there's no row to take,
   and the strip sits in the flow as one line. While a strip shows in UI v2, Session

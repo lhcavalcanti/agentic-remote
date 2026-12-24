@@ -7998,6 +7998,12 @@ button {
   color: var(--muted);
 }
 
+.side-question__note {
+  margin: 6px 0 0;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
 .side-question__thinking {
   display: flex;
   margin: 0;

@@ -1360,7 +1360,7 @@
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
     "docs/superpowers/specs/2026-12-12-session-fork-design.md": "370b4a451ae1dae493fb6eb8a7bcd4c368f97716744c898d7650e4832f3e570e",
-    "docs/superpowers/specs/2026-12-24-stable-connections-design.md": "846bf9b94e61e32dbef1ec13ff35162ca914402798adec80a8dc96237eccdbd3",
+    "docs/superpowers/specs/2026-12-24-stable-connections-design.md": "c474833102f6b684368459d287ce25c1d45ad1ab93a33c3dea32c0abe5d48ac5",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -2975,14 +2975,14 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "a5bd722a0f03c00e83dc714e24e8acf84737c870c662d20aa2b4fa5ed198e5cc",
+    "GRAPH_REPORT.md": "13ca01f95261c255c3ae8a98555634f5fda1c392b95379931a0eed1316161612",
     "communities.json": "1b056e34feb317e5984ef24dcf98591b25db1aebe140f18cbf1e9918021ed3fa",
-    "graph.html": "9115a0de0adf792345d53d9d0323dfeae2a742241e0032802752dd4deb653ef2",
-    "graph.json": "366738a196c09a86725894a1b5690070844a986c484078b4defb6987b7ff60d8"
+    "graph.html": "ba2a7c137c60ae195541e948415e56a420ad982337b5b3b1587b0efc5f4774ba",
+    "graph.json": "55e8fa1ca44f8e8c194975c98bf6cc9ca9f15d58e0234a8d08597a3134c2e11c"
   },
   "schema_version": 1,
-  "source_commit": "59466efcada84c16a98f0f9723b0b8f361b293e4",
-  "source_fingerprint": "ed827a948a0a486cc8525d6cff06a221376d1e3730247e4bbe92335720824c9e",
+  "source_commit": "2911d683f5d066c6490f6c1fcebe140872dce947",
+  "source_fingerprint": "f5af95be52c89e6be64b19a320c35519d6e5b0ea1332a7c0bc1e9d9831bb099a",
   "working_tree_changes": [
     "docs/superpowers/specs/2026-12-24-stable-connections-design.md"
   ]

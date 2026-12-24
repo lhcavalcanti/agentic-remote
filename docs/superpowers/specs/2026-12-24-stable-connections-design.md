@@ -244,7 +244,8 @@ Web and native use the same rules, in this order:
   browsers never send to a server. The page compares the hub ID with its own hub
   first. Only a match opens the session; otherwise it says "This address belongs
   to another hub". An older or unrelated site ignores that part, and no session
-  is requested.
+  is requested. If signing in at the provider drops it, the page opens the
+  session list instead.
 
 ### 7. Seeing what happened
 
@@ -309,9 +310,9 @@ backup is one command of its own, `agentic-remote tunnel remove`:
    origins that setup added for it.
 3. It restarts the release that is active now. It never builds or publishes one.
 
-To undo everything, run `tunnel remove` first and `rollback` second. Don't use
-`setup` for this: it publishes the checked-out version and would undo the
-rollback.
+To undo everything, run `tunnel remove` first and `rollback` second, because an
+older release doesn't have the command. Don't use `setup` for this: it publishes
+the checked-out version and would undo the rollback.
 
 ## Testing
 
@@ -332,8 +333,8 @@ rollback.
 - **Web:** Playwright with the same proxy, for the messages, the link, and a
   draft that survives. A backup address that serves another hub receives no
   session ID in any request.
-- **Undoing:** `tunnel remove` before and after `rollback` leaves the active
-  release unchanged, the service gone and the origins restored.
+- **Undoing:** `tunnel remove` leaves the active release unchanged, the service
+  gone and the origins restored, and a `rollback` after it stays rolled back.
 - **For real, on development with both addresses:** stop each tunnel for two
   minutes, and restart the hub, with the web, Mac and iPhone apps open. Compare
   with the goals above.

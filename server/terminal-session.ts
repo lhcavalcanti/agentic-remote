@@ -4035,40 +4035,47 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
 // parseBackgroundShellsWaitRow.
 const BACKGROUND_SHELLS_STATUS = 'Waiting for background shells'
 // A cell after a busy row's status: the time spent, the output size, or a
-// count, such as `1m 06s`, `136 B`, `1.8 KiB` or `8`.
-const BUSY_ROW_DETAIL = /^\d+(?:\.\d+)?(?: ?(?:[hms]|(?:[KMG]i?)?B))?(?: \d+ ?[hms])*$/u
+// count, such as `1m 06s`, `136 B`, `1.8 KiB` or `8`. Copilot cuts the last
+// one anywhere to fit, such as `5.3 Ki`, `5.` or `2m 5`.
+const BUSY_ROW_DETAIL = /^\d+(?:\.\d*)?(?: ?(?:[KMG](?:iB?|B)?|B))?$|^\d+(?:\.\d+)? ?[hms](?: \d+ ?[hms])*(?: \d+)?$/u
 
 /**
  * Copilot 1.0.123 and later draw the wait for background shells without the
  * interrupt key: the hints, a spinner and the status with its cells, the queue
  * key while the prompt holds text, then the model hint. Without the key, only
  * the status marks it, so a row naming anything else, or cut to its spinner,
- * is not read as one. It reads as the keyed row did, as work the event log has
- * to tell apart from the wait.
+ * is not read as one. To fit the queue key after the hints, Copilot can cut the
+ * status away, spinner and all; that key without Ctrl+C is then the mark, since
+ * every other row that offers it keeps Ctrl+C. It reads as the keyed row did,
+ * as work the event log has to tell apart from the wait.
  */
 function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
   const spinner = row.search(/[●○◉◎]/u)
-  if (spinner < 0) return undefined
-  const hints = row.slice(0, spinner).trim()
+  const start = spinner < 0 ? row.search(/(?<=· )ctrl\+/u) : spinner
+  if (start < 0) return undefined
+  const hints = row.slice(0, start).trim()
   if (hints && !(hints.endsWith('·') && isFooterHintSequence(hints.slice(0, -1), true))) {
     return undefined
   }
-  const after = row.slice(spinner + 1)
+  const after = row.slice(spinner < 0 ? start : start + 1)
   if (FOOTER_QUESTION.test(after)) return undefined
   const words = after.split(' ').filter(Boolean)
   for (let at = words.length; at >= 0; at -= 1) {
     const model = words.slice(at).join(' ')
     if (model && !isFooterModelHint(model) && !isFooterReasoningModel(model)) continue
     let status = words.slice(0, at).join(' ')
+    let queued = false
     const queueAt = status.search(/(?:^|\s)ctrl\+/u)
     if (queueAt >= 0) {
       const queue = status.slice(queueAt).trim()
       if (!FOOTER_QUEUE_KEYS.some((hint) => hint.startsWith(queue))) continue
-      status = status.slice(0, queueAt).trim().replace(/\s*·$/u, '')
+      // Cut to `ctrl+`, it could be the interrupt key.
+      queued = queue !== 'ctrl+'
+      status = status.slice(0, queueAt).trim()
     }
     const wait = { kind: 'working' as const, status, keyless: true as const }
     const shown = busyRowStatus(wait)
-    if (shown && BACKGROUND_SHELLS_STATUS.startsWith(shown)) return wait
+    if ((shown || queued) && BACKGROUND_SHELLS_STATUS.startsWith(shown)) return wait
   }
   return undefined
 }
@@ -4078,7 +4085,7 @@ function parseBackgroundShellsWaitRow(row: string): CopilotBusyRow | undefined {
  * that marks it cut short; empty once Copilot cut it away.
  */
 function busyRowStatus(row: CopilotBusyRow): string {
-  const cells = (row.status ?? '').split(' · ')
+  const cells = (row.status ?? '').replace(/\s*·$/u, '').split(' · ')
   while (cells.length > 1 && BUSY_ROW_DETAIL.test(cells.at(-1)!)) cells.pop()
   return cells.join(' · ').replace(/…$/u, '').trimEnd()
 }

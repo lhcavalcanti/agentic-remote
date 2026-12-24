@@ -1304,7 +1304,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "09415464c5784676a67e880c9298398b99b155c53e299c0452b199b4d326e1df",
+    "docs/app-spec.md": "6414918699fe4d8a025196a6b7f6f3168b2536adf1a7b67b6bce70ec381deefe",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2993,21 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "e1d2d2b1e5ed8be3373bfdae0f63313f6088068c2752d63347adc2c8f36023a1",
+    "GRAPH_REPORT.md": "4815c5a2cbe86b77070a494bef5f2d22e82e97b0881e896db3d99ab1eaf32b05",
     "communities.json": "0b1b4e523305974a1d4ad1e32a95dcfc8827961e8ca00743aacdfefabbb01665",
-    "graph.html": "4e50d79ad9f48edab9e6a4582bd369348fa53bc97ccb5ac1163c1e6b08c290f8",
-    "graph.json": "e79874b514b82fe812076059783c428f24ade466a4947195d81372dcbce131a5"
+    "graph.html": "e6c3f59efc0be11aea97e87ae30a39019ac55fce35d3a5e49880b0760c3b7e76",
+    "graph.json": "06ce05c799df03ce49e4c8d961f47d6a5a6b0b2068d36f002f72292335c97ce9"
   },
   "schema_version": 1,
-  "source_commit": "7e6c140f9184f28b860acdf8864ad53630887e0a",
-  "source_fingerprint": "045d7096fdd3fab4d3f242756259f5ac54a9d70153a6d546154fd0e644c51a02",
+  "source_commit": "9462d97dd65b4f780a47807b104b777a74875a64",
+  "source_fingerprint": "3f16896e08f1d67d9f6450ae2832c7b0d324b865c2802be8bcff68645eec5bfc",
   "working_tree_changes": [
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
-    "server/remote-node-client.test.ts",
-    "server/remote-node-client.ts",
-    "src/api.test.ts",
-    "src/api.ts",
-    "src/components/DialogFrame.test.tsx",
-    "src/components/DialogFrame.tsx"
+    "docs/app-spec.md"
   ]
 }

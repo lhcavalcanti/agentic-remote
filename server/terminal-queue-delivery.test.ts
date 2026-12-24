@@ -180,7 +180,7 @@ describe('Queued delivery beside background shells', () => {
   // F5 opens the `opened` screen, as a question opening at any moment would.
   // The event log keeps saying the turn is over and a shell runs, as it does
   // while it lags behind the pane.
-  type Screens = { start: string; pasted: string; submitted?: string; opened?: string }
+  type Screens = { start: string; pasted: string; submitted?: string; opened?: string; rows?: { shells: string; typing: string } }
   const fakeCopilot = (receipt: string, screens: Screens) => `
 import { writeFileSync, renameSync } from 'node:fs'
 const receipt = ${JSON.stringify(receipt)}
@@ -192,8 +192,8 @@ const save = () => {
 }
 const composer = (text, footer) =>
   ['\\u257b\\u2584\\u2584\\u2584\\u2584', '\\u2503 ' + text, '\\u2579\\u2580\\u2580\\u2580\\u2580', footer]
-const shells = ' \\u25cf Waiting for background shells ctrl+c interrupt'
-const typing = ' \\u25cf Waitin\\u2026 \\u00b7 136 B ctrl+c interrupt \\u00b7 ctrl+q enqueue'
+const shells = screens.rows?.shells ?? ' \\u25cf Waiting for background shells ctrl+c interrupt'
+const typing = screens.rows?.typing ?? ' \\u25cf Waitin\\u2026 \\u00b7 136 B ctrl+c interrupt \\u00b7 ctrl+q enqueue'
 const question = (answer) => [
   '\\u256d' + '\\u2500'.repeat(40) + '\\u256e',
   ...['Question', 'Describe your deployment plan.', '', '\\u276f ' + answer, '', 'enter to submit \\u00b7 esc to cancel']
@@ -298,6 +298,26 @@ draw(screens.start)
     expect(await copilot.shows('Question')).toContain('Type your answer')
     await expect(copilot.send('Keep this queued work')).rejects.toMatchObject(quietRefusal)
     expect(await copilot.received()).toEqual({ pastes: ['First queued work'], submits: 1 })
+  }, 15_000)
+
+  // Once the paste is in the prompt, Copilot 1.0.129 cuts its keyless row to
+  // make room for the queue key, down to that key alone. Withholding Enter then
+  // left the text unsent in the prompt, which held every later message.
+  it.each([
+    [
+      'its last cell',
+      ' ● Waiting for background… · 2m 50s · 5.3 KiB Claude Opus 5.5 · High · (71%)',
+      ' ● Waiting for… · 2m 50s · 5.3 Ki ctrl+q enqueue Claude Opus 5.5 · High · (71%)',
+    ],
+    [
+      'its whole status',
+      ' Autopilot · Allow All · ● Waiting for…  Claude Opus 5.6 · Extra High · 1M con…',
+      ' Autopilot · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
+    ],
+  ])('submits a queued prompt once when the paste cuts the wait row by %s', async (_, shells, typing) => {
+    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', rows: { shells, typing } }, 'Waiting for')
+    await expect(copilot.send('Keep this queued work')).resolves.toBe(true)
+    expect(await copilot.received()).toEqual({ pastes: ['Keep this queued work'], submits: 1 })
   }, 15_000)
 
   // Enter would answer it with the queued text, and a freeform answer holding

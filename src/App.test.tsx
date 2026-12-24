@@ -72,6 +72,7 @@ import {
   executeCommand,
   getPushSettings,
   getProviderRuntimeOptions,
+  forkSession,
   getSession,
   readSessionMessages,
   getSessionKnowledgeRoot,
@@ -385,6 +386,7 @@ vi.mock('./api', async (importOriginal) => ({
   configureRuntime: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
+  forkSession: vi.fn(),
   clearConversation: vi.fn(),
   recoverConversation: vi.fn(),
   restartSession: vi.fn(),
@@ -19432,6 +19434,41 @@ describe('App', () => {
     await waitFor(() => expect(timeline.scrollTop).toBe(1_000))
   })
 
+  it('leaves a reader who just scrolled up where they are when an update lands before the scroll event', async () => {
+    render(<App />)
+    await screen.findByLabelText('Message')
+    await screen.findByText('Ready.')
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    let top = 0
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 2_000 },
+      scrollTop: {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => { top = Math.max(0, Math.min(value, 1_500)) },
+      },
+    })
+    timeline.scrollTop = timeline.scrollHeight
+    fireEvent.scroll(timeline)
+
+    // A wheel moves the view; its scroll event is still queued when the
+    // session changes under the conversation.
+    top = 900
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...session, status: 'running', activity: 'Reading the plan' },
+        }),
+      } as MessageEvent)
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+
+    expect(timeline.scrollTop).toBe(900)
+    expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+  })
+
   it('keeps a reader who sent a message at the end as the timeline grows under them', async () => {
     vi.mocked(sendMessage).mockResolvedValueOnce({
       ...session,
@@ -33780,4 +33817,513 @@ describe('App', () => {
     )
     expect(localStorage.getItem('agentic-remote:knowledge-position')).toBeNull()
   })
+
+  describe('background fork', () => {
+    const forkComputer: ComputerSummary = {
+      ...computer,
+      providers: computer.providers?.map((provider) => ({
+        ...provider, supportsSessionFork: provider.id === 'copilot',
+      })),
+    }
+    const sibling: ManagedSession = {
+      ...session, id: 'session-2', title: 'Second chat', updatedAt: '2026-07-21T00:00:00.000Z',
+    }
+    const child = (parent: ManagedSession, title: string): ManagedSession => ({
+      ...parent, id: `${parent.id}-fork`, title, messages: [],
+      forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-07-22T00:01:00.000Z' },
+    })
+    function slowFork() {
+      let finish!: (value: ManagedSession) => void
+      let fail!: (error: unknown) => void
+      vi.mocked(forkSession).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        // Stamped with when it started, as every response is.
+        const startedAt = currentSessionEventSequence()
+        finish = (value) => resolve(rememberSessionResponse(value, startedAt))
+        fail = reject
+      }))
+      return {
+        // The hub lists the child with its own event; by default it comes just before the reply.
+        finish: (value: ManagedSession, { listed = true } = {}) => act(async () => {
+          if (listed) MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: value }) } as MessageEvent)
+          finish(value)
+        }),
+        fail: (error: unknown) => act(async () => fail(error)),
+      }
+    }
+    function emit(event: unknown) {
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent))
+    }
+    async function startFork(name: string, workspace?: 'New worktree') {
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: name } })
+      if (workspace) fireEvent.click(dialog.getByRole('radio', { name: /New worktree/ }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+    }
+    const announcement = () => document.querySelector('.session-category-announcement')
+    const forkStatus = () => document.querySelector<HTMLElement>('.fork-status')
+
+    beforeEach(() => {
+      vi.mocked(listComputers).mockResolvedValue([forkComputer])
+      vi.mocked(listSessions).mockResolvedValue([session, sibling])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === sibling.id ? sibling : session))
+      vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [] })
+    })
+
+    it.each([false, true])('lists Background tasks in Session actions while a fork strip shows, since a short v2 screen hides the status row for it (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...forkComputer,
+        providers: forkComputer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
+      }])
+      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+      const fork = slowFork()
+      const { container } = render(<App />)
+      await screen.findByText('Hello agent')
+      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+      const tasksAction = () => within(header.getByRole('group', { name: 'Session actions' }))
+        .queryByRole('button', { name: 'Background tasks' })
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+      expect(forkStatus()).toHaveTextContent('The parent folder is busy.')
+
+      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      if (!uiV2) {
+        expect(tasksAction()).toBeNull()
+        return
+      }
+      fireEvent.click(tasksAction()!)
+      expect(await screen.findByRole('dialog', { name: 'Background tasks · Project chat' })).toBeVisible()
+      fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' })
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Background tasks · Project chat' })).toBeNull())
+
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' }))
+      expect(forkStatus()).toBeNull()
+      if (!header.queryByRole('group', { name: 'Session actions' })) fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      expect(tasksAction()).toBeNull()
+    })
+
+    it.each([false, true])('closes the dialog at once and says in the parent that it is forking (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 } })
+      const fork = slowFork()
+      const { container } = render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      expect(forkSession).toHaveBeenCalledWith(computer.id, session.id, { title: 'Try a cache', workspace: 'same-folder' }, undefined)
+      expect(screen.getByText('Hello agent')).toBeVisible()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      // Just above the message box, in the composer's stack, not over the transcript.
+      expect(container.querySelector('.composer-context')?.firstElementChild).toBe(forkStatus())
+      expect(container.querySelectorAll('.fork-status')).toHaveLength(1)
+      const parentRow = screen.getByRole('button', { name: /^Project chat,/ })
+      expect(parentRow).toHaveAttribute('aria-current', 'page')
+      expect(parentRow).toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(within(container.querySelector<HTMLElement>('.conversation-header')!).queryByText(/Forking/)).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Try a cache/ })).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      const again = screen.getByRole('button', { name: /^Fork session/ })
+      expect(again).toBeDisabled()
+      expect(again).toHaveAccessibleDescription('A fork of this session is still starting.')
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+
+      await fork.finish(child(session, 'Try a cache'))
+      const status = within(forkStatus()!)
+      expect(status.getByText('Forked as Try a cache.')).toBeVisible()
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(screen.getByRole('button', { name: /^Try a cache,/ })).not.toHaveAttribute('aria-current')
+
+      fireEvent.click(status.getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      expect(forkStatus()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+      expect(forkStatus()).toBeNull()
+    })
+
+    it.each(['while it runs', 'after it is refused'])('forgets a fork of an earlier pairing of the same computer (%s)', async (when) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      if (when === 'after it is refused') {
+        await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+        expect(forkStatus()).toHaveTextContent('Couldn’t fork')
+      }
+
+      // Removed and paired again under the same IDs.
+      emit({ type: 'computer.removed', computerId: forkComputer.id })
+      emit({ type: 'computer.updated', computer: { ...forkComputer, lifecycleGeneration: 'paired-again' } })
+      emit({ type: 'session.upserted', session })
+      fireEvent.click(await screen.findByRole('button', { name: /^Project chat,/ }))
+      await screen.findByText('Hello agent')
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkStatus()).toBeNull()
+
+      // A late answer to the old pairing's request lands nowhere.
+      if (when === 'while it runs') await fork.finish(child(session, 'Try a cache'), { listed: false })
+      expect(forkStatus()).toBeNull()
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      expect(screen.getByRole('button', { name: /^Fork session/ })).toBeEnabled()
+    })
+
+    it.each([
+      ['archived', { archivedAt: '2026-07-22T00:02:00.000Z' }, 'This session is archived.'],
+      ['interrupted', { interruption: { detectedAt: '2026-07-22T00:02:00.000Z', previousStatus: 'idle' as const } }, 'This session was interrupted.'],
+    ])('disables Try again with the menu’s reason once the parent is %s', async (_state, change, reason) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+      emit({ type: 'session.upserted', session: { ...session, ...change } })
+
+      const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
+      await waitFor(() => expect(tryAgain).toBeDisabled())
+      expect(tryAgain).toHaveAccessibleDescription(reason)
+      expect(forkStatus()).toHaveTextContent(reason)
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      const forkAction = screen.getByRole('button', { name: /^Fork session/ })
+      expect(forkAction).toBeDisabled()
+      expect(forkAction).toHaveAccessibleDescription(reason)
+    })
+
+    it.each(['before', 'after'])('records the fork at its reply, %s the hub lists it', async (when) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      if (when === 'after') {
+        emit({ type: 'session.upserted', session: made })
+        await screen.findByRole('button', { name: /^Try a cache,/ })
+        expect(forkStatus()).toHaveTextContent('Forking this session…')
+      }
+
+      await fork.finish(made, { listed: false })
+      expect(forkStatus()).toHaveTextContent('Forked as Try a cache.')
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+      if (when === 'before') {
+        // The reply doesn't list the child; the hub's event does.
+        expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
+        emit({ type: 'session.upserted', session: made })
+        await screen.findByRole('button', { name: /^Try a cache,/ })
+      }
+      expect(forkStatus()).toHaveTextContent('Forked as Try a cache.')
+    })
+
+    it('keeps the strip and the focus when its fork closes elsewhere, and Open then says it wasn’t in the list', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made)
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+
+      emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+      expect(forkStatus()).toHaveTextContent('Forked as Try a cache.')
+      expect(open).toHaveFocus()
+
+      fireEvent.click(open)
+      const notListed = 'Forked as Try a cache. It wasn’t in the list when you pressed Open.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
+      await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
+      expect(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })).toBeVisible()
+    })
+
+    it('keeps the strip when Open comes before the hub lists the fork, and opens it once listed', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made, { listed: false })
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+
+      fireEvent.click(open)
+      const notListed = 'Forked as Try a cache. It wasn’t in the list when you pressed Open.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
+      await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
+
+      emit({ type: 'session.upserted', session: made })
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+    })
+
+    it('disables Try again, and hides Fork, once the computer can no longer fork', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('The parent folder is busy.', 409))
+      const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
+      expect(tryAgain).toBeEnabled()
+
+      const timeline = document.querySelector<HTMLElement>('.timeline')!
+      let top = 0
+      // The strip's reason line takes its height from the transcript.
+      const clientHeight = () => (forkStatus()?.textContent?.includes('can’t fork') ? 400 : 500)
+      Object.defineProperties(timeline, {
+        clientHeight: { configurable: true, get: clientHeight },
+        scrollHeight: { configurable: true, value: 2_000 },
+        scrollTop: {
+          configurable: true,
+          get: () => top,
+          set: (value: number) => { top = Math.max(0, Math.min(value, 2_000 - clientHeight())) },
+        },
+      })
+      timeline.scrollTop = timeline.scrollHeight
+      fireEvent.scroll(timeline)
+      expect(timeline.scrollTop).toBe(1_500)
+
+      emit({ type: 'computer.updated', computer: { ...forkComputer, providers: computer.providers } })
+      await waitFor(() => expect(tryAgain).toBeDisabled())
+      expect(tryAgain).toHaveAccessibleDescription('This computer can’t fork sessions.')
+      // Still following: the end stays in view as the reason appears.
+      expect(timeline.scrollTop).toBe(1_600)
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      expect(screen.queryByRole('button', { name: /^Fork session/ })).toBeNull()
+    })
+
+    it('reports a refused fork with its reason, and Try again reopens the dialog afresh', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache', 'New worktree')
+      await fork.fail(new SubmissionError('This folder is not in a Git repository. Choose Same folder.', 409))
+
+      const status = within(forkStatus()!)
+      expect(status.getByText('Couldn’t fork: This folder is not in a Git repository. Choose Same folder.')).toBeVisible()
+      await waitFor(() => expect(announcement()).toHaveTextContent('Couldn’t fork Project chat: This folder'))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkSession).toHaveBeenCalledTimes(1)
+
+      // As a pointer or key press would, so the dialog takes this button as its opener.
+      act(() => status.getByRole('button', { name: 'Try again' }).focus())
+      fireEvent.click(status.getByRole('button', { name: 'Try again' }))
+      // As Fork in the menu would: picking again is safer than resending a refused choice.
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Project chat (fork)')
+      expect(dialog.getByRole('radio', { name: /Same folder/ })).toBeChecked()
+      const retry = slowFork()
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      expect(forkSession).toHaveBeenLastCalledWith(computer.id, session.id, { title: 'Project chat (fork)', workspace: 'same-folder' }, undefined)
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      // Try again went with its outcome, so the focus moves on to the message box.
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+      await retry.finish(child(session, 'Project chat (fork)'))
+      expect(forkStatus()).toHaveTextContent('Forked as Project chat (fork).')
+    })
+
+    const unconfirmed = 'Couldn’t confirm the fork. Check the session list before trying again.'
+    it.each([
+      ['a lost reply', new TypeError('Failed to fetch'), unconfirmed],
+      ['a gateway error', new SubmissionError('The gateway could not reach Agentic Remote (502).', 502), unconfirmed],
+      // A refusal the hub can't vouch for keeps its reason.
+      ['a pairing change', new SubmissionError('Computer pairing changed while creating the session', 409, undefined, { uncertainDelivery: true }),
+        'Couldn’t confirm the fork: Computer pairing changed while creating the session. Check the session list before trying again.'],
+    ])('says when %s leaves the fork unconfirmed, without offering a retry', async (_label, error, message) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(error)
+
+      const status = within(forkStatus()!)
+      expect(status.getByText(message)).toBeVisible()
+      expect(status.queryByRole('button', { name: 'Try again' })).toBeNull()
+      await waitFor(() => expect(announcement()).toHaveTextContent(`Project chat: ${message}`))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      act(() => status.getByRole('button', { name: 'Dismiss fork status' }).focus())
+      fireEvent.click(status.getByRole('button', { name: 'Dismiss fork status' }))
+      expect(forkStatus()).toBeNull()
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('keeps each outcome in its own parent, while another session is open and after a parent closes', async () => {
+      const first = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('First fork')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      expect(forkStatus()).toBeNull()
+      const second = slowFork()
+      await startFork('Second fork')
+      expect(forkSession).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAccessibleName(expect.stringContaining('Forking…'))
+
+      emit({ type: 'session.removed', computerId: computer.id, sessionId: session.id })
+      await first.finish(child(session, 'First fork'))
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as First fork.'))
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      expect(screen.getByRole('button', { name: /^First fork,/ })).toBeVisible()
+      await second.finish(child(sibling, 'Second fork'))
+      expect(forkStatus()).toHaveTextContent('Forked as Second fork.')
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
+
+      // The strip records the fork, so a fork removed since it was made leaves it in place.
+      emit({ type: 'session.removed', computerId: computer.id, sessionId: `${sibling.id}-fork` })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Second fork,/ })).toBeNull())
+      expect(forkStatus()).toHaveTextContent('Forked as Second fork.')
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
+    })
+
+    it('keeps the phone keyboard closed after Dismiss, with the focus on the session’s actions', async () => {
+      const originalWidth = window.innerWidth
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+      try {
+        const fork = slowFork()
+        render(<App />)
+        await screen.findByText('Hello agent')
+        await startFork('Try a cache')
+        await fork.fail(new TypeError('Failed to fetch'))
+
+        const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })
+        act(() => dismiss.focus())
+        fireEvent.click(dismiss)
+        expect(forkStatus()).toBeNull()
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      }
+    })
+
+    it('says an outcome that settles behind a dialog once the dialog closes', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
+
+      await fork.finish(child(session, 'Try a cache'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+    })
+
+    it('holds an outcome back when a dialog opens just as it is announced', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      const forkAction = await findSessionAction('Fork session…')
+
+      await fork.finish(child(session, 'Try a cache'))
+      fireEvent.click(forkAction)
+      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+    })
+
+    it('drops an outcome held behind a dialog once its computer is paired again', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Fork session…'))
+      await screen.findByRole('dialog', { name: 'Fork session' })
+      await fork.finish(child(session, 'Try a cache'))
+
+      emit({ type: 'computer.removed', computerId: forkComputer.id })
+      emit({ type: 'computer.updated', computer: { ...forkComputer, lifecycleGeneration: 'paired-again' } })
+      const dialog = screen.queryByRole('dialog', { name: 'Fork session' })
+      if (dialog) fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+    })
+
+    it('moves the focus into the fork it opens', async () => {
+      const first = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await first.finish(child(session, 'Try a cache'))
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+      fireEvent.click(open)
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+    })
+
+    it('puts the focus on the session’s actions after Dismiss while the parent asks a question', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new TypeError('Failed to fetch'))
+      emit({ type: 'session.upserted', session: { ...session, status: 'waiting',
+        pendingUserInput: { requestId: 'fork-q', question: 'Which folder?', choices: ['Here'], allowFreeform: true } } })
+      await screen.findByRole('heading', { name: 'Which folder?' })
+
+      const dismiss = within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })
+      act(() => dismiss.focus())
+      fireEvent.click(dismiss)
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+    })
+
+    it.each([false, true])('lets a question the parent is waiting on win its row (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 } })
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      emit({ type: 'session.upserted', session: { ...session, status: 'waiting' } })
+
+      const row = screen.getByRole('button', { name: /^Project chat,/ })
+      await waitFor(() => expect(row).toHaveAccessibleName(expect.stringContaining('Waiting')))
+      expect(row).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+      await fork.finish(child(session, 'Try a cache'))
+    })
+
+    it('holds Try again, saying why, while the parent’s computer is offline', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new SubmissionError('This folder is not in a Git repository.', 409))
+      emit({ type: 'computer.updated', computer: { ...forkComputer, online: false } })
+
+      const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
+      await waitFor(() => expect(tryAgain).toBeDisabled())
+      expect(tryAgain).toHaveAccessibleDescription(`${computer.name} is offline.`)
+      emit({ type: 'computer.updated', computer: forkComputer })
+      await waitFor(() => expect(tryAgain).toBeEnabled())
+      expect(tryAgain).not.toHaveAccessibleDescription()
+    })
+  })
+
 })

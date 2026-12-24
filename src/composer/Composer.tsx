@@ -25,6 +25,7 @@ export function Composer(props: ComposerProps) {
     missingAcceptanceOwners,
     askingAside,
     sideQuestionPanel,
+    notice,
     sideQuestionDraft,
     sideQuestionPending,
     selectedQueueAvailable,
@@ -96,6 +97,7 @@ export function Composer(props: ComposerProps) {
   return (
     <footer className="composer-area">
       <div className="composer-context">
+        {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (
           <div className="queued-edit-banner queued-edit-banner--dispatch" id="queued-dispatch-warning" role="status">
             <span>

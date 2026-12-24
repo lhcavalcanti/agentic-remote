@@ -17834,7 +17834,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession}
+          contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
+            ?.supportsForkContextTier === true} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}

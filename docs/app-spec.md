@@ -718,8 +718,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   still finish it. The hub MUST forward a paired node's 4xx (other than
   408) or 501 fork refusal as definite unless the node marks it uncertain. An
   expired sign-in, which the gateway refuses before the hub sees the fork, is a
-  definite refusal; its announcement names the failed fork, and the sign-in
-  notice gives the reason. A lost reply, an aborted request or an unreadable reply
+  definite refusal; its announcement names the failed fork and gives the
+  reason unless the sign-in notice does. A lost reply, an aborted request or an unreadable reply
   is unclear. There is one strip
   per parent, kept in this browser's memory only and tied to the current pairing
   of its computer, so a computer removed and paired again shows none of its

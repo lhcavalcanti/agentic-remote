@@ -34255,6 +34255,19 @@ describe('App', () => {
       await waitFor(() => expect(forkStatus()).toHaveTextContent('Forked as Project chat (fork).'))
     })
 
+    it('gives the sign-in reason in the fork announcement when a newer answer keeps the sign-in notice away', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(new HubSignInExpiredError())
+
+      const reason = 'Your sign-in has expired; sign in again to reconnect.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(`Couldn’t fork: ${reason}`))
+      expect(screen.queryAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(false)
+      await waitFor(() => expect(announcement()).toHaveTextContent(`Couldn’t fork Project chat: ${reason}`))
+    })
+
     it('keeps each outcome in its own parent, while another session is open and after a parent closes', async () => {
       const first = slowFork()
       render(<App />)

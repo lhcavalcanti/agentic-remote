@@ -216,10 +216,8 @@ process.stdin.setRawMode(true)
 process.stdout.write('\\x1b[?2004h')
 process.stdin.on('data', (data) => {
   input += data.toString()
-  if (screens.opened && input.includes('\\x1b[15~')) {
-    input = input.replace('\\x1b[15~', '')
-    draw(screens.opened)
-  }
+  const opens = screens.opened && input.includes('\\x1b[15~')
+  if (opens) input = input.replace('\\x1b[15~', '')
   for (let end = input.indexOf('\\x1b[201~'); end >= 0; end = input.indexOf('\\x1b[201~')) {
     const pasted = input.slice(input.indexOf('\\x1b[200~') + 6, end)
     input = input.slice(end + 6)
@@ -234,6 +232,8 @@ process.stdin.on('data', (data) => {
     save()
     if (screens.submitted) draw(screens.submitted)
   }
+  // Last, so the screen it opens shows that all input before it is recorded.
+  if (opens) draw(screens.opened)
 })
 draw(screens.start)
 `

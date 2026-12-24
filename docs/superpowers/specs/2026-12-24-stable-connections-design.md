@@ -238,8 +238,9 @@ Web and native use the same rules, in this order:
   because an unsent draft would stay behind.
 - The message says: "Drafts in this window stay here."
 - **The link never carries a session.** It is the plain backup address plus the
-  hub ID after a `#`. The hub already remembers the session you last opened, so
-  its page opens that one, normally the one you were in.
+  hub ID after a `#`. The hub remembers one last-opened session for all your
+  windows and devices, and its page opens that one. If you opened a different
+  session somewhere else since, choose yours from the list.
 - The page that opens compares the hub ID with its own before it loads anything,
   and stops with "This address belongs to another hub" if they differ. Another
   site could read only the hub ID, a random number that gives access to nothing.

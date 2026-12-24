@@ -3143,10 +3143,19 @@ button {
   color: var(--text);
 }
 
-.mermaid-viewer__tool:disabled,
-.mermaid-viewer__tool[aria-disabled='true'] {
+.mermaid-viewer__tool:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* A zoom button at its limit keeps focus, so only its icon dims and the focus
+   ring keeps its full contrast. */
+.mermaid-viewer__tool[aria-disabled='true'] {
+  cursor: default;
+}
+
+.mermaid-viewer__tool[aria-disabled='true'] > svg {
+  opacity: 0.4;
 }
 
 .mermaid-viewer__switch button:focus-visible,

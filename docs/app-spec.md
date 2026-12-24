@@ -912,14 +912,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   run starting between two reads is not taken for a finished one. A run is
   over at a turn end unless the turn's last reply asks for tools and neither
   `session.task_complete` nor an abort is in the turn; an abort, shutdown, or
-  error right after the turn end also ends it. The fork MUST stop before the
-  first run activity after the last run end, so the question is not answered
-  as an unfinished run; bookkeeping logged after it, such as usage, titles, or
-  a fork's notice, is kept. The same rule is applied to the fork's own copy,
-  which is forked again before a run that started while forking. A long log's
-  read may open inside a turn, so its first turn end counts only when the read
-  holds that turn's start. When the read holds no run end, it starts inside a
-  run and Ask is refused with `422`.
+  error right after the turn end also ends it, and so does a prompt sent to
+  the idle session (delivery `idle`) before another turn starts. A steering
+  prompt proves nothing. The fork MUST stop before the first run activity
+  after the last run end, so the question is not answered as an unfinished
+  run; bookkeeping logged after it, such as usage, titles, or a fork's notice,
+  is kept. The same rule is applied to the fork's own copy, which is forked
+  again before a run that started while forking. A long log's read may open
+  inside a turn, so its first turn end counts by its own turn only when the
+  read holds that turn's start. When the read holds no run end, it starts
+  inside a run and Ask is refused with `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other
   is asked about in a temporary tool-free session with no history, over a text

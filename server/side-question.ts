@@ -144,32 +144,48 @@ const RUN_CUTTING_EVENTS = new Set(['abort', 'session.shutdown', 'session.error'
  * A run goes on past a turn end only when the turn's last reply asks for
  * tools, so another turn follows, and neither autopilot's
  * `session.task_complete` nor an abort ended it. An abort, shutdown or error
- * right after such a turn end cuts the run off there. Every other turn end,
- * including one from a runtime that logs no tool requests, ends its run.
+ * right after such a turn end cuts the run off there, and a prompt sent to the
+ * idle session (delivery `idle`) before another turn starts proves it ended
+ * there; steering proves nothing. Every other turn end, including one from a
+ * runtime that logs no tool requests, ends its run.
  *
  * A partial read may open inside a turn, leaving out its evidence, so its
- * first turn end counts only when the read holds that turn's start; one it
- * does not is taken as going on.
+ * first turn end counts by its own turn only when the read holds that turn's
+ * start; one it does not is taken as going on.
  */
 function lastRunEnd(events: readonly HistoryEvent[], partial: boolean): number {
   let end = -1
   let reply: HistoryEvent | undefined
   let finished = false
   let cuttable = false
+  let unproven = -1
   let opened = !partial
   for (const [index, event] of events.entries()) {
     if (!foreground(event)) continue
     if (cuttable && RUN_CUTTING_EVENTS.has(event.type)) {
       end = index
       cuttable = false
+      unproven = -1
       continue
     }
     if (activity(event)) cuttable = false
-    if (event.type === 'assistant.turn_start') opened = true
+    if (unproven >= 0 && event.type === 'user.message' && field(event.data, 'delivery') === 'idle') {
+      end = unproven
+      unproven = -1
+    }
+    if (event.type === 'assistant.turn_start') {
+      opened = true
+      unproven = -1
+    }
     if (event.type === 'assistant.turn_end') {
       const tools = field(reply?.data, 'toolRequests')
-      if (opened && (finished || !(Array.isArray(tools) && tools.length))) end = index
-      else cuttable = true
+      if (opened && (finished || !(Array.isArray(tools) && tools.length))) {
+        end = index
+        unproven = -1
+      } else {
+        cuttable = true
+        unproven = index
+      }
       opened = true
     }
     if (event.type === 'assistant.turn_end' || event.type === 'assistant.turn_start') {

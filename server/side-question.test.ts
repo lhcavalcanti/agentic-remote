@@ -127,6 +127,22 @@ describe('side question boundary', () => {
     expect(completedSideQuestionHistory(history).map((event) => event.id)).toEqual(['u1', 'a1', 'e1'])
   })
 
+  it.each([
+    ['nothing', []],
+    ['a notification', [{ id: 'n2', type: 'system.notification' }]],
+  ])('counts a run over once an idle prompt follows its last turn end, after %s', (_name, between) => {
+    const history = [
+      ...done, prompt,
+      { id: 'a2', type: 'assistant.message', data: asks },
+      { id: 'e2', type: 'assistant.turn_end' },
+      ...between,
+      { id: 'u3', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 't3', type: 'assistant.turn_start' },
+    ]
+    expect(completedSideQuestionHistory(history).map((event) => event.id))
+      .toEqual(['u1', 'a1', 'e1', 'u2', 'a2', 'e2'])
+  })
+
   it('cuts nothing when only bookkeeping and background work follow the last run end', () => {
     expect(sideQuestionBoundary([])).toBeUndefined()
     expect(sideQuestionBoundary([
@@ -467,6 +483,16 @@ describe('side question excerpt', () => {
     ]), 10_000)!
     expect(replied.turns).toBe(1)
     expect(replied.text).toContain('complete reply')
+    // An idle prompt after it proves the run it was part of is over.
+    const idle = sideQuestionExcerpt(partial([
+      { id: 'r-reply', type: 'assistant.message', data: { content: 'completed reply', toolRequests: [{ toolCallId: 'c' }] } },
+      ...opened.slice(1, 2),
+      { id: 'n-user', type: 'user.message', data: { content: 'newer prompt', delivery: 'idle' } },
+      { id: 'n-start', type: 'assistant.turn_start' },
+    ]), 10_000)!
+    expect(idle.turns).toBe(1)
+    expect(idle.text).toContain('completed reply')
+    expect(idle.text).not.toContain('newer prompt')
     // A complete log opens with its first turn, so its turn ends count as ever.
     expect(sideQuestionExcerpt(opened.slice(0, 2), 10_000)).toBeDefined()
   })

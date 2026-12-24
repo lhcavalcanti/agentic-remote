@@ -110,6 +110,7 @@ export interface SessionService {
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail>
   cancelPendingRuntime(id: string): Promise<SessionDetail>
+  applyPendingRuntimeNow(id: string): Promise<SessionDetail>
   replyUserInput(
     sessionId: string,
     requestId: string,

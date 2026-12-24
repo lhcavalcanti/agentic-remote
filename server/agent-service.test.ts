@@ -7295,6 +7295,9 @@ describe('AgentService deletion', () => {
       model: 'fixture-configurable', reasoningEffort: 'low', contextTier: 'default',
     })).rejects.toMatchObject({ statusCode: 400 })
     expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
+    await expect(service.applyPendingRuntimeNow(created.id))
+      .rejects.toMatchObject({ statusCode: 409, message: 'This runtime change does not wait for a restart' })
+    expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
 
     const cancelled = await service.cancelPendingRuntime(created.id)
     expect(cancelled).not.toHaveProperty('pendingRuntime')

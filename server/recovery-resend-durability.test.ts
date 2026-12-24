@@ -1716,6 +1716,20 @@ describe('Review 5125727881 runtime boundaries', () => {
       })
       return service.cancelPendingRuntime(sessionId)
     },
+    applyPendingRuntimeNow: async ({ service, terminal }) => {
+      service['refreshRuntimeModels'] = async () => {}
+      service['reconcileRuntimeStatus'] = async (session) => ({ ...session, status: 'idle' })
+      service['runtimeModels'].set('fixture', {
+        id: 'fixture', name: 'Fixture', reasoningEfforts: [], contextTiers: ['default'],
+      })
+      Object.assign(terminal, { configure: async () => true })
+      await service.store.update(sessionId, (session) => {
+        session.pendingRuntime = {
+          model: 'fixture', contextTier: 'default', mode: 'interactive', requestedAt: originalToken, restart: true,
+        }
+      })
+      return service.applyPendingRuntimeNow(sessionId)
+    },
     clearConversation: async ({ service }, snapshot) => {
       service['clearSerialized'] = async () => snapshot
       return service.clearConversation(sessionId)

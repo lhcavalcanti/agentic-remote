@@ -812,6 +812,12 @@ export class ClaudeAgentService
     })
   }
 
+  // Claude applies every runtime change in place, so none waits for a restart.
+  async applyPendingRuntimeNow(id: string): Promise<SessionDetail> {
+    await this.store.readAfterWrites(id)
+    throw Object.assign(new Error('This runtime change does not wait for a restart'), { statusCode: 409 })
+  }
+
   async replyUserInput(
     sessionId: string,
     requestId: string,

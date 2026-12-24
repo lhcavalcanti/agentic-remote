@@ -21,6 +21,7 @@ import {
   sessionReadInFlight,
   getRuntimeOptions,
   cancelPendingRuntime,
+  applyPendingRuntimeNow,
   getTranscriptionOwner,
   HUB_SNAPSHOT_TIMEOUT_MS,
   listBackgroundTasks,
@@ -504,6 +505,18 @@ describe('API request headers', () => {
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
       '/api/computers/computer/sessions/session/runtime/pending',
       expect.objectContaining({ method: 'DELETE' }),
+    )
+  })
+
+  it('restarts now for a queued runtime change', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ session: { id: 'session' } }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    await expect(applyPendingRuntimeNow('computer', 'session')).resolves.toEqual({ id: 'session' })
+
+    expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
+      '/api/computers/computer/sessions/session/runtime/pending/apply',
+      expect.objectContaining({ method: 'POST' }),
     )
   })
 

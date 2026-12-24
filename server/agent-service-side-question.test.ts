@@ -1090,6 +1090,7 @@ describe('AgentService side questions', () => {
 
   it('asks about a run whose prompt it left out once its run end shows the run finished', async () => {
     const { client, service } = await fixture([
+      { id: 't1', type: 'assistant.turn_start' },
       { id: 'r1', type: 'assistant.message', data: { content: 'finished reply' } },
       { id: 'e1', type: 'assistant.turn_end' },
       { id: 'u2', type: 'user.message', data: { content: 'newer prompt', delivery: 'idle' } },

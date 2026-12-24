@@ -916,9 +916,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   first run activity after the last run end, so the question is not answered
   as an unfinished run; bookkeeping logged after it, such as usage, titles, or
   a fork's notice, is kept. The same rule is applied to the fork's own copy,
-  which is forked again before a run that started while forking. When a long
-  log's read holds no run end, it starts inside a run and Ask is refused with
-  `422`.
+  which is forked again before a run that started while forking. A long log's
+  read may open inside a turn, so its first turn end counts only when the read
+  holds that turn's start. When the read holds no run end, it starts inside a
+  run and Ask is refused with `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other
   is asked about in a temporary tool-free session with no history, over a text

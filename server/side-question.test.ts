@@ -417,6 +417,7 @@ describe('side question excerpt', () => {
 
   it('keeps the rest of a run whose prompt a partial read left out once its run end shows it finished', () => {
     const remains: HistoryEvent[] = [
+      { id: 'r-start', type: 'assistant.turn_start' },
       { id: 'r-reply', type: 'assistant.message', data: { content: 'remaining reply' } },
       { id: 'r-end', type: 'assistant.turn_end' },
     ]
@@ -446,6 +447,28 @@ describe('side question excerpt', () => {
       { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
       ...remains,
     ]), 10_000)).toBeUndefined()
+  })
+
+  it('takes nothing as finished from a turn end whose turn a partial read opens inside', () => {
+    const opened: HistoryEvent[] = [
+      { id: 'r-done', type: 'tool.execution_complete', data: { toolCallId: 'c', result: { content: 'out' } } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+      { id: 's', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
+    ]
+    expect(sideQuestionExcerpt(partial([...opened]), 10_000)).toBeUndefined()
+    // Cut off right after it, the run is over whatever its turn asked for.
+    expect(sideQuestionExcerpt(partial([...opened.slice(0, 2), { id: 'x', type: 'session.shutdown' }]), 10_000))
+      .toBeDefined()
+    const replied = sideQuestionExcerpt(partial([
+      ...opened,
+      { id: 'r-start', type: 'assistant.turn_start' },
+      { id: 'r-reply', type: 'assistant.message', data: { content: 'complete reply' } },
+      { id: 'r-end2', type: 'assistant.turn_end' },
+    ]), 10_000)!
+    expect(replied.turns).toBe(1)
+    expect(replied.text).toContain('complete reply')
+    // A complete log opens with its first turn, so its turn ends count as ever.
+    expect(sideQuestionExcerpt(opened.slice(0, 2), 10_000)).toBeDefined()
   })
 
   it('leaves out a run that went on past its last turn end without a new prompt', () => {

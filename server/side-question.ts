@@ -146,12 +146,17 @@ const RUN_CUTTING_EVENTS = new Set(['abort', 'session.shutdown', 'session.error'
  * `session.task_complete` nor an abort ended it. An abort, shutdown or error
  * right after such a turn end cuts the run off there. Every other turn end,
  * including one from a runtime that logs no tool requests, ends its run.
+ *
+ * A partial read may open inside a turn, leaving out its evidence, so its
+ * first turn end counts only when the read holds that turn's start; one it
+ * does not is taken as going on.
  */
-function lastRunEnd(events: readonly HistoryEvent[]): number {
+function lastRunEnd(events: readonly HistoryEvent[], partial: boolean): number {
   let end = -1
   let reply: HistoryEvent | undefined
   let finished = false
   let cuttable = false
+  let opened = !partial
   for (const [index, event] of events.entries()) {
     if (!foreground(event)) continue
     if (cuttable && RUN_CUTTING_EVENTS.has(event.type)) {
@@ -160,10 +165,12 @@ function lastRunEnd(events: readonly HistoryEvent[]): number {
       continue
     }
     if (activity(event)) cuttable = false
+    if (event.type === 'assistant.turn_start') opened = true
     if (event.type === 'assistant.turn_end') {
       const tools = field(reply?.data, 'toolRequests')
-      if (finished || !(Array.isArray(tools) && tools.length)) end = index
+      if (opened && (finished || !(Array.isArray(tools) && tools.length))) end = index
       else cuttable = true
+      opened = true
     }
     if (event.type === 'assistant.turn_end' || event.type === 'assistant.turn_start') {
       reply = undefined
@@ -197,12 +204,10 @@ export function sideQuestionBoundary(events: readonly HistoryEvent[]): string | 
  * partial read with no run end holds nothing complete.
  */
 function boundary(events: readonly HistoryEvent[]): { index?: number; insideRun: boolean } {
-  const end = lastRunEnd(events)
+  const partial = isPartialSessionEventRead(events)
+  const end = lastRunEnd(events, partial)
   const index = events.findIndex((event, at) => at > end && foreground(event) && activity(event))
-  return {
-    index: index < 0 ? undefined : index,
-    insideRun: end < 0 && isPartialSessionEventRead(events),
-  }
+  return { index: index < 0 ? undefined : index, insideRun: end < 0 && partial }
 }
 
 /** The history a side question may use: everything before an unfinished run. */

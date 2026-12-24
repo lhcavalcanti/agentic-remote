@@ -21,6 +21,7 @@ import { DefaultRuntimeControls, DefaultSessionFolderControl, SettingScope, Shor
 import { accentThemes, appearanceOptions, collapsedCategoryOptions, notificationScopeOptions } from './options'
 import { StatuslineControls, statuslineOptions } from './StatuslineControls'
 import { CollapsedCategoriesSetting } from './CollapsedCategoriesSetting'
+import { RailOrderSetting } from './RailOrderSetting'
 import type { AppSettingsDialogProps } from './types'
 import { DisplayNameSetting } from '../rail/DisplayNameSetting'
 import { ComputersBody } from '../computers/ComputersDialog'
@@ -479,9 +480,10 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     title: 'Interface',
     icon: SlidersHorizontal,
     scope: 'hub',
-    searchLabels: ({ shortcuts }) => [
+    searchLabels: ({ shortcuts, railOrder }) => [
       'Appearance', 'Reading surfaces', 'Accent color', 'Status line', 'Show status line', 'Keyboard shortcuts',
       'Recall previous message', 'Preview features', 'Collapsed categories show',
+      ...(railOrder ? ['Rail order', 'Move up', 'Move down', 'Reset to default'] : []),
       ...collapsedCategoryOptions.map((option) => option.name),
       ...appearanceOptions.flatMap((option) => [option.name, `${option.name} appearance`]),
       ...accentThemes.flatMap((theme) => [theme.name, `${theme.name} accent`]),
@@ -500,6 +502,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
       collapsedCategoryShows,
       collapsedCategoryShowsUnavailable,
       onCollapsedCategoryShowsChange,
+      railOrder,
       onShortcutsChange,
       shortcutOverrides,
       shortcuts,
@@ -580,6 +583,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
             unavailable={collapsedCategoryShowsUnavailable}
             value={collapsedCategoryShows}
           />
+          {railOrder ? <RailOrderSetting {...railOrder} /> : null}
           <section className="app-settings-section app-settings-section--wide">
             <div className="app-settings-section__title">
               <h4>Keyboard shortcuts</h4>
@@ -621,6 +625,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
     ],
     render: ({
       settingsSync,
+      railOrder,
       onDisplayNameChange,
       updateRegistration,
       onApplyUpdate,
@@ -636,7 +641,7 @@ export const navigableSettingsSections: readonly SettingsSection[] = [
             <h4>Settings sync</h4>
             <p className="dialog-message">
               Appearance, accent, status line, new-session models and folders,
-              session sort, computer order, Oracle&apos;s response style, and
+              session sort, {railOrder ? 'computer and rail order' : 'computer order'}, Oracle&apos;s response style, and
               what notifies you and preview features follow you to every device that opens this hub.
               Keyboard shortcuts, panel placement and widths, and drafts stay
               on this device.

@@ -2904,7 +2904,7 @@ people sharing a hub share its profile. See
 
 | Scope | Settings |
 |---|---|
-| **Synced** | Appearance, accent, status line, new-session runtimes, new-session folders, session sort, computer order, Oracle's response style, what notifies you, preview features |
+| **Synced** | Appearance, accent, status line, new-session runtimes, new-session folders, session sort, computer order, desktop rail order, Oracle's response style, what notifies you, preview features |
 | **This device** | Keyboard shortcuts, panel placement and widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription |
 | **Never in the profile** | Drafts, queues, transcripts, credentials, push subscriptions |
 
@@ -2945,6 +2945,17 @@ people sharing a hub share its profile. See
   adjacent **+** opens New session; it does not send or record anything.
   While Oracle can't be opened, its button is disabled and, once the hub
   says why, describes the reason to assistive technology.
+- Above 960 px, the v2 rail's top group lists Sessions, Oracle, Knowledge and
+  Recently closed, then Host monitor, Notifications and Scheduler while their
+  previews are on; Manage computers and App settings stay at its bottom.
+  **App settings → Interface → Rail order** MUST reorder the top group: each
+  entry has Move up and Move down, disabled where the move is impossible, and
+  **Reset to default** restores the order above. The order syncs as
+  `railOrder`, applies to the rail at once, keeps focus on the moved entry and
+  announces each move politely. Entries that are off show "(off)". A saved
+  order ignores unknown and repeated entries; an entry it does not name goes
+  right after the one it follows by default. The classic rail and the phone
+  bar keep their order.
 - Above 960 px, v2 MUST keep Sessions on the left and use one resizable
   side panel on the right. It starts open with Oracle first when available;
   Knowledge contains both the tree and reader. Oracle MUST NOT float over

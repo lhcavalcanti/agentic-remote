@@ -62,6 +62,16 @@ private final class AccessFixture: URLProtocol, @unchecked Sendable {
         }
         if url.path.hasPrefix("/api/") {
             let tunnel = url.host == "test-work-4317.usw2.devtunnels.ms"
+            if scenario == "access-login" || scenario == "access-team" {
+                precondition(request.httpMethod == "GET" && url.absoluteString == hubURL + "/api/computers")
+                precondition(auth == nil && request.value(forHTTPHeaderField: "X-Tunnel-Authorization") == nil)
+                Self.run.withLock { $0.rosterAttempts += 1 }
+                let location = scenario == "access-team" ? team + "/login" : "/cdn-cgi/access/login/hub.example"
+                return reply("", 302, ["Location": location])
+            }
+            if scenario == "protected-redirect", auth != nil || tunnel {
+                return reply("", 302, ["Location": "/cdn-cgi/access/login/hub.example"])
+            }
             if scenario == "profiles" {
                 precondition(request.httpMethod == "GET" && url.query?.contains("opened=1") != true)
                 if url.path == "/api/sessions" {
@@ -1367,11 +1377,95 @@ import SwiftUI
     return failures
 }
 
+@MainActor private func directRestoreChecks() async throws -> [String] {
+    let suite = "local.synthetic.direct.\(UUID())"
+    let defaults = UserDefaults(suiteName: suite)!
+    defer { defaults.removePersistentDomain(forName: suite) }
+    let vault = FixtureVault()
+    let origin = try Origin(hubURL)
+    var profile = Profiles().active
+    profile.origin = origin
+    var failures = [String]()
+    for policy in [Hub.Policy.desktop, .phone] {
+        let owner = NativeLogins(defaults: defaults, vault: vault)
+        let seed = Hub(origin, policy: policy, transport: AccessFixture.self)
+        owner.remember(seed, profile: profile)
+        AccessFixture.run.withLock { $0 = .init(scenario: "direct") }
+        _ = try await seed.snapshot()
+        seed.close()
+        let saved = vault.records
+        for scenario in ["redirect", "html", "unreachable", "access-login", "access-team"] {
+            let restart = NativeLogins(defaults: defaults, vault: vault)
+            guard let client = try await restart.restore(profile, policy: policy, transport: AccessFixture.self)
+            else { throw HubError.stale }
+            let space = Workspace(sample: false)
+            space.inspector = .none
+            space.beginConnection(client: client, profile: profile.id)
+            AccessFixture.run.withLock { $0 = .init(scenario: scenario) }
+            await space.refresh()
+            let challenge = scenario.hasPrefix("access-")
+            if space.ready || space.resuming != !challenge || (space.origin == nil) != challenge ||
+                space.webURL != origin.url || space.error == nil {
+                failures.append("\(policy) \(scenario) wrong restore handoff")
+            }
+            if challenge {
+                await space.refresh(automatic: true)
+            } else {
+                AccessFixture.run.withLock { $0.scenario = "direct" }
+                await space.refresh(automatic: true)
+                if !space.ready { failures.append("\(policy) \(scenario) failed to recover") }
+            }
+            let run = AccessFixture.run.withLock { $0 }
+            if run.rosterAttempts != 1 || run.metadata != 0 || run.registrations != 0 || run.grants != 0 ||
+                run.refreshes != 0 || run.writes != 0 || vault.records != saved {
+                failures.append("\(policy) \(scenario) repeated a request or changed saved access")
+            }
+            space.disconnect()
+        }
+        owner.forget(profile.id)
+    }
+    for tunnel in [false, true] {
+        let owner = NativeLogins(defaults: defaults, vault: vault)
+        let binding = Data(repeating: 5, count: 32)
+        let seed: Hub
+        if tunnel {
+            let site = try Origin("https://test-work-4317.usw2.devtunnels.ms")
+            profile.origin = site
+            let data = Data("synthetic.fixture.only".utf8)
+            let grant = try TunnelGrant(site.tunnel!, data: data, pairing: .init(data: data, binding: binding))
+            seed = Hub(grant: grant, policy: .phone, transport: AccessFixture.self)
+        } else {
+            seed = Hub(origin, policy: .phone, transport: AccessFixture.self)
+            seed.enableLogin(current: { true }, open: approve)
+        }
+        owner.remember(seed, profile: profile)
+        AccessFixture.run.withLock { $0 = .init(scenario: tunnel ? "tunnel" : "") }
+        _ = try await seed.snapshot()
+        seed.close()
+        let restart = NativeLogins(defaults: defaults, vault: vault)
+        guard let restored = try await restart.restore(profile, policy: .phone, transport: AccessFixture.self,
+                                                       pairing: { _, _ in binding }) else { throw HubError.stale }
+        AccessFixture.run.withLock { $0.scenario = "protected-redirect" }
+        do { _ = try await restored.snapshot(); failures.append("protected redirect accepted") }
+        catch HubError.offline {}
+        AccessFixture.run.withLock { $0.scenario = tunnel ? "tunnel" : "" }
+        _ = try await restored.snapshot()
+        let run = AccessFixture.run.withLock { $0 }
+        if !restart.hasLogin(profile.id) || run.writes != 0 || run.refreshes != (tunnel ? 0 : 1) {
+            failures.append("redirect invalidated protected restore")
+        }
+        restored.close()
+        restart.forget(profile.id)
+    }
+    return failures
+}
+
 @MainActor private func transitionChecks() async throws -> [String] {
     let suite = "local.synthetic.transitions.\(UUID())"
     let defaults = UserDefaults(suiteName: suite)!
     defer { defaults.removePersistentDomain(forName: suite) }
     var failures = try await indexedRetryChecks()
+    failures += try await directRestoreChecks()
     failures += try await disconnectChecks()
     failures += try await offlineRenewalChecks()
     failures += try await eventRecoveryChecks()

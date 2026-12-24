@@ -297,7 +297,12 @@ package final class Hub {
             if [401, 403].contains(http.statusCode) || (300...399).contains(http.statusCode) ||
                 ((200...299).contains(http.statusCode) && http.mimeType == "text/html") {
                 let denied = [401, 403].contains(http.statusCode)
-                if restoring && catalogDate == nil && !denied { throw HubError.offline }
+                if restoring && catalogDate == nil && !denied {
+                    // A previously direct hub now requests sign-in. Hand off the saved origin, never Location.
+                    if !write, path == "computers", origin?.url.scheme == "https", access == nil, grant == nil,
+                       ManagedAccess.accessRedirect(http) { throw HubError.access }
+                    throw HubError.offline
+                }
                 if !write, lease?.verified == true, denied {
                     // Refusal on a separately protected route says nothing about
                     // the roster. Never return the denied data or repeat an action.

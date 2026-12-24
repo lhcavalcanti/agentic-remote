@@ -2216,11 +2216,14 @@ MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 A queue held behind a failed or unconfirmed message, or behind a queue head
 that failed, MUST be visible and answerable (#1052). The session's public view
 carries `queueHold` (`reason` unconfirmed or failed, the waiting `count`, and the
-`acknowledges` token: the failed prompt's `failedAt`, otherwise the failed head's
-id with the time it failed, so a later failure of the same head needs a new
-answer), derived from stored state and never stored itself. It is absent while a
-dispatch or a resend of that failure is in flight, for an interruption, a closed
-or archived session, an accepted recovery, or an empty queue. When the session is otherwise idle and
+`acknowledges` token: the failed head's id with the time it failed, so a later
+failure of the same head needs a new answer, otherwise the failed prompt's
+`failedAt`), derived from stored state and never stored itself. An error on the
+head is answered before a failed message behind it, so each answer approves only
+what it names. The hold is absent while a dispatch, or a resend of that failure
+by the running service, is in flight; for an interruption, a closed or archived
+session, an accepted recovery, or an empty queue. A resend that failed or was
+cut off by a restart leaves the hold answerable. When the session is otherwise idle and
 nothing needs an answer, the row's status reads "Queue held" with the reason in
 its tooltip and accessible name; a question, permission, waiting or running
 state wins; a running turn reads Working, not Error. The composer says how many
@@ -2234,7 +2237,7 @@ Send again, in one store change, puts the failed message back first in the
 queue as the kind it was (a command stays a command) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Either one clears a failed status, then
-the queue drains in order. Afterwards focus moves to the message box on desktop with nothing
+the queue drains in order; a Clear that waited on Send again is refused. Afterwards focus moves to the message box on desktop with nothing
 to answer, otherwise to Session actions. A send that this request put in
 the queue while the queue is held answers 202 with `held` so its sender knows it
 waits; a send handed straight to the provider does not, and a hub forwards the

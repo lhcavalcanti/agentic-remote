@@ -2456,14 +2456,23 @@ describe('SessionStore held queue (#1052)', () => {
     await retrying.close()
   })
 
-  it('offers no hold while the failed message is being sent again, or a dispatch owns it', async () => {
+  it('offers a hold after a resend that did not settle, but none once it was accepted or while a dispatch owns it', async () => {
     const failedPrompt = { content: 'Synthetic earlier message', failedAt: 'token-1', uncertain: true }
-    const resending = await held({ failedPrompt })
-    await resending.claimFailedPrompt('held', failedPrompt, failedPrompt.content, 'resend:synthetic')
-    expect(resending.get('held')?.queueHold).toBeUndefined()
-    await expect(resending.releaseQueueHold('held', 'resend:synthetic', 'skip')).rejects.toMatchObject({ statusCode: 409 })
-    expect(resending.get('held')?.failedPrompt).toMatchObject({ failedAt: 'resend:synthetic' })
-    await resending.close()
+    // A resend that failed, or a restart during one, leaves its receipt; no send is in flight.
+    const unsettled = await held({ failedPrompt })
+    await unsettled.claimFailedPrompt('held', failedPrompt, failedPrompt.content, 'resend:synthetic')
+    expect(unsettled.get('held')?.queueHold).toMatchObject({ reason: 'unconfirmed', acknowledges: 'resend:synthetic' })
+    const skipped = await unsettled.releaseQueueHold('held', 'resend:synthetic', 'skip')
+    expect(skipped.failedPrompt).toBeUndefined()
+    expect(unsettled.recoveryResend('held')).toBeUndefined()
+    await unsettled.close()
+
+    const accepted = await held({ failedPrompt })
+    await accepted.claimFailedPrompt('held', failedPrompt, failedPrompt.content, 'resend:synthetic')
+    await accepted.acceptRecoveryResend('held', 'resend:synthetic')
+    expect(accepted.get('held')?.queueHold).toBeUndefined()
+    await expect(accepted.releaseQueueHold('held', 'resend:synthetic', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    await accepted.close()
 
     const dispatching = await held({
       failedPrompt,
@@ -2497,17 +2506,31 @@ describe('SessionStore held queue (#1052)', () => {
     await command.close()
   })
 
-  it('skipping a failed message leaves an error on the queue head, and resets the error status', async () => {
+  it('answers an error on the queue head before the failed message behind it', async () => {
     const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
-    const store = await held({
-      status: 'error', queueState: error,
-      failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1' },
-    })
-    const skipped = await store.releaseQueueHold('held', 'token-1', 'skip')
-    expect(skipped.status).toBe('idle')
-    expect(skipped.queueState).toEqual(error)
-    expect(skipped.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken(error) })
+    const failedPrompt = { content: 'Synthetic earlier message', failedAt: 'token-1' }
+    const store = await held({ status: 'error', queueState: error, failedPrompt })
+    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken(error) })
+    await expect(store.releaseQueueHold('held', 'token-1', 'send')).rejects.toMatchObject({ statusCode: 409 })
+
+    // Retrying the head approves only the head; the failure still holds the queue.
+    const retried = await store.releaseQueueHold('held', queueErrorHoldToken(error), 'send')
+    expect(retried).toMatchObject({ status: 'idle', failedPrompt })
+    expect(retried.queueState).toBeUndefined()
+    expect(retried.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: 'token-1' })
+
+    const sent = await store.releaseQueueHold('held', 'token-1', 'send')
+    expect(sent.queuedPrompts?.map((prompt) => prompt.content))
+      .toEqual(['Synthetic earlier message', 'Synthetic queued one', 'Synthetic queued two'])
+    expect(sent.queueHold).toBeUndefined()
     await store.close()
+
+    const skipping = await held({ queueState: error, failedPrompt })
+    const skipped = await skipping.releaseQueueHold('held', queueErrorHoldToken(error), 'skip')
+    expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['two'])
+    expect(skipped.failedPrompt).toEqual(failedPrompt)
+    expect(skipped.queueHold).toMatchObject({ acknowledges: 'token-1' })
+    await skipping.close()
   })
 
   it('marks the receipt of a skipped queue head as stopped', async () => {

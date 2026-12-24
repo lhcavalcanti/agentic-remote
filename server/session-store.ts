@@ -508,24 +508,31 @@ const retainedNoticePrefixes = [
 ]
 
 /**
- * What holds the queue until somebody acts (#1052): a message that failed or
- * may not have arrived, or else an error on the queue's first message. Work
- * still being delivered or recovered, and a retained session, are not holds.
+ * What holds the queue until somebody acts (#1052): an error on the queue's
+ * first message, or else a message that failed or may not have arrived. The
+ * head's error is answered first: a failed message sent again goes in front of
+ * the head, and an error is only ever kept for the head. Work still being
+ * delivered or recovered, and a retained session, are not holds; a resend in
+ * flight is known only to the running service, which hides it there.
  */
 function queueHoldOf(session: Readonly<StoredSession>): QueueHold | undefined {
   const head = session.queuedPrompts?.[0]
   if (!head || session.interruption || session.archivedAt || session.closedAt || session.recoverySeed ||
       session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch) return undefined
   const count = session.queuedPrompts!.length
-  const failed = session.failedPrompt
-  if (failed) {
-    // A resend in flight owns the failure until it settles.
-    if (session.recoveryResend?.failedAt === failed.failedAt) return undefined
-    return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+  if (headQueueError(session)) {
+    return { reason: 'failed', count, acknowledges: queueErrorHoldToken(session.queueState!) }
   }
-  return session.queueState?.state === 'error' && session.queueState.promptId === head.id
-    ? { reason: 'failed', count, acknowledges: queueErrorHoldToken(session.queueState) }
-    : undefined
+  const failed = session.failedPrompt
+  // An accepted resend arrived; only its acknowledgement is pending.
+  if (!failed || (session.recoveryResend?.failedAt === failed.failedAt && session.recoveryResend.accepted)) {
+    return undefined
+  }
+  return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+}
+
+function headQueueError(session: Readonly<StoredSession>): boolean {
+  return session.queueState?.state === 'error' && session.queueState.promptId === session.queuedPrompts?.[0]?.id
 }
 
 /** Names one error on a queue head, so a decision about it cannot apply to a later one. */
@@ -3502,7 +3509,8 @@ export class SessionStore {
   async releaseQueueHold(sessionId: string, acknowledges: string, action: 'skip' | 'send'): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       const hold = queueHoldOf(stored)
-      const failed = stored.failedPrompt
+      // Only what the hold names changes: the head's error, or else the failure.
+      const failed = headQueueError(stored) ? undefined : stored.failedPrompt
       if (hold?.acknowledges !== acknowledges) {
         throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
       }

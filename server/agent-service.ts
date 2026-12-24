@@ -7418,10 +7418,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const stale = () => Object.assign(
       new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
     if (this.getSession(sessionId)?.queueHold?.acknowledges !== acknowledges) throw stale()
-    const released = await this.admissions.run(sessionId, () => {
-      // A resend claimed but not yet written owns the failure.
-      if (this.recoveryClaims.has(acknowledges)) throw stale()
-      return this.store.releaseQueueHold(sessionId, acknowledges, action)
+    const released = await this.admissions.run(sessionId, async () => {
+      if (this.resendInFlight(sessionId, acknowledges)) throw stale()
+      const session = await this.store.releaseQueueHold(sessionId, acknowledges, action)
+      // Send again admitted work, so a Clear that waited on it must not discard it.
+      if (action === 'send') this.admissions.markCommitted(sessionId)
+      return session
     })
     this.publish(released)
     if (released.queuedPrompts?.length) {
@@ -7432,6 +7434,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
     return this.publicSession(released)
+  }
+
+  /** A resend of this failure is being claimed or delivered by this process. */
+  private resendInFlight(sessionId: string, failedAt: string): boolean {
+    return this.recoveryClaims.has(failedAt) || this.claimedFailures.has(`${sessionId}:${failedAt}`)
   }
 
   async executeCommand(
@@ -14031,11 +14038,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The store derives the hold from what it holds; keep it only while the
     // failure or error it names is still what this view shows.
     const hold = session.queueHold
-    const head = session.queuedPrompts?.[0]
-    const shown = hold && (session.failedPrompt
-      ? hold.acknowledges === session.failedPrompt.failedAt && !this.recoveryClaims.has(session.failedPrompt.failedAt)
-      : session.queueState?.state === 'error' && session.queueState.promptId === head?.id &&
-        hold.acknowledges === queueErrorHoldToken(session.queueState))
+    const headError = session.queueState?.state === 'error' && session.queueState.promptId === session.queuedPrompts?.[0]?.id
+    const shown = hold && (headError
+      ? hold.acknowledges === queueErrorHoldToken(session.queueState!)
+      : session.failedPrompt !== undefined && hold.acknowledges === session.failedPrompt.failedAt &&
+        !this.resendInFlight(session.id, session.failedPrompt.failedAt))
     return hold && !shown ? { ...session, queueHold: undefined } : session
   }
 

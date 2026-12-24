@@ -7,13 +7,18 @@ import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 
-const logHead = vi.hoisted(() => ({ hangs: false }))
+// The log's first prompt, as the scan of its head finds it.
+const logHead = vi.hoisted(() => ({ scan: 'finds' as 'finds' | 'reads' | 'hangs' | 'fails' | 'none' }))
 vi.mock('./event-log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./event-log.js')>()
   return {
     ...actual,
     findFirstSessionEvent: (...args: Parameters<typeof actual.findFirstSessionEvent>) =>
-      logHead.hangs ? new Promise<never>(() => {}) : actual.findFirstSessionEvent(...args),
+      logHead.scan === 'finds' ? Promise.resolve({ id: 'u1', type: 'user.message' })
+        : logHead.scan === 'hangs' ? new Promise<never>(() => {})
+        : logHead.scan === 'fails' ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
+        : logHead.scan === 'none' ? Promise.resolve(undefined)
+        : actual.findFirstSessionEvent(...args),
   }
 })
 
@@ -97,6 +102,7 @@ const services: AgentService[] = []
 const directories: string[] = []
 
 afterEach(async () => {
+  logHead.scan = 'finds'
   vi.unstubAllEnvs()
   for (const service of services.splice(0)) await service.stop()
   for (const directory of directories.splice(0)) {
@@ -640,17 +646,18 @@ describe('AgentService side questions', () => {
       expect(client.asked).toHaveLength(1)
     })
 
-    it('keeps the refusal when the deadline passes while the log is scanned', async () => {
+    it.each([
+      ['runs out of time', 'hangs'],
+      ['fails', 'fails'],
+      ['finds no prompt', 'none'],
+    ] as const)('keeps the refusal when the scan for the first prompt %s', async (_, scan) => {
       const { client, service } = await fixture(long())
       ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 200
       rejectFirst(client)
-      logHead.hangs = true
-      try {
-        await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
-      } finally {
-        logHead.hangs = false
-      }
+      logHead.scan = scan
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
       expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(1)
     })
 
     it('does not ask again when forking fails', async () => {

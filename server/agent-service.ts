@@ -3039,10 +3039,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(events), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.
         if (length <= budget || !record) throw error
-        // A fork cannot be empty, so the record's fork keeps what precedes the first prompt.
-        // Running out of time here keeps the refusal, the error that matters.
-        const first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)).catch(() => undefined))?.id ??
-          events.find(isForegroundPrompt)?.id
+        // A fork cannot be empty, so the record's fork keeps what precedes the log's first prompt.
+        // Any later prompt would be the wrong cut, so a scan that fails or finds none keeps the refusal.
+        let first: string | undefined
+        try {
+          first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)))?.id
+        } catch {
+          throw error
+        }
         if (!first || !retrying()) throw error
         const category = error instanceof Error
           ? `${error.name}${'code' in error ? ` ${String(error.code)}` : ''}`

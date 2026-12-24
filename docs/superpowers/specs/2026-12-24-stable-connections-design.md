@@ -71,16 +71,16 @@ These come from the providers and browsers, so the design works around them.
 Everything marked *new* is proposed.
 
 ```text
- Web app ───────HTTPS + WebSocket──────► Cloudflare Access ──tunnel──┐
- Mac, iPhone ───same, Managed OAuth────►   (main address)            │
-                                                                     ▼
-                                                                Linux hub
-                                                                 :4317
- Mac ···switches by itself (new)·······► Dev Tunnels ───tunnel───────▲
- iPhone ···after approval (new)········►  (backup address)           │
- Web app ···"Open backup" link (new)···►                             │
-                                                                     │
- Hub ───"main and backup, and whether each is ready" (new)──► every app
+                    main address
+ Web, Mac, iPhone ── HTTPS, WebSocket ──► Cloudflare Access ── tunnel ──┐
+                                                                        ▼
+                                                                    Linux hub
+                    backup address (new)                                ▲
+ Mac ······ switches by itself ·······┐                                 │
+ iPhone ··· after approval ···········┼─► Dev Tunnels ─────── tunnel ───┘
+ Web ······ "Open backup" link ·······┘
+
+ Linux hub ── "main and backup, and is each ready?" (new) ──► every app
 ```
 
 In words: every app normally uses the Cloudflare address. The hub tells

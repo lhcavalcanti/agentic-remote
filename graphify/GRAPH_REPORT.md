@@ -1,362 +1,356 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `557bb48846cd5c610a67d0cf0f2be13a69c3907c36fba2b043cb03856318fa20`
+Snapshot: `ad02c7d20520013e4c47bb280575ebdebe528de4ef89e63bf1d96593c2636d59`
 
-Source checkout: `1ba3b076dd80a6e5407c287f067446a37dcc079f`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `95c53b9b5e62b97002c904b143461b56279cfa60`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
-All 1041 tracked code files in scope have source nodes. Parsing, resolution, community labels, and queries are local; no model or external API is used. Imports can point to external package identifiers rather than local files.
+All 1045 tracked code files in scope have source nodes. Parsing, resolution, community labels, and queries are local; no model or external API is used. Imports can point to external package identifiers rather than local files.
 
 Documentation, styles, images, and other non-code files are inventoried but **not semantically extracted**. Runtime routing and dynamic behavior must still be confirmed in source.
 
 
 ## Corpus Check
-- 1041 files · ~1,729,064 words
+- 1045 files · ~1,749,443 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 15777 nodes · 45558 edges · 375 communities (316 shown, 41 thin omitted)
-- Extraction: 93% EXTRACTED · 7% INFERRED · 0% AMBIGUOUS · INFERRED: 3378 edges (avg confidence: 0.82)
+- 15970 nodes · 46486 edges · 369 communities (315 shown, 36 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 3569 edges (avg confidence: 0.82)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
-- AppWorkspace
 - Workspace
-- String
-- AgentService
+- AppWorkspace
 - PhoneModel
-- Palette
-- workspace-fixtures.ts
-- Hub
-- View
+- String
 - api.ts
-- SessionStore
-- App.tsx
-- Sendable
-- Computer
+- host-telemetry.ts
+- Hub
 - SessionDetail
-- oracle-voice-soak.ts
-- oracle-voice-child.ts
-- app.ts
-- transcription-models.ts
 - SessionNavigation.tsx
-- AgenticKit
-- oracle-voice-integration.test.ts
-- ManagerAssistant.tsx
-- terminal-session.ts
-- agent-service.ts
-- remote-node-client.ts
+- computer-manager.ts
 - HubSchedule
-- ComputerSummary
+- App.tsx
+- Computer
+- AgentService
+- ManagerAssistant.tsx
+- AgenticKit
+- .get
+- terminal-session.ts
+- ManagedSession
+- SpeechModelId
+- transcription-model-routes.test.ts
+- oracle-voice.ts
+- SessionStore
+- markdown-navigation.ts
+- oracle-voice-soak.ts
+- app.ts
+- Desk
+- Palette
+- SessionService
+- sections.tsx
+- oracle-voice-child.ts
+- Data
+- push-notification-service.ts
+- ReadingScope
+- OracleVoiceCoordinator
+- View
+- BackgroundTaskSnapshot
+- client.ts
+- SchedulerStore
+- Preferences
+- agent-service.ts
+- HubEvent
+- RemoteNodeClient
+- manager-tools.ts
 - contracts.ts
 - .takeInTranscript
-- react
-- transcription-service.ts
-- computer-manager.ts
-- ManagedSession
-- parakeet-child.ts
-- ReadingDocument
-- manager-structured-memory.ts
-- dictation-routes.test.ts
-- manager-tools.ts
-- hub-routes.ts
-- BackgroundTaskSnapshot
-- ManagerStore
-- pwa.ts
-- claude-agent-service.ts
-- AdminComputer
-- parakeet-worker.ts
-- session-store-providers.test.ts
-- session-category-routes.test.ts
-- OracleVoiceCoordinator
-- agentic-remote-promotion-monitor
-- ManagerAgent
-- ScheduleRun
-- ConnectedSweep
-- NewSessionDialog.tsx
-- SchedulerStore
-- schedules.ts
-- background-task-adapter.ts
-- dreamer-service.ts
-- Desk
-- oracle-voice-benchmark.ts
-- manager.ts
-- tmux-socket-routing.test.ts
-- oracle-voice.ts
-- BrowserLogin
-- CopilotClientLike
-- Codable
-- TmuxTerminalSessionController
-- client.ts
-- UserInputReplyInput
-- QueueRecoverySheet
-- agentic-remote
-- ProviderSessionService
 - tmux-test-helpers.ts
-- oracle-task-store.ts
-- ASRAsset
-- speech-model-downloads.ts
-- manager-structured-memory-validation.ts
-- FileView
-- ComposerActions.tsx
-- Attachment
-- ProfileSession
-- PhoneUITests
-- terminal-session.test.ts
-- user-input-form.ts
-- LocalDocument
-- SessionService
-- VoiceDraft
-- DreamerService
+- parakeet-worker.ts
+- workspace-fixtures.ts
+- claude-agent-service.ts
+- schedule-launcher.test.ts
+- VoiceClientControl
+- ManagerStore
+- shared/settings-profile.ts
+- BrowserLogin
+- active-sessions.ts
+- pwa.ts
+- transcription-service.ts
 - manager-agent.ts
-- PushNotificationService
+- agentic-remote-promotion-monitor
+- CopilotSessionLike
+- FakeVoiceEngine
+- transcription-models.ts
+- V2Accent
+- ManagerAgent
+- oracle-voice-integration.test.ts
+- schedule-recurrence.ts
+- hub-routes.ts
+- TmuxTerminalSessionController
+- PhonePairing
+- schedules.ts
+- AdminComputer
+- ReadingDocument
+- CopilotClientLike
+- notification-center.ts
+- ui-locks.pw.ts
+- session-store.ts
+- Attachment
+- ManagerEvent
+- tmux-socket-routing.test.ts
+- use-live-dictation.ts
+- fake-voice.ts
+- terminal-session.test.ts
+- react
+- dreamer-service.ts
+- agentic-remote
+- oracle-voice-config.ts
+- session-prefetch.ts
+- oracle-voice-worker.ts
+- oracle-task-store.ts
+- UserInputReplyInput
+- shared/audio-owners.ts
+- V2ButtonStyle
+- manager-structured-memory-validation.ts
+- oracle-voice-benchmark.ts
+- background-task-adapter.ts
+- oracle-voice-security.test.ts
+- session-category-routes.test.ts
+- FakeSessionService
+- src/settings-profile.ts
+- PhoneUITests
+- MainWindow
+- live-dictation-host.test.ts
+- transcript-window.ts
+- live-dictation-session.ts
+- DreamerService
+- PanelLayout
+- oracle-voice-session.ts
+- ASRAsset
+- ComposerEditor
+- DialogFrame.tsx
 - agentic-remote-gate
 - dreamer-progress.ts
-- oracle-voice/capture.ts
-- SentHistoryView
-- PanelLayout
-- OracleDreamer.tsx
-- WebWorkspace
-- notification-classifier.ts
+- VoiceDraft
 - server/skill-settings.ts
-- normalizeKnowledgeRelativePath
+- OracleDreamer.tsx
+- DeviceSpeech
+- ManagedAccess
 - bundle
-- terminal-startup-queue.test.ts
-- manager-agent.test.ts
-- schedule-recurrence.ts
-- manager-routes.ts
+- FileView
 - session-directory.ts
-- session-categories.ts
+- DreamerStore
+- normalizeKnowledgeRelativePath
 - VoicePlayback
 - dependencies
-- capture-workspace.ts
-- FakeVoiceController
-- recovery-resend-durability.test.ts
-- dreamer-planner.ts
-- notification-center.integration.test.ts
-- shell.ts
-- active-sessions.ts
 - agent-service.test.ts
+- LiveDictationClient
+- shell.ts
+- LocalDocumentRenderer
+- dictation-routes.ts
 - KnowledgeStore
-- .sendInternal
-- ScheduleForm.tsx
 - client.test.ts
-- PhoneSystemBrowser
+- LocalDocumentRenderer
 - devDependencies
-- VoiceCapture
-- DeviceSpeech
-- .run
-- agentic-remote-promotion-setup
-- oracle-voice-config.ts
-- tmux-socket-routing.ts
-- push-notification-service.ts
+- manager-context.ts
 - lib.rs
-- Graphite
-- response-compression.test.ts
-- VoiceSessionError
-- VoiceClientControl
-- live-dictation-client.ts
-- session-prefetch.ts
-- ReaderWindow
-- config.rs
-- shared/settings-profile.ts
-- manager-proactive-inbox.ts
-- ScheduleWorktreeService
-- .applyProfile
-- ComposerEditor
-- workspace-browser.ts
-- knowledge-tree.ts
-- BackgroundTasksDialog.tsx
-- FixtureAudio
-- SessionOrderStore
-- TunnelGrant
-- ManagedAccess
+- agentic-remote-promotion-setup
+- dreamer-planner.ts
+- WebWorkspace
 - LoginIssue
-- session-unread.pw.ts
-- terminal-approval-events.ts
-- oracle-voice-segments.ts
-- sign-in-expired.pw.ts
-- Input
-- DreamerStore
-- SessionKnowledgeStore
-- PhoneComposer
-- send-matrix.integration.test.ts
+- transcript-test-helpers.ts
 - session-knowledge-store.ts
+- TunnelProvider
+- ReaderWindow
+- session-unread.pw.ts
+- config.rs
+- dictation-routes.test.ts
+- manager-proactive-inbox.ts
+- Composer
+- workspace-browser.ts
+- controls.tsx
+- cli-canary.ts
+- manager-structured-memory.ts
+- SessionOrderStore
+- oracle-voice-segments.ts
+- knowledge-tree.ts
+- Input
+- session-reorder.pw.ts
+- AdminResourceOwner
 - HubError
-- session-patch-browser.ts
-- VoiceAudioFrame
-- settings-profile-store.ts
-- VoiceCapabilities
-- src/settings-profile.ts
-- session-latency-benchmark.ts
-- .forkManagedSerialized
-- live-dictation-client.test.ts
-- useLiveDictation
-- use-markdown-document.ts
-- ASRDecoder
-- host-telemetry.ts
-- session-transcript.ts
-- scripts
+- dictation.ts
+- .body
+- KnowledgeBrowser
+- OracleConversation
+- LocalSpeechModel
+- capture-workspace.ts
+- manager-structured-memory-search.ts
+- PhoneComposer
+- DictationConnection
+- dictation/capture.ts
 - activity-runs.ts
+- ASRDecoder
+- Graphite
+- background-task-stop.test.ts
+- scripts
+- ASRInventory
+- session-patch-browser.ts
+- live-dictation-benchmark.ts
+- event-log.ts
 - .toolHost
-- SettingsProfileClient
-- use-live-dictation.ts
+- fast-tmux-guard.ts
 - full-gate.test.ts
-- reader.ts
 - manager-uploads.ts
-- DialogFrame.tsx
+- session-categories.ts
 - compilerOptions
 - vite.config.ts
-- LiveDictationSession
-- RuntimeReasoningEffort
+- ManagerStructuredMemoryStore
+- isTerminalComposerFooter
+- terminal-form-deadline.test.ts
 - SessionCategoryStore
-- oracle-voice-coordinator.test.ts
-- MermaidDiagram.tsx
-- AppearancePreferences
-- LocalDocumentRenderer
-- SettingsProfileSnapshot
-- HubEvent
-- ActivityRow.tsx
+- oracle-voice-tickets.ts
+- user-input-form.ts
+- OraclePose
+- ReadingFiles
+- PhoneDocument
+- SessionKnowledgeStore
 - HubSignal
-- DictationConnection
-- NotificationRecord
+- .start
+- KnowledgeBrowserTree
+- ProfileError
+- capture-workbench-review.ts
 - compilerOptions
-- transcript-window.ts
-- HostTelemetrySampler
+- session-category-store.test.ts
 - LastOpenedSessionStore
-- NotificationStore
-- phone-login-issuer.ts
-- loadPhoneLoginIssuer
 - session-reply-durability.test.ts
-- ReaderWorkspace
+- session-store-providers.test.ts
+- ActivityRow.tsx
 - ASRSpeech
+- NSObject
 - phone-login.ts
 - phone-login-issuer.test.ts
 - compilerOptions
-- live-dictation-session.test.ts
 - ManagerProactiveInbox
 - session-category-routes.ts
 - OnlineRecognizer
-- LiveDictationClient
+- terminal-approval-events.ts
 - MessageTime.tsx
 - compilerOptions
-- Receiver
-- LocalDocumentRenderer
+- KnowledgeCatalogKey
+- KnowledgeTreeMove
+- PhoneSystemBrowser
 - compilerOptions
+- .correct
+- use-oracle-settings.ts
+- ReaderWorkspace
 - scripts
 - dreamer-schedule.ts
-- HostMonitorView.test.tsx
+- oracle-status.test.ts
 - ManagerMemory
+- phone-login-issuer.ts
 - promotion-monitor.test.ts
 - ActivityDetails.tsx
-- sent-message.ts
 - BoundedQueue
-- .webView
-- session-reorder.pw.ts
-- CliCanary
-- oracle-status.test.ts
+- FixtureAudio
+- live-dictation.pw.ts
 - session-knowledge-routes.ts
-- pipeline.ts
-- ASRInventory
-- .webView
-- ChatMessage
+- registerSessionKnowledgeRoutes
+- ScheduleWorktreeService
+- MermaidDiagram.tsx
+- DraftArchive
+- oracle-dock.pw.ts
+- session-latency-benchmark.ts
 - session-knowledge-routes.test.ts
-- cli-canary.ts
-- closed-session-sweeper.ts
-- fast-tmux-guard.ts
-- parsers.ts
-- phone-login.test.ts
 - session-resource-routes.test.ts
 - closed-sessions.ts
-- renderer.ts
 - ASRSession
 - fake-vad.ts
 - mermaid-viewer.pw.ts
 - package.json
-- registerSessionKnowledgeRoutes
+- ChatMessage
 - oracle-voice-assets.test.ts
+- loadPhoneLoginIssuer
 - theme-contrast.test.ts
 - OracleAction
 - Handler
 - desktop.json
-- .#finalText
-- session-resource-clear.test.ts
+- response-compression.test.ts
+- LargeSessionService
 - session-scope.test.ts
-- DictationStatus.tsx
+- speech-model-archive.ts
+- copyText
+- Receiver
+- Reply
+- HubSafari
+- document-render.pw.ts
 - .oxlintrc.json
 - settings-local.json
+- agent-service-recovery.test.ts
+- dreamer-service.test.ts
 - .observe
 - manager-proactive-inbox.test.ts
-- NotificationCenterService
-- push-routes.ts
-- pending-echo.ts
-- NoAudio
+- ComputersDialog.tsx
+- OracleMode
 - fixture.py
-- doctor-cli.test.ts
+- recently-closed.pw.ts
 - dreamer-routes.ts
-- dreamer-service.test.ts
-- sampler.ts
+- phone-login.test.ts
+- recovery-seed-guards.test.ts
+- ActivityRow.test.tsx
 - html-preview.ts
-- use-markdown-document.test.tsx
 - TabSpeech
-- WordAgreement
-- remote.ts
+- command-catalog-cache.test.ts
 - isRecord
 - SessionAdmissions
-- session-knowledge-store.test.ts
-- ActivityRow.test.tsx
-- OracleConversation
+- validateAudioOwner
+- sent-message.ts
+- .showFolder
 - composer_extras_fixture.py
 - connected_fixture.py
 - phone_fixture.py
-- push-notification-service.test.ts
 - installed-viewport.pw.ts
 - dataset
 - generate-pwa-icons.ts
-- ScheduleNotificationService
-- pipeline.test.tsx
+- claude-agent-service.test.ts
 - Browser
-- HostSnapshot
+- history-projection.test.ts
 - logs-cli.test.ts
 - ManagerProactiveInboxValidationError
+- checkPhoneCredentials
 - promotion-setup-execution.test.ts
-- session-category-store.ts
+- session-knowledge-store.test.ts
 - bridge.rs
-- documentRenderEvents
+- UserInputFieldControl
 - Phase
 - parity_fixture.py
 - Roster
 - build-ui-tokens.ts
 - release-publication.test.ts
-- session-list-announcements.test.ts
-- KnowledgeTreeMove
+- .urlSession
+- Appearance.swift
+- Launch
 - Visit
 - Gateway
 - composer-layout.test.ts
-- session-order-routes.test.ts
 - settings.ts
 - MermaidDiagram.test.tsx
 - hub_admin_fixture.py
 - lifecycle_fixture.py
 - Protected
 - Reading
-- tmux-fixture-root.test.ts
-- HostTelemetryClock
 - SessionCategoryLifecycle
 - asr-bundle.sh
-- ASRFault
-- Directory.Item
-- server/index.ts
+- simulator-relaunch.sh
 - promotion-setup.test.ts
-- session-category-store.test.ts
 - document-bundle.sh
-- terminal-send-uncertainty.test.ts
+- View
 - PcmCaptureProcessor
 - asr-proof.sh
 - bundle.sh
-- .willOpenMenu
-- capture-screens.test.ts
+- relaunch.sh
 - version-policy.test.ts
 - tsconfig.json
 - document-check.sh
@@ -381,14 +375,14 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 ## God Nodes (most connected - your core abstractions)
 1. `AppWorkspace()` - 461 edges
-2. `Workspace` - 403 edges
+2. `Workspace` - 407 edges
 3. `AgentService` - 359 edges
 4. `SessionDetail` - 353 edges
 5. `SessionStore` - 234 edges
 6. `ManagedSession` - 199 edges
 7. `buildApp()` - 182 edges
-8. `Desk` - 152 edges
-9. `Hub` - 149 edges
+8. `Hub` - 165 edges
+9. `Desk` - 152 edges
 10. `ClaudeAgentService` - 144 edges
 
 ## Surprising Connections (you probably didn't know these)
@@ -400,1153 +394,1157 @@ Documentation, styles, images, and other non-code files are inventoried but **no
   src/App.tsx → e2e/session-reorder.pw.ts
 - `copy()` --indirect_call--> `source()`  [INFERRED]
   src/MarkdownCodeBlock.tsx → server/session-resources.ts
-- `launch()` --indirect_call--> `document()`  [INFERRED]
-  e2e/installed-viewport.pw.ts → server/skill-settings-jsonc.ts
+- `FakeVoiceState` --references--> `ManagerMessage`  [EXTRACTED]
+  e2e/fixtures/fake-voice.ts → shared/manager.ts
 
 ## Import Cycles
 - 4-file cycle: `server/computer-manager.ts -> server/remote-node-client.ts -> server/node-routes.ts -> server/file-upload-routes.ts -> server/computer-manager.ts`
 
-## Communities (375 total, 41 thin omitted)
+## Communities (369 total, 36 thin omitted)
 
-### Community 0 - "AppWorkspace"
+### Community 0 - "Workspace"
 Cohesion: 0.02
-Nodes (262): terminalSendOptions(), newSessionCategoryId(), sessionFileValidationError(), submissionReceiptFromError(), deleteSession(), getSession(), readKnowledgeFile(), saveSessionHidden() (+254 more)
+Nodes (156): Target, .canAdminister, CategoryChange, create, delete, rename, Groups, Reference (+148 more)
 
-### Community 1 - "Workspace"
+### Community 1 - "AppWorkspace"
 Cohesion: 0.02
-Nodes (140): Target, .canAdminister, AdminResourceOwner, Target, .browserOnly, Reference, .key, Bool (+132 more)
+Nodes (273): terminalSendOptions(), newSessionCategoryId(), sessionCategoryName(), sessionCategoryOf(), cancelSession(), deleteSession(), getSession(), saveSessionHidden() (+265 more)
 
-### Community 2 - "String"
+### Community 2 - "PhoneModel"
 Cohesion: 0.02
-Nodes (148): String, DocumentRequest, Intent, back, open, refresh, KnowledgeBrowser, .anchor (+140 more)
+Nodes (177): DevTunnel, .browserOnly, .tunnel, Bool, UInt16, URLRequest, TunnelGrant, .debugDescription (+169 more)
 
-### Community 3 - "AgentService"
+### Community 3 - "String"
+Cohesion: 0.02
+Nodes (205): OracleFile, ChatStatusline, .hasContext, .hasState, .isEmpty, Bool, Session, SentCursor (+197 more)
+
+### Community 4 - "api.ts"
+Cohesion: 0.02
+Nodes (198): DEFAULT_COLLAPSED_CATEGORY_SHOWS, SessionCategoryChange, SettingsChange, SettingsProfileKey, TRANSCRIPT_WINDOW, activateSession(), activityArgumentFormats, activityDetailStatuses (+190 more)
+
+### Community 5 - "host-telemetry.ts"
+Cohesion: 0.02
+Nodes (129): hubOptions(), prefixes, session, trusted, untrusted, HOST_ALERT_POLL_INTERVAL_MS, HostAlertMonitor, counter() (+121 more)
+
+### Community 6 - "Hub"
+Cohesion: 0.02
+Nodes (118): Key, opened, Computers, Connection, direct, signed, Envelope, Hub (+110 more)
+
+### Community 7 - "SessionDetail"
 Cohesion: 0.03
-Nodes (19): agentMode(), AgentService, isTerminalNotReadyRefusal(), normalizedTitle(), sessionInUseConflictMessage(), sessionInUseQueueMessage(), terminalAnswerRefused(), terminalComposerUnreadable() (+11 more)
+Nodes (20): ClaudeAgentService, isClaudeAuthenticationError(), isMissingClaudeSessionError(), toolResultText(), observe(), answer(), claudeQuestions(), claudeRequest() (+12 more)
 
-### Community 4 - "PhoneModel"
+### Community 8 - "SessionNavigation.tsx"
 Cohesion: 0.02
-Nodes (172): PhoneLogin, PhoneLoginBrowser, PhoneLoginKeys, Bool, Key, Conversation, .body, FollowLatest (+164 more)
+Nodes (127): CategoryState, SessionCategory, defaultForkTitle(), DEFAULT_SESSION_PROVIDER, getProviderRuntimeOptions(), listDirectories(), listHistory(), AddKnowledgeRootDialog() (+119 more)
 
-### Community 5 - "Palette"
-Cohesion: 0.01
-Nodes (188): Filter, all, needs, unread, working, Focus, oracle, search (+180 more)
+### Community 9 - "computer-manager.ts"
+Cohesion: 0.03
+Nodes (111): activityDetailsUnavailable(), activityNotInLog(), refusal(), toolCallIdSchema, updateComputerForActivityDetails(), AgentServiceEvents, backgroundTaskNotFound(), listedBackgroundTask() (+103 more)
 
-### Community 6 - "workspace-fixtures.ts"
-Cohesion: 0.02
-Nodes (133): scale, { values }, frame(), geometry, output, pageFor(), scratch, screenshot() (+125 more)
-
-### Community 7 - "Hub"
-Cohesion: 0.02
-Nodes (131): Multipart, Key, SpeechModelPin, opened, Computers, Connection, direct, signed (+123 more)
-
-### Community 8 - "View"
-Cohesion: 0.02
-Nodes (163): Action, Binding, dismiss, RuntimeChoice, AdminLayoutNotice, .body, AdminLayoutSheet, CGFloat (+155 more)
-
-### Community 9 - "api.ts"
-Cohesion: 0.02
-Nodes (167): SessionMcpServerSummary, SessionResourceSource, SessionSkillSummary, SettingsChange, SettingsProfileKey, SettingsUpdateResult, TRANSCRIPT_WINDOW, activityArgumentFormats (+159 more)
-
-### Community 10 - "SessionStore"
-Cohesion: 0.02
-Nodes (108): fixture(), restart(), fixture(), connect(), createStore(), deferred(), disk, enqueue() (+100 more)
+### Community 10 - "HubSchedule"
+Cohesion: 0.03
+Nodes (108): Feature, hosts, notifications, push, scheduler, HubAdminAccess, HubDeviceEdit, generic (+100 more)
 
 ### Community 11 - "App.tsx"
 Cohesion: 0.02
-Nodes (160): isManagerEvent(), notificationAllowed(), executeCommand(), listWorkspace(), searchWorkspace(), ActivityRowStates, sidebarResizeMove(), attachmentId() (+152 more)
+Nodes (125): eventReconnectDelay(), isManagerEvent(), extension(), MAX_SESSION_FILE_BYTES, sessionFileValidationError(), supportedExtensions, supportsSessionFile(), ActivityRowStates (+117 more)
 
-### Community 12 - "Sendable"
-Cohesion: 0.02
-Nodes (154): OracleAvatar, orbit, pixel, CGFloat, TextDensity, compact, large, standard (+146 more)
-
-### Community 13 - "Computer"
-Cohesion: 0.02
-Nodes (146): .supportsHostHistory, HubMinute, .date, .id, .valid, Metric, .valid, Bool (+138 more)
-
-### Community 14 - "SessionDetail"
+### Community 12 - "Computer"
 Cohesion: 0.03
-Nodes (35): ClaudeAgentService, isClaudeAuthenticationError(), isMissingClaudeSessionError(), PendingClaudeReply, cleanupFixtures(), directories, fixture(), queryHandle() (+27 more)
+Nodes (114): Binding, dismiss, .supportsHostHistory, Computer, .options, Decision, cancel, choices (+106 more)
 
-### Community 15 - "oracle-voice-soak.ts"
+### Community 13 - "AgentService"
+Cohesion: 0.03
+Nodes (10): AgentService, isRuntimeReasoningEffort(), removeCopilotSessionFiles(), RuntimeConfigurationError, TerminalDiscoveryError, SideQuestionError, withSideQuestionTimeout(), StartupPhases (+2 more)
+
+### Community 14 - "ManagerAssistant.tsx"
 Cohesion: 0.02
-Nodes (78): clockTicksPerSecond(), execFileAsync, GenerationMetrics, InstrumentedRealEngine, processExists(), readWorkerProcessSample(), RealMetrics, registerControlRoutes() (+70 more)
+Nodes (104): MessageRole, DICTATION_OWNER_CHANGED_MESSAGE, MANAGER_PROACTIVE_EVENT_KINDS, proactivePromptEvents(), cancelManager(), editQueuedManagerMessage(), getManager(), getTranscriptionOwner() (+96 more)
 
-### Community 16 - "oracle-voice-child.ts"
+### Community 15 - "AgenticKit"
 Cohesion: 0.03
-Nodes (80): ActiveNativeSynthesis, ActivePiperSynthesis, ActiveSynthesis, ActiveSynthesisIdentity, ActiveUtterance, combinedTranscript(), createVoiceWorker(), defaultSpawnPiper() (+72 more)
+Nodes (47): AgenticKit, App, AppKit, AgenticPhoneApp, .body, Scene, selectedSpeechSource(), AgenticRemoteApp (+39 more)
 
-### Community 17 - "app.ts"
-Cohesion: 0.02
-Nodes (98): RFC-9110, fixtureFrontendBuildCommand, fixtureFrontendDist, startFixtureFrontend(), ActiveBackendSession, BrowserTestSessionService, installFakeBrowserVoice(), ScriptedUtterance (+90 more)
-
-### Community 18 - "transcription-models.ts"
-Cohesion: 0.03
-Nodes (109): WorkspaceFixtureState, BenchmarkProfile, OracleVoiceSttProfile, ParakeetWorkerState, clipped(), CUSTOM_BUILD, directoryBytes(), isFile() (+101 more)
-
-### Community 19 - "SessionNavigation.tsx"
-Cohesion: 0.02
-Nodes (124): CLOSED_SESSION_RETENTION_DAYS, closedSessionExpiresAt(), SessionInterruptionCause, SessionProvenance, DEFAULT_COLLAPSED_CATEGORY_SHOWS, DEFAULT_SESSION_PROVIDER, saveSessionOrderLane(), handleDragEnd() (+116 more)
-
-### Community 20 - "AgenticKit"
-Cohesion: 0.03
-Nodes (47): AgenticKit, App, AppKit, AgenticPhoneApp, .body, Scene, AgenticRemoteApp, Scene (+39 more)
-
-### Community 21 - "oracle-voice-integration.test.ts"
-Cohesion: 0.02
-Nodes (77): FakeVoiceEngine, FakeVoiceEngineCall, identityKey(), isCancelled(), sameGeneration(), VoiceStartUtterance, VoiceSttEngine, VoiceTtsEngine (+69 more)
-
-### Community 22 - "ManagerAssistant.tsx"
-Cohesion: 0.02
-Nodes (110): DICTATION_OWNER_CHANGED_MESSAGE, MANAGER_PROACTIVE_EVENT_KINDS, ManagerProactiveEventKind, ProactivePromptEvent, proactivePromptEvents(), failed, finished, cancelManager() (+102 more)
-
-### Community 23 - "terminal-session.ts"
-Cohesion: 0.03
-Nodes (133): activeBottomFrame(), BackgroundShellsEvidence, boxedComposerFrame(), busyRowStatus(), cleanDialogLine(), COMPOSER_PLACEHOLDERS, composerFocusedPanes, composerFocusWitnessed() (+125 more)
-
-### Community 24 - "agent-service.ts"
-Cohesion: 0.03
-Nodes (110): AcceptedSdkReply, ActivePrompt, activityDetailArguments(), activityDetailFromEvents(), activityDetailText(), activityDuration(), activityGroupIdFor(), activityKind() (+102 more)
-
-### Community 25 - "remote-node-client.ts"
-Cohesion: 0.03
-Nodes (54): RemoteResync, RemoteSessionRead, outdatedNode(), keepEventSocketAlive(), pairedNode(), AUDIO_FILENAME_HEADER, AUDIO_TYPE_HEADER, NodeDictationSocketOptions (+46 more)
-
-### Community 26 - "HubSchedule"
+### Community 16 - ".get"
 Cohesion: 0.04
-Nodes (85): Feature, hosts, notifications, push, scheduler, HubAdminAccess, HubDeviceEdit, generic (+77 more)
+Nodes (14): agentMode(), isTerminalNotReadyRefusal(), sessionInUseConflictMessage(), TerminalActivationSupersededError, terminalAnswerRefused(), preparePrompt(), queueConflict(), QueuedSubmissionDeferredError (+6 more)
 
-### Community 27 - "ComputerSummary"
+### Community 17 - "terminal-session.ts"
 Cohesion: 0.04
-Nodes (83): DictationComputers, DictationRelay, DictationRouteOptions, DictationTarget, outdatedReason(), registerDictationRoutes(), RelayContext, RelayPhase (+75 more)
+Nodes (129): terminalComposerUnreadable(), TerminalPlanDelivery, activeBottomFrame(), backgroundShellsAllow(), busyRowStatus(), captureBeforeDeadline(), captureForReplacement(), capturePane() (+121 more)
 
-### Community 28 - "contracts.ts"
-Cohesion: 0.02
-Nodes (97): ClaudeSdk, directories, disk, awaitTermination(), LaunchCreations, apps, directories, directory() (+89 more)
-
-### Community 29 - ".takeInTranscript"
-Cohesion: 0.04
-Nodes (54): contextChangedInEvents(), createPendingUserInputTracker(), at(), directories, finish(), launch(), projected(), services (+46 more)
-
-### Community 30 - "react"
-Cohesion: 0.04
-Nodes (75): react, hub(), AppVersion, defaultHubFeatureFlags, effectivePreviewFeatures(), HubFeatureFlag, HubFeatureFlags, hubFlagCatalogue (+67 more)
-
-### Community 31 - "transcription-service.ts"
-Cohesion: 0.03
-Nodes (74): batchText(), Clip, dictate(), fixtureDirectory, listen(), main(), median(), NoSessions (+66 more)
-
-### Community 32 - "computer-manager.ts"
-Cohesion: 0.03
-Nodes (41): WorkspaceFixtureOptions, activityDetailsUnavailable(), activityNotInLog(), refusal(), updateComputerForActivityDetails(), ClaudeAgentServiceEvents, RemoteSessionListing, ClaudeFakeSessionService (+33 more)
-
-### Community 33 - "ManagedSession"
+### Community 18 - "ManagedSession"
 Cohesion: 0.05
-Nodes (28): ClientPresence, PRESENCE_TTL_MS, captureSessionCreationPairing(), ComputerManager, managedSession(), mapWithConcurrency(), sessionAtLeastAsNew(), ManagerEventSource (+20 more)
+Nodes (28): ClientPresence, PRESENCE_TTL_MS, captureSessionCreationPairing(), ComputerManager, managedSession(), mapWithConcurrency(), sessionAtLeastAsNew(), RegisteredComputer (+20 more)
 
-### Community 34 - "parakeet-child.ts"
+### Community 19 - "SpeechModelId"
 Cohesion: 0.03
-Nodes (83): ENVIRONMENT, ORACLE_VOICE_RECOGNIZER_FILES, createParakeetChild(), Decoder, decodeResult(), errorMessage(), finiteNumbers(), hasCreateAsync() (+75 more)
+Nodes (74): ParakeetDecodeOptions, ParakeetWorkerState, ParakeetDecodeResult, SpeechModelAsset, clipped(), CUSTOM_BUILD, directoryBytes(), isFile() (+66 more)
 
-### Community 35 - "ReadingDocument"
+### Community 20 - "transcription-model-routes.test.ts"
 Cohesion: 0.03
-Nodes (94): Kind, addition, context, deletion, header, hunk, Line, Mode (+86 more)
+Nodes (98): ENVIRONMENT, Check, checks(), exec, fixture(), fixtures, manifest, ORACLE_VOICE_RECOGNIZER_FILES (+90 more)
 
-### Community 36 - "manager-structured-memory.ts"
+### Community 21 - "oracle-voice.ts"
 Cohesion: 0.04
-Nodes (74): DreamerMemoryMetadataRecord, capturePrompt(), benchmarkState(), now(), openFixture(), searchSamples(), initializeManagerStructuredMemory(), ManagerStructuredMemoryRuntime (+66 more)
+Nodes (96): ActiveBackendSession, exactArrayBuffer(), rawDataBuffer(), rawDataByteLength(), receiveNodeVoiceMessage(), sendNodeVoiceOutput(), OracleVoiceManager, QueuedAudio (+88 more)
 
-### Community 37 - "dictation-routes.test.ts"
+### Community 22 - "SessionStore"
+Cohesion: 0.04
+Nodes (66): storage(), complete(), event(), sessionWithLog(), start(), fixture(), restart(), fixture() (+58 more)
+
+### Community 23 - "markdown-navigation.ts"
 Cohesion: 0.03
-Nodes (68): FAKE_CLOCK_SECONDS, FakeDictationEngine, FakeDictationState, registerFakeDictationControls(), apps, BlockingStartEngine, connect(), FakeEngine (+60 more)
+Nodes (94): focusLeftWithReader(), followMarkdownLink(), KnowledgeReader(), MarkdownImage(), missingDocumentFragment(), partlyHeldRenderer(), WorkspaceDialog(), navigateDocument() (+86 more)
 
-### Community 38 - "manager-tools.ts"
-Cohesion: 0.04
-Nodes (56): APPROVE_WORDS, AUTONOMOUS_CLOSE_LIMIT, BUSY_STATUS, busyReason(), computerField, ContextTier, createManagerTools(), categoryTools() (+48 more)
-
-### Community 39 - "hub-routes.ts"
+### Community 24 - "oracle-voice-soak.ts"
 Cohesion: 0.03
-Nodes (97): toolCallIdSchema, FileUploadError, registerFileUploadRoutes(), SessionParams, addComputerSchema, configureRuntimeSchema, createSessionSchema, directoryQuerySchema (+89 more)
+Nodes (52): childCleanupPassed(), childPids(), connectSoakSocket(), ControlledAcquisitionGate, ControlledSoakEngine, delay(), errorText(), GatedStartupRaceObservation (+44 more)
 
-### Community 40 - "BackgroundTaskSnapshot"
-Cohesion: 0.04
-Nodes (51): backgroundTaskNotFound(), backgroundTaskSnapshot(), BackgroundTaskTracker, BackgroundTaskUpdate, cloneSnapshot(), listedBackgroundTask(), readBackgroundTaskFrom(), taskFingerprint() (+43 more)
+### Community 25 - "app.ts"
+Cohesion: 0.03
+Nodes (87): RFC-9110, BrowserTestSessionService, root, serve(), work, runtime(), buildApp(), BuildAppOptions (+79 more)
 
-### Community 41 - "ManagerStore"
-Cohesion: 0.04
-Nodes (37): applications, directories, fixture(), releases, scheduledFixture(), session(), sockets, openStore() (+29 more)
-
-### Community 42 - "pwa.ts"
+### Community 26 - "Desk"
 Cohesion: 0.05
-Nodes (81): PushDeviceSummary, legacyDefinitiveHttpRefusals, SubmissionError, addComputer(), claimPushDevice(), deletePushSubscription(), enrollPushDevice(), getPushDevices() (+73 more)
+Nodes (61): .body, Desk, .backgroundPreview, .browserURL, .count, .guided, .knowledgeShown, .messageField (+53 more)
 
-### Community 43 - "claude-agent-service.ts"
+### Community 27 - "Palette"
+Cohesion: 0.02
+Nodes (106): AppearanceChoiceStyle, Bool, Configuration, .mode, ChatStatusView, .body, .context, .p (+98 more)
+
+### Community 28 - "SessionService"
+Cohesion: 0.03
+Nodes (12): updateComputerForLaunchIdentity(), closeReason(), closeVoiceSocket(), nodeVoiceCapabilities(), registerNodeRoutes(), owns(), ProviderSessionService, SessionService (+4 more)
+
+### Community 29 - "sections.tsx"
+Cohesion: 0.04
+Nodes (74): hub(), AppVersion, SessionProvenance, defaultHubFeatureFlags, effectivePreviewFeatures(), HubFeatureFlag, HubFeatureFlags, hubFlagCatalogue (+66 more)
+
+### Community 30 - "oracle-voice-child.ts"
+Cohesion: 0.04
+Nodes (56): ActiveNativeSynthesis, ActivePiperSynthesis, ActiveSynthesis, ActiveSynthesisIdentity, ActiveUtterance, combinedTranscript(), createVoiceWorker(), defaultSpawnPiper() (+48 more)
+
+### Community 31 - "Data"
 Cohesion: 0.06
-Nodes (66): ActiveClaudeQuery, AuthStatusRunner, ClaudeQuestion, ClaudeResources, execFileAsync, PendingClaudeElicitation, PendingClaudeInput, PendingClaudePermission (+58 more)
+Nodes (52): PhoneAuthorization, Date, DeviceSeal, Envelope, Keys, DeviceLoginVault, LoginVault, Any (+44 more)
 
-### Community 44 - "AdminComputer"
+### Community 32 - "push-notification-service.ts"
 Cohesion: 0.04
-Nodes (66): AdminChange, .computer, model, owner, reconnect, remove, skill, speech (+58 more)
+Nodes (60): RFC-8030, start(), asRecord(), canonicalEndpoint(), createDevice(), DeviceAdmission, deviceGrant(), endpointCollision() (+52 more)
 
-### Community 45 - "parakeet-worker.ts"
-Cohesion: 0.05
-Nodes (34): InstantChild, main(), ParakeetChildOptions, abortError(), ChildHandle, DecodeRequest, errorMessage(), PARAKEET_MAX_WINDOW_SECONDS (+26 more)
+### Community 33 - "ReadingScope"
+Cohesion: 0.04
+Nodes (68): absoluteFolder(), CatalogSelection, KnowledgeChoice, folder, saved, unlink, knowledgePath(), KnowledgeRoot (+60 more)
 
-### Community 46 - "session-store-providers.test.ts"
+### Community 34 - "OracleVoiceCoordinator"
+Cohesion: 0.04
+Nodes (31): ManagerEventSource, AudioCompletion, AudioGate, backendDisconnectFromError(), disconnectCause(), errorMessage(), isBackendDisconnect(), OperationTimeoutError (+23 more)
+
+### Community 35 - "View"
 Cohesion: 0.03
-Nodes (44): CopilotSessionLike, CopilotTasksApi, openNodeVoiceSocket(), waitForEvent(), acceptanceReceipt(), errorMessage(), explicitlyRefused(), hasUncertainDelivery() (+36 more)
+Nodes (87): ReadingRow, .duration, .failed, .message, .running, .summary, Double, Int (+79 more)
 
-### Community 47 - "session-category-routes.test.ts"
+### Community 36 - "BackgroundTaskSnapshot"
 Cohesion: 0.04
-Nodes (37): conversation, directories, hub, transcription, connections, fixture(), managers, releases (+29 more)
+Nodes (66): Connection, SdkBackgroundTaskSync, backgroundTaskSnapshot(), BackgroundTaskTracker, BackgroundTaskUpdate, cloneSnapshot(), taskFingerprint(), Client (+58 more)
 
-### Community 48 - "OracleVoiceCoordinator"
+### Community 37 - "client.ts"
+Cohesion: 0.05
+Nodes (40): SocketMessage, connect(), Inbox, rawBuffer(), ORACLE_VOICE_CONNECTION_TIMEOUT_MS, VoiceServerControl, getOracleVoiceCapabilities(), captureClientError() (+32 more)
+
+### Community 38 - "SchedulerStore"
+Cohesion: 0.07
+Nodes (17): ScheduleLauncher, SchedulerDispatcher, registerSchedulerRoutes(), deferUnboundWorktree(), encodeState(), failure(), holdsSlot(), isInFlight() (+9 more)
+
+### Community 39 - "Preferences"
+Cohesion: 0.03
+Nodes (84): Bool, HubSetting, appearance, .id, notificationScope, .options, oracleResponseStyle, sessionSort (+76 more)
+
+### Community 40 - "agent-service.ts"
+Cohesion: 0.03
+Nodes (95): ActiveCopilotSessions, AcceptedSdkReply, ActivePrompt, activityDetailArguments(), activityDetailFromEvents(), activityDetailText(), activityDuration(), activityGroupIdFor() (+87 more)
+
+### Community 41 - "HubEvent"
+Cohesion: 0.04
+Nodes (55): ComputerManagerEvents, computer, observe(), snapshot(), start, sustained(), center(), directories (+47 more)
+
+### Community 42 - "RemoteNodeClient"
+Cohesion: 0.04
+Nodes (28): RemoteResync, RemoteSessionRead, keepEventSocketAlive(), NodeDictationSocketOptions, openNodeDictationSocket(), REDIRECT_STATUSES, repairedError(), closers (+20 more)
+
+### Community 43 - "manager-tools.ts"
+Cohesion: 0.04
+Nodes (50): APPROVE_WORDS, AUTONOMOUS_CLOSE_LIMIT, BUSY_STATUS, busyReason(), computerField, ContextTier, createManagerTools(), categoryTools() (+42 more)
+
+### Community 44 - "contracts.ts"
+Cohesion: 0.03
+Nodes (78): PlanRequest, SDK_PLAN_REQUEST_PREFIX, retryPromptSettlement(), closable(), provider(), userInputValueSchema, compactTokens(), contextSizeLabel() (+70 more)
+
+### Community 45 - ".takeInTranscript"
+Cohesion: 0.05
+Nodes (28): activityKind(), backgroundShellsEvidence(), contextTextLength(), eventAgentId(), eventContextLength(), foregroundTurnOpen(), hasOtherPendingTerminalPermission(), hasUnresolvedPermissionEvent() (+20 more)
+
+### Community 46 - "tmux-test-helpers.ts"
+Cohesion: 0.04
+Nodes (73): startAgentAfterClear(), exec, formFixture(), horizontalFormFixture(), textFieldFormFixture(), directories, exec, Screens (+65 more)
+
+### Community 47 - "parakeet-worker.ts"
+Cohesion: 0.04
+Nodes (40): InstantChild, ClipResult, firstSeconds(), Fixture, fixtureDirectory, main(), report(), repository (+32 more)
+
+### Community 48 - "workspace-fixtures.ts"
+Cohesion: 0.04
+Nodes (51): desktop, devices, long, open(), phone, veryLong, oracleHostStatusFixture(), devices (+43 more)
+
+### Community 49 - "claude-agent-service.ts"
 Cohesion: 0.06
-Nodes (20): ManagerEventSource, AudioCompletion, AudioGate, backendDisconnectFromError(), disconnectCause(), errorMessage(), isBackendDisconnect(), OperationTimeoutError (+12 more)
+Nodes (64): ActiveClaudeQuery, AuthStatusRunner, ClaudeQuestion, ClaudeResources, execFileAsync, PendingClaudeElicitation, PendingClaudeInput, PendingClaudePermission (+56 more)
 
-### Community 49 - "agentic-remote-promotion-monitor"
+### Community 50 - "schedule-launcher.test.ts"
+Cohesion: 0.05
+Nodes (54): directories, disk, StoredNodeIdentity, StoredNodeIdentityV1, directories, LaunchPrimitives, provenance(), recordScheduleProvenance() (+46 more)
+
+### Community 51 - "VoiceClientControl"
+Cohesion: 0.05
+Nodes (30): BrowserCaptureOptions, VoiceClientControl, BufferedFrame, captureFailure(), defaultAudioContext(), permissionError(), positiveLimit(), CaptureControl (+22 more)
+
+### Community 52 - "ManagerStore"
+Cohesion: 0.05
+Nodes (35): TerminalPermissionReplyState, applications, directories, fixture(), releases, scheduledFixture(), session(), sockets (+27 more)
+
+### Community 53 - "shared/settings-profile.ts"
+Cohesion: 0.05
+Nodes (60): profile(), execute, resolveHubDisplayName(), deviceId, importSchema, parse(), registerSettingsProfileRoutes(), directories (+52 more)
+
+### Community 54 - "BrowserLogin"
+Cohesion: 0.04
+Nodes (55): Additional, ConnectionOffers, .body, .body, .detail, Profile, .connectionName, .connectionTitle (+47 more)
+
+### Community 55 - "active-sessions.ts"
+Cohesion: 0.05
+Nodes (64): ActiveCopilotProcesses, ActiveProcess, execFileAsync, findActiveCopilotProcesses(), findActiveCopilotSessions(), findActiveProcesses(), getBootTimeMs(), getClockTicks() (+56 more)
+
+### Community 56 - "pwa.ts"
+Cohesion: 0.06
+Nodes (75): PushDeviceSummary, httpDeliveryUncertain(), legacyDefinitiveHttpRefusals, parseSubmissionReceipt(), SubmissionReceipt, submissionReceiptFromError(), claimPushDevice(), deletePushSubscription() (+67 more)
+
+### Community 57 - "transcription-service.ts"
+Cohesion: 0.04
+Nodes (51): collect(), oversized(), requireRecordingTarget(), statusCodeOf(), hubComputer, workstation, meanSquare(), PARAKEET_TRANSCRIPTION_TIMEOUT_MS (+43 more)
+
+### Community 58 - "manager-agent.ts"
+Cohesion: 0.04
+Nodes (47): automaticPayload(), isPending(), isQueued(), ManagerAgentOptions, ManagerSdkClient, ManagerSdkSession, ManagerSdkSessionConfig, messagePriority() (+39 more)
+
+### Community 59 - "agentic-remote-promotion-monitor"
 Cohesion: 0.05
 Nodes (80): agentic-remote-promotion-monitor script, acquire_test_lock(), ALLOWED_ORIGINS, ALLOWED_ROOTS, assert_clean(), assert_disposable(), assert_repository(), base_url() (+72 more)
 
-### Community 50 - "ManagerAgent"
-Cohesion: 0.07
-Nodes (15): FakeVoiceState, DreamerProgressView, checkContent(), delay(), discover(), errorMessage(), isNotFound(), ManagerAgent (+7 more)
-
-### Community 51 - "ScheduleRun"
-Cohesion: 0.09
-Nodes (19): LaunchPrimitives, provenance(), recordScheduleProvenance(), ScheduleLauncherHost, ScheduleProvenance, scheduleSessionTitle(), SessionScheduleLauncher, ScheduleLauncher (+11 more)
-
-### Community 52 - "ConnectedSweep"
-Cohesion: 0.09
-Nodes (28): .body, ConnectedSweep, .endpoint, EnvironmentValues, .previewPaneVisible, NarrowComposer, .body, PreviewPanel (+20 more)
-
-### Community 53 - "NewSessionDialog.tsx"
-Cohesion: 0.05
-Nodes (63): compactTokens(), contextSizeLabel(), ContextTier, RuntimeModelOption, defaultForkTitle(), activateSession(), createSession(), getProviderRuntimeOptions() (+55 more)
-
-### Community 54 - "SchedulerStore"
-Cohesion: 0.07
-Nodes (25): fixture(), pairingGeneration(), session(), NoopScheduleLauncher, SCHEDULER_LATE_MS, deferUnboundWorktree(), encodeState(), failure() (+17 more)
-
-### Community 55 - "schedules.ts"
-Cohesion: 0.05
-Nodes (65): proposalInput, pairingMetadata, pairingPins, pairingSnapshot, State, stateSchema, timestamp, action (+57 more)
-
-### Community 56 - "background-task-adapter.ts"
-Cohesion: 0.07
-Nodes (70): addActivity(), attachmentModeValue(), backgroundHandoff(), booleanValue(), boundedText(), CopilotClientTaskInfo, CopilotClientTaskProgress, copyTask() (+62 more)
-
-### Community 57 - "dreamer-service.ts"
-Cohesion: 0.06
-Nodes (48): planWithFingerprints(), publicSnapshot(), safeRunError(), unavailableSnapshot(), clone(), DREAMER_LEASE_MS, DREAMER_MAX_HISTORY, DREAMER_MAX_ITEMS (+40 more)
-
-### Community 58 - "Desk"
+### Community 60 - "CopilotSessionLike"
 Cohesion: 0.04
-Nodes (45): .body, AppDelegate, Desk, .backgroundPreview, .browserURL, .count, .guided, .knowledgeShown (+37 more)
+Nodes (36): CopilotSessionLike, nextVoiceControl(), openNodeVoiceSocket(), waitForEvent(), SdkPlanApprovals, stalePlan(), acceptanceReceipt(), errorMessage() (+28 more)
 
-### Community 59 - "oracle-voice-benchmark.ts"
-Cohesion: 0.05
-Nodes (53): execFileAsync, RealVoiceState, editsFor(), benchmarkFixture(), benchmarkGroup(), BenchmarkMetric, buildConfig(), CliOptions (+45 more)
-
-### Community 60 - "manager.ts"
-Cohesion: 0.06
-Nodes (27): automaticTurns(), event(), batchMessageId(), ComputerGenerations, isTerminal(), lifecycles(), ManagerProactiveCoordinator, ManagerProactiveCoordinatorOptions (+19 more)
-
-### Community 61 - "tmux-socket-routing.test.ts"
-Cohesion: 0.05
-Nodes (39): createProcessProcReader(), isUnavailableProcess(), parseProcessParameters(), parseProcessStat(), ProcessProcReader, ProcessStat, expectProc(), ProcessFixture (+31 more)
-
-### Community 62 - "oracle-voice.ts"
-Cohesion: 0.07
-Nodes (58): config, limits(), outputBytes(), availableCapabilities(), backendOutputBytes(), backendOutputRelay(), browserCloseCode(), closeReason() (+50 more)
-
-### Community 63 - "BrowserLogin"
-Cohesion: 0.06
-Nodes (40): TunnelProvider, entra, github, .name, LoginPreview, .provider, .guide, AccessBrowser (+32 more)
-
-### Community 64 - "CopilotClientLike"
+### Community 61 - "FakeVoiceEngine"
 Cohesion: 0.04
-Nodes (43): complete(), event(), sessionWithLog(), start(), CopilotClientLike, holdProbe(), fixtures, gate() (+35 more)
+Nodes (34): apps, directories, Runtime, testRoot(), TestSessionService, voiceBackend(), FakeVoiceEngine, FakeVoiceEngineCall (+26 more)
 
-### Community 65 - "Codable"
-Cohesion: 0.05
-Nodes (41): DraftArchive, .directory, Entry, Envelope, Keys, Bool, Key, URL (+33 more)
+### Community 62 - "transcription-models.ts"
+Cohesion: 0.04
+Nodes (65): TranscriptionModelsSource, FakeModels, DictationCapabilities, BenchmarkSource, describeQualityBenchmark(), describeSpeedBenchmark(), downloadProgressSchema, formatBenchmarkDate() (+57 more)
 
-### Community 66 - "TmuxTerminalSessionController"
+### Community 63 - "V2Accent"
+Cohesion: 0.04
+Nodes (58): AppearancePreferences, .accent, .avatar, .density, OracleAvatar, orbit, pixel, CGFloat (+50 more)
+
+### Community 64 - "ManagerAgent"
 Cohesion: 0.08
-Nodes (24): startAgentAfterClear(), afterExit(), awaitingRelaunch(), copilotCommand(), endProbeSession(), matchesCompletedTerminalPlan(), matchesTerminalOwner(), matchTerminalPlan() (+16 more)
+Nodes (16): DreamerProgressView, checkContent(), delay(), discover(), errorMessage(), isNotFound(), ManagerAgent, sameRuntime() (+8 more)
 
-### Community 67 - "client.ts"
-Cohesion: 0.09
-Nodes (20): captureClientError(), clientError(), closeError(), closeReason(), isCapabilities(), isRecord(), isTicket(), OracleVoiceCapture (+12 more)
-
-### Community 68 - "UserInputReplyInput"
-Cohesion: 0.05
-Nodes (15): isUncertainDelivery(), PendingUserInputTracker, persistedFormAnswer(), removeCopilotSessionFiles(), TerminalFormContinuation, fixtures, recoverAndSeed(), releases (+7 more)
-
-### Community 69 - "QueueRecoverySheet"
+### Community 65 - "oracle-voice-integration.test.ts"
 Cohesion: 0.04
-Nodes (52): ChatStatusline, .hasContext, .hasState, .isEmpty, Bool, Session, .enabled, LocalSpeechReply (+44 more)
+Nodes (36): ManagerSdkEvent, apps, availableBackend(), BrowserCapture, BrowserClient, BrowserClientConstructor, BrowserPlayback, BrowserPlaybackOptions (+28 more)
 
-### Community 70 - "agentic-remote"
+### Community 66 - "schedule-recurrence.ts"
+Cohesion: 0.06
+Nodes (64): CronField, cronMatchesDate(), DAY_NAMES, MONTH_NAMES, parseCronExpression(), ParsedCronExpression, parseField(), scheduleProposalSummary() (+56 more)
+
+### Community 67 - "hub-routes.ts"
+Cohesion: 0.03
+Nodes (66): addComputerSchema, configureRuntimeSchema, createSessionSchema, directoryQuerySchema, directoryValidationSchema, discardQueuedDispatchSchema, executeCommandSchema, hostAllowed() (+58 more)
+
+### Community 68 - "TmuxTerminalSessionController"
+Cohesion: 0.06
+Nodes (32): operation, composer(), processAdapter, afterExit(), awaitingRelaunch(), copilotCommand(), endProbeSession(), formReplyExpired() (+24 more)
+
+### Community 69 - "PhonePairing"
+Cohesion: 0.05
+Nodes (53): PhoneLoginKeys, .body, .action, .body, Keys, PhonePairing, .query, .supported (+45 more)
+
+### Community 70 - "schedules.ts"
+Cohesion: 0.05
+Nodes (63): proposalInput, pairingMetadata, pairingPins, pairingSnapshot, proposalTargets(), restorePairingPins(), State, stateSchema (+55 more)
+
+### Community 71 - "AdminComputer"
+Cohesion: 0.06
+Nodes (46): AdminChange, .computer, model, owner, reconnect, remove, skill, speech (+38 more)
+
+### Community 72 - "ReadingDocument"
+Cohesion: 0.05
+Nodes (55): AttributedString, Block, Heading, Mode, conversation, document, Picture, ReadingDocument (+47 more)
+
+### Community 73 - "CopilotClientLike"
+Cohesion: 0.04
+Nodes (54): CopilotClientLike, fixtures, recoverAndSeed(), releases, sdkRecoveryService(), boots, [directory, backend, resultPath, phase = 'idle'], fixtureRoot (+46 more)
+
+### Community 74 - "notification-center.ts"
+Cohesion: 0.06
+Nodes (42): booleanQuery, filters, params, cursorSchema, durableState(), emptyState(), identity, kind (+34 more)
+
+### Community 75 - "ui-locks.pw.ts"
+Cohesion: 0.05
+Nodes (41): scale, { values }, fixtureNotifications, fixtureScheduleProposals, fixtureScheduleRuns, fixtureSchedules, chromeBudget, chromeTargets (+33 more)
+
+### Community 76 - "session-store.ts"
+Cohesion: 0.04
+Nodes (54): directories, fakeClient(), FixtureEvent, ForkRequest, forkSession(), services, idleDaysSchema, mergeSessionRetention() (+46 more)
+
+### Community 77 - "Attachment"
+Cohesion: 0.06
+Nodes (45): Attachment, Multipart, Bool, Int, Self, URL, ImageUse, paste (+37 more)
+
+### Community 78 - "ManagerEvent"
+Cohesion: 0.06
+Nodes (25): automaticTurns(), event(), DreamerServiceOptions, batchMessageId(), ComputerGenerations, isTerminal(), lifecycles(), ManagerProactiveCoordinator (+17 more)
+
+### Community 79 - "tmux-socket-routing.test.ts"
+Cohesion: 0.05
+Nodes (46): listSocketPanePids(), listReachablePanes(), listSocketPanes(), paneEntries(), SessionPaneRoots, Fixture, sandboxMenu, terminalApprovalFixtures (+38 more)
+
+### Community 80 - "use-live-dictation.ts"
+Cohesion: 0.06
+Nodes (39): caretLine(), MIRRORED, ActiveDictationStatus, DictationStatus(), dictationStatusLabel(), beginSpan(), cancelSpan(), changedRange() (+31 more)
+
+### Community 81 - "fake-voice.ts"
+Cohesion: 0.06
+Nodes (11): beginSpeech(), endSpeech(), expectOk(), FakeManager, FakeVoiceBackend, FakeVoiceController, FakeVoiceState, installFakeBrowserVoice() (+3 more)
+
+### Community 82 - "terminal-session.test.ts"
+Cohesion: 0.04
+Nodes (54): message(), BUSY, busyWithoutComposer, CLEAR_REFUSED, client(), dialogs, Draft, drained (+46 more)
+
+### Community 83 - "react"
+Cohesion: 0.06
+Nodes (31): react, families, modelFamily, shortModelName(), repositoryModels, AttachmentStrip(), Composer(), composerSteeringUnavailableReason() (+23 more)
+
+### Community 84 - "dreamer-service.ts"
+Cohesion: 0.06
+Nodes (54): DreamerPlanDraft, DreamerPlannerInput, boundedText(), DreamerPlannerExecutionInput, publicSnapshot(), safeRunError(), unavailableSnapshot(), assertInteger() (+46 more)
+
+### Community 85 - "agentic-remote"
 Cohesion: 0.08
 Nodes (58): agentic-remote script, acquire_release_lock(), activate_voice_profile(), append_preserved_voice_configuration(), clear_pending_stable_release(), COMMAND_LINK, CONFIG_DIR, config_value() (+50 more)
 
-### Community 71 - "ProviderSessionService"
+### Community 86 - "oracle-voice-config.ts"
 Cohesion: 0.06
-Nodes (3): updateComputerForLaunchIdentity(), owns(), ProviderSessionService
+Nodes (39): clockTicksPerSecond(), execFileAsync, GenerationMetrics, InstrumentedRealEngine, processExists(), readWorkerProcessSample(), RealMetrics, registerControlRoutes() (+31 more)
 
-### Community 72 - "tmux-test-helpers.ts"
-Cohesion: 0.07
-Nodes (52): [root, token, label], assertFixturePath(), assertFixtureSocket(), assertSameIdentity(), createIsolatedTmuxRoot(), execFileAsync, fixtureOwnerFile(), FixtureRegistration (+44 more)
+### Community 87 - "session-prefetch.ts"
+Cohesion: 0.06
+Nodes (44): TRANSCRIPT_CARRIED_LIMIT, browserConnection, ConnectionHints, connectionSparesData(), IdleScheduler, PASSIVE_READS_SINCE, PREFETCH_PASS_BYTES, PREFETCH_SIDEBAR_ROWS (+36 more)
 
-### Community 73 - "oracle-task-store.ts"
+### Community 88 - "oracle-voice-worker.ts"
+Cohesion: 0.08
+Nodes (27): benchmarkGroup(), VoiceEndUtterance, VoiceStartUtterance, BlockingEngine, ActiveSynthesisIdentity, ActiveUtteranceIdentity, capabilityFromConfig(), ChildVoiceEngine (+19 more)
+
+### Community 89 - "oracle-task-store.ts"
 Cohesion: 0.08
 Nodes (40): setup(), DreamerFollowUp, attemptId(), BeginOracleTaskAttemptInput, ConfirmOracleTaskCompletionInput, isId(), isMissing(), isText() (+32 more)
 
-### Community 74 - "ASRAsset"
+### Community 90 - "UserInputReplyInput"
 Cohesion: 0.07
-Nodes (38): ASRAsset, .archiveName, .english, .files, .installedBytes, .locale, .streaming, .url (+30 more)
+Nodes (21): isUncertainDelivery(), persistedFormAnswer(), TerminalFormContinuation, directories, disk, fixture(), gate(), gates (+13 more)
 
-### Community 75 - "speech-model-downloads.ts"
+### Community 91 - "shared/audio-owners.ts"
 Cohesion: 0.06
-Nodes (34): abortError(), EXIT_WITH_SERVER, extractorReason(), extractVoiceArchive(), archive(), exec, roots, VOICE_ARCHIVE_EXTRACTOR (+26 more)
+Nodes (31): DelegatedTranscriptionService, unreachableTranscriptionModels(), messageOf(), modelIdOf(), ownerStillSelected(), performLocally(), registerNodeTranscriptionModelRoutes(), registerTranscriptionModelRoutes() (+23 more)
 
-### Community 76 - "manager-structured-memory-validation.ts"
-Cohesion: 0.06
-Nodes (52): appliedRequestSchema, auditSchema, boundedSearchQuery(), canonicalKeySchema, contentSchema, correctSchema, digestSchema, forgetSchema (+44 more)
-
-### Community 77 - "FileView"
+### Community 92 - "V2ButtonStyle"
 Cohesion: 0.05
-Nodes (43): .pages, CodePanel, .body, CompactZoom, DocumentSurface, OfflinePreview, .actions, .body (+35 more)
+Nodes (43): LocalDocument, html, mermaid, Self, Page, WKWebView, EnvironmentValues, .documentViewport (+35 more)
 
-### Community 78 - "ComposerActions.tsx"
+### Community 93 - "manager-structured-memory-validation.ts"
 Cohesion: 0.06
-Nodes (27): families, modelFamily, shortModelName(), repositoryModels, AttachmentStrip(), Composer(), composerSteeringUnavailableReason(), filterSentMessages() (+19 more)
+Nodes (53): appliedRequestSchema, auditSchema, boundedSearchQuery(), canonicalKeySchema, contentSchema, correctSchema, digestSchema, forgetSchema (+45 more)
 
-### Community 79 - "Attachment"
+### Community 94 - "oracle-voice-benchmark.ts"
+Cohesion: 0.06
+Nodes (44): execFileAsync, RealVoiceState, editsFor(), benchmarkFixture(), BenchmarkMetric, BenchmarkProfile, CliOptions, clockTicksPerSecond() (+36 more)
+
+### Community 95 - "background-task-adapter.ts"
+Cohesion: 0.10
+Nodes (55): addActivity(), attachmentModeValue(), backgroundHandoff(), BackgroundTaskEventOptions, booleanValue(), boundedText(), CopilotClientTaskInfo, CopilotClientTaskProgress (+47 more)
+
+### Community 96 - "oracle-voice-security.test.ts"
+Cohesion: 0.05
+Nodes (33): confirmationSchema, defaultsSchema, editSchema, effort, managerInputError(), ManagerRouteAgent, messageParams, registerManagerRoutes() (+25 more)
+
+### Community 97 - "session-category-routes.test.ts"
+Cohesion: 0.05
+Nodes (26): conversation, directories, hub, transcription, connections, fixture(), managers, releases (+18 more)
+
+### Community 98 - "FakeSessionService"
+Cohesion: 0.05
+Nodes (16): FakeSessionService, delay(), requireFolderTrust(), sameFolder(), SessionFolderTrustPolicy, SessionLaunch, SessionLauncherHost, SessionLaunchInput (+8 more)
+
+### Community 99 - "src/settings-profile.ts"
 Cohesion: 0.08
-Nodes (36): Attachment, Bool, Int, Self, URL, ImageUse, paste, thumbnail (+28 more)
+Nodes (27): AppearanceSetting, sameSettingValue(), SETTINGS_MAX_COMPUTERS, settingsProfileKeys, SettingsProfileValues, statuslineItems, Appearance, appearanceFrom() (+19 more)
 
-### Community 80 - "ProfileSession"
-Cohesion: 0.07
-Nodes (39): Action, add, connect, disconnect, install, openWeb, pick, remove (+31 more)
-
-### Community 81 - "PhoneUITests"
+### Community 100 - "PhoneUITests"
 Cohesion: 0.09
 Nodes (11): PhoneUITests, Bool, CGFloat, XCUIApplication, CompositionTests, Bool, XCUIApplication, Network (+3 more)
 
-### Community 82 - "terminal-session.test.ts"
+### Community 101 - "MainWindow"
+Cohesion: 0.05
+Nodes (45): Focus, oracle, search, session, side, QueueStrip, .body, Bool (+37 more)
+
+### Community 102 - "live-dictation-host.test.ts"
 Cohesion: 0.06
-Nodes (44): prepare(), exec, formFixture(), horizontalFormFixture(), textFieldFormFixture(), directories, exec, Screens (+36 more)
+Nodes (27): FAKE_CLOCK_SECONDS, FakeDictationEngine, FakeDictationState, registerFakeDictationControls(), BlockingStartEngine, FakeEngine, spoken(), LiveDictationEngineState (+19 more)
 
-### Community 83 - "user-input-form.ts"
-Cohesion: 0.07
-Nodes (47): fieldRules, hasOnlyKeys(), isRecord(), mcpUserInputFormFromSchema(), metadata, minimumMcpNumberBytes(), minimumMcpReplyFits(), minimumMcpValueBytes() (+39 more)
-
-### Community 84 - "LocalDocument"
-Cohesion: 0.06
-Nodes (38): LocalDocument, html, mermaid, Bool, Self, EnvironmentValues, .documentViewport, LocalDocumentPanel (+30 more)
-
-### Community 85 - "SessionService"
-Cohesion: 0.07
-Nodes (5): closeReason(), closeVoiceSocket(), nodeVoiceCapabilities(), registerNodeRoutes(), SessionService
-
-### Community 86 - "VoiceDraft"
-Cohesion: 0.10
-Nodes (30): AnyObject, selectedSpeechSource(), LocalSpeechEvent, failed, text, LocalSpeechSource, .needsPermission, .streamingOnly (+22 more)
-
-### Community 87 - "DreamerService"
-Cohesion: 0.12
-Nodes (9): DreamerMemoryMetadata, boundedText(), digest(), DreamerService, DreamerUnavailableError, uniqueSessionRefs(), DreamerSnapshot, OracleTaskAttempt (+1 more)
-
-### Community 88 - "manager-agent.ts"
+### Community 103 - "transcript-window.ts"
 Cohesion: 0.08
-Nodes (39): DreamerProgressEntry, automaticPayload(), isPending(), isQueued(), ManagerAgentOptions, messagePriority(), Rung, TURN_ACTIVITY (+31 more)
+Nodes (26): changedInPlace(), diffMessages(), Publication, PublishedTask, sameField(), sameMessage(), sameOrder(), sessionKey() (+18 more)
 
-### Community 89 - "PushNotificationService"
-Cohesion: 0.10
-Nodes (10): start(), genericPayload(), PushNotificationService, revoke(), pushFixture(), scoped(), writeDurableSnapshot(), registerPushRoutes() (+2 more)
+### Community 104 - "live-dictation-session.ts"
+Cohesion: 0.08
+Nodes (15): DecodedTokens, joinWords(), normalizeWord(), fixture, TimedWord, WordAgreement, wordsFromTokens(), AudioChunk (+7 more)
 
-### Community 90 - "agentic-remote-gate"
+### Community 105 - "DreamerService"
+Cohesion: 0.12
+Nodes (8): DreamerMemoryMetadata, digest(), DreamerService, DreamerUnavailableError, planWithFingerprints(), uniqueSessionRefs(), DreamerSnapshot, OracleTaskAttempt
+
+### Community 106 - "PanelLayout"
+Cohesion: 0.07
+Nodes (37): Edge, reader, sidebar, Geometry, Mode, docked, expanded, hidden (+29 more)
+
+### Community 107 - "oracle-voice-session.ts"
+Cohesion: 0.11
+Nodes (17): acquisitionCancelled(), ActiveUtterance, asSessionError(), capabilityFromConfig(), createVoiceBackendSession(), disconnectCause(), EngineVoiceBackendSession, isAcquisitionCancelled() (+9 more)
+
+### Community 108 - "ASRAsset"
+Cohesion: 0.09
+Nodes (30): .selectedModel, ASRAsset, .archiveName, .english, .files, .installedBytes, .locale, .streaming (+22 more)
+
+### Community 109 - "ComposerEditor"
+Cohesion: 0.07
+Nodes (25): Notification, AppDelegate, NSMenu, URL, ComposerCaret, .range, ComposerEditor, Coordinator (+17 more)
+
+### Community 110 - "DialogFrame.tsx"
+Cohesion: 0.07
+Nodes (37): closedSessionExpiresAt(), changed(), frames, innermostDialogFrame(), isolateDialogBackground(), reconcile(), releaseExternalClaims(), listeners (+29 more)
+
+### Community 111 - "agentic-remote-gate"
 Cohesion: 0.10
 Nodes (47): agentic-remote-gate script, assert_tree(), bindable_host_dir(), browser_counts(), BROWSER_LIBS_DIR, BROWSERS_DIR, clear_status_response(), CLONE_BASE (+39 more)
 
-### Community 91 - "dreamer-progress.ts"
+### Community 112 - "dreamer-progress.ts"
 Cohesion: 0.08
-Nodes (21): DEFAULT_DREAMER_PROGRESS_LIMITS, DreamerProgress, DreamerProgressLimits, DreamerProgressOptions, DreamerProgressRefresh, DreamerProgressReply, DreamerProgressRequest, DreamerProgressSnapshot (+13 more)
+Nodes (20): DEFAULT_DREAMER_PROGRESS_LIMITS, DreamerProgress, DreamerProgressLimits, DreamerProgressOptions, DreamerProgressRefresh, DreamerProgressReply, DreamerProgressRequest, DreamerProgressSnapshot (+12 more)
 
-### Community 92 - "oracle-voice/capture.ts"
-Cohesion: 0.06
-Nodes (22): BufferedFrame, defaultAudioContext(), positiveLimit(), QueuedAudio, CaptureControl, validateIdentity(), VoiceCaptureDependencies, VoiceCaptureErrorCode (+14 more)
+### Community 113 - "VoiceDraft"
+Cohesion: 0.11
+Nodes (28): AnyObject, LocalSpeechEvent, failed, text, LocalSpeechSource, .needsPermission, .streamingOnly, Bool (+20 more)
 
-### Community 93 - "SentHistoryView"
-Cohesion: 0.07
-Nodes (35): SentCursor, SentFilter, SentHistory, .remaining, SentPage, Session, Bool, Int (+27 more)
-
-### Community 94 - "PanelLayout"
-Cohesion: 0.07
-Nodes (33): Edge, reader, sidebar, Geometry, Mode, docked, expanded, hidden (+25 more)
-
-### Community 95 - "OracleDreamer.tsx"
-Cohesion: 0.09
-Nodes (36): HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus(), httpDeliveryUncertain(), parseSubmissionReceipt(), responseError(), DreamerApiError, DreamerSettingsEdit, getDreamer() (+28 more)
-
-### Community 96 - "WebWorkspace"
-Cohesion: 0.08
-Nodes (30): Flight, Reply, Any, CheckedContinuation, Error, Int, Destination, allow (+22 more)
-
-### Community 97 - "notification-classifier.ts"
-Cohesion: 0.09
-Nodes (33): computer, observe(), snapshot(), start, sustained(), attentionClosed(), attentionSeed(), classifyHostNotification() (+25 more)
-
-### Community 98 - "server/skill-settings.ts"
+### Community 114 - "server/skill-settings.ts"
 Cohesion: 0.10
-Nodes (28): builtinSkillDirectories(), newestStableFirst(), frontmatterFields(), frontmatterReason(), document(), parseSkillSettings(), replaceDisabledSkills(), Token (+20 more)
+Nodes (29): instrument(), builtinSkillDirectories(), newestStableFirst(), frontmatterFields(), frontmatterReason(), document(), parseSkillSettings(), replaceDisabledSkills() (+21 more)
 
-### Community 99 - "normalizeKnowledgeRelativePath"
+### Community 115 - "OracleDreamer.tsx"
+Cohesion: 0.09
+Nodes (34): HUB_ERROR_RESPONSE_HEADER, isTransientHubReadStatus(), DreamerApiError, DreamerSettingsEdit, getDreamer(), request(), saveDreamerSettings(), snapshot (+26 more)
+
+### Community 116 - "DeviceSpeech"
 Cohesion: 0.08
-Nodes (31): joinKnowledgeRelativePath(), knowledgeAbsolutePath(), knowledgeRelativePathFromAbsolute(), normalizeKnowledgeRelativePath(), rebaseKnowledgeRelativePath(), slashPath(), getSessionKnowledgeRoot(), requestSessionKnowledgeRoot() (+23 more)
+Nodes (32): ASRFault, capacity, interrupted, invalid, unavailable, DeviceSpeech, .level, .needsPermission (+24 more)
 
-### Community 100 - "bundle"
+### Community 117 - "ManagedAccess"
+Cohesion: 0.11
+Nodes (25): EventAccess, available, awaitingRenewal, refused, Grant, .renewal, ManagedAccess, .awaitingEventRenewal (+17 more)
+
+### Community 118 - "bundle"
 Cohesion: 0.05
 Nodes (43): agentic, app, appimage, deb, desktop, dmg, icons/128x128@2x.png, icons/128x128.png (+35 more)
 
-### Community 101 - "terminal-startup-queue.test.ts"
+### Community 119 - "FileView"
 Cohesion: 0.07
-Nodes (34): appendLines(), cacheKey(), copilotHome(), eventLogPath(), foregroundLifecycleResetTypes, foregroundLifecycleTypes, forgetSessionEvents(), isForegroundLifecycleEvent() (+26 more)
+Nodes (33): CompactZoom, DocumentSurface, OfflinePreview, .actions, .body, .height, .name, .title (+25 more)
 
-### Community 102 - "manager-agent.test.ts"
-Cohesion: 0.07
-Nodes (22): ManagerSdkClient, ManagerSdkEvent, ManagerSdkSession, ManagerSdkSessionConfig, Behavior, computers, fail(), FakeClient (+14 more)
-
-### Community 103 - "schedule-recurrence.ts"
-Cohesion: 0.09
-Nodes (39): SCHEDULER_CONCURRENCY, SCHEDULER_POLL_MS, SchedulerDispatcherOptions, CronField, cronMatchesDate(), DAY_NAMES, MONTH_NAMES, parseCronExpression() (+31 more)
-
-### Community 104 - "manager-routes.ts"
-Cohesion: 0.07
-Nodes (18): FakeManager, confirmationSchema, defaultsSchema, editSchema, effort, managerInputError(), ManagerRouteAgent, messageParams (+10 more)
-
-### Community 105 - "session-directory.ts"
+### Community 120 - "session-directory.ts"
 Cohesion: 0.11
 Nodes (27): DirectoryScope, displayPath(), listHomeDirectories(), resolveRequestedPath(), directories, allowedRoots(), assertOpenedDirectory(), assertOpenedDirectoryPath() (+19 more)
 
-### Community 106 - "session-categories.ts"
-Cohesion: 0.10
-Nodes (36): CategoryState, applySessionCategoryChange(), clamp(), CollapsedCategoryShows, existing(), sameKeys(), SESSION_CATEGORY_LIMIT, SESSION_CATEGORY_NAME_MAX_LENGTH (+28 more)
+### Community 121 - "DreamerStore"
+Cohesion: 0.13
+Nodes (11): assertUniqueJsonKeys(), clone(), DreamerCapacityError, DreamerConflictError, DreamerRecoveryError, DreamerStore, emptyState(), isMissing() (+3 more)
 
-### Community 107 - "VoicePlayback"
+### Community 122 - "normalizeKnowledgeRelativePath"
+Cohesion: 0.09
+Nodes (31): knowledgeFileSchema, knowledgeRelativePathSchema, scopedKnowledgePath(), SessionKnowledgeBinding, joinKnowledgeRelativePath(), knowledgeAbsolutePath(), knowledgeRelativePathFromAbsolute(), normalizeKnowledgeRelativePath() (+23 more)
+
+### Community 123 - "VoicePlayback"
 Cohesion: 0.09
 Nodes (12): ORACLE_VOICE_MAX_PLAYABLE_SEGMENT_SECONDS, pcm16ToFloat(), ScheduledSource, SegmentDrain, audio(), FakeSource, harness(), splitAudio() (+4 more)
 
-### Community 108 - "dependencies"
+### Community 124 - "dependencies"
 Cohesion: 0.05
 Nodes (41): @anthropic-ai/claude-agent-sdk, fastify, @fastify/multipart, @fastify/static, @fastify/websocket, ffmpeg-static, ffprobe-static, @github/copilot-sdk (+33 more)
 
-### Community 109 - "capture-workspace.ts"
+### Community 125 - "agent-service.test.ts"
 Cohesion: 0.08
-Nodes (24): assertConversation(), assertLayout(), audit, capture(), desktop(), documentHeading(), expect, frames (+16 more)
+Nodes (19): terminalFormSteps(), busyTerminal(), closableService(), configurableModel(), DeferredSession, directories, FakeCopilotClient, listen() (+11 more)
 
-### Community 110 - "FakeVoiceController"
-Cohesion: 0.09
-Nodes (6): beginSpeech(), endSpeech(), expectOk(), FakeVoiceBackend, FakeVoiceController, startFixtureServer()
+### Community 126 - "LiveDictationClient"
+Cohesion: 0.10
+Nodes (12): DictationClientMessage, PcmCapture, cancelled(), DictationSocket, errorMessage(), FALLBACK_CODES, LiveDictationClient, LiveDictationStartError (+4 more)
 
-### Community 111 - "recovery-resend-durability.test.ts"
-Cohesion: 0.06
-Nodes (30): directories, directories, disk, fixture(), gate(), gates, httpBoundary(), initialize() (+22 more)
-
-### Community 112 - "dreamer-planner.ts"
-Cohesion: 0.09
-Nodes (37): activeDreamerMemoryIds(), activeMemoryRecord(), addCountedCoverage(), addCoverage(), candidateForMemory(), candidateForSession(), carryItem(), carrySessionItem() (+29 more)
-
-### Community 113 - "notification-center.integration.test.ts"
-Cohesion: 0.07
-Nodes (31): center(), directories, directory(), hub(), now, runtimes, trusted, NotificationCursors (+23 more)
-
-### Community 114 - "shell.ts"
+### Community 127 - "shell.ts"
 Cohesion: 0.10
 Nodes (34): attentionCount(), bridge(), decodeSegment(), method(), nativeShell(), key(), label(), NotifiableSession (+26 more)
 
-### Community 115 - "active-sessions.ts"
-Cohesion: 0.10
-Nodes (33): ActiveCopilotProcesses, ActiveCopilotSessions, ActiveProcess, execFileAsync, findActiveCopilotProcesses(), findActiveCopilotSessions(), findActiveProcesses(), getBootTimeMs() (+25 more)
+### Community 128 - "LocalDocumentRenderer"
+Cohesion: 0.08
+Nodes (28): LocalDocumentRenderer, .shell, PreviewDeadline, Bool, CGFloat, CGSize, Error, MainActor (+20 more)
 
-### Community 116 - "agent-service.test.ts"
-Cohesion: 0.09
-Nodes (19): terminalFormSteps(), busyTerminal(), closableService(), configurableModel(), DeferredSession, directories, FakeCopilotClient, listen() (+11 more)
+### Community 129 - "dictation-routes.ts"
+Cohesion: 0.12
+Nodes (19): DelegatedTranscriptionOptions, DictationComputers, DictationRelay, DictationRouteOptions, DictationTarget, outdatedReason(), registerDictationRoutes(), RelayContext (+11 more)
 
-### Community 117 - "KnowledgeStore"
+### Community 130 - "KnowledgeStore"
 Cohesion: 0.11
 Nodes (14): committedRevision(), KnowledgeConfinementClaim, KnowledgeRootReference, KnowledgeRootReservation, KnowledgeRootReservationOptions, KnowledgeState, KnowledgeStore, PairingRetirement (+6 more)
 
-### Community 118 - ".sendInternal"
-Cohesion: 0.12
-Nodes (33): backgroundShellsAllow(), captureBeforeDeadline(), captureForReplacement(), capturePane(), captureTerminal(), clearAutomaticStartupPrompts(), composerHoldsOtherText(), composerHoldsText() (+25 more)
-
-### Community 119 - "ScheduleForm.tsx"
-Cohesion: 0.11
-Nodes (30): scheduleProposalSummary(), CLAUDE_SCHEDULE_UNAVAILABLE_REASON, scheduleProviderUnavailableReason(), listDirectories(), AddKnowledgeRootDialog(), browse(), FolderPicker(), browse() (+22 more)
-
-### Community 120 - "client.test.ts"
+### Community 131 - "client.test.ts"
 Cohesion: 0.07
 Nodes (10): OracleVoiceClientDependencies, OracleVoiceSocket, capabilities, FakePlayback, FakeScheduler, FakeSocket, harness(), isBrowserClientCloseCode() (+2 more)
 
-### Community 121 - "PhoneSystemBrowser"
+### Community 132 - "LocalDocumentRenderer"
 Cohesion: 0.07
-Nodes (33): LifecycleError, .errorDescription, notRetained, refused, ProfileError, busy, duplicate, .errorDescription (+25 more)
+Nodes (29): LocalDocumentRenderer, .shell, LocalPage, Bool, CGFloat, CGSize, Error, Never (+21 more)
 
-### Community 122 - "devDependencies"
+### Community 133 - "devDependencies"
 Cohesion: 0.05
 Nodes (39): concurrently, jsdom, oxlint, devDependencies, concurrently, jsdom, oxlint, @playwright/test (+31 more)
 
-### Community 123 - "VoiceCapture"
-Cohesion: 0.13
-Nodes (7): captureFailure(), permissionError(), harness(), VoiceCapture, VoiceCaptureError, VoiceCaptureOptions, FakeCapture
+### Community 134 - "manager-context.ts"
+Cohesion: 0.11
+Nodes (31): DreamerProgressEntry, ago(), attentionRank(), buildTurnContext(), cachedReply(), changeLines(), clock(), closedLine() (+23 more)
 
-### Community 124 - "DeviceSpeech"
-Cohesion: 0.10
-Nodes (25): DeviceSpeech, .level, .needsPermission, Fault, interrupted, unavailable, SpeechMicrophone, .level (+17 more)
+### Community 135 - "lib.rs"
+Cohesion: 0.14
+Nodes (32): AppHandle, HubConfig, IntoIterator, Item, bridge_ready(), build_tray(), config_dir(), create_main_window() (+24 more)
 
-### Community 125 - ".run"
-Cohesion: 0.08
-Nodes (25): DevicePromptProtocol, LoginMode, cached, device, standard, Signature, Any, URL (+17 more)
-
-### Community 126 - "agentic-remote-promotion-setup"
+### Community 136 - "agentic-remote-promotion-setup"
 Cohesion: 0.12
 Nodes (35): agentic-remote-promotion-setup script, CONFIG_DIR, create_runtime_worktree(), die(), disable_monitor(), disarm_timer(), enable_monitor(), EXAMPLE_PROFILE (+27 more)
 
-### Community 127 - "oracle-voice-config.ts"
-Cohesion: 0.09
-Nodes (27): engine, integerEnvironment(), smokeEventLogLine(), requiredEnvironment(), voiceConfigFromEnvironment(), wave, boundedInteger(), canonicalPath() (+19 more)
-
-### Community 128 - "tmux-socket-routing.ts"
-Cohesion: 0.09
-Nodes (33): listSocketPanePids(), listTmuxPanePids(), listReachablePanes(), listSocketPanes(), listPaneTargets(), listTmuxSessions(), TerminalLaunchOptions, foreignSocketPlace() (+25 more)
-
-### Community 129 - "push-notification-service.ts"
-Cohesion: 0.13
-Nodes (32): asRecord(), canonicalEndpoint(), createDevice(), DeviceAdmission, deviceGrant(), endpointCollision(), hashEndpoint(), hashGrant() (+24 more)
-
-### Community 130 - "lib.rs"
-Cohesion: 0.14
-Nodes (31): AppHandle, HubConfig, IntoIterator, Item, bridge_ready(), build_tray(), config_dir(), create_main_window() (+23 more)
-
-### Community 131 - "Graphite"
-Cohesion: 0.06
-Nodes (31): Accent, agentic, .colors, ember, ocean, rose, teal, violet (+23 more)
-
-### Community 132 - "response-compression.test.ts"
-Cohesion: 0.07
-Nodes (20): acceptsGzip(), eligible(), fastify, FastifyContextConfig, gzipAsync, header(), registerResponseCompression(), apps (+12 more)
-
-### Community 133 - "VoiceSessionError"
-Cohesion: 0.18
-Nodes (6): validatedAudioSender(), asSessionError(), disconnectCause(), EngineVoiceBackendSession, sameUtterance(), VoiceSessionError
-
-### Community 134 - "VoiceClientControl"
-Cohesion: 0.11
-Nodes (14): VoiceBackendDisconnectCause, closeReason(), remoteSocketCloseError(), remoteSocketError(), RemoteVoiceClient, RemoteVoiceDisconnectError, sendSocket(), capabilities (+6 more)
-
-### Community 135 - "live-dictation-client.ts"
-Cohesion: 0.07
-Nodes (20): TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, DICTATION_CLIENT_FINAL_TIMEOUT_MS, DICTATION_CLIENT_READY_TIMEOUT_MS, DICTATION_LIMITS, CaptureDeps, createPcmCapture(), defaultDeps(), DICTATION_FRAME_SAMPLES (+12 more)
-
-### Community 136 - "session-prefetch.ts"
+### Community 137 - "dreamer-planner.ts"
 Cohesion: 0.10
-Nodes (24): browserConnection, ConnectionHints, connectionSparesData(), IdleScheduler, PASSIVE_READS_SINCE, PREFETCH_PASS_BYTES, PREFETCH_SIDEBAR_ROWS, PrefetchSkips (+16 more)
+Nodes (34): activeDreamerMemoryIds(), activeMemoryRecord(), addCountedCoverage(), addCoverage(), candidateForMemory(), candidateForSession(), carryItem(), carrySessionItem() (+26 more)
 
-### Community 137 - "ReaderWindow"
+### Community 138 - "WebWorkspace"
+Cohesion: 0.09
+Nodes (24): Destination, allow, confirm, deny, Bool, Error, Key, MainActor (+16 more)
+
+### Community 139 - "LoginIssue"
+Cohesion: 0.07
+Nodes (31): LoginClient, CheckedContinuation, Error, Int, Never, NSXPCConnection, Result, Task (+23 more)
+
+### Community 140 - "transcript-test-helpers.ts"
+Cohesion: 0.11
+Nodes (27): contextChangedInEvents(), createPendingUserInputTracker(), at(), directories, finish(), launch(), services, sessionLog() (+19 more)
+
+### Community 141 - "session-knowledge-store.ts"
+Cohesion: 0.07
+Nodes (27): bindingRevisionKey(), bindingSchema, bindingVersionSchema, Identity, PairingPolicy, PairingRecord, pairingRecordSchema, PairingState (+19 more)
+
+### Community 142 - "TunnelProvider"
+Cohesion: 0.09
+Nodes (21): TunnelProvider, entra, github, .name, DevicePrompt, Bool, URL, Void (+13 more)
+
+### Community 143 - "ReaderWindow"
 Cohesion: 0.11
 Nodes (23): PreviewRefresh, ReaderCheckFailure, ReaderWindow, .actionsEnabled, .elements, .showsReadFailure, .workspacePicker, RefreshCapture (+15 more)
 
-### Community 138 - "config.rs"
-Cohesion: 0.09
-Nodes (11): Fn, HubConfig, normalize_origin(), normalize_url(), reachable(), Duration, Path, PathBuf (+3 more)
+### Community 144 - "session-unread.pw.ts"
+Cohesion: 0.07
+Nodes (23): bounds(), build(), carry(), categorizedState(), devices, drag(), middle(), nextFrames() (+15 more)
 
-### Community 139 - "shared/settings-profile.ts"
+### Community 145 - "config.rs"
 Cohesion: 0.09
-Nodes (31): execute, resolveHubDisplayName(), deviceId, importSchema, parse(), registerSettingsProfileRoutes(), updateSchema, MAX_AUDIO_OWNER_LABEL_LENGTH (+23 more)
+Nodes (12): Fn, HubConfig, normalize_origin(), normalize_url(), reachable(), Duration, Path, PathBuf (+4 more)
 
-### Community 140 - "manager-proactive-inbox.ts"
+### Community 146 - "dictation-routes.test.ts"
+Cohesion: 0.08
+Nodes (19): apps, connect(), Inbox, open(), other, pair(), rawText(), requestJson() (+11 more)
+
+### Community 147 - "manager-proactive-inbox.ts"
 Cohesion: 0.08
 Nodes (34): assertExactKeys(), cloneState(), DISPOSITIONS, hasExactKeys(), isDisposition(), isEventKind(), isId(), isOrigin() (+26 more)
 
-### Community 141 - "ScheduleWorktreeService"
-Cohesion: 0.14
-Nodes (15): execute, failure(), missing(), ScheduleWorktreeService, execute, git(), node(), launchIdentitySchema (+7 more)
+### Community 148 - "Composer"
+Cohesion: 0.09
+Nodes (28): Composer, .action, .active, .delegate, .enabled, .field, .foreground, .oracle (+20 more)
 
-### Community 142 - ".applyProfile"
-Cohesion: 0.11
-Nodes (18): Additional, Error, .body, Page, WKWebView, Profile, .connectionName, .connectionTitle (+10 more)
-
-### Community 143 - "ComposerEditor"
-Cohesion: 0.11
-Nodes (19): ComposerCaret, .range, ComposerEditor, Coordinator, MessageEditor, Bool, CGSize, FocusState (+11 more)
-
-### Community 144 - "workspace-browser.ts"
+### Community 149 - "workspace-browser.ts"
 Cohesion: 0.12
 Nodes (27): assertOpenedFilePath(), fileKind(), hasOnlyVisibleCanonicalComponents(), hasOnlyVisibleRequestedComponents(), imageMimeTypes, isVisibleComponent(), isVisibleWorkspaceTarget(), isWithin() (+19 more)
 
-### Community 145 - "knowledge-tree.ts"
-Cohesion: 0.10
-Nodes (31): WorkspaceEntry, applyRootChoice(), cancelKnowledgeRestore(), collapseKnowledgeTree(), createRoot(), knowledgeTreeKeyDown(), loadKnowledgeChain(), loadKnowledgeFolder() (+23 more)
-
-### Community 146 - "BackgroundTasksDialog.tsx"
+### Community 150 - "controls.tsx"
 Cohesion: 0.12
-Nodes (27): BackgroundTaskDetails(), BackgroundTaskList(), BackgroundTaskRow(), BackgroundTasksDialog(), elapsedPrefix(), messageDateTimeFormatter, messageTimeFormatter, stopUnavailableNote() (+19 more)
+Nodes (30): validateSessionDirectory(), shortcutKeys(), readStoredShortcuts(), AppShortcutBinding, binding(), bindingLabel(), capturableCode(), capturableCodes (+22 more)
 
-### Community 147 - "FixtureAudio"
+### Community 151 - "cli-canary.ts"
+Cohesion: 0.12
+Nodes (15): assertProbesExited(), CliCanary, CliCanaryDependencies, CliCanaryResult, CliCanaryState, cliCanaryStateFile(), createCliCanary(), execFileAsync (+7 more)
+
+### Community 152 - "manager-structured-memory.ts"
 Cohesion: 0.08
-Nodes (15): SampleSpeech, Float, Locale, MainActor, LocalSpeechModel, downloading, installed, missing (+7 more)
+Nodes (28): isMissing(), ManagerStructuredMemoryStoreOptions, openWithPolicyGlobal(), openWithPolicyRecord(), MANAGER_STRUCTURED_MEMORY_MAX_APPLIED_REQUESTS, MANAGER_STRUCTURED_MEMORY_MAX_AUDIT_ENTRIES, MANAGER_STRUCTURED_MEMORY_MAX_CONTENT_CHARS, MANAGER_STRUCTURED_MEMORY_MAX_KEY_CHARS (+20 more)
 
-### Community 148 - "SessionOrderStore"
+### Community 153 - "SessionOrderStore"
 Cohesion: 0.15
 Nodes (14): categories(), stores(), orderStore(), carried(), laneFrom(), retire(), sameLane(), sessionOrderKey() (+6 more)
-
-### Community 149 - "TunnelGrant"
-Cohesion: 0.10
-Nodes (18): DevTunnel, .tunnel, Bool, UInt16, URLRequest, TunnelGrant, .debugDescription, .description (+10 more)
-
-### Community 150 - "ManagedAccess"
-Cohesion: 0.14
-Nodes (18): AuthenticationMethod, Grant, ManagedAccess, ManagedAuthorization, Registration, Resource, Server, Bool (+10 more)
-
-### Community 151 - "LoginIssue"
-Cohesion: 0.09
-Nodes (27): LoginClient, CheckedContinuation, Error, Int, Never, NSXPCConnection, Task, Void (+19 more)
-
-### Community 152 - "session-unread.pw.ts"
-Cohesion: 0.08
-Nodes (20): bounds(), build(), carry(), categorizedState(), devices, drag(), middle(), nextFrames() (+12 more)
-
-### Community 153 - "terminal-approval-events.ts"
-Cohesion: 0.08
-Nodes (24): question(), completedOperation, oneLine(), operation, Presentation, terminalApprovalPresentation(), terminalEventPermissionPrefix, TerminalNativeApproval (+16 more)
 
 ### Community 154 - "oracle-voice-segments.ts"
 Cohesion: 0.11
 Nodes (24): alignCandidateRanges(), alignCandidateSequences(), alignSmallCandidateRanges(), CandidateAlignment, candidatePrefixScores(), candidateSubstitutionCost(), capSegment(), collectProseBlocks() (+16 more)
 
-### Community 155 - "sign-in-expired.pw.ts"
-Cohesion: 0.09
-Nodes (19): Metrics, CGFloat, CGRect, CGSize, Int, ProposedViewSize, Subviews, TableGrid (+11 more)
+### Community 155 - "knowledge-tree.ts"
+Cohesion: 0.11
+Nodes (29): WorkspaceEntry, applyRootChoice(), cancelKnowledgeRestore(), collapseKnowledgeTree(), createRoot(), loadKnowledgeChain(), loadKnowledgeFolder(), moveKnowledgeFolder() (+21 more)
 
 ### Community 156 - "Input"
 Cohesion: 0.15
 Nodes (17): checkInterruptedStart(), checkLocalSpeech(), checkRecordingLimit(), Drafts, .oracleTarget, .selection, Input, .level (+9 more)
 
-### Community 157 - "DreamerStore"
-Cohesion: 0.16
-Nodes (13): assertInteger(), assertUniqueJsonKeys(), DreamerRecoveryError, DreamerStore, hasOwn(), isLocalDate(), isMissing(), isSafeIdentifier() (+5 more)
-
-### Community 158 - "SessionKnowledgeStore"
-Cohesion: 0.15
-Nodes (6): bindingKey(), nextBindingRevision(), RootCatalog, SessionKnowledgeStore, stateSchema, SessionKnowledgeBinding
-
-### Community 159 - "PhoneComposer"
-Cohesion: 0.09
-Nodes (22): ComposerInput, DraftEditor, PhoneComposer, .hint, .oracle, .queue, .unsupported, PhoneQuestion (+14 more)
-
-### Community 160 - "send-matrix.integration.test.ts"
+### Community 157 - "session-reorder.pw.ts"
 Cohesion: 0.07
-Nodes (26): message(), BUSY, busyWithoutComposer, CLEAR_REFUSED, client(), dialogs, Draft, drained (+18 more)
+Nodes (20): accents, Measurement, originalDocument, output, report, save(), scratch, screenshot() (+12 more)
 
-### Community 161 - "session-knowledge-store.ts"
-Cohesion: 0.08
-Nodes (26): bindingRevisionKey(), bindingSchema, bindingVersionSchema, Identity, PairingPolicy, PairingRecord, pairingRecordSchema, PairingState (+18 more)
-
-### Community 162 - "HubError"
-Cohesion: 0.07
-Nodes (29): HubError, access, changed, .endsConnection, .errorDescription, guardedActionUnavailable, invalidAttachment, invalidInput (+21 more)
-
-### Community 163 - "session-patch-browser.ts"
-Cohesion: 0.12
-Nodes (27): advance(), Connection, connections, content(), FrameMeasurement, instrument(), lastHeading(), message() (+19 more)
-
-### Community 164 - "VoiceAudioFrame"
-Cohesion: 0.08
-Nodes (10): QueuedAudio, BrowserCaptureOptions, SocketInbox, AudioReservation, VoiceFinalTranscript, VoiceFrameAcceptance, VoiceTurnPhase, VoiceTurnStateOptions (+2 more)
-
-### Community 165 - "settings-profile-store.ts"
-Cohesion: 0.13
-Nodes (15): SettingsProfileState, applySettingsChanges(), applySettingsImport(), isSettingsProfileKey(), SettingsProfileRecord, SettingsRequestError, sizeChecked(), validateSettingsChanges() (+7 more)
-
-### Community 166 - "VoiceCapabilities"
-Cohesion: 0.12
-Nodes (14): VoiceCapabilities, getOracleVoiceCapabilities(), OracleVoiceClientOptions, OracleVoiceTranscriptEvent, OracleVoiceUiState, OracleConversation, OracleConversationState, availableCapability (+6 more)
-
-### Community 167 - "src/settings-profile.ts"
+### Community 158 - "AdminResourceOwner"
 Cohesion: 0.10
-Nodes (24): AppearanceSetting, isSettingsDeviceId(), isSettingsRevision(), SETTINGS_MAX_COMPUTERS, settingsProfileKeys, SettingsProfileValues, statuslineItems, Appearance (+16 more)
+Nodes (22): AdminResourceOwner, AdminResources, Item, Kind, mcp, skills, Bool, Int (+14 more)
 
-### Community 168 - "session-latency-benchmark.ts"
-Cohesion: 0.12
-Nodes (24): count, historyEvents(), message(), normal(), now(), Pending, percentile(), projection() (+16 more)
+### Community 159 - "HubError"
+Cohesion: 0.07
+Nodes (30): HubError, access, changed, .endsConnection, .errorDescription, gatewayChanged, guardedActionUnavailable, invalidAttachment (+22 more)
 
-### Community 169 - ".forkManagedSerialized"
-Cohesion: 0.15
-Nodes (8): RuntimeConfigurationError, SIDE_QUESTION_CLEANUP_MS, SIDE_QUESTION_RUNTIME_IDLE_MS, SIDE_QUESTION_TIMEOUT_MS, sideQuestionBoundary(), SideQuestionError, sideQuestionPrompt(), withSideQuestionTimeout()
+### Community 160 - "dictation.ts"
+Cohesion: 0.13
+Nodes (26): ConnectionContext, DEFAULT_LIMITS, DICTATION_CLOSE_CODES, elapsed(), exactArrayBuffer(), LiveDictationHostLimits, LiveDictationHostOptions, Phase (+18 more)
 
-### Community 170 - "live-dictation-client.test.ts"
-Cohesion: 0.09
-Nodes (8): PcmCapture, ClientDeps, DictationSocket, fetchDictationCapabilities(), FakeCapture, FakeSocket, json(), setup()
+### Community 161 - ".body"
+Cohesion: 0.10
+Nodes (24): .remaining, Group, .id, Lane, .id, SidebarRows, Bool, Category (+16 more)
 
-### Community 171 - "useLiveDictation"
+### Community 162 - "KnowledgeBrowser"
 Cohesion: 0.11
-Nodes (9): LiveDictationCallbacks, LiveDictation, LiveDictationClientLike, LiveDictationDependencies, FakeClient, layOut(), setup(), Composer() (+1 more)
+Nodes (19): KnowledgeBrowser, .anchor, .canGoBack, .canGoBackLocally, .expanded, .folder, .line, .offset (+11 more)
 
-### Community 172 - "use-markdown-document.ts"
+### Community 163 - "OracleConversation"
+Cohesion: 0.10
+Nodes (19): LocalSpeechOutput, LocalSpeechReply, OracleConversation, .speaking, Bool, Target, UUID, MacReplySpeaker (+11 more)
+
+### Community 164 - "LocalSpeechModel"
+Cohesion: 0.08
+Nodes (14): SampleSpeech, Float, Locale, MainActor, LocalSpeechModel, downloading, installed, missing (+6 more)
+
+### Community 165 - "capture-workspace.ts"
 Cohesion: 0.14
-Nodes (21): documentJsx(), build(), childrenOf(), DocumentDrawing, drawStep(), elementsFor(), emptyDrawing, finishDrawing() (+13 more)
+Nodes (24): assertConversation(), assertLayout(), audit, capture(), desktop(), documentHeading(), expect, frames (+16 more)
 
-### Community 173 - "ASRDecoder"
+### Community 166 - "manager-structured-memory-search.ts"
+Cohesion: 0.12
+Nodes (24): searchSamples(), authorityRank, compareRanked(), createStructuredMemorySearchIndex(), escapedJson(), formatStructuredMemoryContext(), IndexedRecord, indexRecord() (+16 more)
+
+### Community 167 - "PhoneComposer"
+Cohesion: 0.10
+Nodes (21): ComposerInput, DraftEditor, PhoneComposer, .hint, .oracle, .queue, .unsupported, PhoneQuestion (+13 more)
+
+### Community 168 - "DictationConnection"
+Cohesion: 0.18
+Nodes (5): DictationConnection, errorMessage(), LiveDictationHost, host(), DictationFinalReason
+
+### Community 169 - "dictation/capture.ts"
+Cohesion: 0.09
+Nodes (14): DICTATION_LIMITS, CaptureDeps, createPcmCapture(), defaultDeps(), DICTATION_FRAME_SAMPLES, PageVisibility, PCM_CAPTURE_PROCESSOR, PcmCaptureError (+6 more)
+
+### Community 170 - "activity-runs.ts"
+Cohesion: 0.12
+Nodes (22): activityKindFromMessage(), activityFoldOpen(), ActivityFoldState, ActivityFoldStates, activityLayout, Category, categoryOf(), fileCategories (+14 more)
+
+### Community 171 - "ASRDecoder"
 Cohesion: 0.14
 Nodes (15): ASRAgreement, .end, .padded, Pass, Bool, Double, Float, Word (+7 more)
 
-### Community 174 - "host-telemetry.ts"
+### Community 172 - "Graphite"
+Cohesion: 0.08
+Nodes (26): Accent, agentic, .colors, ember, ocean, rose, teal, violet (+18 more)
+
+### Community 173 - "background-task-stop.test.ts"
 Cohesion: 0.12
-Nodes (24): emit(), aggregate, DiskSpaceSchema, HostHistorySchema, HostInfoSchema, HostMetricAggregate, HostMetricAggregateSchema, HostMetrics (+16 more)
+Nodes (21): projected(), BackgroundTaskProjector, backgroundTasksFromEvents(), MAX_BACKGROUND_TASKS, MAX_TASK_ACTIVITY_LINES, MAX_TASK_TEXT_LENGTH, lifecycleEvent(), subagentShell() (+13 more)
 
-### Community 175 - "session-transcript.ts"
-Cohesion: 0.14
-Nodes (21): TRANSCRIPT_CARRIED_LIMIT, sortSessions(), upsertSessionSnapshot(), carrySnapshotTranscripts(), currentSessionEventSequence(), projectSessionResponse(), rememberSessionResponse(), responseSequences (+13 more)
-
-### Community 176 - "scripts"
+### Community 174 - "scripts"
 Cohesion: 0.07
 Nodes (26): dependencies, @tauri-apps/api, description, devDependencies, @tauri-apps/cli, typescript, vite, typescript (+18 more)
 
-### Community 177 - "activity-runs.ts"
-Cohesion: 0.13
-Nodes (21): activityKindFromMessage(), activityFoldOpen(), ActivityFoldState, ActivityFoldStates, activityLayout, Category, categoryOf(), fileCategories (+13 more)
+### Community 175 - "ASRInventory"
+Cohesion: 0.12
+Nodes (18): Action, ASRInventory, .busy, Bool, Error, Set, Task, Void (+10 more)
 
-### Community 178 - ".toolHost"
+### Community 176 - "session-patch-browser.ts"
+Cohesion: 0.14
+Nodes (24): advance(), connections, content(), FrameMeasurement, lastHeading(), message(), open(), percentile() (+16 more)
+
+### Community 177 - "live-dictation-benchmark.ts"
+Cohesion: 0.14
+Nodes (18): batchText(), Clip, dictate(), fixtureDirectory, listen(), main(), median(), NoSessions (+10 more)
+
+### Community 178 - "event-log.ts"
+Cohesion: 0.14
+Nodes (24): appendLines(), cacheKey(), copilotHome(), eventLogPath(), foregroundLifecycleResetTypes, foregroundLifecycleTypes, forgetSessionEvents(), isForegroundLifecycleEvent() (+16 more)
+
+### Community 179 - ".toolHost"
 Cohesion: 0.12
 Nodes (4): ManagerHub, hasExplicitStructuredMemoryIntent(), memoryObject, StructuredMemoryMutationOperation
 
-### Community 179 - "SettingsProfileClient"
-Cohesion: 0.19
-Nodes (5): sameSettingValue(), errorText(), isRefusal(), samePending(), SettingsProfileClient
-
-### Community 180 - "use-live-dictation.ts"
-Cohesion: 0.14
-Nodes (21): caretLine(), MIRRORED, beginSpan(), cancelSpan(), changedRange(), clamp(), DictationSpan, insertedText() (+13 more)
+### Community 180 - "fast-tmux-guard.ts"
+Cohesion: 0.12
+Nodes (18): fakeExecutables(), reportRefusal, allowFastTmuxMock(), createFastTmuxGuard(), execute, installFastTmuxWorker(), scopedOptions(), mocks (+10 more)
 
 ### Community 181 - "full-gate.test.ts"
 Cohesion: 0.12
 Nodes (16): calls(), failCloneAllocation(), Fixture, fixtures, gate(), git(), gitEnv, operatorEnv (+8 more)
 
-### Community 182 - "reader.ts"
-Cohesion: 0.14
-Nodes (19): detectWsl(), parseDataMount(), createLinuxHostTelemetryReader(), errorCode(), HostTelemetryProcFile, hostTelemetryProcFiles, HostTelemetryReaderOptions, HostTelemetryReading (+11 more)
-
-### Community 183 - "manager-uploads.ts"
+### Community 182 - "manager-uploads.ts"
 Cohesion: 0.16
 Nodes (13): failure(), ManagerUploads, referenceId, storedFile, safeUploadName(), writePrivateUpload(), codeExtensions, fileTypes (+5 more)
 
-### Community 184 - "DialogFrame.tsx"
-Cohesion: 0.13
-Nodes (18): changed(), frames, innermostDialogFrame(), isolateDialogBackground(), reconcile(), releaseExternalClaims(), listeners, openDialogFrame() (+10 more)
+### Community 183 - "session-categories.ts"
+Cohesion: 0.18
+Nodes (21): Fields, isRecord(), parseState(), validName(), applySessionCategoryChange(), clamp(), existing(), isCollapsedCategoryShows() (+13 more)
 
-### Community 185 - "compilerOptions"
+### Community 184 - "compilerOptions"
 Cohesion: 0.08
 Nodes (24): compilerOptions, allowArbitraryExtensions, allowImportingTsExtensions, erasableSyntaxOnly, jsx, lib, module, moduleDetection (+16 more)
 
-### Community 186 - "vite.config.ts"
+### Community 185 - "vite.config.ts"
 Cohesion: 0.11
 Nodes (13): brotliAsync, compress(), gzipAsync, precompressDirectory(), PrecompressedFile, directories, canaryTests, fastWorkersOverride (+5 more)
 
-### Community 187 - "LiveDictationSession"
+### Community 186 - "ManagerStructuredMemoryStore"
 Cohesion: 0.16
-Nodes (4): DictationLimitError, LiveDictationError, LiveDictationSession, samplesFor()
+Nodes (7): benchmarkState(), now(), openFixture(), ManagerStructuredMemoryPersistenceError, ManagerStructuredMemoryRecoveryError, ManagerStructuredMemoryStore, open()
 
-### Community 188 - "RuntimeReasoningEffort"
-Cohesion: 0.14
-Nodes (16): efforts, managerRuntimeSettings, RuntimeReasoningEffort, ManagerStructuredMemoryMode, NewSessionRuntime, updateManagerSettings(), effortFrom(), efforts (+8 more)
+### Community 187 - "isTerminalComposerFooter"
+Cohesion: 0.12
+Nodes (22): boxedComposerFrame(), captureTerminal(), COMPOSER_PLACEHOLDERS, composerFrameText(), composerHasFocus(), composerRowText(), cursorComposerFrame(), DOWNLOADED_UPDATE_LAYOUTS (+14 more)
+
+### Community 188 - "terminal-form-deadline.test.ts"
+Cohesion: 0.10
+Nodes (17): question(), actions, clippedPane(), closedPane, commitKeys, committed, fixture(), openPane() (+9 more)
 
 ### Community 189 - "SessionCategoryStore"
-Cohesion: 0.22
-Nodes (7): enableSchedulerTools(), members(), key(), refused(), remember(), SessionCategoryStore, SessionCategoriesSnapshot
+Cohesion: 0.24
+Nodes (6): enableSchedulerTools(), key(), refused(), remember(), SessionCategoryStore, SessionCategoriesSnapshot
 
-### Community 190 - "oracle-voice-coordinator.test.ts"
-Cohesion: 0.12
-Nodes (11): OracleVoiceBackendConnector, OracleVoiceBackendDisconnect, OracleVoiceBackendOutput, capabilities, confirm(), control(), defaults, FakeBackend (+3 more)
-
-### Community 191 - "MermaidDiagram.tsx"
+### Community 190 - "oracle-voice-tickets.ts"
 Cohesion: 0.14
-Nodes (21): CopyTextButton(), copy(), copyText(), copyWithSelection(), describeTooltipNodes(), drawDiagram(), drawing, ExpandedMermaid() (+13 more)
+Nodes (15): ConsumedVoiceTicket, DEFAULT_MAX_VOICE_TICKETS, DEFAULT_VOICE_TICKET_TTL_MS, IssuedVoiceTicket, normalizeAddress(), normalizeClient(), normalizeOrigin(), requirePositiveInteger() (+7 more)
 
-### Community 192 - "AppearancePreferences"
-Cohesion: 0.13
-Nodes (13): AppearancePreferences, .accent, .avatar, .density, URL, UserDefaults, UUID, OracleMode (+5 more)
-
-### Community 193 - "LocalDocumentRenderer"
-Cohesion: 0.15
-Nodes (13): LocalDocumentRenderer, .shell, PreviewDeadline, Bool, CGFloat, CGSize, Never, Task (+5 more)
-
-### Community 194 - "SettingsProfileSnapshot"
-Cohesion: 0.15
-Nodes (11): profile(), directories, fakeManager(), hub(), local, profileStore(), SettingsProfileStore, directories (+3 more)
-
-### Community 195 - "HubEvent"
-Cohesion: 0.11
-Nodes (10): ComputerManagerEvents, NotificationRecorder, classifyScheduleNotification(), HubEventSource, input(), now, run(), HubEvent (+2 more)
-
-### Community 196 - "ActivityRow.tsx"
-Cohesion: 0.23
-Nodes (17): ActivityStatus, ActivityFocusHandoff, activityPresentation(), activityStatusFromMessage(), activityStatusGlyph(), activityStatusLabel(), compactActivityText(), formatActivityDuration() (+9 more)
-
-### Community 197 - "HubSignal"
-Cohesion: 0.12
-Nodes (17): EventFeed, EventHeader, HubSignal, catalog, oracle, roster, tail, tasks (+9 more)
-
-### Community 198 - "DictationConnection"
-Cohesion: 0.25
-Nodes (4): DictationConnection, elapsed(), errorMessage(), DictationFinalReason
-
-### Community 199 - "NotificationRecord"
+### Community 191 - "user-input-form.ts"
 Cohesion: 0.19
-Nodes (15): NotificationRecord, FeatureEvent, listeners, publishFeatureEvent(), subscribeFeatureEvents(), NotificationGroup, notificationGroups(), NotificationTab (+7 more)
+Nodes (22): fieldRules, hasOnlyKeys(), isRecord(), mcpUserInputFormFromSchema(), metadata, minimumMcpNumberBytes(), minimumMcpReplyFits(), minimumMcpValueBytes() (+14 more)
 
-### Community 200 - "compilerOptions"
+### Community 192 - "OraclePose"
+Cohesion: 0.09
+Nodes (20): OracleNavIcon, .body, OracleOrbit, OraclePose, idle, .isWorking, .label, listening (+12 more)
+
+### Community 193 - "ReadingFiles"
+Cohesion: 0.16
+Nodes (14): ReadingFiles, .body, .canEdit, .current, .linked, .online, .p, .path (+6 more)
+
+### Community 194 - "PhoneDocument"
+Cohesion: 0.15
+Nodes (18): MarkdownPicture, .body, MarkdownTable, .body, PhoneDocument, .blocks, async, CGFloat (+10 more)
+
+### Community 195 - "SessionKnowledgeStore"
+Cohesion: 0.21
+Nodes (4): bindingKey(), rollbackRoot(), RootCatalog, SessionKnowledgeStore
+
+### Community 196 - "HubSignal"
+Cohesion: 0.12
+Nodes (17): EventFeed, EventUpgradeError, unauthorized, HubSignal, catalog, oracle, roster, tail (+9 more)
+
+### Community 197 - ".start"
+Cohesion: 0.16
+Nodes (12): DocumentRequest, Intent, back, open, refresh, Bool, Never, Task (+4 more)
+
+### Community 198 - "KnowledgeBrowserTree"
+Cohesion: 0.17
+Nodes (13): KnowledgeTreeRow, .id, Int, KnowledgeBrowserTree, .body, .current, .p, Bool (+5 more)
+
+### Community 199 - "ProfileError"
+Cohesion: 0.10
+Nodes (21): LifecycleError, .errorDescription, notRetained, refused, ProfileError, busy, duplicate, .errorDescription (+13 more)
+
+### Community 200 - "capture-workbench-review.ts"
+Cohesion: 0.11
+Nodes (14): frame(), geometry, output, pageFor(), scratch, screenshot(), { values }, fixtureSessions (+6 more)
+
+### Community 201 - "compilerOptions"
 Cohesion: 0.10
 Nodes (20): DOM.Iterable, e2e, playwright.config.ts, compilerOptions, lib, module, moduleResolution, noEmit (+12 more)
 
-### Community 201 - "transcript-window.ts"
-Cohesion: 0.20
-Nodes (12): carriedBefore(), pageTranscript(), pageWholeSession(), reader(), row(), transcriptMoved(), transcriptOf(), TranscriptPage (+4 more)
-
-### Community 202 - "HostTelemetrySampler"
-Cohesion: 0.15
-Nodes (5): CpuCounters, DeviceCounters, HostTelemetrySampler, HostMinuteAggregate, HostSample
+### Community 202 - "session-category-store.test.ts"
+Cohesion: 0.12
+Nodes (8): CLOSED_SESSION_SWEEP_INTERVAL_MS, ClosedSessionOwner, ClosedSessionSweeper, now, directories, folder(), store(), CLOSED_SESSION_RETENTION_MS
 
 ### Community 203 - "LastOpenedSessionStore"
 Cohesion: 0.18
 Nodes (13): directories, fakeManager(), hub(), lastOpenedStore(), local, isId(), isRecord(), LastOpenedSessionStore (+5 more)
 
-### Community 204 - "NotificationStore"
-Cohesion: 0.20
-Nodes (5): emptyState(), matchesNotification(), NotificationStore, setup(), NotificationFilter
+### Community 204 - "session-reply-durability.test.ts"
+Cohesion: 0.16
+Nodes (16): assistantFixture(), claudeFixture(), claudeRunFixture(), copilotFixture(), copilotRunFixture(), disk, emptyComposer, fallbackFormFixture() (+8 more)
 
-### Community 205 - "phone-login-issuer.ts"
-Cohesion: 0.12
-Nodes (19): accessRechecks, AccessSteps, account, approving(), cliProfile, commandOptions(), connectFor(), denyOnly (+11 more)
+### Community 205 - "session-store-providers.test.ts"
+Cohesion: 0.11
+Nodes (10): claude(), clearFixture(), copilot(), disk, event(), fixtures, holdOtherWrite(), releases (+2 more)
 
-### Community 206 - "loadPhoneLoginIssuer"
-Cohesion: 0.28
-Nodes (20): categoryOf(), checkAccess(), checkCli(), checkedCiphertext(), checkPhoneCredentials(), credential(), guarded(), live() (+12 more)
+### Community 206 - "ActivityRow.tsx"
+Cohesion: 0.26
+Nodes (15): ActivityFocusHandoff, activityPresentation(), activityStatusFromMessage(), activityStatusGlyph(), activityStatusLabel(), compactActivityText(), formatActivityDuration(), activityDurationText() (+7 more)
 
-### Community 207 - "session-reply-durability.test.ts"
-Cohesion: 0.15
-Nodes (16): assistantFixture(), claudeFixture(), claudeQuestions(), claudeRunFixture(), copilotFixture(), copilotRunFixture(), disk, emptyComposer (+8 more)
-
-### Community 208 - "ReaderWorkspace"
-Cohesion: 0.12
-Nodes (13): READER_WIDTH_MIN, ReaderWorkspace(), commitWidth(), resizeEnd(), resizeKeyDown(), resizeMove(), readWidth(), SIDE_PANEL_MIN (+5 more)
-
-### Community 209 - "ASRSpeech"
+### Community 207 - "ASRSpeech"
 Cohesion: 0.16
 Nodes (11): ASRSpeech, .level, .streamingOnly, Bool, Error, Float, Locale, MainActor (+3 more)
 
-### Community 210 - "phone-login.ts"
+### Community 208 - "NSObject"
+Cohesion: 0.13
+Nodes (15): PromptReceiver, async, Bool, MainActor, TunnelLoginProtocol, Listener, LoginService, PromptLoopback (+7 more)
+
+### Community 209 - "phone-login.ts"
 Cohesion: 0.10
 Nodes (15): suite, Attempt, attemptOf, continueScriptHash, Failure, phoneLoginCategories, PhoneLoginCategory, PhoneLoginStep (+7 more)
 
-### Community 211 - "phone-login-issuer.test.ts"
+### Community 210 - "phone-login-issuer.test.ts"
 Cohesion: 0.12
 Nodes (15): PhoneGrantProfile, account, acl, attempt(), checks, ciphertext, configure(), details (+7 more)
 
-### Community 212 - "compilerOptions"
+### Community 211 - "compilerOptions"
 Cohesion: 0.10
 Nodes (19): ES2022, compilerOptions, isolatedModules, lib, module, moduleResolution, noEmit, noUnusedLocals (+11 more)
 
-### Community 213 - "live-dictation-session.test.ts"
-Cohesion: 0.14
-Nodes (11): LiveDecoder, LiveDictationUpdate, contextDecoder(), decoded(), DecoderCall, feeder(), Reply, scriptDecoder() (+3 more)
-
-### Community 214 - "ManagerProactiveInbox"
+### Community 212 - "ManagerProactiveInbox"
 Cohesion: 0.22
 Nodes (4): ManagerProactiveInbox, ManagerProactiveInboxPersistenceError, nowIso(), openInbox()
 
-### Community 215 - "session-category-routes.ts"
+### Community 213 - "session-category-routes.ts"
 Cohesion: 0.13
 Nodes (16): createSchema, deleteSchema, keys(), listedInSessionOrder(), moveSchema, name, paramsSchema, parse() (+8 more)
 
-### Community 216 - "OnlineRecognizer"
+### Community 214 - "OnlineRecognizer"
 Cohesion: 0.10
 Nodes (7): GeneratedAudio, OfflineTts, OfflineTtsConfig, OnlineRecognizer, OnlineRecognizerConfig, OnlineStream, sherpa-onnx-node
 
-### Community 217 - "LiveDictationClient"
-Cohesion: 0.26
-Nodes (6): DictationClientMessage, cancelled(), errorMessage(), FALLBACK_CODES, LiveDictationClient, LiveDictationStartError
+### Community 215 - "terminal-approval-events.ts"
+Cohesion: 0.17
+Nodes (18): completedOperation, oneLine(), Presentation, terminalApprovalPresentation(), terminalEventPermissionPrefix, TerminalNativeApproval, visibleDiff(), warning() (+10 more)
 
-### Community 218 - "MessageTime.tsx"
+### Community 216 - "MessageTime.tsx"
 Cohesion: 0.17
 Nodes (17): calendarDay(), calendarKey(), dayFields, dayTime, full, messageTimeParts(), time, yearFields (+9 more)
 
-### Community 219 - "compilerOptions"
+### Community 217 - "compilerOptions"
 Cohesion: 0.10
 Nodes (19): compilerOptions, allowImportingTsExtensions, erasableSyntaxOnly, lib, module, moduleDetection, noEmit, noFallthroughCasesInSwitch (+11 more)
 
-### Community 220 - "Receiver"
-Cohesion: 0.15
-Nodes (10): Anchor, NSPoint, Receiver, Bool, Int, NSEvent, NSPoint, Session (+2 more)
+### Community 218 - "KnowledgeCatalogKey"
+Cohesion: 0.16
+Nodes (12): KnowledgeRoot, UserDefaults, UUID, .bookmark, KnowledgeContext, Bool, Target, UUID (+4 more)
 
-### Community 221 - "LocalDocumentRenderer"
-Cohesion: 0.18
-Nodes (11): LocalDocumentRenderer, .shell, LocalPage, Bool, CGFloat, Never, Task, Void (+3 more)
+### Community 219 - "KnowledgeTreeMove"
+Cohesion: 0.12
+Nodes (15): Directory.Item, .directory, KnowledgeBranch, KnowledgeTree, KnowledgeTreeMove, down, end, home (+7 more)
 
-### Community 222 - "compilerOptions"
+### Community 220 - "PhoneSystemBrowser"
+Cohesion: 0.20
+Nodes (13): Pending, PhoneSystemBrowser, CheckedContinuation, Error, Int, Result, URL, Unavailable (+5 more)
+
+### Community 221 - "compilerOptions"
 Cohesion: 0.11
 Nodes (18): server, compilerOptions, lib, module, moduleResolution, noEmit, noFallthroughCasesInSwitch, noUnusedLocals (+10 more)
 
-### Community 223 - "scripts"
+### Community 222 - ".correct"
+Cohesion: 0.26
+Nodes (7): digest(), ManagerStructuredMemoryCapacityError, ManagerStructuredMemoryReferenceError, ManagerStructuredMemoryCorrectInput, ManagerStructuredMemoryMutationResult, ManagerStructuredMemoryRememberInput, ManagerStructuredMemoryState
+
+### Community 223 - "use-oracle-settings.ts"
+Cohesion: 0.17
+Nodes (12): ManagerSessionClosePolicy, updateManagerSettings(), effortFrom(), efforts, OracleModelSettings(), OracleSettingsStatus(), HarnessProps, models (+4 more)
+
+### Community 224 - "ReaderWorkspace"
+Cohesion: 0.14
+Nodes (11): READER_WIDTH_MIN, ReaderWorkspace(), commitWidth(), resizeEnd(), resizeKeyDown(), resizeMove(), readWidth(), SIDE_PANEL_MIN (+3 more)
+
+### Community 225 - "scripts"
 Cohesion: 0.11
 Nodes (18): scripts, build, check, check:production, dev, dev:server, dev:web, icons:pwa (+10 more)
 
-### Community 224 - "dreamer-schedule.ts"
+### Community 226 - "dreamer-schedule.ts"
 Cohesion: 0.25
 Nodes (16): assertTimeZone(), DREAMER_CATCHUP_END_HOUR, DREAMER_RUN_HOUR, dreamerLocalDate(), dreamerLocalParts, dreamerScheduledAt(), dreamerScheduleDecision, DreamerScheduleReason (+8 more)
 
-### Community 225 - "HostMonitorView.test.tsx"
-Cohesion: 0.19
-Nodes (14): MinuteAccumulator, HostMetric, hostMetricNames, HostComputerView(), HostMonitorView(), Sparkline(), computer, metrics (+6 more)
+### Community 227 - "oracle-status.test.ts"
+Cohesion: 0.20
+Nodes (14): bytes(), HOST_STATUS_MAX_COMPUTERS, HOST_STATUS_MAX_LENGTH, number(), oracleHostStatus(), owner(), processes(), summary() (+6 more)
 
-### Community 226 - "ManagerMemory"
+### Community 228 - "ManagerMemory"
 Cohesion: 0.22
 Nodes (5): MANAGER_MEMORY_INDEX, ManagerMemory, ManagerMemoryEntry, ManagerMemoryError, ManagerMemoryLimits
 
-### Community 227 - "promotion-monitor.test.ts"
+### Community 229 - "phone-login-issuer.ts"
+Cohesion: 0.14
+Nodes (16): accessRechecks, AccessSteps, account, cliProfile, commandOptions(), connectFor(), denyOnly, Liveness (+8 more)
+
+### Community 230 - "promotion-monitor.test.ts"
 Cohesion: 0.24
 Nodes (15): addDownstream(), advanceMain(), calls(), canaryRuns(), Fixture, fixtures, git(), healthyReleaseFixture() (+7 more)
 
-### Community 228 - "ActivityDetails.tsx"
+### Community 231 - "ActivityDetails.tsx"
 Cohesion: 0.23
 Nodes (15): ACTIVITY_DETAIL_TEXT_LIMIT_BYTES, TOOL_CALL_ID_PATTERN, toolCallIdFromActivityId(), activityDetailFailure, detailKey(), formatBytes(), keep(), kept (+7 more)
 
-### Community 229 - "sent-message.ts"
-Cohesion: 0.20
-Nodes (11): UserMessage, PauseFollowingContext, RevealSentMessageContext, sentMessageLength, SentMessageContent(), thirteenLines, ConversationAttachmentParagraph(), conversationAttachmentPrefix (+3 more)
-
-### Community 230 - "BoundedQueue"
+### Community 232 - "BoundedQueue"
 Cohesion: 0.16
 Nodes (7): abortReason(), BoundedQueue, QueueEntry, QueueWaiter, removeAbortListener(), VoiceQueueClearedError, VoiceQueueOverflowError
 
-### Community 231 - ".webView"
-Cohesion: 0.12
-Nodes (16): Error, MainActor, URL, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy (+8 more)
+### Community 233 - "FixtureAudio"
+Cohesion: 0.16
+Nodes (6): FixtureAudio, Float, Locale, MainActor, Void, .report
 
-### Community 232 - "session-reorder.pw.ts"
-Cohesion: 0.13
-Nodes (9): center(), computerOrder(), desktop, dropOnto(), longListState(), open(), phone, Point (+1 more)
-
-### Community 234 - "oracle-status.test.ts"
-Cohesion: 0.21
-Nodes (13): bytes(), HOST_STATUS_MAX_COMPUTERS, HOST_STATUS_MAX_LENGTH, number(), oracleHostStatus(), owner(), processes(), summary() (+5 more)
+### Community 234 - "live-dictation.pw.ts"
+Cohesion: 0.16
+Nodes (11): root, script, captureOutputDirectory(), fixtureFrontendBuildCommand, fixtureFrontendDist, startFixtureFrontend(), installFakeDictationCapture(), desktop (+3 more)
 
 ### Community 235 - "session-knowledge-routes.ts"
 Cohesion: 0.12
 Nodes (11): KnowledgeRootConfinementConflictError, errorStatusCode(), knowledgeBaseName(), Lineage, pathUpdateSchema, RegistrationGeneration, ReplacementEvidence, rootUpdateSchema (+3 more)
 
-### Community 236 - "pipeline.ts"
-Cohesion: 0.18
-Nodes (16): openKnowledgeReadme(), openSessionReadme(), partlyHeldRenderer(), render(), documentParts(), documentUrlTransform(), drawSteps(), growable (+8 more)
+### Community 236 - "registerSessionKnowledgeRoutes"
+Cohesion: 0.24
+Nodes (13): registerSessionKnowledgeRoutes(), finalizeLifecycleBinding(), generationFor(), knownPredecessors(), knownSessionGuard(), markRemoved(), reconcileReplacement(), reconcileSession() (+5 more)
 
-### Community 237 - "ASRInventory"
-Cohesion: 0.21
-Nodes (9): ASRInventory, .busy, .selectedModel, Bool, Error, Set, Task, Void (+1 more)
+### Community 237 - "ScheduleWorktreeService"
+Cohesion: 0.35
+Nodes (5): execute, failure(), missing(), ScheduleWorktreeService, ScheduleWorktreeRecord
 
-### Community 238 - ".webView"
-Cohesion: 0.12
-Nodes (15): CGSize, Error, URL, WKFrameInfo, WKMediaCaptureType, WKNavigation, WKNavigationAction, WKNavigationActionPolicy (+7 more)
+### Community 238 - "MermaidDiagram.tsx"
+Cohesion: 0.20
+Nodes (15): describeTooltipNodes(), drawDiagram(), drawing, ExpandedMermaid(), hideMermaidTooltips(), keepTooltipInView(), measuringContainer(), MermaidDiagram() (+7 more)
 
-### Community 239 - "ChatMessage"
+### Community 239 - "DraftArchive"
+Cohesion: 0.24
+Nodes (10): DraftArchive, .directory, Entry, Bool, Key, URL, UUID, checkDraftRestart() (+2 more)
+
+### Community 240 - "oracle-dock.pw.ts"
 Cohesion: 0.15
-Nodes (12): TranscriptBuilder, BriefMessage, buildRecoveryBrief(), formattedLength(), RecoveryBrief, StoredSession, ChatMessage, TranscriptWindow (+4 more)
+Nodes (6): dreamerWithTasks, firstVisibleMessage(), launch(), longConversation(), phoneRoundTrip(), oracleLauncher()
 
-### Community 240 - "session-knowledge-routes.test.ts"
+### Community 241 - "session-latency-benchmark.ts"
+Cohesion: 0.23
+Nodes (15): count, historyEvents(), message(), normal(), now(), Pending, percentile(), projection() (+7 more)
+
+### Community 242 - "session-knowledge-routes.test.ts"
 Cohesion: 0.14
 Nodes (10): ServerRole, SessionMetadataLookup, disk, FakeManager, fixtures, gate(), holdWrite(), releases (+2 more)
 
-### Community 241 - "cli-canary.ts"
-Cohesion: 0.24
-Nodes (13): assertProbesExited(), CliCanaryResult, CliCanaryState, cliCanaryStateFile(), createCliCanary(), execFileAsync, hasCliCanaryProbeMarker(), isCliCanarySessionId() (+5 more)
-
-### Community 242 - "closed-session-sweeper.ts"
-Cohesion: 0.17
-Nodes (5): CLOSED_SESSION_SWEEP_INTERVAL_MS, ClosedSessionOwner, ClosedSessionSweeper, now, CLOSED_SESSION_RETENTION_MS
-
-### Community 243 - "fast-tmux-guard.ts"
-Cohesion: 0.20
-Nodes (13): reportRefusal, createFastTmuxGuard(), execute, installFastTmuxWorker(), scopedOptions(), mocks, scopedPath(), scopeVariable (+5 more)
-
-### Community 244 - "parsers.ts"
-Cohesion: 0.30
-Nodes (13): counter(), counterDelta(), cpuUtilization(), DeviceByteCounters, deviceRates(), isWholeDisk(), MemoryReading, nonnegative() (+5 more)
-
-### Community 245 - "phone-login.test.ts"
-Cohesion: 0.17
-Nodes (10): PhoneLoginLiveness, PhoneLoginTrace, registerPhoneLogin(), seal(), tagged(), fixture(), keyPair(), point() (+2 more)
-
-### Community 246 - "session-resource-routes.test.ts"
+### Community 243 - "session-resource-routes.test.ts"
 Cohesion: 0.16
 Nodes (8): apps, dataDirectory(), directories, pairedFixture(), releases, rememberApp(), ResourceService, transcription
 
-### Community 247 - "closed-sessions.ts"
+### Community 244 - "closed-sessions.ts"
 Cohesion: 0.20
 Nodes (13): blockParents, closedCapitals(), closedSessionContext(), excerpt(), head(), htmlElements, htmlText(), isClosedSessionContext() (+5 more)
 
-### Community 248 - "renderer.ts"
-Cohesion: 0.19
-Nodes (7): DocumentRenderEvent, createWorkerRenderer(), defaultDocumentRenderer(), RendererWorker, synchronousRenderer, FakeWorker, startWorkers()
-
-### Community 249 - "ASRSession"
+### Community 245 - "ASRSession"
 Cohesion: 0.17
 Nodes (12): asr_create(), asr_decode(), asr_destroy(), ASRSession, offline, online, stream, text (+4 more)
 
-### Community 250 - "fake-vad.ts"
+### Community 246 - "fake-vad.ts"
 Cohesion: 0.13
 Nodes (4): FakeVadOptions, FakeVadWindow, MicVAD, createMicVad()
 
-### Community 251 - "mermaid-viewer.pw.ts"
+### Community 247 - "mermaid-viewer.pw.ts"
 Cohesion: 0.14
 Nodes (8): ARCHITECTURE, DIAGRAM, LINKED, LONG, openConversation(), swipe(), swipeBack(), WIDE
 
-### Community 252 - "package.json"
+### Community 248 - "package.json"
 Cohesion: 0.13
 Nodes (13): directory, { values }, workflows, engines, node, name, packageManager, pnpm (+5 more)
 
-### Community 253 - "registerSessionKnowledgeRoutes"
-Cohesion: 0.29
-Nodes (12): registerSessionKnowledgeRoutes(), finalizeLifecycleBinding(), generationFor(), knownPredecessors(), knownSessionGuard(), markRemoved(), reconcileReplacement(), reconcileSession() (+4 more)
+### Community 249 - "ChatMessage"
+Cohesion: 0.16
+Nodes (11): TranscriptBuilder, BriefMessage, buildRecoveryBrief(), formattedLength(), RecoveryBrief, StoredSession, ChatMessage, TranscriptWindow (+3 more)
 
-### Community 254 - "oracle-voice-assets.test.ts"
+### Community 250 - "oracle-voice-assets.test.ts"
 Cohesion: 0.23
 Nodes (13): archiveMetadata(), Asset, createArchive(), createBoundaryArchive(), exec, fixtures, installerFixture(), Profile (+5 more)
 
-### Community 255 - "theme-contrast.test.ts"
+### Community 251 - "loadPhoneLoginIssuer"
+Cohesion: 0.33
+Nodes (15): approving(), checkAccess(), checkCli(), dispatch(), exclusive(), live(), loadPhoneLoginIssuer(), precheckPhoneGrant() (+7 more)
+
+### Community 252 - "theme-contrast.test.ts"
 Cohesion: 0.17
 Nodes (13): retireUnreported(), accentSettings, accentTokens(), block(), contrast(), graphite, hex(), light (+5 more)
 
-### Community 256 - "OracleAction"
+### Community 253 - "OracleAction"
 Cohesion: 0.21
 Nodes (9): OracleAction, backend, confirm, edit, remove, Bool, OracleQueueDraft, Self (+1 more)
 
-### Community 257 - "Handler"
+### Community 254 - "Handler"
 Cohesion: 0.26
 Nodes (4): Admin, Administrative contracts: synthetic hub and node, loopback only., Handler, BaseHTTPRequestHandler
 
-### Community 258 - "desktop.json"
+### Community 255 - "desktop.json"
 Cohesion: 0.14
 Nodes (13): global-shortcut:default, linux, macOS, windows, description, identifier, main, settings (+5 more)
 
-### Community 259 - ".#finalText"
-Cohesion: 0.24
-Nodes (5): DecodedTokens, joinWords(), fixture, TimedWord, wordsFromTokens()
+### Community 256 - "response-compression.test.ts"
+Cohesion: 0.15
+Nodes (11): apps, directories, hookApp(), jsonText(), largeCall, largeCallOutput, largeFile, runtime() (+3 more)
 
-### Community 260 - "session-resource-clear.test.ts"
-Cohesion: 0.19
-Nodes (12): apps, directories, directory(), obstructUploads(), pairedFixture(), providerFixture(), providers, seed() (+4 more)
-
-### Community 261 - "session-scope.test.ts"
+### Community 258 - "session-scope.test.ts"
 Cohesion: 0.20
 Nodes (10): execFileAsync, isSessionScopeLauncher(), ProbeRun, SESSION_SCOPE, sessionLaunchCommand(), sessionScopeAvailable, sessionScopeProbe(), adapter (+2 more)
 
-### Community 262 - "DictationStatus.tsx"
-Cohesion: 0.23
-Nodes (10): ActiveDictationStatus, DictationStatus(), dictationStatusLabel(), createListeningLevelSource(), createPcmLevelMeter(), ListeningLevelSource, ListeningVisual(), meterPath() (+2 more)
+### Community 259 - "speech-model-archive.ts"
+Cohesion: 0.22
+Nodes (10): abortError(), EXIT_WITH_SERVER, extractorReason(), extractVoiceArchive(), archive(), exec, roots, VOICE_ARCHIVE_EXTRACTOR (+2 more)
 
-### Community 263 - ".oxlintrc.json"
+### Community 260 - "copyText"
+Cohesion: 0.25
+Nodes (11): CopyTextButton(), copy(), copyText(), copyWithSelection(), AttachmentChip(), copy(), ConversationAttachmentParagraph(), conversationAttachmentPrefix (+3 more)
+
+### Community 261 - "Receiver"
+Cohesion: 0.23
+Nodes (7): Receiver, Bool, Int, NSEvent, NSPoint, Session, WorkspaceNumberKeys
+
+### Community 262 - "Reply"
+Cohesion: 0.28
+Nodes (8): Flight, Reply, Any, CheckedContinuation, Error, HTTPURLResponse, Int, Result
+
+### Community 263 - "HubSafari"
+Cohesion: 0.22
+Nodes (8): Coordinator, HubSafari, URL, Void, Coordinator, SFSafariViewController, SFSafariViewControllerDelegate, UIViewControllerRepresentable
+
+### Community 265 - ".oxlintrc.json"
 Cohesion: 0.15
 Nodes (12): ignorePatterns, plugins, rules, react/only-export-components, react/rules-of-hooks, $schema, graphify/.cache/**, graphify/vendor/** (+4 more)
 
-### Community 264 - "settings-local.json"
+### Community 266 - "settings-local.json"
 Cohesion: 0.15
 Nodes (12): allow-hub-config, allow-open-settings, allow-save-hub-config, core:default, description, identifier, main, settings (+4 more)
 
-### Community 265 - ".observe"
+### Community 267 - "agent-service-recovery.test.ts"
+Cohesion: 0.18
+Nodes (8): deliver(), holdProbe(), fixtures, gate(), prepare(), releases, sdkPermissionEvents(), sdkRecoveryEvents()
+
+### Community 268 - "dreamer-service.test.ts"
+Cohesion: 0.15
+Nodes (3): DreamerMemoryMetadataRecord, directories, enabledSettings()
+
+### Community 269 - ".observe"
 Cohesion: 0.21
 Nodes (7): canonicalHash(), eventId(), ManagerProactiveInboxCapacityError, ManagerProactiveInboxError, ManagerProactiveInboxReferenceError, ManagerProactiveInboxScopeError, namespaceId()
 
-### Community 266 - "manager-proactive-inbox.test.ts"
+### Community 270 - "manager-proactive-inbox.test.ts"
 Cohesion: 0.18
 Nodes (8): ManagerProactiveInboxObservation, ManagerProactiveInboxOptions, fsHooks, ReadGate, readState(), statePath(), TestState, writeState()
 
-### Community 268 - "push-routes.ts"
-Cohesion: 0.15
-Nodes (11): deviceLabelSchema, deviceParamsSchema, deviceUpdateSchema, enrollDeviceSchema, refreshDeviceSchema, sessionMuteSchema, subscriptionSchema, directories (+3 more)
+### Community 271 - "ComputersDialog.tsx"
+Cohesion: 0.24
+Nodes (10): addComputer(), reconnectComputer(), replaceComputer(), ComputersBody(), reconnect(), remove(), submit(), submitReplacement() (+2 more)
 
-### Community 269 - "pending-echo.ts"
-Cohesion: 0.28
-Nodes (9): nextPendingEchoDeadline(), normalize(), pairEchoes(), PENDING_ECHO_SETTLED_MS, PendingEcho, prunePendingEchoMap(), retainPendingEchoes(), sameText() (+1 more)
+### Community 272 - "OracleMode"
+Cohesion: 0.24
+Nodes (6): OracleMode, .delegate, Bool, URL, UserDefaults, UUID
 
-### Community 270 - "NoAudio"
-Cohesion: 0.21
-Nodes (5): NoAudio, .level, Float, Locale, MainActor
-
-### Community 271 - "fixture.py"
+### Community 273 - "fixture.py"
 Cohesion: 0.21
 Nodes (4): Events, Minimal HTTP/1.1 loopback upgrade, authoritative snapshots, no data received…, Run the actual Swift clients against a disposable, loopback-only hub., Interactive, loopback-only sign-in and native API checks through real WebKit.
 
-### Community 272 - "doctor-cli.test.ts"
-Cohesion: 0.21
-Nodes (9): fakeExecutables(), Check, checks(), exec, fixture(), fixtures, manifest, allowFastTmuxMock() (+1 more)
+### Community 274 - "recently-closed.pw.ts"
+Cohesion: 0.23
+Nodes (9): bounds(), closedEarlier, closeFromRow(), devices, drawer(), expectUsable(), open(), row() (+1 more)
 
-### Community 273 - "dreamer-routes.ts"
+### Community 275 - "dreamer-routes.ts"
 Cohesion: 0.20
 Nodes (10): dispatchSchema, parse(), planSchema, registerDreamerRoutes(), settingsSchema, taskCompletionSchema, taskDispositionSchema, taskParamsSchema (+2 more)
 
-### Community 275 - "sampler.ts"
-Cohesion: 0.18
-Nodes (11): HostTelemetryReader, HOST_TELEMETRY_ACTIVE_INTERVAL_MS, HOST_TELEMETRY_IDLE_INTERVAL_MS, HOST_TELEMETRY_SAMPLE_TIMEOUT_MS, HostTelemetrySamplerOptions, HostTelemetrySamplerStatus, MetricAccumulator, SamplingAttempt (+3 more)
+### Community 276 - "phone-login.test.ts"
+Cohesion: 0.20
+Nodes (6): PhoneLoginLiveness, PhoneLoginTrace, fixture(), keyPair(), point(), suite
 
-### Community 276 - "html-preview.ts"
+### Community 277 - "recovery-seed-guards.test.ts"
+Cohesion: 0.18
+Nodes (8): bootLegacy(), directories, execute, pending, releases, SeedState, services, stores
+
+### Community 278 - "ActivityRow.test.tsx"
+Cohesion: 0.20
+Nodes (7): ActivityStatus, ActivityRow, bashDetail(), output, raw, runningDetail(), text()
+
+### Community 279 - "html-preview.ts"
 Cohesion: 0.29
 Nodes (8): blockedAttributes, blockedElements, createHtmlPreviewDocument(), disabledControls, HTML_PREVIEW_CSP, isAllowedDataSource(), sanitizeTree(), HtmlPreview()
 
-### Community 277 - "use-markdown-document.test.tsx"
-Cohesion: 0.18
-Nodes (5): RenderedDocumentTree, DocumentRenderer, DocumentRendererContext, components, show()
-
-### Community 278 - "TabSpeech"
+### Community 280 - "TabSpeech"
 Cohesion: 0.25
 Nodes (5): Bool, Locale, MainActor, Void, TabSpeech
 
-### Community 280 - "remote.ts"
+### Community 281 - "command-catalog-cache.test.ts"
 Cohesion: 0.25
-Nodes (9): HOST_TELEMETRY_REMOTE_TIMEOUT_MS, HOST_TELEMETRY_STALE_STREAM_MS, subscribeRemoteHost(), connect(), empty, servers, subscriptions, HOST_TELEMETRY_INVALID_CLOSE_CODE (+1 more)
+Nodes (9): at(), Catalog, deferred(), fixture(), fixtures, listed(), releases, runtime() (+1 more)
 
-### Community 281 - "isRecord"
+### Community 282 - "isRecord"
 Cohesion: 0.29
 Nodes (4): isAlreadyExists(), isMissing(), isRecord(), ManagerProactiveInboxRecoveryError
 
-### Community 283 - "session-knowledge-store.test.ts"
-Cohesion: 0.20
-Nodes (7): SessionKnowledgeConflictError, SessionKnowledgeRecoveryError, disk, fixture(), fixtures, releases, root()
+### Community 284 - "validateAudioOwner"
+Cohesion: 0.33
+Nodes (9): isAudioOwnerBinding(), validateAudioOwner(), AudioOwnerSettings(), currentValue(), optionName(), OwnerSelect(), ownerValue(), hub (+1 more)
 
-### Community 284 - "ActivityRow.test.tsx"
-Cohesion: 0.22
-Nodes (6): ActivityRow, bashDetail(), output, raw, runningDetail(), text()
+### Community 285 - "sent-message.ts"
+Cohesion: 0.33
+Nodes (6): UserMessage, PauseFollowingContext, RevealSentMessageContext, sentMessageLength, SentMessageContent(), thirteenLines
 
-### Community 285 - "OracleConversation"
-Cohesion: 0.27
-Nodes (5): LocalSpeechOutput, OracleConversation, .speaking, Bool, UUID
-
-### Community 286 - "composer_extras_fixture.py"
+### Community 287 - "composer_extras_fixture.py"
 Cohesion: 0.31
 Nodes (5): check_statusline_route(), Composer, Synthetic, read-only loopback history and native composer routing checks., rows(), run()
 
-### Community 287 - "connected_fixture.py"
+### Community 288 - "connected_fixture.py"
 Cohesion: 0.31
 Nodes (5): activity_messages(), Connected, follow_messages(), Exercise the real connected windows without a user profile, credentials or a…, uneven_table()
 
-### Community 288 - "phone_fixture.py"
+### Community 289 - "phone_fixture.py"
 Cohesion: 0.36
 Nodes (5): check(), damaged_pdf(), main(), PhoneHandler, Drive the phone client against synthetic data on loopback only.
-
-### Community 289 - "push-notification-service.test.ts"
-Cohesion: 0.22
-Nodes (6): RFC-8030, PushPolicy, directories, legacySnapshot(), openRollbackSnapshot(), NotificationScope
 
 ### Community 290 - "installed-viewport.pw.ts"
 Cohesion: 0.29
@@ -1560,37 +1558,45 @@ Nodes (9): dataset, authors, datasetUrl, license, licenseUrl, name, paperUrl, fi
 Cohesion: 0.27
 Nodes (6): legacyAppleTouchIcons, renderIcon(), root, manifestIconSizes, root, appIconSvg()
 
-### Community 294 - "pipeline.test.tsx"
-Cohesion: 0.27
-Nodes (7): components, drawn(), drawnPage(), fixtures, html(), today(), rehypeDocumentHeadings()
+### Community 293 - "claude-agent-service.test.ts"
+Cohesion: 0.22
+Nodes (7): cleanupFixtures(), directories, fixture(), queryHandle(), services, waitForIdle(), UserInputFieldValue
 
-### Community 295 - "Browser"
+### Community 294 - "Browser"
 Cohesion: 0.31
 Nodes (3): Browser, entry(), Synthetic Knowledge navigator checks. No credentials, real hubs or persisted…
 
-### Community 297 - "logs-cli.test.ts"
+### Community 295 - "history-projection.test.ts"
+Cohesion: 0.31
+Nodes (7): eventsFor(), groupedEventsFor(), ModelMessage, questionEventsFor(), random(), seedOffset, terminalTypes
+
+### Community 296 - "logs-cli.test.ts"
 Cohesion: 0.28
 Nodes (8): epoch, exec, Explanation, fixture(), journalLine(), journalRecord(), Log, roots
 
-### Community 298 - "ManagerProactiveInboxValidationError"
+### Community 297 - "ManagerProactiveInboxValidationError"
 Cohesion: 0.28
 Nodes (6): emptyState(), ManagerProactiveInboxValidationError, publicEvent(), requireId(), validateLimit(), validateOptions()
+
+### Community 298 - "checkPhoneCredentials"
+Cohesion: 0.42
+Nodes (8): categoryOf(), checkedCiphertext(), checkPhoneCredentials(), credential(), guarded(), preflightPhoneLogin(), provisionPhoneLoginKey(), main()
 
 ### Community 299 - "promotion-setup-execution.test.ts"
 Cohesion: 0.25
 Nodes (4): Context, fixtures, run, setup()
 
-### Community 300 - "session-category-store.ts"
-Cohesion: 0.39
-Nodes (8): Fields, isRecord(), parseState(), validName(), isCollapsedCategoryShows(), isSessionCategoryId(), isSessionCategoryKey(), sessionCategoryNameKey()
+### Community 300 - "session-knowledge-store.test.ts"
+Cohesion: 0.25
+Nodes (6): SessionKnowledgeConflictError, disk, fixture(), fixtures, releases, root()
 
 ### Community 301 - "bridge.rs"
 Cohesion: 0.31
 Nodes (4): deep_link_subscription_reports_readiness(), identity_cannot_break_out_of_the_script(), script(), script_defines_the_bridge_and_carries_identity()
 
-### Community 302 - "documentRenderEvents"
-Cohesion: 0.31
-Nodes (7): render, scope, documentOpening(), documentRenderEvents(), sameNode(), handleRenderRequest(), RenderRequest
+### Community 302 - "UserInputFieldControl"
+Cohesion: 0.47
+Nodes (9): characterLimitHint(), UserInputFieldControl(), chooseOption(), handleMenuKeyDown(), handleMultiSelectKeyDown(), handleTriggerKeyDown(), moveOption(), optionDirection() (+1 more)
 
 ### Community 303 - "Phase"
 Cohesion: 0.25
@@ -1612,25 +1618,25 @@ Nodes (6): renderUiTokens(), rootRule(), TokenDeclarations, tokenOutput, tokenSo
 Cohesion: 0.29
 Nodes (4): directories, exec, publicationFixture(), PublicationSyncEvent
 
-### Community 308 - "session-list-announcements.test.ts"
+### Community 308 - ".urlSession"
 Cohesion: 0.29
-Nodes (4): fallbacks, sessionListAnnouncements(), announce, names
+Nodes (6): HTTPURLResponse, URLRequest, URLSession, URLSessionTask, URLResponse, URLSessionDataTask
 
-### Community 309 - "KnowledgeTreeMove"
+### Community 309 - "Appearance.swift"
+Cohesion: 0.38
+Nodes (4): AppearanceScope, Content, View, View
+
+### Community 310 - "Launch"
 Cohesion: 0.29
-Nodes (7): KnowledgeTreeMove, down, end, home, left, right, up
+Nodes (7): Launch, disconnected, .id, session, stale, unavailable, Self
 
-### Community 311 - "Gateway"
+### Community 312 - "Gateway"
 Cohesion: 0.29
 Nodes (3): Gateway, BaseHTTPRequestHandler, Exercise WebKit itself. No access to cookies through a WebKit or script bridge.
 
-### Community 312 - "composer-layout.test.ts"
+### Community 313 - "composer-layout.test.ts"
 Cohesion: 0.48
 Nodes (4): atRule(), coarsePointerBlock(), composerPointerBlock(), pointerLayout()
-
-### Community 313 - "session-order-routes.test.ts"
-Cohesion: 0.43
-Nodes (6): directories, fakeManager(), hub(), settled(), until(), upserted()
 
 ### Community 314 - "settings.ts"
 Cohesion: 0.38
@@ -1640,60 +1646,44 @@ Nodes (4): HubConfig, load(), showError(), showUnreachableNotice()
 Cohesion: 0.47
 Nodes (3): Admin, Exercise native hub administration only against a disposable loopback hub., saved()
 
-### Community 320 - "tmux-fixture-root.test.ts"
-Cohesion: 0.33
-Nodes (3): fixtureChildren, TmuxCall, watchdog
-
-### Community 323 - "asr-bundle.sh"
+### Community 321 - "asr-bundle.sh"
 Cohesion: 0.90
 Nodes (4): fetch(), license(), asr-bundle.sh script, valid()
 
-### Community 324 - "ASRFault"
-Cohesion: 0.40
-Nodes (5): ASRFault, capacity, interrupted, invalid, unavailable
+### Community 322 - "simulator-relaunch.sh"
+Cohesion: 0.80
+Nodes (4): build(), run(), settings(), simulator-relaunch.sh script
 
-### Community 325 - "Directory.Item"
-Cohesion: 0.50
-Nodes (4): Directory.Item, .directory, Bool, Self
-
-### Community 326 - "server/index.ts"
-Cohesion: 0.40
-Nodes (3): phases, port, startManagedServer()
-
-### Community 327 - "promotion-setup.test.ts"
+### Community 323 - "promotion-setup.test.ts"
 Cohesion: 0.60
 Nodes (4): exec, fixtures, setupFixture(), shellFunction()
 
-### Community 328 - "session-category-store.test.ts"
-Cohesion: 0.50
-Nodes (3): directories, folder(), store()
-
-### Community 329 - "document-bundle.sh"
+### Community 324 - "document-bundle.sh"
 Cohesion: 1.00
 Nodes (3): asset(), document-bundle.sh script, verify()
 
 ## Knowledge Gaps
-- **2481 isolated node(s):** `$schema`, `graphify/vendor/**`, `graphify/.venv/**`, `graphify/.cache/**`, `typescript` (+2476 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4347 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **41 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **2499 isolated node(s):** `$schema`, `graphify/vendor/**`, `graphify/.venv/**`, `graphify/.cache/**`, `typescript` (+2494 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 4379 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **36 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `Workspace` connect `Workspace` to `OracleAction`, `Codable`, `String`, `Hub`, `View`, `AdminComputer`, `Sendable`, `Computer`, `SentHistoryView`, `VoiceDraft`, `HubSchedule`, `OracleConversation`?**
+- **Why does `Workspace` connect `Workspace` to `ReadingScope`, `PhoneModel`, `String`, `OracleConversation`, `Hub`, `AdminComputer`, `HubSchedule`, `Computer`, `DraftArchive`, `VoiceDraft`, `OracleAction`?**
+  _High betweenness centrality (0.007) - this node is a cross-community bridge._
+- **Why does `Hub` connect `Hub` to `Workspace`, `ReadingScope`, `PhoneModel`, `String`, `HubSignal`, `Preferences`, `HubSchedule`, `Computer`, `ManagedAccess`, `Data`?**
   _High betweenness centrality (0.003) - this node is a cross-community bridge._
-- **Why does `buildApp()` connect `app.ts` to `AgentService`, `response-compression.test.ts`, `SessionStore`, `NotificationCenterService`, `ScheduleWorktreeService`, `SessionDetail`, `oracle-voice-soak.ts`, `oracle-voice-child.ts`, `dreamer-routes.ts`, `transcription-models.ts`, `SessionOrderStore`, `ComputerSummary`, `SessionKnowledgeStore`, `transcription-service.ts`, `react`, `ManagedSession`, `parakeet-child.ts`, `manager-structured-memory.ts`, `dictation-routes.test.ts`, `ScheduleNotificationService`, `hub-routes.ts`, `ManagerStore`, `parakeet-worker.ts`, `session-category-routes.test.ts`, `ManagerAgent`, `ScheduleRun`, `SchedulerStore`, `manager.ts`, `RuntimeReasoningEffort`, `SessionCategoryStore`, `SettingsProfileSnapshot`, `UserInputReplyInput`, `ProviderSessionService`, `oracle-task-store.ts`, `HostTelemetrySampler`, `LastOpenedSessionStore`, `NotificationStore`, `speech-model-downloads.ts`, `SessionService`, `ManagerProactiveInbox`, `DreamerService`, `session-category-routes.ts`, `PushNotificationService`, `OracleDreamer.tsx`, `server/skill-settings.ts`, `manager-agent.test.ts`, `manager-routes.ts`, `cli-canary.ts`, `KnowledgeStore`, `phone-login.test.ts`, `oracle-voice-config.ts`?**
-  _High betweenness centrality (0.002) - this node is a cross-community bridge._
-- **Why does `Snapshot` connect `Sendable` to `String`, `Computer`?**
-  _High betweenness centrality (0.002) - this node is a cross-community bridge._
+- **Why does `Attachment` connect `Attachment` to `String`, `Hub`?**
+  _High betweenness centrality (0.001) - this node is a cross-community bridge._
 - **Are the 8 inferred relationships involving `AppWorkspace()` (e.g. with `selectPanelTab()` and `prefersLightNow()`) actually correct?**
   _`AppWorkspace()` has 8 INFERRED edges - model-reasoned connections that need verification._
 - **Are the 2 inferred relationships involving `Workspace` (e.g. with `OracleConversation` and `Snapshot`) actually correct?**
   _`Workspace` has 2 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `$schema`, `graphify/vendor/**`, `graphify/.venv/**` to the rest of the system?**
-  _2481 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `AppWorkspace` be split into smaller, more focused modules?**
-  _Cohesion score 0.021225216065073715 - nodes in this community are weakly interconnected._
+  _2499 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `Workspace` be split into smaller, more focused modules?**
+  _Cohesion score 0.020310077519379844 - nodes in this community are weakly interconnected._
 ## Non-code inventory (not semantically extracted)
 
 - `.github/CODEOWNERS`

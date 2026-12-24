@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "72e20a3b1b317c4ea6475a9eac772ccf68a21316",
+  "built_at_commit": "03a19b25bc997f33669d17bf33783dd0a300a02a",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -396880,7 +396880,7 @@
       "relation": "contains",
       "source": "server_terminal_queue_delivery_test",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L242",
+      "source_location": "L243",
       "target": "server_terminal_queue_delivery_test_startcopilot",
       "weight": 1.0
     },
@@ -396988,7 +396988,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L253",
+      "source_location": "L254",
       "target": "server_terminal_queue_delivery_test_exec",
       "weight": 1.0
     },
@@ -397000,7 +397000,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L259",
+      "source_location": "L260",
       "target": "server_terminal_session_tmuxterminalsessioncontroller",
       "weight": 1.0
     },
@@ -397012,7 +397012,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L260",
+      "source_location": "L261",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_capture",
       "weight": 1.0
     },
@@ -397024,7 +397024,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L264",
+      "source_location": "L265",
       "target": "server_terminal_session_tmuxterminalsessioncontroller_send",
       "weight": 1.0
     },
@@ -397036,7 +397036,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L260",
+      "source_location": "L261",
       "target": "server_tmux_test_helpers_eventually",
       "weight": 1.0
     },
@@ -397048,7 +397048,7 @@
       "relation": "calls",
       "source": "server_terminal_queue_delivery_test_startcopilot",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L255",
+      "source_location": "L256",
       "target": "server_tmux_test_helpers_waitforprocesscommand",
       "weight": 1.0
     },
@@ -674399,7 +674399,7 @@
       "label": "startCopilot()",
       "norm_label": "startcopilot()",
       "source_file": "server/terminal-queue-delivery.test.ts",
-      "source_location": "L242"
+      "source_location": "L243"
     },
     {
       "_origin": "ast",

@@ -227,8 +227,9 @@ process.stdin.on('data', (data) => {
     save()
     draw(screens.pasted, pasted)
   }
-  if (state.pastes.length && /[\\r\\x11]/.test(input)) {
-    state.submits += 1
+  const keys = state.pastes.length ? input.match(/[\\r\\x11]/g) : null
+  if (keys) {
+    state.submits += keys.length
     input = ''
     save()
     if (screens.submitted) draw(screens.submitted)
@@ -277,6 +278,11 @@ draw(screens.start)
         }
       },
       received: async () => JSON.parse(await readFile(receipt, 'utf8')),
+      // F5 opens the `opened` screen after every key sent before it was read.
+      drained: async () => {
+        await exec('tmux', ['send-keys', '-t', name, 'F5'])
+        await shows('Session history')
+      },
     }
   }
 
@@ -315,8 +321,11 @@ draw(screens.start)
       ' Autopilot · Allow All ·  ctrl+q enqueue Claude Opus 5.6 · Extra High · 1M con…',
     ],
   ])('submits a queued prompt once when the paste cuts the wait row by %s', async (_, shells, typing) => {
-    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', rows: { shells, typing } }, 'Waiting for')
+    const copilot = await startCopilot(
+      { start: 'shells', pasted: 'typing', opened: 'overlay', rows: { shells, typing } }, 'Waiting for',
+    )
     await expect(copilot.send('Keep this queued work')).resolves.toBe(true)
+    await copilot.drained()
     expect(await copilot.received()).toEqual({ pastes: ['Keep this queued work'], submits: 1 })
   }, 15_000)
 

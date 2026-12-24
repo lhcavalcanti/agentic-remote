@@ -20002,6 +20002,8 @@ describe('App', () => {
         render(<App />)
         await screen.findByText('Hello agent')
         fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+        // Opening Ask focuses the box on its own; that must be done before Clear is tested.
+        await waitFor(() => expect(screen.getByLabelText('Side question')).toHaveFocus())
         // A phone's Enter starts a new line, so both ask with the button.
         fireEvent.change(screen.getByLabelText('Side question'), { target: { value: 'Synthetic question?' } })
         fireEvent.click(screen.getByRole('button', { name: 'Ask side question' }))

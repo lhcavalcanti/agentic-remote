@@ -3042,7 +3042,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // Cleaning up the first fork can outlast the deadline or meet shutdown.
         const retrying = () => error === refused && !this.stopped && Date.now() < deadline
         if (!retrying()) throw error
-        const budget = sideQuestionRecordBudget(this.store.get(id)?.runtime?.contextTokenLimit)
+        const budget = sideQuestionRecordBudget(
+          this.store.inspect(id, ({ runtime }) => runtime?.contextTokenLimit),
+        )
         const length = sideQuestionConversationLength(events)
         const record = length > budget ? sideQuestionRecord(sideQuestionTranscript(events), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.

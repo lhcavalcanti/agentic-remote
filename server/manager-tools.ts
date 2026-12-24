@@ -1436,7 +1436,7 @@ export function createManagerTools(
     ),
     define(
       'ask_session',
-      "Ask a session a question about its own work (findings, results, blockers). It is answered from the session's finished turns without prompting or interrupting it; for a session in the middle of a turn, its current state is added. Copilot sessions only.",
+      "Ask a session a question about its own work (findings, results, blockers). It is answered from the session's finished turns without prompting or interrupting it; a session too long to read whole is answered from its latest prompts and replies, which can include the turn under way. For a session in the middle of a turn, its current state is added. Copilot sessions only.",
       z.object({
         sessionId: sessionIdField,
         computer: computerField.optional(),

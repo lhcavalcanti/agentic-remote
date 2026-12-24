@@ -1411,7 +1411,7 @@
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "25817d269617adbf3c82af03507a3996ddf9be248b36b6baddeacfb0149c97e9",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
-    "e2e/session-fork.pw.ts": "6d2a7da75dbb5aa71405ae48bef6369a1c316dc9f8d7fd1bc5a29c223c0914f4",
+    "e2e/session-fork.pw.ts": "a209996fd27670c92d05f8e33c93b98f511f43dfca0448c2c75c3cad15817c41",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
@@ -2993,22 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c44094614cbe04cebcc743d1d37da51a603e7832525549c7ecb993c59273d8ff",
+    "GRAPH_REPORT.md": "88bbebe95f9ced9087f52d4aeb887d5cf713e625f417ef3199448575c5ee2a10",
     "communities.json": "46f0ef056be1d89f7e4c44f6874c6b5e11359e0b7d0657158b16604ba4ceebd4",
-    "graph.html": "b647e06693a15715e0a950198bdfef0eed2d9d223970ece0a1c03f62c4aeb521",
-    "graph.json": "2d5f5e76b5e27aaf9942666be43f0aa851df68c74512f5b0138ba0e155c1e0d5"
+    "graph.html": "ad9cfebbdb2723101fbf0e32aa770eafa01f9139d465d2404395a2aed6423db4",
+    "graph.json": "1c49b9c1fbce5b56f2019bfbeeadbd892c2a2bf37f4d5e7720981d617f3e0e1a"
   },
   "schema_version": 1,
-  "source_commit": "5d752dc60f61ace18e7d118e057b8efdb4e0d70b",
-  "source_fingerprint": "f97370a52bc991afdac0746c475cdcbc9f2994937699f78299dbecdc6e8b4c42",
+  "source_commit": "76e793fbe4e27e62fed2a42a6b372e1087d12c3f",
+  "source_fingerprint": "898ffac8591bfce404ca5300cbb06378e2fa1087c6a785280f7949024ae858fd",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
-    "e2e/session-fork.pw.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/components/DialogFrame.test.tsx",
-    "src/components/DialogFrame.tsx",
-    "src/session-actions-focus.ts"
+    "e2e/session-fork.pw.ts"
   ]
 }

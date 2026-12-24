@@ -590,7 +590,11 @@ for (const viewport of [
           expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
 
           // Crossing 960 px swaps the row for the phone one and back; the strip follows each.
+          // There the docked panel takes the screen, so it is closed to show the session.
           await page.setViewportSize({ width: 900, height: 400 })
+          await expect(page.locator('.conversation')).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(page.locator('.conversation')).toBeVisible()
           await expect(page.locator('.conversation > .phone-statusline')).toHaveCount(1)
           await fillsRow()
           await page.setViewportSize({ width: 1200, height: 400 })

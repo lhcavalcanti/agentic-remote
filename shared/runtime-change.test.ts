@@ -37,7 +37,8 @@ describe('terminalRuntimeChangeKind', () => {
       { ...target, contextTiers: ['default' as const] }, change({}), 'in-place'],
     ['no recorded mode, interactive', { ...current, mode: undefined }, target, change({ mode: 'interactive' }), 'in-place'],
   ] as const)('classifies %s', (_name, from, to, input, kind) => {
-    expect(terminalRuntimeChangeKind(from, to, input)).toBe(kind)
+    // `as const` makes the cases' arrays readonly.
+    expect(terminalRuntimeChangeKind(from, to as RuntimeModelOption, input)).toBe(kind)
   })
 
   it('treats an unknown current runtime as a model change', () => {

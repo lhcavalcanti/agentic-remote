@@ -236,6 +236,8 @@ interface Receipt {
   draft: string
 }
 
+type RpcModels = Awaited<ReturnType<NonNullable<CopilotClientLike['rpc']>['models']['list']>>['models']
+
 function client(models: unknown[] = []): CopilotClientLike {
   const session = (sessionId: string): CopilotSessionLike => ({
     sessionId, on: () => () => {}, getEvents: async () => [],
@@ -267,7 +269,8 @@ function client(models: unknown[] = []): CopilotClientLike {
     resumeSession: vi.fn(async () => { throw new Error('Terminal sessions must not be resumed through the SDK') }),
     listSessions: vi.fn(async () => []), deleteSession: vi.fn(async () => {}),
     rpc: {
-      models: { list: async () => ({ models }) },
+      // Synthetic entries carry only the fields the catalog reads.
+      models: { list: async () => ({ models: models as RpcModels }) },
       commands: { list: async () => ({ commands: [] }) },
     },
   }
@@ -650,7 +653,9 @@ describe('send matrix with the app’s real send options', () => {
       capabilities: { limits: { max_prompt_tokens: 100_000, max_context_window_tokens: 120_000 }, supports: {} },
     }])
     await fixture.store.update(fixture.id, (session) => {
-      session.pendingRuntime = { model: 'synthetic-next', requestedAt: new Date().toISOString(), restart: false }
+      session.pendingRuntime = {
+        model: 'synthetic-next', contextTier: 'default', requestedAt: new Date().toISOString(), restart: false,
+      }
     })
 
     const session = await sendLikeTheApp(fixture, 'idle', true)

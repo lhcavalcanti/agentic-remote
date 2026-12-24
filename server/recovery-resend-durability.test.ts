@@ -1718,7 +1718,10 @@ describe('Review 5125727881 runtime boundaries', () => {
     },
     applyPendingRuntimeNow: async ({ service, terminal }) => {
       service['refreshRuntimeModels'] = async () => {}
-      service['reconcileRuntimeStatus'] = async (session) => ({ ...session, status: 'idle' })
+      // Restart now refuses while the accepted prompt's turn is open or its
+      // failure holds the queue; this case covers only the response's projection.
+      service['reconcileRuntimeStatus'] = async (session) => ({ ...session, status: 'idle', foregroundTurnActive: false })
+      service['terminalModelSwitchFree'] = () => true
       service['runtimeModels'].set('fixture', {
         id: 'fixture', name: 'Fixture', reasoningEfforts: [], contextTiers: ['default'],
       })

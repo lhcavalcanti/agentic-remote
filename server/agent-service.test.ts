@@ -8077,7 +8077,7 @@ describe('AgentService deletion', () => {
       client.listModelsError = new Error('Catalog offline')
       await service.store.updateStatus('working', 'idle')
 
-      const delays: number[] = []
+      const delays: (number | undefined)[] = []
       for (let attempt = 0; attempt < 5; attempt += 1) {
         await service['applyPendingTerminalRuntime']('working')
         delays.push(service['terminalRuntimeRetries'].get('working')?.delay)
@@ -8303,7 +8303,7 @@ describe('AgentService deletion', () => {
       // takes the way its settings need when it applies.
       it('relaunches for a carried change whose effort /model cannot set', async () => {
         const { service, terminal } = await terminalSession()
-        await service.refreshRuntimeModels()
+        await service['refreshRuntimeModels']()
         await service.store.update('working', (session) => {
           session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString() }
         })
@@ -8317,7 +8317,7 @@ describe('AgentService deletion', () => {
 
       it('drops a carried change Copilot already runs with, typing nothing', async () => {
         const { service, terminal } = await terminalSession()
-        await service.refreshRuntimeModels()
+        await service['refreshRuntimeModels']()
         await service.store.update('working', (session) => {
           session.runtime = { ...session.runtime!, ...highEffort }
           session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString() }
@@ -8333,7 +8333,7 @@ describe('AgentService deletion', () => {
 
       it('types /model for a held restart once the pane has made its mode change', async () => {
         const { service, terminal } = await terminalSession()
-        await service.refreshRuntimeModels()
+        await service['refreshRuntimeModels']()
         await service.store.update('working', (session) => {
           session.runtime = { ...session.runtime!, mode: 'plan' }
           session.pendingRuntime = {

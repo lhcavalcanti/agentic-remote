@@ -563,10 +563,10 @@ describe('Clear joins committed enqueue admissions', () => {
       }
       return disk.writeFile(...args)
     })
-    const record = runtime.store.recordTerminalNativeQueue.bind(runtime.store)
-    vi.spyOn(runtime.store, 'recordTerminalNativeQueue').mockImplementationOnce(async (...args) => {
+    const update = runtime.store.update.bind(runtime.store)
+    vi.spyOn(runtime.store, 'update').mockImplementationOnce(async (...args) => {
       try {
-        const result = await record(...args)
+        const result = await update(...args)
         settled.finish()
         await releaseResult.promise
         return result
@@ -579,7 +579,7 @@ describe('Clear joins committed enqueue admissions', () => {
     const sending = runtime.service.sendMessage(id, 'CLI-native queued A', true)
       .then((value) => ({ value }), (error: unknown) => ({ error }))
     await writing.promise
-    expect(runtime.terminal.send).toHaveBeenCalledExactlyOnceWith(id, 'CLI-native queued A', true, { confirm: expect.any(Function), onSubmitted: expect.any(Function) })
+    expect(runtime.terminal.send).toHaveBeenCalledExactlyOnceWith(id, 'CLI-native queued A', true, { confirm: expect.any(Function) })
     const clearing = runtime.service.clearConversation(id).then((value) => ({ value }), (error: unknown) => ({ error }))
     if (refused) await mkdir(path.join(runtime.directory, 'state.json.tmp'))
     releaseWrite.finish()

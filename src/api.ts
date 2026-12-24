@@ -1339,8 +1339,8 @@ export async function askSession(
   sessionId: string,
   question: string,
   earlier: readonly SideQuestionExchange[] = [],
-): Promise<string> {
-  const response = await request<SideQuestionAnswer>(
+): Promise<SideQuestionAnswer> {
+  return request<SideQuestionAnswer>(
     `${sessionPath(computerId, sessionId)}/ask`,
     {
       method: 'POST',
@@ -1350,7 +1350,6 @@ export async function askSession(
       } satisfies SideQuestionInput),
     },
   )
-  return response.answer
 }
 
 /**

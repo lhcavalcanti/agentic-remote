@@ -443,8 +443,8 @@ describe('a session whose queue is on hold (#1052)', () => {
   })
 
   it.each([
-    { reason: 'unconfirmed' as const, why: '2 queued messages are on hold. We couldn’t confirm that an earlier message arrived.' },
-    { reason: 'failed' as const, why: '2 queued messages are on hold. A message couldn’t be sent.' },
+    { reason: 'unconfirmed' as const, why: '2 messages are waiting behind your earlier message, which may not have arrived.' },
+    { reason: 'failed' as const, why: '2 messages are waiting behind your earlier message, which wasn’t sent.' },
   ])('reads Queue held with the reason, when otherwise idle ($reason)', ({ reason, why }) => {
     expect(sessionPresentation(held(reason))).toMatchObject({
       label: 'Queue held', description: why, needsAttention: true, working: false,

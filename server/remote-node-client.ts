@@ -1034,7 +1034,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const response = await this.request<SideQuestionAnswer>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/ask`,
       {
@@ -1045,7 +1045,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         } satisfies SideQuestionInput),
       },
     )
-    return response.answer
+    // A node older than the trimming flag sends the answer alone.
+    return { answer: response.answer, ...(response.contextTrimmed === true ? { contextTrimmed: true } : {}) }
   }
 
   async forkSession(sessionId: string, input: ForkSessionInput, assertActive?: () => void): Promise<SessionDetail> {

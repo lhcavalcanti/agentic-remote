@@ -797,58 +797,6 @@ describe('SessionStore', () => {
     await reloaded.close()
   })
 
-  it('keeps the text of messages left in the terminal\'s own queue when the conversation is recovered', async () => {
-    const { store } = await createStore()
-    await store.create({
-      id: 'before-recovery', cwd: '/project', title: 'Recovery project',
-      updatedAt: '2026-09-09T00:00:00.000Z', status: 'error', messages: [],
-    }, { backend: 'terminal', managedOpen: true })
-    await store.recordTerminalNativeQueue('before-recovery', 'Synthetic natively queued request')
-
-    const recovered = await store.replaceWithRecoveredSession(
-      'before-recovery', 'after-recovery', 'provider-error', 0, false, 'Persisted recovery seed',
-    )
-
-    expect(store.terminalNativeQueue('after-recovery')).toEqual([])
-    expect(recovered.messages).toEqual(expect.arrayContaining([expect.objectContaining({
-      role: 'notice',
-      content: expect.stringMatching(/not been confirmed delivered[\s\S]*not resent[\s\S]*Synthetic natively queued request/i),
-    })]))
-    await store.close()
-  })
-
-  it('keeps the text of an expired terminal message whose only copy is its failed send when the conversation is recovered', async () => {
-    const { store } = await createStore()
-    await store.create({
-      id: 'before-recovery', cwd: '/project', title: 'Recovery project',
-      updatedAt: '2026-09-09T00:00:00.000Z', status: 'idle', messages: [], isOpen: true,
-      queuedPrompts: [{ id: 'kept', content: 'Synthetic still queued request', createdAt: '2026-09-09T00:00:00.000Z' }],
-    }, { backend: 'terminal', managedOpen: true })
-    await store.recordTerminalNativeQueue('before-recovery', 'Synthetic expired request')
-    const [entry] = store.terminalNativeQueue('before-recovery')
-    const expired = await store.expireTerminalNativeQueue('before-recovery', [entry.id])
-    expect(expired?.failedPrompt).toMatchObject({ content: 'Synthetic expired request', uncertain: true })
-    expect(expired?.messages.some((message) => message.content.includes('Synthetic expired request'))).toBe(false)
-
-    const recovered = await store.replaceWithRecoveredSession(
-      'before-recovery', 'after-recovery', 'provider-error', 0, false, 'Persisted recovery seed',
-    )
-
-    const notice = recovered.messages.find((message) =>
-      message.role === 'notice' && message.content.includes('Synthetic expired request'))
-    expect(notice?.content).toMatch(/not been confirmed delivered[\s\S]*not resent/i)
-    // The queue goes on in the replacement, so it is not reported as left behind.
-    expect(recovered.queuedPrompts).toEqual([expect.objectContaining({ id: 'kept' })])
-    expect(notice?.content).not.toContain('Synthetic still queued request')
-    // A second recovery replaces the first one's brief, which nobody typed.
-    const again = await store.replaceWithRecoveredSession(
-      'after-recovery', 'recovered-again', 'provider-error', 0, false, 'Second recovery seed',
-    )
-    expect(again.messages.filter((message) => message.role === 'notice')
-      .some((message) => message.content.includes('Persisted recovery seed'))).toBe(false)
-    await store.close()
-  })
-
   it('turns an interrupted recovery seed dispatch into a durable blocking failure', async () => {
     const { directory, store } = await createStore()
     await store.create({
@@ -2408,10 +2356,10 @@ describe('SessionStore held queue (#1052)', () => {
     await store.close()
   })
 
-  it('reports the queue held behind an error on its head, and only its head', async () => {
+  it('reports the queue held behind an error on its head, counting only the messages behind it', async () => {
     const error = { state: 'error' as const, message: 'Synthetic failure.', updatedAt: at }
     const store = await held({ queueState: { ...error, promptId: 'one' } })
-    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken({ ...error, promptId: 'one' }) })
+    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 1, acknowledges: queueErrorHoldToken({ ...error, promptId: 'one' }) })
     await store.close()
     const other = await held({ queueState: { ...error, promptId: 'two' } })
     expect(other.get('held')?.queueHold).toBeUndefined()
@@ -2434,7 +2382,9 @@ describe('SessionStore held queue (#1052)', () => {
     const store = await held({
       failedPrompt: { content: 'Synthetic ```fenced``` message', failedAt: 'token-1', uncertain: true },
     })
-    await expect(store.releaseQueueHold('held', 'token-0', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+    await expect(store.releaseQueueHold('held', 'token-0', 'skip')).rejects.toMatchObject({
+      statusCode: 409, message: 'This changed while you were deciding. Check the conversation and try again.',
+    })
     expect(store.get('held')?.failedPrompt).toBeDefined()
 
     const released = await store.releaseQueueHold('held', 'token-1', 'skip')
@@ -2497,12 +2447,13 @@ describe('SessionStore held queue (#1052)', () => {
   it('sends a failed message again first in the queue, as the kind of message it was', async () => {
     const store = await held({
       status: 'error',
-      failedPrompt: { content: '/synthetic-plain', failedAt: 'token-1', uncertain: true, messageId: 'zero' },
+      failedPrompt: { content: '/synthetic-plain', failedAt: 'token-1', uncertain: true },
     })
     const sent = await store.releaseQueueHold('held', 'token-1', 'send')
     expect(sent.failedPrompt).toBeUndefined()
     expect(sent.status).toBe('idle')
-    expect(sent.queuedPrompts?.[0]).toMatchObject({ id: 'zero', content: '/synthetic-plain' })
+    expect(sent.queuedPrompts?.[0]).toMatchObject({ content: '/synthetic-plain' })
+    expect(['one', 'two']).not.toContain(sent.queuedPrompts?.[0]?.id)
     expect(sent.queuedPrompts?.[0]?.command).toBeUndefined()
     expect(sent.queuedPrompts?.slice(1).map((prompt) => prompt.id)).toEqual(['one', 'two'])
     expect(sent).toMatchObject({ queuedCount: 3 })
@@ -2521,7 +2472,7 @@ describe('SessionStore held queue (#1052)', () => {
     const error = { state: 'error' as const, promptId: 'one', message: 'Synthetic failure.', updatedAt: at }
     const failedPrompt = { content: 'Synthetic earlier message', failedAt: 'token-1' }
     const store = await held({ status: 'error', queueState: error, failedPrompt })
-    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 2, acknowledges: queueErrorHoldToken(error) })
+    expect(store.get('held')?.queueHold).toEqual({ reason: 'failed', count: 1, acknowledges: queueErrorHoldToken(error) })
     await expect(store.releaseQueueHold('held', 'token-1', 'send')).rejects.toMatchObject({ statusCode: 409 })
 
     // Retrying the head approves only the head; the failure still holds the queue.

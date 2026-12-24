@@ -275,8 +275,8 @@ describe('session navigation', () => {
       failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
     }]]])
     render(navigation(listed))
-    const row = screen.getByRole('button', { name: /Review the release.*Queue held.*couldn’t confirm that an earlier message arrived/ })
-    expect(within(row).getByTitle(/2 queued messages are on hold/)).toHaveTextContent(/^Queue held/)
+    const row = screen.getByRole('button', { name: /Review the release.*Queue held.*2 messages are waiting behind your earlier message, which may not have arrived/ })
+    expect(within(row).getByTitle(/2 messages are waiting behind/)).toHaveTextContent(/^Queue held/)
   })
 
   it('uses the projected origin in row accessibility instead of guessing from titles or providers', () => {

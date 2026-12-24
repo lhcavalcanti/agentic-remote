@@ -11778,7 +11778,7 @@ describe('AgentService deletion', () => {
       client.session.sessionId,
       'native queued prompt',
       true,
-      { confirm: expect.any(Function), onSubmitted: expect.any(Function) },
+      { confirm: expect.any(Function) },
     )
     expect(queued.queuedCount ?? 0).toBe(0)
     expect(queued.activity).toBe('Queued in terminal')
@@ -14768,7 +14768,7 @@ describe('AgentService deletion', () => {
       client.session.sessionId,
       'Second startup prompt',
       true,
-      { confirm: expect.any(Function), onSubmitted: expect.any(Function) },
+      { confirm: expect.any(Function) },
     )
     await service.stop()
   })

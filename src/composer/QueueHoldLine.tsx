@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
-import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription } from '../queue-hold'
+import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription, queueHoldSkipDescription } from '../queue-hold'
 
 /**
  * The queue waits behind a message that may not have arrived or was not sent
  * (#1052). It says so, and offers the two ways on: send that message again,
  * or skip it. The hold is announced once, when it starts; its count changing
- * afterwards is not news.
+ * afterwards is not news. A busy answer stays focusable rather than disabled,
+ * so the button pressed keeps focus when the computer refuses it.
  */
 export function QueueHoldLine({ hold, disabled, onResolve }: {
   hold: QueueHold
@@ -15,6 +16,9 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
 }) {
   const id = useId()
   const reason = queueHoldReason(hold)
+  const answer = (action: QueueHoldAction) => {
+    if (!disabled) onResolve(action)
+  }
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
   // Only a new hold is announced, with the reason it started with; a later
@@ -35,24 +39,27 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
       <div className="queue-hold__actions">
         <button
           aria-describedby={`${id}-send`}
+          aria-disabled={disabled || undefined}
           className="queued-edit-banner__save"
-          disabled={disabled}
-          onClick={() => onResolve('send')}
+          onClick={() => answer('send')}
           title={queueHoldSendDescription(hold)}
           type="button"
         >
           Send again
         </button>
         <button
+          aria-describedby={`${id}-skip`}
+          aria-disabled={disabled || undefined}
           className="queued-edit-banner__save"
-          disabled={disabled}
-          onClick={() => onResolve('skip')}
+          onClick={() => answer('skip')}
+          title={queueHoldSkipDescription(hold)}
           type="button"
         >
           Skip it
         </button>
       </div>
       <span className="visually-hidden" id={`${id}-send`}>{queueHoldSendDescription(hold)}</span>
+      <span className="visually-hidden" id={`${id}-skip`}>{queueHoldSkipDescription(hold)}</span>
       <span aria-live="polite" className="visually-hidden" data-testid="queue-hold-announcement" role="status">
         {announcement}
       </span>

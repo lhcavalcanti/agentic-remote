@@ -317,7 +317,7 @@ export interface QueueState {
 export interface QueueHold {
   /** 'unconfirmed': the earlier message may already have arrived. 'failed': it was not sent. */
   reason: 'unconfirmed' | 'failed'
-  /** Queued messages waiting behind it. */
+  /** Queued messages waiting behind it, not counting it. 0 when a failed first message has nothing behind it. */
   count: number
   /** Names this hold to Send again or Skip it: the failure's failedAt, or the first queued message's id. */
   acknowledges: string
@@ -518,15 +518,6 @@ export interface SessionSummary {
   /** A claimed terminal queue head is still awaiting a safe delivery outcome. */
   terminalQueueDispatchPending?: boolean
   /**
-   * Messages handed to the terminal, claimed from the queue for it, or typed
-   * into Copilot's own queue, whose turn has not been seen to start yet.
-   */
-  unconfirmedDeliveries?: number
-  /** Of those, messages typed into Copilot's own queue while its turn ran. */
-  terminalNativeQueued?: number
-  /** Every message a close would keep as a notice and never send: the set that notice lists. */
-  undeliveredMessages?: number
-  /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.
    */
@@ -558,8 +549,6 @@ export interface SessionSummary {
      * where a bare draft looks like anything else waiting to be sent.
      */
     uncertain?: boolean
-    /** The message this stands for, shared with its queued or handed-over record. Absent on older records. */
-    messageId?: string
     /** A queued slash command, so sending it again keeps it one. Absent on older records and plain messages. */
     command?: boolean
   }
@@ -906,6 +895,8 @@ export interface SideQuestionInput {
 
 export interface SideQuestionAnswer {
   answer: string
+  /** The conversation was too long to ask about whole, so earlier parts were left out. */
+  contextTrimmed?: boolean
 }
 
 export interface SteerMessageInput {

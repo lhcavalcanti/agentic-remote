@@ -376,7 +376,7 @@ export class QueuedDispatches {
             session.queueState = undefined
           }
           session.failedPrompt = {
-            content, failedAt: recoveryFailedAt, uncertain: true, messageId: original.id,
+            content, failedAt: recoveryFailedAt, uncertain: true,
             ...(original.command ? { command: true } : {}),
           }
         })

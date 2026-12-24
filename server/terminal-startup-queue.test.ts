@@ -596,27 +596,6 @@ describe('Persisted native queue startup', () => {
     expect(runtime.service.getSession(native.id)?.queueState).toBeUndefined()
   }, 75_000)
 
-  it('tells the reader when the pane stays busy past the grace period after the log ended the turn', async () => {
-    const native = await fixture()
-    await native.seed(['Held behind a pane that looks busy'])
-    await native.control('waiting')
-    const runtime = native.connect()
-    runtime.service['terminalComposerBusyGraceMs'] = 1_500
-    await runtime.service.start()
-    expect(runtime.service.getSession(native.id)?.queueState).toBeUndefined()
-
-    await expect.poll(() => runtime.service.getSession(native.id)?.queueState?.message,
-      { timeout: deliveryTimeout }).toBe(
-      'Copilot\'s terminal still looks busy, though its last turn ended. Queued messages go in when its prompt returns; check the terminal if it does not.',
-    )
-    expect((await native.receipt()).pastes).toEqual([])
-    expect((await native.persisted()).queuedPrompts).toHaveLength(1)
-
-    await native.control('idle')
-    await expectSettledDelivery(native, ['Held behind a pane that looks busy'])
-    expect(runtime.service.getSession(native.id)?.queueState).toBeUndefined()
-  }, 75_000)
-
   it('requires Reopen after a waiting startup queue loses its managed owner', async () => {
     const native = await fixture()
     await native.seed(['Wait for the retained owner'])

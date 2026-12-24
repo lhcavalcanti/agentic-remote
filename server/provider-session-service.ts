@@ -27,6 +27,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
   QueueHoldAction,
 } from '../shared/contracts.js'
@@ -473,7 +474,7 @@ export class ProviderSessionService
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const service = this.serviceFor(sessionId)
     const provider = service.getSession(sessionId)?.provider || 'copilot'
     if (!service.askSession || !service.providers().some((capability) =>

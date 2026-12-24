@@ -1413,7 +1413,7 @@ export class ClaudeAgentService
   async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
     const session = this.store.get(sessionId)
     if (session?.queueHold?.acknowledges !== acknowledges) {
-      throw Object.assign(new Error('This queue is no longer held by that message. Look at the session again.'), { statusCode: 409 })
+      throw Object.assign(new Error('This changed while you were deciding. Check the conversation and try again.'), { statusCode: 409 })
     }
     const released = await this.admissions.run(sessionId, async () => {
       const session = await this.store.releaseQueueHold(sessionId, acknowledges, action)

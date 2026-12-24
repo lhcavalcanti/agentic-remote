@@ -145,22 +145,6 @@ describe('runtime setup button', () => {
   })
 })
 
-describe('messages waiting in the terminal\'s own queue', () => {
-  it.each([
-    { count: 1, text: /1 message is waiting in Copilot’s queue in the terminal/i },
-    { count: 2, text: /2 messages are waiting in Copilot’s queue in the terminal/i },
-  ])('shows how many ($count)', ({ count, text }) => {
-    const base = props().selected
-    render(<Composer {...props({ selected: { ...base, terminalNativeQueued: count } })} />)
-    expect(screen.getByText(text).closest('[role="status"]')).not.toBeNull()
-  })
-
-  it('shows nothing when none is waiting', () => {
-    render(<Composer {...props()} />)
-    expect(screen.queryByText(/in Copilot’s queue in the terminal/i)).toBeNull()
-  })
-})
-
 describe('a queue on hold (#1052)', () => {
   const held = (reason: 'unconfirmed' | 'failed', count = 3) => {
     const base = props().selected
@@ -169,18 +153,24 @@ describe('a queue on hold (#1052)', () => {
 
   it.each([
     { reason: 'unconfirmed' as const, count: 3,
-      text: '3 queued messages are on hold. We couldn’t confirm that an earlier message arrived. Check the conversation, then send it again or skip it.',
-      send: /can arrive twice/i },
+      text: '3 messages are waiting behind your earlier message, which may not have arrived. Check the conversation, then send it again or skip it.',
+      send: /can arrive twice/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
     { reason: 'failed' as const, count: 1,
-      text: '1 queued message is on hold. A message couldn’t be sent. Check the conversation, then send it again or skip it.',
-      send: /tries that message again/i },
-  ])('says why and offers both answers ($reason)', ({ reason, count, text, send }) => {
+      text: '1 message is waiting behind your earlier message, which wasn’t sent. Check the conversation, then send it again or skip it.',
+      send: /tries that message again/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
+    // A failed first message with nothing queued behind it.
+    { reason: 'failed' as const, count: 0,
+      text: 'Your queued message wasn’t sent. Check the conversation, then send it again or skip it.',
+      send: /tries that message again/i, skip: 'Drops that message. Its text stays in the conversation.' },
+  ])('says why and offers both answers ($reason, $count behind)', ({ reason, count, text, send, skip }) => {
     const onResolveQueueHold = vi.fn()
     render(<Composer {...props({ selected: held(reason, count), onResolveQueueHold })} />)
     const region = screen.getByRole('group', { name: 'Queue on hold' })
     expect(region).toHaveTextContent(text)
     const again = screen.getByRole('button', { name: 'Send again' })
     expect(again).toHaveAccessibleDescription(send)
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAccessibleDescription(skip)
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAttribute('title', skip)
     again.click()
     screen.getByRole('button', { name: 'Skip it' }).click()
     expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
@@ -190,17 +180,17 @@ describe('a queue on hold (#1052)', () => {
     const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
     const live = () => screen.getByTestId('queue-hold-announcement')
     expect(live()).toHaveAttribute('aria-live', 'polite')
-    await vi.waitFor(() => expect(live()).toHaveTextContent('3 queued messages are on hold.'))
+    await vi.waitFor(() => expect(live()).toHaveTextContent('3 messages are waiting behind'))
     view.rerender(<Composer {...props({ selected: held('unconfirmed', 4) })} />)
     await new Promise((resolve) => setTimeout(resolve, 200))
-    expect(live()).toHaveTextContent('3 queued messages are on hold.')
-    expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 queued messages are on hold.')
+    expect(live()).toHaveTextContent('3 messages are waiting behind')
+    expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 messages are waiting behind')
   })
 
   it('announces the hold in StrictMode too', async () => {
     render(<StrictMode><Composer {...props({ selected: held('unconfirmed', 3) })} /></StrictMode>)
     await vi.waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
-      .toHaveTextContent('3 queued messages are on hold.'))
+      .toHaveTextContent('3 messages are waiting behind'))
   })
 
   it('announces a failed head once, through the hold rather than an alert too', () => {
@@ -212,12 +202,24 @@ describe('a queue on hold (#1052)', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Synthetic failure')
   })
 
-  it('disables both answers while one is pending or the session is retained', () => {
-    const view = render(<Composer {...props({ selected: held('failed'), queueHoldPending: true })} />)
-    expect(screen.getByRole('button', { name: 'Send again' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Skip it' })).toBeDisabled()
-    view.rerender(<Composer {...props({ selected: held('failed'), selectedRetained: true })} />)
-    expect(screen.getByRole('button', { name: 'Skip it' })).toBeDisabled()
+  // A busy answer stays focusable, so the pressed button keeps focus through a refusal.
+  it('refuses both answers while one is pending or the session is retained, keeping them focusable', () => {
+    const onResolveQueueHold = vi.fn()
+    const view = render(<Composer {...props({ selected: held('failed'), queueHoldPending: true, onResolveQueueHold })} />)
+    for (const name of ['Send again', 'Skip it']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      button.focus()
+      button.click()
+      expect(button).toHaveFocus()
+    }
+    view.rerender(<Composer {...props({ selected: held('failed'), selectedRetained: true, onResolveQueueHold })} />)
+    screen.getByRole('button', { name: 'Skip it' }).click()
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAttribute('aria-disabled', 'true')
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    view.rerender(<Composer {...props({ selected: held('failed'), onResolveQueueHold })} />)
+    expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('shows nothing without a hold, as from an older computer', () => {

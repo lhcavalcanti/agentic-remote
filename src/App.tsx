@@ -12189,10 +12189,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      settle({
-        status: 'answered',
-        answer: await askSession(session.computerId, session.id, question, earlier),
-      })
+      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
+      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
     } catch (caught) {
       settle({
         status: 'failed',
@@ -14532,24 +14530,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // #1052: send the message the queue waits behind again, or skip it. The
   // line answered goes away with the hold, so focus moves as after a fork:
   // to the message box on a desktop with nothing to answer, otherwise to
-  // Session actions.
+  // Session actions. A refused answer keeps focus on its button while the
+  // line is still there, and otherwise moves it the same way.
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
     if (!target || !hold || queueHoldPending || selectedRetained) return
     setQueueHoldPending(true)
     setError(undefined)
-    let released = false
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
-      released = true
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setQueueHoldPending(false)
     }
-    if (!released) return
     const key = sessionKey(target)
     window.requestAnimationFrame(() => {
       const active = document.activeElement
@@ -17336,10 +17332,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <SideQuestionPanel
                 entries={selectedSideThread.entries}
                 markdownComponents={mermaidComponents}
-                onClear={() => updateSideThread(sessionKey(selected), (thread) => ({
-                  ...thread,
-                  entries: [],
-                }))}
+                onClear={() => {
+                  updateSideThread(sessionKey(selected), (thread) => ({
+                    ...thread,
+                    entries: [],
+                  }))
+                  // Clear goes away with the thread, so focus would fall to the page.
+                  window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+                }}
                 onClose={closeSideQuestion}
                 onRetry={(entry) => {
                   updateSideThread(sessionKey(selected), (thread) => ({

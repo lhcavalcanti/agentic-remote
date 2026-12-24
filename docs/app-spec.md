@@ -459,8 +459,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Implicit archival MUST require an absent provider owner, an idle session,
   and the configured elapsed age. It MUST NOT
   affect running/waiting work, queued, running, or detached background tasks,
-  pending questions/permissions, queued or uncertain delivery (including a
-  message in Copilot's own queue, which still has to expire to a notice),
+  pending questions/permissions, queued or uncertain delivery,
   failed/recovering work, or review pins. It MUST NOT delete provider
   history, metadata, files, worktrees, or saved resumability. Archival MUST NOT
   run before startup recovery has probed managed owners, and MUST re-check
@@ -794,22 +793,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   NOT recreate those identities.
 - **Close** and **Close session** MUST ask first, offering **Close session**
   and, set apart below it, **Delete permanently**. Close stops the provider
-  process or SDK owner and discards pending questions and permissions. It
-  sends none of the messages still waiting to be delivered: queued ones, a
-  failed or uncertain send, and any typed into the terminal or Copilot's own
-  queue that its log has not yet shown as delivered, including a queued one
-  already claimed for the terminal or the provider. Each record names the
-  message it stands for when it is made, so a claim, its handoff and its
-  failed send count as one message; a record from an older release without
-  that name counts on its own, so it may count twice but never disappears.
-  The confirmation counts
-  each, identical ones separately, from the same set the notice lists (a
-  computer on a release without that count keeps the warning that its queued
-  messages are discarded), and closing records a notice in the conversation that names
-  how many there were and quotes each exactly as written, in a code fence
-  longer than any it contains, marked as possibly delivered or not
-  sent, so none disappears silently. The notice MUST survive the provider
-  history a reopened session loads; Reopen MUST NOT send them again. The owning computer
+  process or SDK owner and discards pending questions, permissions, and queued
+  messages (the confirmation counts queued ones), but the owning computer
   keeps the record, uploads, and the provider's saved session, with a short
   context computed without a model when it closes: title, folder, the last
   three prompts, and an excerpt of the last reply, each read as Markdown and
@@ -926,6 +911,29 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   unfinished, the fork MUST stop before that turn's first prompt, so the
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
+- When the model refuses that question (not the deadline, not shutdown) and
+  the conversation holds more than the record budget, the question MUST be
+  asked once more, within the same deadline, over a plain-text record of the
+  latest prompts and replies in a fork that ends before the first prompt. The
+  budget is 300,000 characters, or three quarters of the model's context
+  window counted as one token per character, whichever is less. The record
+  holds the prompts and replies the transcript shows, so an accepted task
+  completion's summary and not a subagent's prompts. It leaves out tool
+  output, reasoning and attachments, keeps the newest messages that fit with
+  the oldest kept cut at its start, and is marked as quoted context that may
+  end mid-work. It stands unaltered between start and end markers carrying a
+  random value made for that question, which quoted text cannot contain, with
+  the question labelled after it. That answer MUST say, in the UI and to Oracle, that some of
+  the session, such as earlier turns, tool output or attachments, was left
+  out. Oracle is told that tool output and attachments were left out and that
+  earlier messages may have been, since tool output alone can make a
+  conversation too long. A shorter conversation, a record with no prompt or
+  reply, a scan of the log's head that fails or finds no prompt, or shutdown
+  or the deadline arriving first keeps the first error. So does any failure of
+  the second try before its question is sent, such as making or resuming its
+  fork running out of time; once sent, the second try returns its own error. The scan
+  stops reading at the deadline or shutdown. The fallback logs the error's
+  category and sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure
@@ -945,7 +953,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   session is selected, and the answer, the open thread, and any follow-up
   being typed MUST be there on return.
 - Follow-ups MUST carry up to six earlier answered questions from the thread,
-  oldest first, as context. **Clear** empties the thread.
+  oldest first, as context. **Clear** empties the thread and returns focus to
+  the question box.
 - One question per session is answered at a time. A follow-up can be typed
   while one is being answered, and **Ask** is available again once the answer
   arrives.
@@ -2129,31 +2138,7 @@ least every 5 seconds, and at once when the event log shows the session going
 idle. A wait the person can resolve MUST be shown with what to do: close a
 full-screen view in the terminal, answer Copilot's session-in-use prompt or
 close the other client, check a terminal whose pane has stayed empty or
-unreadable for about 30 seconds, check a terminal whose pane has still looked
-busy for about 2 minutes after the event log ended the turn, or reopen an
-interrupted or archived session.
-
-A `202` admits a message; it does not confirm delivery. A message typed into
-Copilot's own queue while a terminal session works MUST stay counted as
-unconfirmed, and the composer MUST show how many are waiting there, until the
-event log records a foreground `user.message` that is that whole message, or
-those messages sent together in order with only whitespace between them,
-logged after it was typed in and after the record that confirmed any earlier
-one. The text MUST match exactly, except for what Copilot does to pasted
-text: a tab logged as four spaces, a CR or LF as a line break, and outer
-whitespace trimmed. A record that merely contains its text, differs from it
-in any other whitespace, was logged before it was typed in, already confirmed
-another copy, or was given to a background agent MUST NOT confirm it. Once Copilot's
-work has ended without that record (the turn is over or ended in an error with
-no attached background shell or background agent still running, which Copilot
-holds its queue for, or the terminal is gone; a detached shell does not count) for about 60 seconds, counted from the event log's last record and never
-from before the message was typed in or the terminal was seen gone, so a turn
-between two looks or a hub restart does not shorten the wait, the message MUST
-become a durable uncertain delivery with a notice in the conversation that
-Restart keeps, and MUST NOT be typed again automatically. Recovering the
-conversation keeps the text of every such message, of a handoff not yet seen
-to start, and of a failed or uncertain send, quoted as Close quotes it, in a notice, and does not send
-them; the queue it carries over is not listed.
+unreadable for about 30 seconds, or reopen an interrupted or archived session.
 
 An app-queued terminal prompt MUST be durably removed from automatic retry
 before delivery begins. A failed completion write MUST NOT resend the prompt;
@@ -2227,10 +2212,12 @@ cut off by a restart leaves the hold answerable. When the session is otherwise i
 nothing needs an answer, the row's status reads "Queue held" with the reason in
 its tooltip and accessible name; a question, permission, waiting or running
 state wins; a running turn reads Working, not Error. The composer says how many
-messages are on hold and why, and offers "Send again" and "Skip it", at least 40
-px tall (44 px on phones) and wrapping at 320 px. For an
-unconfirmed message, Send again says before it is pressed that the message can
-arrive twice. The hold is announced politely once, when it starts, and a failed
+messages wait behind the held one (a failed head is not counted among them) and
+why, and offers "Send again" and "Skip it", at least 40
+px tall (44 px on phones) and wrapping at 320 px. Before either is pressed,
+Send again says that an unconfirmed message can arrive twice, and Skip it that
+the waiting messages go on and its text stays in the conversation. While an
+answer is pending both stay focusable but refuse it. The hold is announced politely once, when it starts, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the
@@ -2239,7 +2226,9 @@ failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. Afterwards focus moves to the message box on desktop with nothing
-to answer, otherwise to Session actions. A send that this request put in
+to answer, otherwise to Session actions; a refused answer keeps focus on its
+button while the line is still shown. A notice that quotes a message wraps the
+quote rather than scrolling it sideways. A send that this request put in
 the queue while the queue is held answers 202 with `held` so its sender knows it
 waits; a send handed straight to the provider does not, and a hub forwards the
 owning computer's answer. An older computer reports no `queueHold`, so no answer is offered.

@@ -1050,9 +1050,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 375,
+  "communities": 373,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45772,
+  "edges": 45771,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1900,7 +1900,7 @@
     "server/node-identity.ts": "b866a8d8eae96412f6bfed413605cfe6e16322dbd6d5c94e6b5e89041919bf2c",
     "server/node-routes.ts": "661b9906e516b7e20c385b1b43825890a008003eeeca59e35d33bf51772d90db",
     "server/notification-center-service.ts": "9c3bfd782ccc1234f17f3287b737d4db6c979da79c38c6dea470bf679127ed74",
-    "server/notification-center.integration.test.ts": "be720a71ca5e48f8b7b95b093dbda311b6f0c39dbdb4898547aa28f7d3767d9d",
+    "server/notification-center.integration.test.ts": "6c8461d2e56807361cc6cc569c97ae7b273a1f0e3e3cf56c23ff98d33df661f9",
     "server/notification-classifier.test.ts": "b47a44cc82c64eff5db1a6da4609600f107eeb4b860f39cdc2d2bb8fe5fec547",
     "server/notification-classifier.ts": "eb071115121857546c31c98169ede9125fae0b8ca442b7222f5116b7a332b85b",
     "server/notification-routes.ts": "8ee691ec627588ccb4ccb2d3909848e1788170c64fffd715c75f7b89b127b3ca",
@@ -2057,7 +2057,7 @@
     "server/settings-profile-store.ts": "c39877ca7baa62433d65df436cf6c6ad1b9b45e1048cefdf7c76ea430cb6e000",
     "server/sherpa-module.ts": "c6b88b387cd40d392d9fa86e19c301ee3ac27fa228861d7ab4313416fa71215c",
     "server/sherpa-onnx-node.d.ts": "b47ceabc976c4df6581fc4d29b44e0613d900a89c5a6029325680e813ed4b4e2",
-    "server/side-question-sdk.test.ts": "ca489bd200f2634af29fa13c3b6dc72d02f2dffb2ad3b396025c855ed2e51a09",
+    "server/side-question-sdk.test.ts": "b2be0870d1c638ac3ed396c9812bf63dfa021d863e35abe06e44d6a197b47369",
     "server/side-question.test.ts": "fff377f1fac68ff215f1fd4c5fed4a8e3a2aad9289d98332b2445a5b753ef585",
     "server/side-question.ts": "a119db8b1751bd9bc46ddab7c485d4f5be52fd63155ba13003e1b5d32449f6aa",
     "server/skill-builtin-roots.ts": "20de410c91c96707c3217cb7c074dfcccd2c7408a1e58d1c9507baddee432033",
@@ -2547,7 +2547,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15839,
+  "nodes": 15838,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2991,22 +2991,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c10bebb0fe2fd25a63508d248803e8450e05d2da4befe8bbca681000110b600b",
-    "communities.json": "1a13bf7b0242376f01295fa6630a0a64614ef454dc7e0f0375bbcb264e1c2fb9",
-    "graph.html": "7cb79e3c48e6066fbd8bea4c5e17c50852c6ac25e9f34ecc81f8d97726e4abc7",
-    "graph.json": "daae9ac3e65ae85662b00ac6cebc8a254c5bce0bc2d5642a0f6f0265ec88618a"
+    "GRAPH_REPORT.md": "70c8093b13d20d4f49cb79c915bf4db01459b8be5d6006faa6ae97fa458349f1",
+    "communities.json": "88c014c0f473e61e9b598697d1024eca5518fa7a8c1e95b3220e32516fae9fe5",
+    "graph.html": "df8a14228753e9e01a9661005b742bff8bf6867d86630e72f97c7f1832da127c",
+    "graph.json": "525a135b38af151ca3c9f0881c16086fec03ce29a34462da5607321ceeb2d326"
   },
   "schema_version": 1,
-  "source_commit": "bf3ea966987578239053b71226ec2cd3b4de331a",
-  "source_fingerprint": "183a9bb48edb4e109db8c55ad3c1810934a231018f8b2641f86307eaee7d14d0",
+  "source_commit": "3c9a407262d5f4f3266f5dd4c1f8d0defe2831e2",
+  "source_fingerprint": "73c123da956f4cd6166e52c80485c732097b9ebcb00737e64ad08aee566acdad",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "package.json",
-    "server/terminal-queue-delivery.test.ts",
-    "server/terminal-session.test.ts",
-    "server/terminal-session.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/notification-center.integration.test.ts",
+    "server/side-question-sdk.test.ts"
   ]
 }

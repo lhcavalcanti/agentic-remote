@@ -166,6 +166,8 @@ async function fixture() {
   await mkdir(cwd, { recursive: true })
   await mkdir(home, { recursive: true })
   vi.stubEnv('COPILOT_HOME', home)
+  // A session the hub started inherits the installed CLI's path, which the SDK would use instead.
+  vi.stubEnv('COPILOT_CLI_PATH', undefined)
   let output = 0
   const loopback = await loopbackProvider(() => output)
   cleanup.push(() => loopback.close())
@@ -246,16 +248,18 @@ async function fixture() {
     return agent
   }
 
-  const sessions = async () => (await readdir(path.join(home, 'session-state'))).sort()
+  // The runtime also keeps its own hidden folder there (`.session-operation-locks`).
+  const sessions = async () => (await readdir(path.join(home, 'session-state')))
+    .filter((name) => !name.startsWith('.')).sort()
   const log = (id: string) => readFile(path.join(home, 'session-state', id, 'events.jsonl'), 'utf8')
-  /** What was written to a session's log after `before`, by event type. */
+  /** What was written to a session's log after `before` other than fork notices, by event type. */
   const appended = async (id: string, before: string) => {
     const after = await log(id)
     expect(after.startsWith(before)).toBe(true)
     return after.slice(before.length).split('\n').filter(Boolean).map((line) => {
       const event = JSON.parse(line) as { type: string; data?: { infoType?: string } }
       return event.data?.infoType ? `${event.type}:${event.data.infoType}` : event.type
-    })
+    }).filter((type) => type !== FORK_NOTICE)
   }
   return { loopback, source, service, sessions, log, appended }
 }
@@ -264,9 +268,9 @@ async function fixture() {
 // history grows past the provider's limit through its prompts: four of these
 // come to about 1.2 million characters.
 const LONG_PROMPT = 300_000
-// Forking through the runtime notes the fork in the source session's log. It
-// is the only thing a side question may add there.
-const FORK_NOTICE = ['session.info:fork']
+// Some runtimes note a fork in the source session's log. It is the only thing a
+// side question may add there.
+const FORK_NOTICE = 'session.info:fork'
 
 describe('side questions against the bundled runtime', () => {
   it('answers a short conversation with one tool-free query', async () => {
@@ -280,7 +284,7 @@ describe('side questions against the bundled runtime', () => {
     expect(loopback.asks).toHaveLength(1)
     expect(loopback.asks[0].tools).toBe(0)
     expect(await sessions()).toEqual([id])
-    expect(await appended(id, before)).toEqual(FORK_NOTICE)
+    expect(await appended(id, before)).toEqual([])
   }, 120_000)
 
   it('answers a history the provider refuses from a written record that fits', async () => {
@@ -300,7 +304,7 @@ describe('side questions against the bundled runtime', () => {
     expect(second.instructions + second.input).toBeLessThan(PROVIDER_FIELD_LIMIT)
     expect(second.tools).toBe(0)
     expect(await sessions()).toEqual([id])
-    expect(await appended(id, before)).toEqual([...FORK_NOTICE, ...FORK_NOTICE])
+    expect(await appended(id, before)).toEqual([])
     expect(warn).toHaveBeenCalledOnce()
   }, 240_000)
 
@@ -316,6 +320,6 @@ describe('side questions against the bundled runtime', () => {
 
     expect(loopback.asks).toHaveLength(2)
     expect(await sessions()).toEqual([id])
-    expect(await appended(id, before)).toEqual([...FORK_NOTICE, ...FORK_NOTICE])
+    expect(await appended(id, before)).toEqual([])
   }, 240_000)
 })

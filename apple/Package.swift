@@ -33,7 +33,7 @@ let package = Package(
         .executableTarget(name: "PhoneChecks", dependencies: ["AgenticKit", "PhoneUI"], path: "Tests/PhoneChecks"),
         .target(name: "LoginKit", dependencies: ["AgenticKit"]),
         .executableTarget(name: "TunnelLogin", dependencies: ["LoginKit", "AgenticKit"]),
-        .executableTarget(name: "LoginChecks", dependencies: ["LoginKit", "AgenticKit", "HubWeb"], path: "Tests/LoginChecks"),
+        .executableTarget(name: "LoginChecks", dependencies: ["LoginKit", "AgenticKit", "HubWeb", "PhoneUI"], path: "Tests/LoginChecks"),
         .target(name: "HubWeb", dependencies: ["AgenticKit"]),
         .executableTarget(name: "AgenticRemote", dependencies: ["AgenticKit", "HubWeb", "LoginKit"]),
         .executableTarget(name: "ASRProof", dependencies: ["AgenticKit"], path: "Tests/ASRProof"),

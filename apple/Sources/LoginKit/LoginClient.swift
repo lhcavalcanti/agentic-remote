@@ -1,6 +1,16 @@
 import AgenticKit
 import Foundation
 
+package final class PromptReceiver: NSObject, DevicePromptProtocol, Sendable {
+    private let receive: @MainActor @Sendable (String) async -> Bool
+
+    package init(_ receive: @escaping @MainActor @Sendable (String) async -> Bool) { self.receive = receive }
+
+    package func present(_ code: String, reply: @escaping @Sendable (Bool) -> Void) {
+        Task { @MainActor in reply(await receive(code)) }
+    }
+}
+
 @MainActor
 package final class LoginClient {
     private var channel: NSXPCConnection?
@@ -9,14 +19,26 @@ package final class LoginClient {
 
     package init() {}
 
-    package func request(_ tunnel: DevTunnel, provider: TunnelProvider, interactive: Bool) async throws -> TunnelGrant {
-        guard waiting == nil, let id = Bundle.main.bundleIdentifier else { throw LoginIssue.service }
+    package func request(_ tunnel: DevTunnel, provider: TunnelProvider, mode: LoginMode,
+                         prompt: LoginPrompt?) async throws -> TunnelGrant {
+        guard waiting == nil, let id = Bundle.main.bundleIdentifier,
+              (mode == .device) == (prompt != nil) else { throw LoginIssue.service }
         let url = Bundle.main.bundleURL.appending(path: "Contents/XPCServices/TunnelLogin.xpc")
         let name = id + ".TunnelLogin"
         let requirement = try Signature.peer(url, identifier: name)
         let client = NSXPCConnection(serviceName: name)
         client.setCodeSigningRequirement(requirement)
         client.remoteObjectInterface = NSXPCInterface(with: TunnelLoginProtocol.self)
+        if let prompt {
+            client.exportedInterface = NSXPCInterface(with: DevicePromptProtocol.self)
+            client.exportedObject = PromptReceiver { [weak self] code in
+                guard let self, self.waiting != nil else { return false }
+                self.timer?.cancel()
+                self.startTimer(seconds: 210, issue: .timeout)
+                do { try await prompt(code); return self.waiting != nil }
+                catch { self.finish(.failure(error)); return false }
+            }
+        }
         client.interruptionHandler = { @Sendable [weak self] in Task { @MainActor in self?.finish(.failure(LoginIssue.service)) } }
         client.invalidationHandler = { @Sendable [weak self] in Task { @MainActor in self?.finish(.failure(LoginIssue.service)) } }
         channel = client
@@ -25,15 +47,13 @@ package final class LoginClient {
             try await withCheckedThrowingContinuation { continuation in
                 waiting = continuation
                 guard !Task.isCancelled else { cancel(); return }
-                timer = Task {
-                    do { try await Task.sleep(for: .seconds(interactive ? 210 : 45)) } catch { return }
-                    finish(.failure(LoginIssue.timeout))
-                }
+                startTimer(seconds: mode == .device ? 30 : mode == .cached ? 45 : 210,
+                           issue: mode == .device ? .prompt : .timeout)
                 let proxy = client.remoteObjectProxyWithErrorHandler { @Sendable [weak self] _ in
                     Task { @MainActor in self?.finish(.failure(LoginIssue.service)) }
                 }
                 guard let service = proxy as? TunnelLoginProtocol else { finish(.failure(LoginIssue.service)); return }
-                service.authorize(tunnel.origin.url.absoluteString, provider: provider.rawValue, interactive: interactive) {
+                service.authorize(tunnel.origin.url.absoluteString, provider: provider.rawValue, mode: mode.rawValue) {
                     [weak self] status, data in
                     Task { @MainActor in
                         if let issue = LoginIssue(rawValue: status) { self?.finish(.failure(issue)) }
@@ -50,6 +70,13 @@ package final class LoginClient {
     }
 
     package func cancel() { finish(.failure(LoginIssue.cancelled)) }
+
+    private func startTimer(seconds: Int, issue: LoginIssue) {
+        timer = Task {
+            do { try await Task.sleep(for: .seconds(seconds)) } catch { return }
+            finish(.failure(issue))
+        }
+    }
 
     private func finish(_ result: Result<Data, Error>) {
         guard let continuation = waiting else { return }

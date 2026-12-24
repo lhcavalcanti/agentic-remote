@@ -20,6 +20,9 @@ struct MainWindow: View {
             Group {
             if !desk.offers.isEmpty {
                 ConnectionOffers(desk: desk)
+            } else if let login = desk.accessLogin, let origin = desk.profile.origin {
+                AccessSignIn(origin: origin.url.absoluteString, installed: login.installed, selected: login.browser,
+                             choose: { app in Task { await login.choose(app) } }, cancel: login.cancel)
             } else if let tunnel = desk.session.guide {
                 TunnelSignIn(desk: desk, tunnel: tunnel).id(space.epoch)
             } else if let web = desk.web {
@@ -63,7 +66,10 @@ struct MainWindow: View {
             get: { prompt != nil && desk.profilePrompt?.id == prompt?.id },
             set: { if !$0 && desk.profilePrompt?.id == prompt?.id { desk.profilePrompt = nil } }
         ), action: prompt?.button ?? "", destructive: true) { prompt?.approve() }
-        .onDisappear { desk.profilePrompt = nil }
+        .onDisappear {
+            desk.accessLogin?.cancel()
+            desk.profilePrompt = nil
+        }
     }
 
     private var scope: InspectorScope {
@@ -214,6 +220,7 @@ struct MainWindow: View {
         .onChange(of: chat && !desk.showSettings && !desk.showTasks && !desk.newSession && !desk.showPrevious, initial: true) { _, shown in
             space.chatCovered = !shown
             if !shown {
+                if focus == .transcript { focus = nil }
                 if focus == .session || focus == .side { restoreFocus = .session; focus = nil }
                 if space.voice?.target.key != nil { space.voice?.leave() }
             } else if shown, restoreFocus == .session, desk.focus == nil, focus != .oracle {
@@ -346,6 +353,7 @@ struct MainWindow: View {
     private func chatHeader(compact: Bool, width: CGFloat) -> some View {
         let p = Palette(scheme)
         let row = space.selection?.key.flatMap(space.data.session)
+        let visit = TranscriptClipboard.Visit(desk)
         return HStack(spacing: width < 490 ? 7 : 14) {
             if compact {
                 Button("Sessions", systemImage: "sidebar.left", action: desk.toggleSidebar)
@@ -361,6 +369,7 @@ struct MainWindow: View {
                 }
                 Text(verbatim: subtitle).font(.system(size: 12)).foregroundStyle(p.muted).truncationMode(.middle)
             }.lineLimit(1).frame(minWidth: 0, maxWidth: .infinity, alignment: .leading).help(subtitle)
+                .contextMenu { TranscriptClipboard.SessionValueActions(visit: visit) }
             if !desk.inspectorShown || compact {
                 headerAction("Show inspector", "sidebar.right", wide: false, action: desk.toggleInspector)
                     .sampleFrame("showInspector")

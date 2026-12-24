@@ -57,6 +57,131 @@ def follow_messages(server, oracle):
     return turns
 
 
+def interval_messages(step):
+    first = dict(message, id="m0", role="user", content="First endpoint.")
+    last = dict(first, id="last-endpoint", content="Last endpoint.")
+    if step <= 5 or step >= 16:
+        result = "diff --git a/guide b/guide\n-old\n" + "\n".join(f"+line {i}" for i in range(24))
+        if step >= 16:
+            result = "diff --git a/map b/map\n-" + ("first" if step == 16 else "second") + "\n+ready"
+        tool = dict(message, id=f"tool:waiting-{min(step, 4)}", role="activity", activityKind="tool",
+                    activityStatus="completed", content="Edit · Map" if step >= 18 else "Edit · Guide",
+                    activityResult="Replaced." if step == 5 else result)
+        return [first, tool, last]
+    repeated = "Trail north."
+    pair = [repeated, repeated, "End."]
+    def patch(line):
+        return [f"```diff\n-prefix\n+🌲 café {line}\n+tail\n```", "After patch."]
+    revisions = [pair, pair[1:], pair, pair[1:] + ["Added."], pair, pair + ["Added."],
+                 patch("trail"), patch("Trail"), patch("trail"), patch("trails")]
+    return [first, dict(message, id="pending-middle", content="\n\n".join(revisions[step - 6])), last]
+
+
+def anchor_messages(step):
+    original, edited = "Trail north.", "Trail west."
+    identical = [original, original, "Last note."]
+    shared = [original, "Trail east.", "Last note."]
+    stable = [original, "Fixed end.", "Last note."]
+    grown = ["Trail north. More.", "Fixed end.", "Last note."]
+    fence = "```sh\ntrail check\n```"
+    # Bare clicks and existing selections see the same revisions.
+    sequences = [(shared, shared[1:]), (identical, identical[1:]),
+                 (shared, [edited, "Last note."]), (stable, stable[:2]),
+                 (identical, [original, "Last note.", "Added."]),
+                 (shared, [edited, "Last note.", "Added."]),
+                 (shared, shared + ["Added."], [edited, "Last note.", "Added."]),
+                 (stable, grown, grown[:2])]
+    for boundary in [fence, "## Trail north.", "---", "| Path |\n| --- |\n| Cedar |"]:
+        sequences.append(([original, original, boundary], [original, boundary, original]))
+    sequences.append(([f"1. {original}\n2. {original}\n3. Check gear."],
+                      [f"1. {original}\n2. Check gear.\n3. {original}"]))
+    fenced = [original, original, fence]
+    sequences.extend([(fenced, fenced + [original]),
+                      (fenced, [original, "```sh\ntrail save\n```", original, fence]),
+                      (identical + ["---"], [original, "---", original, "Last note.", "---"])])
+    pair = [original, fence]
+    sequences.extend([(fenced, pair + pair),
+                      (pair + [original, "Last note."], [original, "Last note."] + pair),
+                      (pair + pair, pair),
+                      ([original, original, "---"], [original, "---", original, "---"]),
+                      (pair + shared + ["Fixed end."], shared + ["Fixed end."] + pair),
+                      (pair + [original, "Last note."], pair + [original, "Changed note."]),
+                      ([original, original], [original, original + " More."]),
+                      (pair + pair + ["Last note."], pair + ["Last note."] + pair),
+                      (pair + pair, [original] + pair),
+                      (fenced + ["Last note."], pair + pair + ["Changed note."]),
+                      (identical, [edited, "Unrelated addition.", "Last note."]),
+                      (fenced, [original, original + " More.", fence]),
+                      ([original, original + " More.", "Last note."], [original + " More. Again.", original]),
+                      ([original, original, original + " More."], [original + " More. Again."] * 2),
+                      (identical + [original], identical),
+                      (pair + pair, [original, "Inserted.", fence, original])])
+    b, c = "Camp B.", "Camp C."
+    context = pair + [original, b, c]
+    sequences.extend([(context + [b], context + [c]),
+                      (context + [c], context + [b]),
+                      (context + [b, c], context + [c, c]),
+                      (context + [b, b, c], context + [b, c, c]),
+                      ([original, original, b, c, b], [original, original, b, c, c]),
+                      ([original, original, original], [original, original, c]),
+                      ([original, original], [original, original + "\n==="]),
+                      ([original, original], [original, "## " + original]),
+                      (pair + [b, fence] + pair, pair + pair + [b, fence]),
+                      (pair + pair + [b, fence], pair + [b, fence] + pair)])
+    # Deleting through a later owner and appending can look like a tail edit.
+    longer_fence = "```sh\ntrail check\ntrail save\n```"
+    sequences.extend([(pair + pair, pair + [original, original]),
+                      (pair + pair, [original + " More.", fence, original, original]),
+                      (identical + [original, original], identical + [original]),
+                      (identical, [original, "Last note. More.", original]),
+                      (pair + pair, pair + [original, longer_fence]),
+                      ((pair + [b]) * 2, pair + [b, original, fence, c]),
+                      (pair + [original, "```sh\ntrail check"], pair + [original, longer_fence]),
+                      (pair + pair, pair + pair + [c]),
+                      ([original, "Map.", original, "> Note"], [original, "> Note more", original, "> Note"]),
+                      (pair + [original, "```sh\ntrail check"], [original, longer_fence] + pair)])
+    before, east = "Before.", "Trail east."
+    sequences.extend([([original, b], [grown[0], c]),
+                      ([original, east], [grown[0], c]),
+                      ([original, b], [grown[0], original]),
+                      ([original, east, fence], [east + " More.", fence, east, fence]),
+                      ([before, original, original, fence], [original, original, fence, original, fence]),
+                      ([before, original, original, fence], [before, original, fence, original, fence]),
+                      ([before, original, b], ["Updated before.", grown[0], c]),
+                      ([before, original, b], [original, grown[0], c]),
+                      ([original, "Tra"], [grown[0], c]),
+                      ([original, b], [grown[0], "Tra"]),
+                      ([original, east], [grown[0], c])])
+    second = [original, fence, original, "End."]
+    sequences.extend([([original, east], [east + " More.", east]),
+                      (second, ["Intro one.", "Intro two.", original, fence, "End."]),
+                      ([original, b], ["Trail north and check in.", c]),
+                      ([east, original], [b, east + " More."]),
+                      (second, [grown[0], fence, original, "End."]),
+                      ([east, original, b], [before, "Trail east and check in.", c]),
+                      ([original, east], ["Trail east and check in.", east]),
+                      (second, [before, fence, original, "End."])])
+    for moved in (grown[0], grown[0] + " Again."):
+        sequences.append(([grown[0], fence, original, "End."], ["Intro one.", "Intro two.", moved, fence, "End."]))
+    reference = ["[Map][ref]", "Map"]
+    server = "Use the build server."
+    instructions = [server, fence, "Use the old map."]
+    shorter = "Trail north"
+    route = [shorter, fence, original, b]
+    sequences.extend([(reference, reference + ["[ref]: https://example.invalid/map"]),
+                      (reference, ["Map", "Map"]),
+                      (instructions, [server, fence, "Use the bold map."]),
+                      (instructions, ["Intro", fence, server]),
+                      (instructions, [server, fence, server]),
+                      (instructions, [server, fence, server + " More."]),
+                      (route, ["Intro", fence, shorter, c]),
+                      (route, [shorter, fence, shorter, c])])
+    revisions = [paragraphs for sequence in sequences for paragraphs in sequence * 2]
+    return [dict(message, id="m0", role="user", content="First endpoint."),
+            dict(message, id="pending-middle", content="\n\n".join(revisions[step - 1])),
+            dict(message, id="last-endpoint", role="user", content="Last endpoint.")]
+
+
 def uneven_table(label):
     return (f"| {label} | " + "Review notes " * 9 + "| Count |\n|:---|:---:|---:|\n"
             "| Map | " + "long text " * 22 + "| **123** |\n"
@@ -227,11 +352,18 @@ class Connected(Handler):
                 return self.reply(dict(computers=[studio, dict(atlas, lifecycleGeneration="changed")]))
             if path == "/api/knowledge/roots" and "recovered" in s.settings_phases:
                 return self.reply(dict(roots=[]))
+        # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
+        if (s.follow or s.selection) and path == "/api/closed-sessions":
+            s.step += 1
+            return self.reply(dict(sessions=[]))
+        if s.selection and path == base + "/s-1/messages":
+            self.check(parse_qs(url.query) == dict(before=["3"], beforeId=["m0"], limit=["100"]), "wrong page")
+            return self.reply(dict(messagesStart=0, messagesTotal=7, messages=[
+                dict(message, id="old", role="user", content="**First**\n" + "earlier\n" * 340 + "  END\n"),
+                dict(message, id="control", role="user", appGenerated=True, content="Generated context"),
+                dict(message, id="diff", content="---\n\n```diff\n@@ -1 +1 @@\n-old\n+new\n" +
+                     "".join(f"+extra {i}\n" for i in range(100)) + "```")]))
         if s.follow:
-            # Advance the synthetic timeline only on the probe's explicit history read, never on a poll.
-            if path == "/api/closed-sessions":
-                s.step += 1
-                return self.reply(dict(sessions=[]))
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], messages=follow_messages(s, False))))
@@ -261,9 +393,18 @@ class Connected(Handler):
             if path == base + "/s-1":
                 self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
                 return self.reply(dict(session=dict(rows[0], revision=10)))
+        if s.selection and path == base + "/s-1/activities/preview":
+            self.check(s.step == 19, "unexpected tool detail request")
+            return self.reply(dict(toolCallId="preview", toolName="view", result=dict(text="Full displayed output.")))
+        if s.selection and path == "/api/computers":
+            return self.reply(dict(computers=[dict(studio, providers=[
+                dict(studio["providers"][0], supportsActivityDetails=True)]), atlas]))
         if path == "/api/computers":
             return self.reply(dict(computers=[studio, atlas]))
         if path == "/api/sessions":
+            if s.selection:
+                return self.reply(dict(sessions=[dict(rows[0], title="Trail handoff", revision=1 + s.step), *rows[1:]],
+                                       answeredComputerIds=["forge", "atlas"], pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
             return self.reply(dict(sessions=rows, answeredComputerIds=["forge", "atlas"],
                                    pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
         if path == "/api/last-opened-session":
@@ -283,6 +424,203 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.intervals and s.step:
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
+                                                    messages=interval_messages(s.step), messagesStart=3, messagesTotal=6)))
+            if s.anchors and s.step:
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
+                                                    messages=anchor_messages(s.step), messagesStart=3, messagesTotal=6)))
+            if s.selection:
+                turns = [
+                    dict(message, id="m0", role="user", content="Check the Cedar Loop route before departure."),
+                    dict(message, id="m1", content="## Trail briefing\n\nBring **water** and a [map](https://example.org/map)."
+                         "\n\nKeep the map offline.\n\n- Pack a rain shell.\n- Check the bridge.\n\n"
+                         "| Route | Distance |\n| --- | --- |\n| Cedar | 3.5 km |\n\n```sh\ntrail check\ntrail save\n```"),
+                    dict(message, id="tool:route", role="activity", activityKind="tool", activityStatus="completed",
+                         content="Read · Route notes", activityResult="Bridge checked.\nNo closures."),
+                    dict(message, id="m3", content="The northern trail is open. Watch for ice.")]
+                for turn in turns:
+                    turn["createdAt"] = "2026-09-04T16:20:00.000Z"
+                if 1 <= s.step <= 6:
+                    patch = "-river old\n crossing\n+river new\n" if s.step < 3 else (
+                        "-river old bank\n crossing open\n+river new bank\n+lower line\n")
+                    if s.step >= 3:
+                        patch += "".join(f"+bridge {i}\n" for i in range(28 if s.step == 3 else 92))
+                    turns[1]["content"] += "\n\n```diff\n" + patch + "```"
+                    # Leave more than the lazy stack's prefetch margin below the selected reply.
+                    turns[-1]["content"] += "\n\nField update." * 48
+                if 1 <= s.step <= 7:
+                    turns[1]["content"] += "\n\nNew streamed detail."
+                    turns[1]["streaming"] = True
+                if 2 <= s.step <= 6:
+                    turns[1]["content"] = turns[1]["content"].replace("Pack a rain shell.", "Pack a jacket.")
+                    turns[1]["content"] = turns[1]["content"].replace("map offline.", "map offline. Check the date.")
+                if s.step in (5, 6):
+                    turns[1]["content"] = turns[1]["content"].replace("Trail briefing", "Route briefing")
+                if s.step == 6:
+                    turns[-1]["content"] = turns[-1]["content"].replace("The northern trail is open. Watch", "Closed")
+                if s.step >= 7:
+                    turns[1]["content"] = turns[1]["content"].replace("water", "juice")
+                if 9 <= s.step <= 16:
+                    output = "Route inspected\n" + "".join(f"note {i}\n" for i in range(64))
+                    if s.step in (12, 15, 16):
+                        output = output.replace("Route inspected", "Inspection withdrawn")
+                    article = "Start here.\n\n" + ("Discard this paragraph.\n\n" if s.step <= 10 else "")
+                    article += "Successor must stay unselected.\n\n```diff\n" + "".join(f"+mile {i}\n" for i in range(64)) + "```"
+                    call = dict(message, id="tool:survey", role="activity", activityKind="tool",
+                                activityStatus="running" if s.step == 9 else "completed", content="Read · Survey",
+                                activityResult=None if s.step == 9 else output)
+                    calls = [call]
+                    if s.step >= 13:
+                        calls = [dict(message, id="tool:inspection", role="activity", activityKind="skill",
+                                      content="Skill · Survey"), dict(call, activityGroupId="tool:inspection",
+                                      id="tool:replacement" if s.step == 16 else call["id"])]
+                    turns = [turns[0], dict(turns[1], content=article), *calls,
+                             dict(turns[-1], content="End of survey.\n\n" + "Field note.\n\n" * 30)]
+                if s.step in (17, 18):
+                    prefix = "Shared trail.\n\n" if s.step == 17 else ""
+                    turns = [dict(turns[0], content="Visible question."),
+                             dict(turns[0], id="brief", content="Recovery instruction.", appGenerated=True),
+                             dict(turns[1], content="Visible answer.\n\n" + prefix +
+                                  "Shared trail. Different destination.\n\nShared final paragraph.")]
+                if s.step in (19, 20, 21, 22):
+                    call = dict(turns[2], id="tool:preview", content="Read · Preview", activityResult="Result preview.")
+                    calls = [call]
+                    if s.step >= 20:
+                        calls.append(dict(call, id="tool:second"))
+                    if s.step >= 21:
+                        calls.append(dict(call, id="tool:third", content="Run · Verify"))
+                    if s.step == 22:
+                        calls.append(dict(call, id="tool:fourth"))
+                    turns = [turns[0], dict(turns[1], content="Start here.\n\nMore notes."), *calls,
+                             dict(turns[-1], content="Final status.\n\n" + "Further report.\n\n" * 30)]
+                if 81 <= s.step <= 85:
+                    first = dict(turns[2], id="tool:reopen", content="Read · Journal", activityResult="Original journal.")
+                    calls = [first]
+                    if s.step in (82, 84):
+                        calls.append(dict(first, id="tool:follow", content="Read · Appendix"))
+                    turns = [turns[0], *calls, dict(turns[-1], content="After regroup.")]
+                if 86 <= s.step <= 97:
+                    group = "tool:map" if s.step < 94 else "tool:other-map"
+                    header = dict(turns[2], id=group, activityKind="skill", content="Skill · Mapping")
+                    cedar = dict(turns[2], id="tool:zulu" if s.step < 93 else "tool:substitute",
+                                 activityGroupId=group, content="Read · Cedar", activityResult="Stable journal text.")
+                    harbor = dict(cedar, id="tool:alpha", content="Read · Harbor", activityResult="Harbor receipt.")
+                    calls = [cedar, harbor]
+                    if s.step == 91:
+                        calls.insert(1, dict(cedar, id="tool:between", content="Read · Inserted"))
+                    if s.step >= 95:
+                        harbor["activityStatus"] = "running"
+                    if s.step == 97:
+                        calls.append(dict(cedar, id="tool:tail", content="Read · Tail"))
+                    if s.step not in (87, 89, 95):
+                        calls.insert(0, dict(cedar, id=f"tool:prior-{s.step}", content="Read · Prior",
+                                             activityResult="Prior receipt."))
+                    turns = [turns[0], header, *calls, dict(turns[-1], content="After mapping.")]
+                if 23 <= s.step <= 80:
+                    if s.step <= 25:
+                        middle = {23: "**Middle** reply.\n\nSecond block.", 24: "---",
+                                  25: "## Survey\n\n" + "".join(f"Waypoint **{n}**.\n\n" for n in range(100)) +
+                                      "| Path | Miles |\n| --- | --- |\n| Elm | 5 |\n\n```diff\n-old\n+new\n```"}[s.step]
+                    elif s.step >= 72:
+                        line = "+changed destination" if s.step == 77 else "+🌲 café trail"
+                        tail = "+tail\n+streamed" if s.step == 80 else "+tail"
+                        middle = f"```diff\n-prefix\n{line}\n{tail}\n```\n\nLater prose {s.step}."
+                    elif s.step >= 70:
+                        update = "+original held" if s.step == 70 else "+different held"
+                        middle = f"```diff\n-common first\n{update}\n```\n\nSame ending."
+                    elif s.step >= 66:
+                        middle = {66: "flowchart LR\nAlpha-->Beta", 67: "graph TD\nGamma-->Delta",
+                                  68: "<html><body>Local preview</body></html>",
+                                  69: "New selectable body."}[s.step]
+                    elif s.step >= 62:
+                        prefix = "Previous prose.\n\n" if s.step == 65 else ""
+                        middle = prefix + f"```diff\n-held {s.step}\n+ready {s.step}\n```\n\nAfter block {s.step}."
+                    elif s.step >= 58:
+                        if s.step < 60:
+                            patch = "-known\n+selected" if s.step == 58 else "-other\n+replaced\n+unexpected"
+                        else:
+                            patch = "\n".join("+changed 66" if s.step == 61 and n == 66 else f"+selected {n}"
+                                              for n in range(90))
+                        middle = f"```diff\n{patch}\n```"
+                    elif s.step >= 48:
+                        gap = "```html\n<p>Preview only</p>\n```" if 52 <= s.step < 56 else "---"
+                        if s.step % 2:
+                            gap = f"```diff\n-unselected old\n+unselected new {s.step}\n```"
+                        middle = gap if s.step < 52 else "Still selected.\n\n" + gap + "\n\nAfter preview."
+                    else:
+                        label = ["Replace", "Append", "Restyle", "Before copy", "Drag", "Mounted", "Mounted drag",
+                                 "Fresh append", "Fresh restyle", "Fresh drag", "Fresh shift"][(s.step - 26) // 2]
+                        change = label.split()[-1].lower()
+                        refreshed = s.step % 2 == 1
+                        update = "+original"
+                        if refreshed and change != "restyle":
+                            update = "+original\n+extension" if change == "append" else "+replacement"
+                        heading = label if refreshed and change == "restyle" else f"**{label}**"
+                        tail = "" if change in ("append", "restyle") else "\n-same last line"
+                        middle = f"{heading}\n\n```diff\n-same first line\n{update}{tail}\n```"
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=middle),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                if 98 <= s.step <= 117:
+                    lines = ["Row A | Zone A", "Route B | Zone B", "Route C | Zone C"]
+                    if s.step >= 116:
+                        lines = [f"Path {i} | Park" for i in range(60)] + lines
+                    if s.step % 2:
+                        if s.step == 107:
+                            lines.pop(1)
+                        elif s.step == 109:
+                            lines[0] = lines[1]
+                        elif s.step == 111:
+                            lines.insert(2, "New row | Inserted")
+                        elif s.step == 113:
+                            lines[0] = "Unrelated | Zone A"
+                        elif s.step == 115:
+                            lines.insert(0, "New row | Inserted")
+                        elif s.step == 117:
+                            lines.append("New row | Inserted")
+                        else:
+                            lines.pop(0)
+                            if s.step == 101:
+                                lines[1] = "Other C | Area C"
+                    content = "| Name | Region |\n| --- | --- |\n" + "\n".join(f"| {line} |" for line in lines)
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content + "\n\nEnd of survey."),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                if 118 <= s.step <= 127:
+                    grid = "| Path | Miles |\n| --- | --- |\n| Elm | 5 |"
+                    content = {118: "Shared origin.\n\nShared successor.", 119: "Shared successor.",
+                               120: "Shared successor.", 121: grid, 122: grid + "\n| Pine | 8 |",
+                               123: "Streaming here.\nSecond\nThird\nFourth\nHidden fifth line.",
+                               124: "Updated stream.", 125: "Updated stream. More.",
+                               126: "Wrapped reply " + "wide " * 300 + "Hidden tail",
+                               127: "Anchor alpha.\n\n**Tail start.** " + "loop " * 4000 + "Tail end."}[s.step]
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content, streaming=s.step >= 123),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                    if s.step == 120:
+                        turns.insert(2, dict(turns[0], id="inserted", content="Inserted message."))
+                if 128 <= s.step <= 144:
+                    if s.step <= 129:
+                        content = ("North area." if s.step == 128 else "North base.") + "\n\nFixed end."
+                    elif s.step >= 142:
+                        table = "| Path | Miles |\n| --- | --- |\n| Canyon | 4 |"
+                        content = (table if s.step < 144 else "Ordinary text.") + ("\n\nOld note." if s.step == 142 else "\n\nNew note.")
+                    elif 138 <= s.step <= 140:
+                        lines = ["Elm | 5", "Pine | 8"] if s.step == 138 else ["**Elm** | 5", "Pine | 8"]
+                        if s.step == 140:
+                            lines.insert(0, "Elm | 5")
+                        content = "| Path | Miles |\n| --- | --- |\n" + "\n".join(f"| {line} |" for line in lines)
+                    else:
+                        content = f"River path.\n\nCedar camp {s.step}."
+                        if s.step == 141:
+                            content += "\n\n" + "Distant " * 2400 + "end."
+                    turns = [dict(turns[0], content="First endpoint."),
+                             dict(turns[1], id="pending-middle", content=content),
+                             dict(turns[0], id="last-endpoint", content="Last endpoint.")]
+                offset = 3 if s.step else 0
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step, messages=turns,
+                                                    messagesStart=offset, messagesTotal=offset + len(turns))))
             if s.spacing:
                 return self.reply(dict(session=dict(rows[0], messages=activity_messages())))
             if s.tables:
@@ -373,7 +711,9 @@ class Connected(Handler):
 
 
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
-    assert appearance in ("dark", "light", "keys", "speech", "pointer", "workspace-dark", "workspace-light",
+    assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
+                          "selection-anchors-dark", "selection-anchors-light",
+                          "selection-intervals-dark", "selection-intervals-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -388,9 +728,12 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.follow = appearance.startswith("follow-")
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
+        s.anchors = appearance.startswith("selection-anchors-")
+        s.intervals = appearance.startswith("selection-intervals-")
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
+        s.selection = appearance.startswith("selection-")
         s.navigation = appearance.startswith("navigation-")
         s.away = threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
@@ -417,7 +760,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                 subprocess.run(["codesign", "--verify", "--strict", "--deep", str(fixture_app)], check=True)
             else:
                 fixture_app = preview
-            background = s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
+            background = s.selection or s.navigation or s.spacing or appearance.startswith("panels-") or os.getenv("SYNTHETIC_UI_BACKGROUND") == "1"
             if s.workspace and not background and os.getenv("EXCLUSIVE_PREVIEW") != "1":
                 raise RuntimeError("Use panels-dark / panels-light for background checks. Full workspace menus require an exclusive desktop.")
             subprocess.run(["open", "-n", "-W", *(["-g"] if background else []),
@@ -434,7 +777,10 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_SPEECH=" + str(int(appearance == "speech")),
                             "--env", "SYNTHETIC_UI_POINTER=" + str(int(s.pointer)),
                             "--env", "SYNTHETIC_UI_WORKSPACE=" + str(int(s.workspace)),
-                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing)),
+                            "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
+                            "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
+                            "--env", "SYNTHETIC_UI_ANCHORS=" + str(int(s.anchors)),
+                            "--env", "SYNTHETIC_UI_INTERVALS=" + str(int(s.intervals)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)
@@ -457,6 +803,10 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         (dest / "layout.log").write_text("\n".join(lines) + "\n")
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
+        if s.selection:
+            if s.errors or s.writes or "PASS transcript selection" not in lines:
+                raise RuntimeError((s.errors, s.writes))
+            continue
         if s.navigation:
             expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
             if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:

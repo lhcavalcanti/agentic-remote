@@ -118,6 +118,16 @@ struct WindowProbe: NSViewRepresentable {
         await settle(660)
     }
 
+    static func checkBrandAccent(_ desk: Desk) {
+        // The connected fixture supplies Violet. The center dot is solid even at rail size.
+        let tile = BrandTile().v2Appearance(desk).environment(\.colorScheme, desk.scheme ?? .dark)
+        guard let image = ImageRenderer(content: tile).cgImage else { require(false, "could not render the brand tile"); return }
+        let bitmap = NSBitmapImageRep(cgImage: image)
+        var pixel = [Int](repeating: 0, count: bitmap.samplesPerPixel)
+        bitmap.getPixel(&pixel, atX: image.width / 2, y: image.height / 2)
+        require(pixel.prefix(3) == [173, 146, 255], "expected synced Violet on the brand tile, got \(pixel)")
+    }
+
     static func scrollToBottom(_ key: String, footer: String, in window: NSWindow) async {
         guard let node = WindowProbe.find(key, in: window.contentView),
               let scroll = node.enclosingScrollView, let doc = scroll.documentView else {
@@ -187,11 +197,16 @@ struct WindowProbe: NSViewRepresentable {
             await navigation(desk, window: window, target: target)
             exit(failed ? 86 : 0)
         }
+        if background && ProcessInfo.processInfo.environment["SYNTHETIC_UI_SELECTION"] == "1" {
+            await selection(desk, window: window, target: target)
+            exit(failed ? 86 : 0)
+        }
         if measuringSpacing {
             await spacing(desk, window: window)
             exit(failed ? 86 : 0)
         }
         if ProcessInfo.processInfo.environment["SYNTHETIC_UI_WORKSPACE"] == "1" {
+            checkBrandAccent(desk)
             await workspace(desk, window: window, target: target)
             exit(failed ? 86 : 0)
         }
@@ -564,6 +579,9 @@ struct WindowProbe: NSViewRepresentable {
         desk.space.edit(draft, for: target)
         desk.openOracle()
         window.setContentSize(.init(width: 1440, height: 850))
+        await waitFor("tall reply viewport") {
+            WindowProbe.find("chatDocument", in: window.contentView)?.enclosingScrollView?.documentView != nil
+        }
         guard let scroll = WindowProbe.find("chatDocument", in: window.contentView)?.enclosingScrollView,
               let body = scroll.documentView else { require(false, "no tall reply"); return }
         func heading(_ number: Int) -> String { "heading.Segment \(number): trail inspection" }
@@ -603,7 +621,10 @@ struct WindowProbe: NSViewRepresentable {
         await visit(window, "first", 1440, 850, fixed: ["send", "oracleSend"])
         require(offset(heading(1)).map { (0...300).contains($0) } == true, "unable to reach first segment")
         require(WindowProbe.find("mermaidReady", in: body) == nil, "distant reply diagram remained mounted")
-        await click("latestReply", in: window)
+        if background {
+            require(WindowProbe.find("latestReply", in: window.contentView) != nil, "missing Latest")
+            await switchTo("latestReply")
+        } else { await click("latestReply", in: window) }
         await waitFor("Latest did not restore the reply tail") {
             offset("Heading.text.1.1") != nil && WindowProbe.find("mermaidReady", in: body) != nil
         }

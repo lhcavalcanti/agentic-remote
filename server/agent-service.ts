@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { contextSizeLabel } from '../shared/context-size.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
@@ -2813,8 +2814,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const models = explicit && model ? (await this.providerRuntimeOptions('copilot')).models : undefined
     const offered = models?.find(({ id }) => id === model)
     if (options.contextTier && offered && !offered.contextTiers.includes(options.contextTier)) {
-      throw new RuntimeConfigurationError(`${offered.name} does not offer the ${
-        options.contextTier === 'long_context' ? 'long' : 'standard'} context size. Choose another size or model.`, 400)
+      // Named as the menu names sizes, for a catalog that changed after the menu was shown.
+      const sizes = offered.contextTiers.map((offeredTier) => contextSizeLabel(offered, offeredTier))
+      throw new RuntimeConfigurationError(`${offered.name} does not offer ${contextSizeLabel(offered, options.contextTier)}. Choose ${
+        [...sizes, 'another model'].join(' or ')}.`, 400)
     }
     // An inherited effort the model no longer offers is left to Copilot; a chosen one is checked.
     const keptEffort = options.reasoningEffort === undefined && effort && offered && !offered.reasoningEfforts.includes(effort)

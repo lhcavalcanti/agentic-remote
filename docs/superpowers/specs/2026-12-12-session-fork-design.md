@@ -42,7 +42,8 @@ on the existing managed-session wire contract. Both HTTP boundaries validate
 the input; there is no destination-computer, arbitrary folder, branch name,
 or permissions field. The owning node accepts a title, workspace selection
 and optional model/effort/context-size overrides, and rejects non-Copilot or
-unavailable parents, and a context size the model does not offer. Old nodes
+unavailable parents, and a context size the model does not offer, naming it
+and the sizes the model does offer as the menu labels them. Old nodes
 omit the capability and cannot attempt a fork; the hub refuses a context size
 for a computer that does not advertise `supportsForkContextTier`, so an older
 node is never sent one. A tmux fork starts with `--context`, and an SDK fork

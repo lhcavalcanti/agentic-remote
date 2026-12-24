@@ -234,7 +234,7 @@ describe('AgentService managed forks', () => {
     const refused = service.forkManagedSession('source', { workspace: 'same-folder', contextTier: 'long_context' })
 
     await expect(refused).rejects.toMatchObject({
-      statusCode: 400, message: 'GPT-5.4 does not offer the long context size. Choose another size or model.',
+      statusCode: 400, message: 'GPT-5.4 does not offer 1.0m tokens. Choose 200k tokens or another model.',
     })
     expect(client.forkRequests).toEqual([])
     expect(main.resumeSession).not.toHaveBeenCalled()

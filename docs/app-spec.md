@@ -688,13 +688,15 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
 - **Fork session…** MUST offer a **Context size** (#1022) with the context
-  sizes the chosen model has, labelled as in Change model, starting at the
+  sizes the chosen model has, labelled as in Change model by their token
+  limits, or **Standard** and **Long** where the model reports none, starting at the
   parent's while its model is kept and at the model's standard size otherwise,
   and only where the owning computer advertises `supportsForkContextTier`,
   keeping the field's place while the models load so the dialog does not grow.
   A size and model kept as the parent's MUST be left for the computer to carry
-  over rather than sent. A size the model lacks MUST be refused with what to
-  choose instead, and choosing only a size MUST NOT also choose an effort the
+  over rather than sent. A size the model lacks MUST be refused, naming it and
+  the sizes the model offers as the menu labels them, since its catalog may
+  have changed since the dialog opened, and choosing only a size MUST NOT also choose an effort the
   parent did not have, nor be refused for a parent effort the model no longer
   offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
   does not advertise the capability, asking for that computer to be updated.

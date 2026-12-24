@@ -1714,7 +1714,7 @@ function eventAgentId(event: SessionEvent): string | undefined {
 }
 
 /** A prompt the session itself took in, not one a background agent was given. */
-function isForegroundUserMessage(event: SessionEvent): boolean {
+function isForegroundUserMessage(event: SessionEvent): event is Extract<SessionEvent, { type: 'user.message' }> {
   return event.type === 'user.message' && !eventAgentId(event) &&
     !stringValue(recordValue(event.data).source)?.startsWith('agent-')
 }

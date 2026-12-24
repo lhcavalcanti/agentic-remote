@@ -1753,7 +1753,7 @@
     "server/agent-service-recovery.test.ts": "e00946b4345cec18fcb52e0266bf55aad48366dca8e53b26f9f7402a98673920",
     "server/agent-service-side-question.test.ts": "0c62cc39728dbc2b7628f62a1b433e3841c720cbc9974083266f6f40cf92e726",
     "server/agent-service.test.ts": "682ce3de133d82d8c1433c6de5070584fbb54983a7b71e67036120a314bf44bb",
-    "server/agent-service.ts": "a7999c0d9934a8474c6e912dc41c4cf0fd3c32b2e3ab31d4ade079b4da925a12",
+    "server/agent-service.ts": "253d48a79d8c2ac8c6fb970152ddd9e69e8d23e7c358e6feec4a524981b7d480",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2989,22 +2989,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "20c14e9013f1a224d3463a629d1f319433a5fe8bb9d1bcff18ad8b290d36df08",
+    "GRAPH_REPORT.md": "24592aeb7baeaa415460daf154612942502da2e8a41b46ef591212efbf0d44f4",
     "communities.json": "0294d406f58f9909a1bcdcec32447774946e9d7085e07b772179d37043f8cd2a",
-    "graph.html": "5f4ea4ccbea8fe4bb16eca0e3ecbd4f174f8e3397020dffa4d44ccc664b18e7c",
-    "graph.json": "97ff9921ac4fd1b5f64ccf582d6533a72b4e85cbb99929b14f252192a8f5ceba"
+    "graph.html": "c07d712a88bf93070003e674c5b9ade43292993b2ef2dc787d03e755fb7c21f5",
+    "graph.json": "9c7481f324205204e521d7b96a1d830e1fa9cc73d61c420d2d2e25e19989e053"
   },
   "schema_version": 1,
-  "source_commit": "0867ef58fd3c304ecc2cddab63d16c16b43a0597",
-  "source_fingerprint": "fda3d83a6d0376f16c97d0afc212a8690159817b3467e953236657614c0418c6",
+  "source_commit": "c0c5d03326d0a783d245af3eba37549db80ae02b",
+  "source_fingerprint": "b4fb65e5a694801ed5ec2214ef79ec809124b86754f17553660c79162d4ff147",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "package.json",
-    "server/terminal-queue-delivery.test.ts",
-    "server/terminal-session.test.ts",
-    "server/terminal-session.ts",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/agent-service.ts"
   ]
 }

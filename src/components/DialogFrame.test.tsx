@@ -71,6 +71,16 @@ describe('DialogFrame', () => {
     },
   )
 
+  it('leaves a workspace drawn after its own was removed alone', async () => {
+    const user = userEvent.setup()
+    const first = render(<OpenerLosesFocus change="removed" />)
+    await user.click(screen.getByRole('button', { name: 'Tasks' }))
+    first.unmount()
+    render(<OpenerLosesFocus change="removed" />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.body).toHaveFocus()
+  })
+
   it('keeps Tab inside the dialog past content that is inert', () => {
     // jsdom lays nothing out; every control here is shown.
     const shown = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!

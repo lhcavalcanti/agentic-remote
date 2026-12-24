@@ -531,6 +531,15 @@ for (const viewport of [
           await expect(status).toHaveCount(0)
           await afterPaint(page)
           expect(await layout()).toEqual(before)
+
+          // With the keyboard up the strip is hidden, so the row keeps only its own height.
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await page.setViewportSize({ width: 844, height: 844 })
+          await message.focus()
+          await page.setViewportSize({ width: 844, height: 390 })
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+          expect(Math.round((await statusRow.boundingBox())!.height)).toBeLessThan(Math.round(row.height))
         } finally { fixture.assertHealthy() }
       })
 

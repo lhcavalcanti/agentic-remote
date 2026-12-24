@@ -563,10 +563,10 @@ describe('Clear joins committed enqueue admissions', () => {
       }
       return disk.writeFile(...args)
     })
-    const update = runtime.store.update.bind(runtime.store)
-    vi.spyOn(runtime.store, 'update').mockImplementationOnce(async (...args) => {
+    const record = runtime.store.recordTerminalNativeQueue.bind(runtime.store)
+    vi.spyOn(runtime.store, 'recordTerminalNativeQueue').mockImplementationOnce(async (...args) => {
       try {
-        const result = await update(...args)
+        const result = await record(...args)
         settled.finish()
         await releaseResult.promise
         return result

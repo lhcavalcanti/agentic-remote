@@ -1301,6 +1301,126 @@ afterEach(async () => {
   }
 })
 
+describe('Messages typed into Copilot\'s own queue', () => {
+  const content = 'Synthetic natively queued request'
+
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date('2026-09-06T01:00:00Z'))
+  })
+
+  afterEach(() => { vi.useRealTimers() })
+
+  async function queueNatively() {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    await f.service.start()
+    await f.store.update('pending', (session) => {
+      session.status = 'running'
+      session.foregroundTurnActive = true
+    })
+    const handedAt = Date.now()
+    const queued = await f.service.sendMessage('pending', content, true)
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+    expect(f.terminal.send).toHaveBeenCalledWith('pending', content, true, expect.anything())
+    expect(queued).toMatchObject({ activity: 'Queued in terminal', unconfirmedDeliveries: 1 })
+    expect((await f.persisted()).sessions.pending.terminalNativeQueue).toHaveLength(1)
+    const at = (ms: number) => new Date(handedAt + ms).toISOString()
+    let serial = 0
+    return {
+      ...f,
+      at,
+      advance: (ms: number) => vi.setSystemTime(handedAt + ms),
+      log: (events: SessionEvent[]) => {
+        f.readEvents.mockResolvedValue(events)
+        f.eventVersion.mockResolvedValue(`native-${(serial += 1)}`)
+      },
+      event: (id: string, ms: number, type: string, data: Record<string, unknown> = {}) =>
+        ({ id, parentId: null, timestamp: at(ms), type, data }) as unknown as SessionEvent,
+    }
+  }
+
+  it('stops tracking a message once Copilot logs it', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('queued', 4_100, 'user.message', { content: `  ${content.replaceAll(' ', '\n')}  ` }),
+      f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
+      f.event('next-end', 9_000, 'assistant.turn_end', { turnId: 'two' }),
+      f.event('idle', 9_100, 'session.idle'),
+    ])
+    f.advance(10_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.unconfirmedDeliveries).toBeUndefined()
+    f.advance(200_000)
+    await f.service.refreshTranscripts()
+    const session = f.service.getSession('pending')
+    expect(session?.failedPrompt).toBeUndefined()
+    expect(session?.messages.some((message) => message.role === 'notice')).toBe(false)
+  })
+
+  it('reports an uncertain delivery, never resending, when the work ends without it', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('early', -1_000, 'user.message', { content }),
+      f.event('other', 2_000, 'user.message', { content: 'Synthetic unrelated steer' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    f.advance(30_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+
+    f.advance(70_000)
+    await f.service.refreshTranscripts()
+    const session = f.service.getSession('pending')
+    expect(session).toMatchObject({
+      status: 'error',
+      failedPrompt: { content, uncertain: true },
+      messages: expect.arrayContaining([
+        expect.objectContaining({ role: 'notice', content: expect.stringMatching(/queued in the terminal.*not resent/i) }),
+      ]),
+    })
+    expect(session?.unconfirmedDeliveries).toBeUndefined()
+    expect((await f.persisted()).sessions.pending).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
+  it('lets one logged message confirm several queued together, but a repeat needs its own', async () => {
+    const f = await queueNatively()
+    await f.service.sendMessage('pending', 'Synthetic second request', true)
+    await f.service.sendMessage('pending', content, true)
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 3 })
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('queued', 4_100, 'user.message', { content: `${content}\n\nSynthetic second request` }),
+      f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+  })
+
+  it('waits while Copilot is still working through its queue', async () => {
+    const f = await queueNatively()
+    f.log([f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' })])
+    f.advance(600_000)
+    await f.service.refreshTranscripts()
+    f.advance(1_200_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+  })
+})
+
 describe('Terminal handoff start deadline', () => {
   const content = 'Review the recovery report'
 

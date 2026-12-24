@@ -793,8 +793,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   NOT recreate those identities.
 - **Close** and **Close session** MUST ask first, offering **Close session**
   and, set apart below it, **Delete permanently**. Close stops the provider
-  process or SDK owner and discards pending questions, permissions, and queued
-  messages (the confirmation counts queued ones), but the owning computer
+  process or SDK owner and discards pending questions and permissions. It
+  sends none of the messages still waiting to be delivered: queued ones, a
+  failed or uncertain send, and any typed into the terminal or Copilot's own
+  queue that its log has not yet shown as delivered. The confirmation counts
+  them, and closing records a notice in the conversation that names how many
+  there were and quotes each, marked as possibly delivered or not sent, so
+  none disappears silently; Reopen MUST NOT send them again. The owning computer
   keeps the record, uploads, and the provider's saved session, with a short
   context computed without a model when it closes: title, folder, the last
   three prompts, and an excerpt of the last reply, each read as Markdown and
@@ -2105,7 +2110,17 @@ least every 5 seconds, and at once when the event log shows the session going
 idle. A wait the person can resolve MUST be shown with what to do: close a
 full-screen view in the terminal, answer Copilot's session-in-use prompt or
 close the other client, check a terminal whose pane has stayed empty or
-unreadable for about 30 seconds, or reopen an interrupted or archived session.
+unreadable for about 30 seconds, check a terminal whose pane has still looked
+busy for about 2 minutes after the event log ended the turn, or reopen an
+interrupted or archived session.
+
+A `202` admits a message; it does not confirm delivery. A message typed into
+Copilot's own queue while a terminal session works MUST stay counted as
+unconfirmed until the event log records a matching `user.message` after it was
+typed. An earlier or unrelated `user.message` MUST NOT confirm it. When the log
+has shown nothing running for about 60 seconds, including after a restart,
+without that record, the message MUST become a durable uncertain delivery
+with a notice in the conversation, and MUST NOT be typed again automatically.
 
 An app-queued terminal prompt MUST be durably removed from automatic retry
 before delivery begins. A failed completion write MUST NOT resend the prompt;

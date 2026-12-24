@@ -527,6 +527,11 @@ const TERMINAL_QUEUE_OVERLAY_MESSAGE =
   'Close the full-screen view in the terminal to deliver queued messages.'
 const TERMINAL_QUEUE_UNREADABLE_MESSAGE =
   'Copilot\'s prompt has not appeared in the terminal. Check the terminal to deliver queued messages.'
+// How long a pane may look busy after the log ended the turn, as when it
+// waits on a shell the log does not show running, before the reader is told.
+const TERMINAL_COMPOSER_BUSY_AFTER_TURN_GRACE_MS = 120_000
+const TERMINAL_QUEUE_BUSY_AFTER_TURN_MESSAGE =
+  'Copilot\'s terminal still looks busy, though its last turn ended. Queued messages go in when its prompt returns; check the terminal if it does not.'
 
 function sessionInUseQueueMessage(pane: string): string {
   return isTerminalSessionInUsePrompt(pane)
@@ -2362,6 +2367,18 @@ function isUnsupportedBackgroundTaskError(error: unknown): boolean {
   )
 }
 
+function flattenTerminalText(text: string): string {
+  return text.replace(/\s+/gu, ' ').trim()
+}
+
+/**
+ * Whether a logged message holds text typed into the terminal, however
+ * Copilot rewrapped or trimmed its whitespace.
+ */
+function loggedTerminalText(logged: unknown, flattened: string): boolean {
+  return typeof logged === 'string' && Boolean(flattened) && flattenTerminalText(logged).includes(flattened)
+}
+
 function normalizedTitle(value: string | undefined, fallback: string): string {
   const firstLine = value?.trim().split(/\r?\n/, 1)[0]?.trim() || fallback
   return firstLine.length > 72 ? `${firstLine.slice(0, 72)}…` : firstLine
@@ -2466,6 +2483,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** When a waiting head's pane was first found empty or unreadable. */
   private readonly terminalQueueUnreadable = new Map<string, { promptId: string; since: number }>()
   private terminalComposerUnreadableGraceMs = TERMINAL_COMPOSER_UNREADABLE_GRACE_MS
+  private terminalComposerBusyGraceMs = TERMINAL_COMPOSER_BUSY_AFTER_TURN_GRACE_MS
+  // Since when a queue head has waited on a pane that looks busy after its
+  // turn ended by the log.
+  private readonly terminalQueueBusyAfterTurn = new Map<string, { promptId: string; since: number }>()
+  // When the log of a session with messages in Copilot's queue first showed
+  // nothing running.
+  private readonly terminalNativeQueueIdleSince = new Map<string, number>()
   /** Set when the service is shutting down, so retries stop with it. */
   private stopped = false
   private startupRecoveryPending = false
@@ -5035,6 +5059,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.terminalNativeQueueIdleSince.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -6078,9 +6103,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (nativeEnqueue) {
         await this.recordDelivery(sessionId, answers, delivery)
         await this.store.claimTerminalRecovery(sessionId)
-        const queued = await this.store.update(sessionId, (session) => {
-          session.activity = 'Queued in terminal'
-        })
+        // Only Copilot holds it now: it is watched for until its turn starts.
+        const queued = await this.store.recordTerminalNativeQueue(sessionId, content, dispatchedAt)
         this.publish(queued)
         return queued
       }
@@ -8361,6 +8385,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
+      this.terminalNativeQueueIdleSince.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -10646,6 +10671,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const projection = this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
         if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)) return
       }
+      await this.reconcileTerminalNativeQueue(sessionId)
       await this.recoverHiddenUserInput(sessionId)
       return
     }
@@ -10655,6 +10681,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const takeIn = { startedAt: performance.now(), endedAt: undefined as number | undefined }
     try {
       await this.takeInTranscript(sessionId, observed, version, takeIn)
+      await this.reconcileTerminalNativeQueue(sessionId)
     } finally {
       // Not for a session deleted while it was being read.
       if (this.store.has(sessionId)) {
@@ -10664,6 +10691,58 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }
     }
+  }
+
+  /**
+   * Follows messages typed into Copilot's own queue. One is delivered once its
+   * `user.message` is logged after it was handed over. One still missing when
+   * the log has shown nothing running for as long as a handoff may take to
+   * start is reported as an uncertain delivery, and never sent again.
+   */
+  private async reconcileTerminalNativeQueue(sessionId: string): Promise<void> {
+    const entries = this.store.terminalNativeQueue(sessionId)
+    if (!entries.length || this.stopped || this.deletedSessionIds.has(sessionId)) {
+      this.terminalNativeQueueIdleSince.delete(sessionId)
+      return
+    }
+    const events = await this.sessionEventReader(sessionId)
+    // Copilot may log queued messages together, so one record can confirm
+    // several, but the same text sent twice needs a record each time.
+    const logged = new Set<string>()
+    const confirmed: string[] = []
+    for (const entry of entries) {
+      const handedAt = Date.parse(entry.handedAt)
+      const text = flattenTerminalText(entry.content)
+      const index = events.findIndex((event, position) =>
+        !logged.has(`${position}\n${text}`) && event.type === 'user.message' &&
+        Date.parse(event.timestamp) >= handedAt &&
+        loggedTerminalText((event.data as { content?: unknown }).content, text))
+      if (index < 0) continue
+      logged.add(`${index}\n${text}`)
+      confirmed.push(entry.id)
+    }
+    if (confirmed.length) {
+      const updated = await this.store.confirmTerminalNativeQueue(sessionId, confirmed)
+      if (updated) this.publish(updated)
+    }
+    const missing = entries.filter((entry) => !confirmed.includes(entry.id))
+    const status = !events.length ? undefined : this.externalSessionIds.has(sessionId)
+      ? this.eventProjection(sessionId, events).status()
+      : statusFromEvents(events)
+    if (!missing.length || status !== 'idle') {
+      this.terminalNativeQueueIdleSince.delete(sessionId)
+      return
+    }
+    const idleSince = this.terminalNativeQueueIdleSince.get(sessionId) ?? Date.now()
+    this.terminalNativeQueueIdleSince.set(sessionId, idleSince)
+    if (Date.now() - idleSince < TERMINAL_HANDOFF_START_TIMEOUT_MS) return
+    this.terminalNativeQueueIdleSince.delete(sessionId)
+    const expired = await this.store.expireTerminalNativeQueue(sessionId, missing.map((entry) => entry.id))
+    if (!expired) return
+    console.warn(
+      `${missing.length} message(s) queued in terminal session ${sessionId} did not start a turn; they were not resent`,
+    )
+    this.publish(expired)
   }
 
   /** Reads, projects, installs and publishes a session's changed event log. */
@@ -13132,6 +13211,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     } else {
       this.terminalQueueUnreadable.delete(sessionId)
     }
+    let busySince: number | undefined
+    if (session.status === 'idle' && !terminalInputReady(pane) && !isTerminalOverlay(pane) &&
+        (isTerminalAgentWorking(pane) || /waiting for background shells/i.test(pane))) {
+      const seen = this.terminalQueueBusyAfterTurn.get(sessionId)
+      busySince = seen?.promptId === promptId ? seen.since : now
+      this.terminalQueueBusyAfterTurn.set(sessionId, { promptId, since: busySince })
+    } else {
+      this.terminalQueueBusyAfterTurn.delete(sessionId)
+    }
     return this.showTerminalQueueNotice(
       sessionId,
       session,
@@ -13140,7 +13228,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? TERMINAL_QUEUE_OVERLAY_MESSAGE
         : unreadableSince !== undefined && now - unreadableSince >= this.terminalComposerUnreadableGraceMs
           ? TERMINAL_QUEUE_UNREADABLE_MESSAGE
-          : undefined,
+          : busySince !== undefined && now - busySince >= this.terminalComposerBusyGraceMs
+            ? TERMINAL_QUEUE_BUSY_AFTER_TURN_MESSAGE
+            : undefined,
     )
   }
 
@@ -13153,6 +13243,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): boolean {
     this.terminalQueueWaits.set(sessionId, promptId)
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
     this.terminalQueueStates.set(sessionId, {
       state: 'waiting',
       promptId,
@@ -13202,6 +13293,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private quietTerminalQueueWait(sessionId: string, session: SessionDetail): void {
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
     const previous = this.terminalQueueStates.get(sessionId)
     if (!previous || (previous.message === QUEUE_REOPEN_MESSAGE &&
         (session.interruption || session.archivedAt))) return
@@ -13214,6 +13306,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalQueueStates.delete(sessionId)
     this.terminalQueueWaits.delete(sessionId)
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
   }
 
   private settleTerminalRecoveryForActivation(sessionId: string): void {

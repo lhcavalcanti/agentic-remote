@@ -131,9 +131,27 @@ describe('closing a session', () => {
     )
     const dialog = screen.getByRole('dialog', { name: 'Close “Release review”?' })
     expect(dialog).toHaveTextContent('You can reopen it from Recently closed for 14 days.')
-    expect(dialog).toHaveTextContent('Its 1 queued message is discarded.')
+    expect(dialog).toHaveTextContent('Its 1 undelivered message won’t be sent; the conversation keeps a copy.')
     expect(within(dialog).getByRole('button', { name: 'Close session' })).toHaveFocus()
     expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeEnabled()
+  })
+
+  it('counts a failed send and messages not yet confirmed delivered among those it will not send', () => {
+    render(
+      <CloseSessionDialog
+        onCancel={vi.fn()}
+        onCloseSession={vi.fn()}
+        onDelete={vi.fn()}
+        recoverable
+        session={session('one', {
+          title: 'Release review',
+          failedPrompt: { content: 'Synthetic failed send', failedAt: 'failed', uncertain: true },
+          unconfirmedDeliveries: 2,
+        })}
+      />,
+    )
+    expect(screen.getByRole('dialog', { name: 'Close session' }))
+      .toHaveTextContent('Its 3 undelivered messages won’t be sent; the conversation keeps a copy.')
   })
 
   it('offers a close that can be undone for 14 days, a permanent delete, and a way back', () => {
@@ -154,7 +172,7 @@ describe('closing a session', () => {
     expect(dialog).toHaveTextContent(
       'Close “Release review” on development? You can reopen it from Recently closed for 14 days.',
     )
-    expect(dialog).toHaveTextContent('Its 2 queued messages are discarded.')
+    expect(dialog).toHaveTextContent('Its 2 undelivered messages won’t be sent; the conversation keeps a copy.')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close session' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))

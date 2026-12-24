@@ -371,7 +371,11 @@ describe('closed sessions stay reopenable without running', () => {
         reply: 'Synthetic final status',
       },
       queuedPrompts: [],
-      messages: [expect.objectContaining({ id: 'ask' }), expect.objectContaining({ id: 'final' })],
+      messages: [
+        expect.objectContaining({ id: 'ask' }),
+        expect.objectContaining({ id: 'final' }),
+        expect.objectContaining({ role: 'notice', content: expect.stringContaining('Queued follow-up') }),
+      ],
     })
     expect(closed.pendingUserInput).toBeUndefined()
     expect(store.isManagedOpen('retained')).toBe(false)
@@ -384,6 +388,57 @@ describe('closed sessions stay reopenable without running', () => {
     })
     expect(restored.terminalRecoverySessions()).toEqual([])
     await restored.close()
+  })
+
+  it('keeps a notice of every message it closes undelivered, sending none of them on Reopen', async () => {
+    const { store, directory, advance } = await fixture({
+      queuedPrompts: [
+        { id: 'first', content: 'Synthetic queued one', createdAt: '2026-10-18T00:00:00Z' },
+        { id: 'second', content: 'Synthetic queued two', createdAt: '2026-10-18T00:00:01Z' },
+      ],
+      failedPrompt: { content: 'Synthetic uncertain send', failedAt: 'failed-at', uncertain: true },
+    })
+    await store.markTerminalPromptDispatched('retained', '2026-10-19T06:52:00.000Z', 'Sent', {
+      id: 'handoff', dispatchedAt: '2026-10-19T06:52:00.000Z', content: 'Synthetic unconfirmed send',
+      handedAt: '2026-10-19T06:52:00.000Z',
+    })
+    await store.recordTerminalNativeQueue('retained', 'Synthetic natively queued send')
+    advance(60_000)
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+
+    const closed = await store.closeSession('retained')
+
+    expect(closed).toMatchObject({ queuedPrompts: [], isOpen: false })
+    expect(closed.failedPrompt).toBeUndefined()
+    const notice = closed.messages.at(-1)!
+    expect(notice).toMatchObject({ role: 'notice', id: `closed-undelivered:${closed.closedAt}` })
+    expect(notice.content).toMatch(/closed with 5 messages that were not confirmed delivered/i)
+    expect(notice.content).toMatch(/not sent again, even on Reopen/i)
+    for (const text of ['Synthetic queued one', 'Synthetic queued two', 'Synthetic uncertain send',
+      'Synthetic unconfirmed send', 'Synthetic natively queued send']) {
+      expect(notice.content).toContain(text)
+    }
+    const logged = info.mock.calls.flat().find((line) => typeof line === 'string' && line.includes('sessionLifecycle'))
+    expect(JSON.parse(logged as string)).toMatchObject({ sessionLifecycle: 'closed', undelivered: 5 })
+    expect(logged).not.toContain('Synthetic')
+    await store.close()
+    const restored = new SessionStore(directory, () => now)
+    await restored.initialize()
+    await restored.setOpen('retained', true, true)
+    expect(restored.get('retained')).toMatchObject({ queuedPrompts: [], messages: expect.arrayContaining([notice]) })
+    expect(restored.get('retained')?.failedPrompt).toBeUndefined()
+    expect(restored.terminalNativeQueue('retained')).toEqual([])
+    await restored.close()
+  })
+
+  it('adds no notice when nothing was waiting to be delivered', async () => {
+    const { store } = await fixture()
+    const info = vi.spyOn(console, 'info').mockImplementation(() => undefined)
+    const closed = await store.closeSession('retained')
+    expect(closed.messages.map((message) => message.id)).toEqual(['final'])
+    const logged = info.mock.calls.flat().find((line) => typeof line === 'string' && line.includes('sessionLifecycle'))
+    expect(JSON.parse(logged as string)).not.toHaveProperty('undelivered')
+    await store.close()
   })
 
   it('stays closed through discovery, a live process, and archival', async () => {

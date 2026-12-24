@@ -2181,6 +2181,7 @@ export class TmuxTerminalSessionController
         const socket = tmuxTargetSocket(owner.target)
         const loaded: string[] = []
         let operationFailed = false
+        let operationError: unknown
         try {
           result = await operation({
             capture,
@@ -2206,17 +2207,17 @@ export class TmuxTerminalSessionController
           })
         } catch (error) {
           operationFailed = true
-          throw error
-        } finally {
-          // Delete every buffer; a failed deletion must not replace the
-          // operation's own error, such as a fixed paste refusal.
-          let cleanupError: unknown
-          for (const buffer of loaded) {
-            await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
-              .catch((error: unknown) => { cleanupError ??= error })
-          }
-          if (cleanupError !== undefined && !operationFailed) throw cleanupError
+          operationError = error
         }
+        // Delete every buffer; a failed deletion must not replace the
+        // operation's own error, such as a fixed paste refusal.
+        let cleanupError: unknown
+        for (const buffer of loaded) {
+          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
+            .catch((error: unknown) => { cleanupError ??= error })
+        }
+        if (operationFailed) throw operationError
+        if (cleanupError !== undefined) throw cleanupError
         progress.closed = result
       }
     } catch (error) {

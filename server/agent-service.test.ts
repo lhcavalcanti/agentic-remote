@@ -13199,7 +13199,7 @@ describe('AgentService deletion', () => {
       const sendNow = await service.dispatchQueuedPrompt(sessionId, promptId!, `/model${' '.repeat(21_000)}`)
         .catch((error: unknown) => error)
       expect(sendNow).not.toMatchObject({ statusCode: 413 })
-      expect(terminal.send.mock.calls.map((call) => call[1])).toEqual(['/model'])
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/model'])
       const padded = await service.sendMessage(sessionId, `padded${' '.repeat(21_000)}`, true, undefined, false, randomUUID())
       expect(padded.queuedPrompts?.at(-1)?.content).toBe('padded')
     } finally {

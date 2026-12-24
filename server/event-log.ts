@@ -91,6 +91,19 @@ function storeCached(key: string, log: ParsedLog): void {
   }
 }
 
+// Reads that kept only the recent window of a log too large to retain whole.
+const partialReads = new WeakSet<readonly unknown[]>()
+
+/** Records that a read left out the start of its log, lifecycle events aside. */
+export function markPartialSessionEventRead(events: readonly unknown[]): void {
+  partialReads.add(events)
+}
+
+/** Whether a read left out the start of its log, lifecycle events aside. */
+export function isPartialSessionEventRead(events: readonly unknown[]): boolean {
+  return partialReads.has(events)
+}
+
 export function forgetSessionEvents(sessionId: string): void {
   parsedLogs.delete(cacheKey(sessionId))
 }
@@ -332,6 +345,7 @@ async function readAppendedEvents(
         // Still mid-flush; it is picked up once the writer completes the line.
       }
     }
+    if (log.start > 0) markPartialSessionEventRead(events)
     return events
   } finally {
     await handle.close()

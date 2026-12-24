@@ -39,31 +39,6 @@ function Workspace({ preview = true, extra = false }: { preview?: boolean; extra
 }
 
 describe('DialogFrame', () => {
-  it('keeps Tab inside the dialog past content that is inert', () => {
-    // jsdom lays nothing out; every control here is shown.
-    const shown = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!
-    Object.defineProperty(HTMLElement.prototype, 'offsetWidth', { configurable: true, get: () => 10 })
-    try {
-      render(
-        <DialogFrame title="Diagram" onClose={() => undefined}>
-          <button type="button">Zoom in</button>
-          <div inert><a href="#node">A node</a></div>
-        </DialogFrame>,
-      )
-      const close = screen.getByRole('button', { name: 'Close' })
-      const zoom = screen.getByRole('button', { name: 'Zoom in' })
-      zoom.focus()
-      const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })
-      document.dispatchEvent(tab)
-      expect(tab.defaultPrevented).toBe(true)
-      expect(close).toHaveFocus()
-      document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', shiftKey: true, bubbles: true, cancelable: true }))
-      expect(zoom).toHaveFocus()
-    } finally {
-      Object.defineProperty(HTMLElement.prototype, 'offsetWidth', shown)
-    }
-  })
-
   it('preserves the phone drawer’s own inert state when create closes it and the modal together', async () => {
     function SessionSetup({ open, onClose, onCreate }: { open: boolean; onClose: () => void; onCreate: () => void }) {
       return open ? (

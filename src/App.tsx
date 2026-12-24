@@ -3013,9 +3013,7 @@ function mermaidFencedSource(children: ReactNode): string | undefined {
   if (!/\blanguage-mermaid\b/.test(props.className || '')) {
     return undefined
   }
-  // Only the newline that ends the fence; trailing spaces and blank lines
-  // are part of what was written and are copied as written.
-  return fencedSource(props.children).replace(/\n$/, '')
+  return fencedSource(props.children).trimEnd()
 }
 
 function missingDocumentFragment(fragment: string): string {
@@ -12177,14 +12175,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      settle({
-        status: 'answered',
-        answer: await askSession(session.computerId, session.id, question, earlier),
-      })
+      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
+      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
     } catch (caught) {
       settle({
         status: 'failed',
         error: caught instanceof Error ? caught.message : String(caught),
+        // The thread is too long for the model, and asking again sends it
+        // again; a latest turn too large (422) may be followed by one that fits.
+        ...(caught instanceof SubmissionError && caught.statusCode === 413 ? { retryable: false } : {}),
       })
     }
   }
@@ -12341,7 +12340,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const horizontalScroller =
         target instanceof Element &&
         target.closest(
-          'pre, table, .web-statusline, .queued-prompts__list, .command-menu, .mermaid-viewer__canvas, [aria-modal="true"]',
+          'pre, table, .web-statusline, .queued-prompts__list, .command-menu',
         )
       const ios =
         /iPad|iPhone|iPod/.test(navigator.userAgent) && !installedAsApp()
@@ -15028,7 +15027,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions, .mermaid-viewer__canvas',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
       )
     ) {
       return

@@ -150,6 +150,7 @@ import {
   sideQuestionFits,
   sideQuestionPrompt,
   sideQuestionReplaySize,
+  type SideQuestionRunState,
   sideQuestionSize,
   withSideQuestionTimeout,
 } from './side-question.js'
@@ -472,8 +473,9 @@ function sideQuestionForkable(
   events: readonly SessionEvent[],
   asked: string,
   budget: SideQuestionSize,
+  state: SideQuestionRunState,
 ): boolean {
-  const replay = sideQuestionReplaySize(completedSideQuestionHistory(events), {
+  const replay = sideQuestionReplaySize(completedSideQuestionHistory(events, state), {
     partial: isPartialSessionEventRead(events),
   })
   const size = sideQuestionSize(asked)
@@ -3012,11 +3014,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
+    // A running session's last turn end may be followed by more of the same run.
+    const state: SideQuestionRunState = { running: session.status === 'running' || session.status === 'waiting' }
     const events = await inTime(this.sessionEventReader(id))
-    if (!sideQuestionForkable(events, asked, budget)) {
-      return this.askSideQuestionExcerpt(id, events, text, earlier, inTime)
+    if (!sideQuestionForkable(events, asked, budget, state)) {
+      return this.askSideQuestionExcerpt(id, events, text, earlier, inTime, state)
     }
-    const boundary = sideQuestionBoundary(events)
+    const boundary = sideQuestionBoundary(events, state)
     const forked = await this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (
       client,
     ): Promise<{ answer: string } | { copied: SessionEvent[] }> => {
@@ -3038,8 +3042,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // small is asked about as a shortened record instead, and one that
         // ends in an unfinished turn is forked again before it.
         const copied = await inTime(this.sessionEventReader(forkId))
-        if (!sideQuestionForkable(copied, asked, budget)) return { copied }
-        const late = sideQuestionBoundary(copied)
+        if (!sideQuestionForkable(copied, asked, budget, state)) return { copied }
+        const late = sideQuestionBoundary(copied, state)
         if (late) forkId = await forkFrom(forkId, late)
         const resuming = client.resumeSession(forkId, {
           streaming: false,
@@ -3067,7 +3071,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }))
     if ('answer' in forked) return { answer: forked.answer }
-    return this.askSideQuestionExcerpt(id, forked.copied, text, earlier, inTime)
+    return this.askSideQuestionExcerpt(id, forked.copied, text, earlier, inTime, state)
   }
 
   /**
@@ -3082,6 +3086,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     text: string,
     earlier: readonly SideQuestionExchange[],
     inTime: <T>(work: Promise<T>) => Promise<T>,
+    state: SideQuestionRunState,
   ): Promise<SideQuestionAnswer> {
     const budget = sideQuestionBudget(this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit)
     // Room left for the record around the question. Allowing the most digits
@@ -3095,9 +3100,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const left = room(earlier)
     if (left.characters < 0 || left.tokens < 0) throw sideQuestionTooLong(earlier)
-    const excerpt = sideQuestionExcerpt(events, left)
+    const excerpt = sideQuestionExcerpt(events, left, state)
     if (!excerpt) {
-      if (earlier.length && sideQuestionExcerpt(events, room([]))) throw sideQuestionTooLong(earlier)
+      if (earlier.length && sideQuestionExcerpt(events, room([]), state)) throw sideQuestionTooLong(earlier)
       throw new SideQuestionError(
         "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
         422,

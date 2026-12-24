@@ -108,6 +108,56 @@ describe('side question boundary', () => {
     ])).toBe('m')
   })
 
+  it.each([
+    ['a turn start', { id: 't2', type: 'assistant.turn_start' }],
+    ['a reply', { id: 'a3', type: 'assistant.message' }],
+    ['a tool start', { id: 'x2', type: 'tool.execution_start' }],
+  ])('stops before a run that %s after its last turn end, with no new prompt, shows is unfinished', (_name, open) => {
+    const history = [
+      { id: 'u1', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'c1', type: 'session.usage_checkpoint' },
+      { id: 'u2', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'a2', type: 'assistant.message' },
+      { id: 'e2', type: 'assistant.turn_end' },
+      open,
+    ]
+    expect(sideQuestionBoundary(history)).toBe('u2')
+    expect(completedSideQuestionHistory(history).map((event) => event.id)).toEqual(['u1', 'e1', 'c1'])
+  })
+
+  it('treats a last turn end with nothing after it as inside the run only when the session is running', () => {
+    const history = [
+      { id: 'u1', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 'u2', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'e2', type: 'assistant.turn_end' },
+    ]
+    expect(sideQuestionBoundary(history)).toBeUndefined()
+    expect(sideQuestionBoundary(history, { running: true })).toBe('u2')
+    // Anything logged after the turn end, as a finished run's checkpoint is,
+    // leaves the decision to what was logged.
+    expect(sideQuestionBoundary([
+      ...history,
+      { id: 'c2', type: 'session.usage_checkpoint' },
+    ], { running: true })).toBeUndefined()
+  })
+
+  it('keeps a finished run whole, whatever follows its last turn end', () => {
+    const finished = [
+      { id: 'u1', type: 'user.message', data: { delivery: 'idle' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+      { id: 't1', type: 'assistant.turn_start' },
+      { id: 'a1', type: 'assistant.message' },
+      { id: 'e2', type: 'assistant.turn_end' },
+      { id: 'c1', type: 'session.usage_checkpoint' },
+      { id: 'n1', type: 'system.notification' },
+      { id: 'b1', type: 'assistant.turn_start', agentId: 'background' },
+    ]
+    expect(sideQuestionBoundary(finished)).toBeUndefined()
+    expect(completedSideQuestionHistory(finished)).toHaveLength(finished.length)
+  })
+
   it('ignores a pending prompt it cannot name', () => {
     expect(sideQuestionBoundary([
       { id: 'e1', type: 'assistant.turn_end' },
@@ -395,6 +445,44 @@ describe('side question excerpt', () => {
     expect(sideQuestionExcerpt([
       { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
       ...steered,
+    ], 10_000)).toBeUndefined()
+  })
+
+  it('leaves out a run that went on past its last turn end without a new prompt', () => {
+    const excerpt = sideQuestionExcerpt([
+      ...turn('done', { reply: 'finished reply' }),
+      { id: 'r-user', type: 'user.message', data: { content: 'running prompt', delivery: 'idle' } },
+      { id: 'r-mid', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+      { id: 'r-next', type: 'assistant.turn_start' },
+      { id: 'r-more', type: 'assistant.message', data: { content: 'more partial work' } },
+    ], 10_000)!
+    expect(excerpt.turns).toBe(1)
+    expect(excerpt.text).toContain('finished reply')
+    expect(excerpt.text).not.toContain('running prompt')
+    expect(excerpt.text).not.toContain('partial')
+    const between = [
+      ...turn('done', { reply: 'finished reply' }),
+      { id: 'r-user', type: 'user.message', data: { content: 'running prompt', delivery: 'idle' } },
+      { id: 'r-mid', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+    ]
+    expect(sideQuestionExcerpt(between, 10_000)!.turns).toBe(2)
+    const running = sideQuestionExcerpt(between, 10_000, { running: true })!
+    expect(running.turns).toBe(1)
+    expect(running.text).not.toContain('partial')
+  })
+
+  it('cannot fit when a partial read starts inside a run that went on past its last turn end', () => {
+    const remains: HistoryEvent[] = [
+      { id: 'r-mid', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+      { id: 'r-next', type: 'assistant.turn_start' },
+    ]
+    expect(sideQuestionExcerpt(remains, 10_000)).toBeUndefined()
+    expect(sideQuestionExcerpt([
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'sum' } },
+      ...remains,
     ], 10_000)).toBeUndefined()
   })
 

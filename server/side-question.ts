@@ -134,18 +134,35 @@ function serialized(value: unknown): string {
   }
 }
 
+/** What a run logs as it goes on: a turn end followed by one of these did not end it. */
+const OPEN_RUN_EVENTS = new Set([
+  'assistant.turn_start',
+  'assistant.intent',
+  'assistant.reasoning',
+  'assistant.message',
+  'tool.execution_start',
+])
+
+/** What the caller knows of the session beyond its log. */
+export interface SideQuestionRunState {
+  /** The session is running, so a last turn end with nothing after it may not end the run. */
+  running?: boolean
+}
+
 /**
  * The event a fork has to stop before, if a turn is still unfinished.
  *
  * A question asked over an unanswered prompt is answered as that prompt, so
  * the fork ends at the first user message after the last completed turn. A run
- * can end a turn and go on, so when that message steers the run, the fork ends
- * before the prompt that started the run instead.
+ * can end a turn and go on, so when that message steers the run, or when the
+ * run goes on without one, the fork ends before the prompt that started the
+ * run instead.
  */
 export function sideQuestionBoundary(
   events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
+  state: SideQuestionRunState = {},
 ): string | undefined {
-  return boundary(events).id
+  return boundary(events, state).id
 }
 
 /**
@@ -154,6 +171,7 @@ export function sideQuestionBoundary(
  */
 function boundary(
   events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
+  { running = false }: SideQuestionRunState = {},
 ): { id?: string; insideRun: boolean } {
   let lastTurnEnd = -1
   for (let index = events.length - 1; index >= 0; index -= 1) {
@@ -164,8 +182,14 @@ function boundary(
   }
   const pending = events.findIndex((event, index) => index > lastTurnEnd &&
     event.type === 'user.message' && event.id && foreground(event))
-  if (pending < 0) return { insideRun: false }
-  if (field(events[pending].data, 'delivery') !== 'steering') return { id: events[pending].id, insideRun: false }
+  if (pending < 0) {
+    const after = events.slice(lastTurnEnd + 1).filter(foreground)
+    const goesOn = after.some((event) => OPEN_RUN_EVENTS.has(event.type)) ||
+      (running && lastTurnEnd >= 0 && !after.length)
+    if (!goesOn) return { insideRun: false }
+  } else if (field(events[pending].data, 'delivery') !== 'steering') {
+    return { id: events[pending].id, insideRun: false }
+  }
   for (let index = lastTurnEnd; index >= 0; index -= 1) {
     const event = events[index]
     if (event.type === 'user.message' && foreground(event) && startsTurn(event)) {
@@ -176,8 +200,11 @@ function boundary(
 }
 
 /** The history a side question may use: everything before an unfinished turn. */
-export function completedSideQuestionHistory<T extends HistoryEvent>(events: readonly T[]): T[] {
-  const boundary = sideQuestionBoundary(events)
+export function completedSideQuestionHistory<T extends HistoryEvent>(
+  events: readonly T[],
+  state: SideQuestionRunState = {},
+): T[] {
+  const boundary = sideQuestionBoundary(events, state)
   if (!boundary) return [...events]
   return events.slice(0, events.findIndex((event) => event.id === boundary))
 }
@@ -327,12 +354,13 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
   budget: number | SideQuestionSize,
+  state: SideQuestionRunState = {},
 ): SideQuestionExcerpt | undefined {
   const limit = typeof budget === 'number'
     ? { characters: budget, tokens: Number.POSITIVE_INFINITY }
     : budget
-  if (boundary(events).insideRun) return undefined
-  const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events))
+  if (boundary(events, state).insideRun) return undefined
+  const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events, state))
   const grouped: HistoryEvent[][] = []
   for (const event of replay) {
     if (!foreground(event)) continue

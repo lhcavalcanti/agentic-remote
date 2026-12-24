@@ -912,8 +912,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
   A steering message after a run's intermediate turn end leaves that whole
-  run out; when a long log's read starts inside that run, Ask is refused with
-  `422`.
+  run out, and so does a run that goes on past its last turn end without a
+  new prompt (a turn start, reply, or tool start follows it, or the session
+  is running with nothing after it); when a long log's read starts inside
+  that run, Ask is refused with `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other
   is asked about in a temporary tool-free session with no history, over a text

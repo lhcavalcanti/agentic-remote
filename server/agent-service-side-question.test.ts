@@ -452,16 +452,17 @@ describe('AgentService managed forks', () => {
     expect(store.get(child.id)?.runtime).toMatchObject({ contextTokens: 25, contextTokenLimit: 200, contextEstimated: false })
   })
 
-  it('does not recover a copied ask-user request after a fork refresh', async () => {
+  it('keeps a parent run waiting on ask-user out of the fork', async () => {
     const inherited = [...completed, {
       id: 'parent-question', type: 'tool.execution_start',
       data: {
         toolCallId: 'parent-call', toolName: 'ask_user', arguments: { question: 'A question for the parent' },
       },
     }].map((event, index) => ({ timestamp: `2026-10-12T00:00:0${index}.000Z`, ...event }))
-    const { service, store, directory } = await fixture(inherited, {}, new Map([['fork-1', inherited]]))
+    const { client, service, store, directory } = await fixture(inherited, {}, new Map([['fork-1', inherited.slice(0, 1)]]))
     vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
     const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+    expect(client.forkRequests[0]).toMatchObject({ sessionId: 'source', toEventId: 'u1' })
     await service['takeInTranscript'](child.id, store.observeTranscript(child.id), 'fork-log-1', {})
     await service['recoverHiddenUserInput'](child.id)
     expect(store.get(child.id)?.pendingUserInput).toBeUndefined()

@@ -9695,9 +9695,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.queuedDispatches.assertAvailable(sessionId)
       // The answer is typed only after the question is dismissed, so its
-      // length is checked first; a refusal afterwards would lose the card.
+      // length is checked first, trimmed as delivery types it; a refusal
+      // afterwards would lose the card.
       if (terminalBacked) {
-        assertTerminalMessageFits(request.form ? persistedFormAnswer(request, input.values || {}) : answer)
+        assertTerminalMessageFits((request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim())
       }
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
@@ -12723,7 +12724,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             terminal ||= await this.terminalController.has(sessionId)
             const content = this.validateQueuedContent(queuedContent, command)
             // Counted as it will be typed, before the queue item is claimed.
-            if (terminal) assertTerminalMessageFits(content)
+            // A refused rewrite must not wake the queue to send the original.
+            if (terminal) {
+              try {
+                assertTerminalMessageFits(content)
+              } catch (error) {
+                resumeQueue = false
+                throw error
+              }
+            }
             return content
           },
           async (prompt, delivery) => {

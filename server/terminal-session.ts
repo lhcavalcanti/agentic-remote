@@ -2180,6 +2180,7 @@ export class TmuxTerminalSessionController
       if (terminalFormShowsFields(pane, form)) {
         const socket = tmuxTargetSocket(owner.target)
         const loaded: string[] = []
+        let operationFailed = false
         try {
           result = await operation({
             capture,
@@ -2203,10 +2204,18 @@ export class TmuxTerminalSessionController
               await sendInput(`paste-buffer -p -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
             },
           })
+        } catch (error) {
+          operationFailed = true
+          throw error
         } finally {
+          // Delete every buffer; a failed deletion must not replace the
+          // operation's own error, such as a fixed paste refusal.
+          let cleanupError: unknown
           for (const buffer of loaded) {
             await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
+              .catch((error: unknown) => { cleanupError ??= error })
           }
+          if (cleanupError !== undefined && !operationFailed) throw cleanupError
         }
         progress.closed = result
       }

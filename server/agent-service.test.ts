@@ -13176,7 +13176,11 @@ describe('AgentService deletion', () => {
       await expect(service.sendMessage(sessionId, tabbed, false)).rejects.toMatchObject(refusal)
       await expect(service.sendMessage(sessionId, oversized, true, undefined, false, randomUUID())).rejects.toMatchObject(refusal)
       await expect(service.updateQueuedPrompt(sessionId, promptId!, tabbed)).rejects.toMatchObject(refusal)
+      // A refused rewrite must not wake the queue, which could send the original instead.
+      const wake = vi.spyOn(service as unknown as { wakeTerminalQueue(id: string): void }, 'wakeTerminalQueue')
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, oversized)).rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
+      wake.mockRestore()
 
       const session = service.getSession(sessionId)
       expect(session?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['keep this queued'])
@@ -15718,13 +15722,28 @@ describe('AgentService deletion', () => {
       args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
       // 7,000 three-byte characters fit the form's 20,000-character field limit.
       input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
     },
     {
       name: 'native question',
       args: { question: 'Which goal matters most?', choices: ['Growth'] },
       input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
     },
-  ])('refuses an oversized $name fallback answer before dismissing its question', async ({ args, input }) => {
+    // Trailing tabs count 24,000 bytes untrimmed, but delivery trims them away.
+    {
+      name: 'tab-padded form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: `short${'\t'.repeat(6_000)}` } },
+      fits: true,
+    },
+    {
+      name: 'tab-padded native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: `short${'\t'.repeat(6_000)}`, wasFreeform: true },
+      fits: true,
+    },
+  ])('counts a $name fallback answer as typed before dismissing its question', async ({ args, input, fits }) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -15762,6 +15781,13 @@ describe('AgentService deletion', () => {
     try {
       await service.start()
       const sessionId = client.session.sessionId
+      if (fits) {
+        const reply = service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input)
+          .catch((error: unknown) => error)
+        await vi.waitFor(() => expect(terminal.dismissUserInput).toHaveBeenCalled(), { timeout: 10_000 })
+        expect(await Promise.race([reply, Promise.resolve('pending')])).not.toMatchObject({ statusCode: 413 })
+        return
+      }
       await expect(service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input))
         .rejects.toMatchObject({
           statusCode: 413,

@@ -446,6 +446,43 @@ describe('bounded terminal form viewport', () => {
     expect((await f.receipt()).actions).toEqual([])
   }, 20_000)
 
+  it('keeps the fixed refusal when a buffer loaded for an earlier field cannot be deleted', async () => {
+    const f = await horizontalFormFixture({
+      compactPagination: true, width: 80, fullWidth: 200,
+      fields: ['Synthetic source publication', 'Synthetic frozen model', 'Synthetic final check'],
+      textField: 1,
+      question: 'Synthetic publication and fixed evaluation model only; no engine or service writes.',
+    })
+    f.steps[0] = { kind: 'text', value: 'Loaded first' }
+    f.steps[1] = { kind: 'text', value: 'Confidential model alias' }
+    const realTmux = (await exec('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(root, 'refusing-second-bin')
+    await mkdir(bin)
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'if [[ " $* " == *" load-buffer "* ]]; then',
+      '  if [[ -e "$LOADED_ONCE" ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      '  touch "$LOADED_ONCE"',
+      'fi',
+      'if [[ " $* " == *" delete-buffer "* ]]; then echo "synthetic delete failure" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('LOADED_ONCE', path.join(bin, 'loaded-once'))
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
+      .then(() => undefined, (caught) => caught)
+    expect(error).toBeInstanceOf(TerminalFormReplyError)
+    expect(error).toMatchObject({
+      outcome: 'not-submitted',
+      uncertainDelivery: false,
+      statusCode: 422,
+      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+    })
+    expect((error as Error).cause).toBeUndefined()
+    expect((await f.receipt()).keys).toEqual([])
+  }, 20_000)
+
   it.each([
     '[Unrelated source approval] →',
     '[Synthetic source publication]→',

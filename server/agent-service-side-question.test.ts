@@ -453,7 +453,10 @@ describe('AgentService managed forks', () => {
   })
 
   it('keeps a parent run waiting on ask-user out of the fork', async () => {
-    const inherited = [...completed, {
+    const inherited = [...completed.slice(0, 2), {
+      id: 'parent-ask', type: 'assistant.message',
+      data: { content: '', toolRequests: [{ toolCallId: 'parent-call', name: 'ask_user', arguments: {} }] },
+    }, {
       id: 'parent-question', type: 'tool.execution_start',
       data: {
         toolCallId: 'parent-call', toolName: 'ask_user', arguments: { question: 'A question for the parent' },
@@ -537,47 +540,42 @@ describe('AgentService side questions', () => {
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
   })
 
-  it('leaves out a run that starts while the history is read and is running once it is read', async () => {
-    const completedTurn = [
-      { id: 'u1', type: 'user.message' },
+  const asksForTools = { content: '', toolRequests: [{ toolCallId: 'call', name: 'synthetic_read', arguments: {} }] }
+
+  it('leaves out a run the read shows going on past an intermediate turn end', async () => {
+    const { client, service } = await fixture([
+      { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
+      { id: 'a1', type: 'assistant.message', data: { content: 'reply' } },
       { id: 'e1', type: 'assistant.turn_end' },
-    ]
-    const { client, service, store } = await fixture([
-      ...completedTurn,
-      { id: 'u2', type: 'user.message' },
-      { id: 'a2', type: 'assistant.message' },
+      { id: 'u2', type: 'user.message', data: { content: 'running', delivery: 'idle' } },
+      { id: 'a2', type: 'assistant.message', data: asksForTools },
       { id: 'e2', type: 'assistant.turn_end' },
-    ], {}, new Map([['fork-1', completedTurn]]))
-    const internals = service as unknown as { sessionEventReader: (id: string) => Promise<unknown[]> }
-    const read = internals.sessionEventReader
-    internals.sessionEventReader = async (sessionId) => {
-      const events = await read(sessionId)
-      if (sessionId === 'source') await store.update('source', (session) => { session.status = 'running' })
-      return events
-    }
+      { id: 'c2', type: 'session.usage_checkpoint' },
+    ])
 
     await service.askSession('source', 'Status?')
 
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
   })
 
-  it('forks again before a run that starts after the idle read and is running once copied', async () => {
-    const { client, service, store } = await fixture(
-      [{ id: 'u1', type: 'user.message' }, { id: 'e1', type: 'assistant.turn_end' }],
-      {},
-      new Map([['fork-1', [
-        { id: 'f-u1', type: 'user.message' },
-        { id: 'f-e1', type: 'assistant.turn_end' },
-        { id: 'f-u2', type: 'user.message' },
-        { id: 'f-a2', type: 'assistant.message' },
-        { id: 'f-e2', type: 'assistant.turn_end' },
-      ]]]),
-    )
-    let forks = 0
-    client.forkWith = async () => {
-      await store.update('source', (session) => { session.status = 'running' })
-      return { sessionId: `fork-${++forks}` }
-    }
+  it.each([
+    ['ends at an intermediate turn end', [
+      { id: 'f-a2', type: 'assistant.message', data: asksForTools },
+      { id: 'f-e2', type: 'assistant.turn_end' },
+    ]],
+    ['ends as the run starts', [{ id: 'f-t2', type: 'assistant.turn_start' }]],
+  ])('forks again before a run that started after the read, when the copy %s', async (_name, run) => {
+    const done = [
+      { id: 'u1', type: 'user.message' },
+      { id: 'a1', type: 'assistant.message', data: { content: 'reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ]
+    const { client, service } = await fixture(done, {}, new Map([['fork-1', [
+      ...done.map((event) => ({ ...event, id: `f-${event.id}` })),
+      { id: 'f-u2', type: 'user.message' },
+      ...run,
+      { id: 'f-info', type: 'session.info' },
+    ]]]))
 
     await service.askSession('source', 'Status?')
 
@@ -593,7 +591,7 @@ describe('AgentService side questions', () => {
       { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
       { id: 'e1', type: 'assistant.turn_end' },
       { id: 'u2', type: 'user.message', data: { content: 'running', delivery: 'idle' } },
-      { id: 'a2', type: 'assistant.message', data: { content: 'partial reply' } },
+      { id: 'a2', type: 'assistant.message', data: asksForTools },
       { id: 'e2', type: 'assistant.turn_end' },
       { id: 's2', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
     ])
@@ -1075,10 +1073,14 @@ describe('AgentService side questions', () => {
     expect(client.asked[0]).toContain('reply 1')
   })
 
-  it('refuses with 422 when a long log shows only a run whose prompt it left out', async () => {
+  it.each([
+    ['nothing', []],
+    ['steering', [{ id: 's1', type: 'user.message', data: { content: 'steer', delivery: 'steering' } }]],
+  ])('refuses with 422 when a long log holds no run end, only part of a run followed by %s', async (_name, after) => {
     const { client, service } = await fixture([
-      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
+      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply', toolRequests: [{ toolCallId: 'c' }] } },
       { id: 'e1', type: 'assistant.turn_end' },
+      ...after,
     ], {}, new Map(), 'sdk', { partial: true })
 
     await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
@@ -1086,19 +1088,7 @@ describe('AgentService side questions', () => {
     expect(client.createSession).not.toHaveBeenCalled()
   })
 
-  it('refuses with 422 when steering shows a run whose prompt a long log left out is unfinished', async () => {
-    const { client, service } = await fixture([
-      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
-      { id: 'e1', type: 'assistant.turn_end' },
-      { id: 's1', type: 'user.message', data: { content: 'steer', delivery: 'steering' } },
-    ], {}, new Map(), 'sdk', { partial: true })
-
-    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 422 })
-    expect(client.forkRequests).toEqual([])
-    expect(client.createSession).not.toHaveBeenCalled()
-  })
-
-  it('asks about a run whose prompt it left out once a newer prompt shows the run finished', async () => {
+  it('asks about a run whose prompt it left out once its run end shows the run finished', async () => {
     const { client, service } = await fixture([
       { id: 'r1', type: 'assistant.message', data: { content: 'finished reply' } },
       { id: 'e1', type: 'assistant.turn_end' },

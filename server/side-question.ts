@@ -17,6 +17,7 @@
  */
 
 import type { SideQuestionExchange } from '../shared/contracts.js'
+import { isPartialSessionEventRead } from './event-log.js'
 
 export {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -134,114 +135,96 @@ function serialized(value: unknown): string {
   }
 }
 
-/** What a run logs as it goes on: a turn end followed by one of these did not end it. */
-const OPEN_RUN_EVENTS = new Set([
-  'assistant.turn_start',
-  'assistant.intent',
-  'assistant.reasoning',
-  'assistant.message',
-  'tool.execution_start',
-])
-
-/** What the log writes when a run ends; nothing else after a turn end says it has. */
-const RUN_ENDING_EVENTS = new Set([
-  'abort',
-  'session.idle',
-  'session.error',
-  'session.shutdown',
-])
-
-/** What the caller knows of the session beyond its log. */
-export interface SideQuestionRunState {
-  /**
-   * The session is running, so a run goes on past its last turn end until
-   * the log says it ended.
-   */
-  running?: boolean
-}
+/** Events that stop a run cut short; one right after a turn end ends its run. */
+const RUN_CUTTING_EVENTS = new Set(['abort', 'session.shutdown', 'session.error'])
 
 /**
- * The event a fork has to stop before, if a turn is still unfinished.
+ * Where the last foreground run ends in `events`, or -1.
  *
- * A question asked over an unanswered prompt is answered as that prompt, so
- * the fork ends at the first user message after the last completed turn. A run
- * can end a turn and go on, so when that message steers the run, or when the
- * run goes on without one, the fork ends before the prompt that started the
- * run instead.
+ * A run goes on past a turn end only when the turn's last reply asks for
+ * tools, so another turn follows, and neither autopilot's
+ * `session.task_complete` nor an abort ended it. An abort, shutdown or error
+ * right after such a turn end cuts the run off there. Every other turn end,
+ * including one from a runtime that logs no tool requests, ends its run.
  */
-export function sideQuestionBoundary(
-  events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
-  state: SideQuestionRunState = {},
-): string | undefined {
-  return boundary(events, state).id
+function lastRunEnd(events: readonly HistoryEvent[]): number {
+  let end = -1
+  let reply: HistoryEvent | undefined
+  let finished = false
+  let cuttable = false
+  for (const [index, event] of events.entries()) {
+    if (!foreground(event)) continue
+    if (cuttable && RUN_CUTTING_EVENTS.has(event.type)) {
+      end = index
+      cuttable = false
+      continue
+    }
+    if (activity(event)) cuttable = false
+    if (event.type === 'assistant.turn_end') {
+      const tools = field(reply?.data, 'toolRequests')
+      if (finished || !(Array.isArray(tools) && tools.length)) end = index
+      else cuttable = true
+    }
+    if (event.type === 'assistant.turn_end' || event.type === 'assistant.turn_start') {
+      reply = undefined
+      finished = false
+    } else if (event.type === 'assistant.message') reply = event
+    else if (event.type === 'session.task_complete' || event.type === 'abort') finished = true
+  }
+  return end
 }
 
 /**
- * The boundary, and whether the read starts inside the unfinished run, so
- * that nothing it holds is complete.
+ * Whether an event is part of a run, rather than bookkeeping such as usage,
+ * a title, or the notice a fork adds. An abort after a run end changes nothing.
  */
-function boundary(
-  events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
-  { running = false }: SideQuestionRunState = {},
-): { id?: string; insideRun: boolean } {
-  let lastTurnEnd = -1
-  for (let index = events.length - 1; index >= 0; index -= 1) {
-    if (events[index].type === 'assistant.turn_end' && foreground(events[index])) {
-      lastTurnEnd = index
-      break
-    }
-  }
-  const pending = events.findIndex((event, index) => index > lastTurnEnd &&
-    event.type === 'user.message' && event.id && foreground(event))
-  if (pending < 0) {
-    const after = events.slice(lastTurnEnd + 1).filter(foreground)
-    // Running, the run goes on past its turn end until the log says it ended.
-    const ended = after.findLastIndex((event) => RUN_ENDING_EVENTS.has(event.type))
-    const goesOn = running && lastTurnEnd >= 0
-      ? ended < 0 || after.slice(ended + 1).some((event) => OPEN_RUN_EVENTS.has(event.type))
-      : after.some((event) => OPEN_RUN_EVENTS.has(event.type))
-    if (!goesOn) return { insideRun: false }
-  } else if (field(events[pending].data, 'delivery') !== 'steering') {
-    return { id: events[pending].id, insideRun: false }
-  }
-  for (let index = lastTurnEnd; index >= 0; index -= 1) {
-    const event = events[index]
-    if (event.type === 'user.message' && foreground(event) && startsTurn(event)) {
-      return { id: event.id, insideRun: false }
-    }
-  }
-  return { id: events.find((event) => event.id)?.id, insideRun: true }
+function activity(event: HistoryEvent): boolean {
+  return !event.type.startsWith('session.') && event.type !== 'abort'
 }
 
-/** The history a side question may use: everything before an unfinished turn. */
-export function completedSideQuestionHistory<T extends HistoryEvent>(
-  events: readonly T[],
-  state: SideQuestionRunState = {},
-): T[] {
-  const boundary = sideQuestionBoundary(events, state)
-  if (!boundary) return [...events]
-  return events.slice(0, events.findIndex((event) => event.id === boundary))
+/**
+ * The event a fork has to stop before, if a run is still unfinished: the
+ * first run activity after the last run end. A question asked over an
+ * unfinished run is answered as that run, so nothing of it is kept.
+ */
+export function sideQuestionBoundary(events: readonly HistoryEvent[]): string | undefined {
+  const cut = boundary(events).index
+  return cut === undefined ? undefined : events.slice(cut).find((event) => event.id)?.id
+}
+
+/**
+ * Where the unfinished run starts, and whether the read starts inside it: a
+ * partial read with no run end holds nothing complete.
+ */
+function boundary(events: readonly HistoryEvent[]): { index?: number; insideRun: boolean } {
+  const end = lastRunEnd(events)
+  const index = events.findIndex((event, at) => at > end && foreground(event) && activity(event))
+  return {
+    index: index < 0 ? undefined : index,
+    insideRun: end < 0 && isPartialSessionEventRead(events),
+  }
+}
+
+/** The history a side question may use: everything before an unfinished run. */
+export function completedSideQuestionHistory<T extends HistoryEvent>(events: readonly T[]): T[] {
+  const cut = boundary(events).index
+  return cut === undefined ? [...events] : events.slice(0, cut)
 }
 
 /**
  * Where replay starts: after the last successful compaction, with its summary.
- * `compacted` says whether there was one.
  */
 function replayed<T extends HistoryEvent>(
   events: readonly T[],
-): { summary: string; events: T[]; compacted: boolean } {
+): { summary: string; events: T[] } {
   for (let index = events.length - 1; index >= 0; index -= 1) {
     const event = events[index]
     if (event.type === 'session.compaction_complete' && foreground(event) &&
         field(event.data, 'success') === true) {
-      return {
-        summary: text(field(event.data, 'summaryContent')),
-        events: events.slice(index + 1),
-        compacted: true,
-      }
+      return { summary: text(field(event.data, 'summaryContent')), events: events.slice(index + 1) }
     }
   }
-  return { summary: '', events: [...events], compacted: false }
+  return { summary: '', events: [...events] }
 }
 
 function nonEmpty(value: unknown): boolean {
@@ -358,23 +341,20 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
  * turn's tools left out entirely, before the turn itself is.
  *
  * A turn is a run started by a prompt, with any steering sent into it; one a
- * compaction landed inside keeps what it did after. A run whose prompt a
- * partial read left out is kept only once a later prompt, even one still in
- * progress, shows it finished, since nothing else logged marks the end of a
- * run. Undefined when even the latest completed turn without its tools is
- * over budget, or when steering shows the run the read starts inside is
- * unfinished.
+ * compaction landed inside keeps what it did after, and one whose prompt a
+ * partial read left out is kept as the rest of a finished run. Undefined when
+ * even the latest completed turn without its tools is over budget, or when a
+ * partial read holds no run end, so starts inside the unfinished run.
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
   budget: number | SideQuestionSize,
-  state: SideQuestionRunState = {},
 ): SideQuestionExcerpt | undefined {
   const limit = typeof budget === 'number'
     ? { characters: budget, tokens: Number.POSITIVE_INFINITY }
     : budget
-  if (boundary(events, state).insideRun) return undefined
-  const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events, state))
+  if (boundary(events).insideRun) return undefined
+  const { summary, events: replay } = replayed(completedSideQuestionHistory(events))
   const grouped: HistoryEvent[][] = []
   for (const event of replay) {
     if (!foreground(event)) continue
@@ -382,13 +362,6 @@ export function sideQuestionExcerpt(
     if (!current || (event.type === 'user.message' && startsTurn(event))) grouped.push([event])
     else current.push(event)
   }
-  const prompt = (event: HistoryEvent) => event.type === 'user.message' && startsTurn(event)
-  // With no compaction and no prompt kept, any prompt in `events` came after
-  // the cut, so after this run.
-  const unfinished = !compacted && grouped.length === 1 && !prompt(grouped[0][0]) &&
-    Boolean(renderTurn(grouped[0], true)) &&
-    !events.some((event) => foreground(event) && prompt(event))
-  if (unfinished) return undefined
   const turns = grouped.filter((turn) => renderTurn(turn, true))
   const separator = '\n\n---\n\n'
   const kept: string[] = []

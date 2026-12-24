@@ -907,18 +907,18 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   change its status, whether the session is SDK- or tmux-backed.
 - The saved history is forked into a temporary session that is deleted
   afterwards. The fork MUST NOT appear in session lists or history, even
-  after a restart, so one that cannot be deleted is retired. While a turn is
-  unfinished, the fork MUST stop before that turn's first prompt, so the
-  question is not answered as that prompt. A prompt that started while forking
-  is caught from the fork's own history and the fork is forked again before it.
-  A steering message after a run's intermediate turn end leaves that whole
-  run out, and so does a run that goes on past its last turn end without a
-  new prompt (a turn start, reply, or tool start follows it). While the
-  session is running, read again after the log and after the fork's copy,
-  a run goes on past its last turn end until an abort, idle, error, or
-  shutdown follows it; bookkeeping logged after the turn end, such as usage,
-  titles, or notices, does not end it. When a long log's read starts inside
-  that run, Ask is refused with `422`.
+  after a restart, so one that cannot be deleted is retired. What is complete
+  MUST be decided from the log alone, never from the session's status, so a
+  run starting between two reads is not taken for a finished one. A run is
+  over at a turn end unless the turn's last reply asks for tools and neither
+  `session.task_complete` nor an abort is in the turn; an abort, shutdown, or
+  error right after the turn end also ends it. The fork MUST stop before the
+  first run activity after the last run end, so the question is not answered
+  as an unfinished run; bookkeeping logged after it, such as usage, titles, or
+  a fork's notice, is kept. The same rule is applied to the fork's own copy,
+  which is forked again before a run that started while forking. When a long
+  log's read holds no run end, it starts inside a run and Ask is refused with
+  `422`.
 - Only a clearly small history is forked: no attachments or binary tool
   results, and its replay with the question within half the budget. Any other
   is asked about in a temporary tool-free session with no history, over a text

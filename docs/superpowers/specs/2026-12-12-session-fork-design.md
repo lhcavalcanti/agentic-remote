@@ -17,7 +17,68 @@ current turn, and does not interrupt the parent.
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
-- On success, open the child. Its conversation header links back to its
+- Confirming forks in the background (#1022): the dialog closes, the reader
+  stays put with focus back on the opener, and the one fork request runs as
+  before. There is no placeholder row, starting view or held prompt, and no
+  server change: every computer gets the same request.
+- Progress and outcome live in one strip inside the parent's conversation,
+  directly above the message box as the first item in the composer's stack,
+  styled as the conversation's error banner. It's in normal flow, so it needs
+  no stacking and covers nothing, including a question or permission card in
+  the transcript; it comes after the transcript in tab order, and on a short
+  phone viewport the stack scrolls on its own so Send stays reachable:
+
+  | State | Strip | Parent's row |
+  |---|---|---|
+  | Forking | "Forking this session…" | **Forking…**, unless it needs attention |
+  | Done | "*Name* is ready." **Open**, Dismiss | Normal; the child is listed under it |
+  | Refused for certain | "Couldn't fork: *reason*." **Try again**, Dismiss | Normal |
+  | Unclear | "Couldn't confirm the fork. Check the session list before trying again." Dismiss | Normal |
+
+  One strip per parent, held in memory by session key and the computer's
+  pairing (`lifecycleGeneration`, which survives restarts), so re-pairing a
+  computer under the same IDs drops it; a new fork of that
+  parent replaces it and a reload drops it. The parent's Fork action is
+  disabled with the reason while its fork runs; forks of different parents
+  can overlap. There is no header badge. Away from the parent nothing pops
+  up: the child appears in the list in its parent's category
+  (`inheritForkCategory`), and completion is announced once, politely, after
+  any open dialog closes, since a dialog makes the page behind it inert.
+- A 4xx refusal (other than 408) or a 501 is definite, as the node rolls a
+  failed fork back before answering; **Try again** reopens the dialog afresh,
+  as Fork in the menu does, since choosing again is safer than resending a
+  choice that was just refused. It and the menu's Fork share one eligibility
+  check (computer can fork and is online; parent open, not closing, archived
+  or interrupted; no fork running) and give the same reason when disabled.
+  The reply never lists the child: the hub does, with the child's own event,
+  under the list's ordering rules, and a second writer without them could
+  relist a child closed here. A ready result shows, and is announced, only
+  once its child is listed (and not marked removed by a close here), so it
+  always agrees with the list; a reply that comes first shows its strip with
+  the row. The outcome remembers that its child has been listed; from then on
+  "not listed" means closed or removed, and the outcome and any held-back
+  announcement are dropped for good, so a reopened child doesn't revive them;
+  a held-back announcement is retired at the close itself. A child that is
+  never listed shows and announces nothing. Any other
+  result, including a lost reply or a 5xx that may be the hub failing to
+  reach the node, is unclear; a fork that did finish appears on its own. So is
+  a refusal the hub marks `uncertainDelivery`, such as a pairing change
+  mid-fork, whose strip keeps the reason. The hub forwards a paired node's
+  fork refusal with the same rule, so a bare 4xx from any node version stays
+  definite and only a node's explicit `uncertainDelivery` reads as unclear.
+- Dismiss sends focus to the message box, or to Session actions instead on
+  phones, where the keyboard would open, and while a question or permission
+  card takes the composer's place. Try again puts focus in the dialog, and Open in the
+  child, or back in the parent if the child has gone. The close button is
+  named "Dismiss fork status". On touch the strip's buttons are 40 px or
+  more, and in Light its accent text is mixed towards the ink for 4.5:1.
+- The strip takes its height from the transcript's bottom edge, so a reader
+  scrolled up sees nothing move. For a reader following the end, the layout
+  effect that re-pins the end as the session's cards and queue change also
+  runs when a fork's status changes, before paint. Within a strip's height of
+  the end, a strip going lets the transcript settle to its end, as there's
+  nothing below the end to fill the space.
+- An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.
 - Keep the normal session-row presentation and status badges. Design review

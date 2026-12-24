@@ -19404,6 +19404,41 @@ describe('App', () => {
     await waitFor(() => expect(timeline.scrollTop).toBe(1_000))
   })
 
+  it('leaves a reader who just scrolled up where they are when an update lands before the scroll event', async () => {
+    render(<App />)
+    await screen.findByLabelText('Message')
+    await screen.findByText('Ready.')
+    const timeline = document.querySelector<HTMLElement>('.timeline')!
+    let top = 0
+    Object.defineProperties(timeline, {
+      clientHeight: { configurable: true, value: 500 },
+      scrollHeight: { configurable: true, value: 2_000 },
+      scrollTop: {
+        configurable: true,
+        get: () => top,
+        set: (value: number) => { top = Math.max(0, Math.min(value, 1_500)) },
+      },
+    })
+    timeline.scrollTop = timeline.scrollHeight
+    fireEvent.scroll(timeline)
+
+    // A wheel moves the view; its scroll event is still queued when the
+    // session changes under the conversation.
+    top = 900
+    act(() => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: { ...session, status: 'running', activity: 'Reading the plan' },
+        }),
+      } as MessageEvent)
+    })
+    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+
+    expect(timeline.scrollTop).toBe(900)
+    expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+  })
+
   it('keeps a reader who sent a message at the end as the timeline grows under them', async () => {
     vi.mocked(sendMessage).mockResolvedValueOnce({
       ...session,
@@ -33762,7 +33797,7 @@ describe('App', () => {
       expect(forkStatus()).toHaveTextContent('Forking this session…')
       // Just above the message box, in the composer's stack, not over the transcript.
       expect(container.querySelector('.composer-context')?.firstElementChild).toBe(forkStatus())
-      expect(container.querySelector('.conversation-banners .fork-status')).toBeNull()
+      expect(container.querySelectorAll('.fork-status')).toHaveLength(1)
       const parentRow = screen.getByRole('button', { name: /^Project chat,/ })
       expect(parentRow).toHaveAttribute('aria-current', 'page')
       expect(parentRow).toHaveAccessibleName(expect.stringContaining('Forking…'))

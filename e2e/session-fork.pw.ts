@@ -324,6 +324,22 @@ for (const viewport of [
           await afterPaint(page)
           expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
 
+          // Back at the end, a scroll up that lands as the strip goes stays
+          // where the reader took it, though its scroll event comes later.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeHidden()
+          await afterPaint(page)
+          const left = await dismiss.evaluate((button) => {
+            const element = document.querySelector('.timeline')!
+            element.scrollTop -= 600
+            ;(button as HTMLButtonElement).click()
+            return element.scrollTop
+          })
+          await expect(status).toBeHidden()
+          await afterPaint(page)
+          expect(Math.abs(await timeline.evaluate((element) => element.scrollTop) - left)).toBeLessThanOrEqual(1)
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+
         } finally {
           release()
           fixture.assertHealthy()
@@ -360,7 +376,7 @@ for (const viewport of [
           for (const width of [390, 320]) {
             await page.setViewportSize({ width, height: 480 })
             await afterPaint(page)
-            await expect(page.getByRole('button', { name: 'Send', exact: true })).toBeInViewport({ ratio: 1 })
+            await expect(page.getByRole('button', { name: 'Send message', exact: true })).toBeInViewport({ ratio: 1 })
             await expect(status).toBeInViewport()
             const strip = (await status.boundingBox())!
             expect(strip.x + strip.width).toBeLessThanOrEqual(width)

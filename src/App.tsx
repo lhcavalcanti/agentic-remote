@@ -9432,7 +9432,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     pinnedScrollTopRef.current = timeline.scrollTop
   }, [])
   const pinTimelineIfFollowing = useCallback(() => {
-    if (autoScrollRef.current) pinTimeline()
+    if (!autoScrollRef.current) return
+    const timeline = timelineRef.current
+    const pinnedAt = pinnedScrollTopRef.current
+    // Anything here shrinks the transcript from the bottom, so a view above
+    // where it was pinned, and away from the end, means the reader scrolled
+    // and their scroll event hasn't arrived yet.
+    if (
+      timeline &&
+      pinnedAt !== undefined &&
+      timeline.scrollTop < pinnedAt - 1 &&
+      timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight > timelineBottomThreshold
+    ) {
+      timelineScrolled()
+      return
+    }
+    pinTimeline()
   }, [pinTimeline])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
@@ -9481,7 +9496,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // paints, so the new end never shows below the fold first.
   useLayoutEffect(() => {
     pinTimelineIfFollowing()
-  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, uiV2])
+  }, [pinTimelineIfFollowing, selected, selectedPendingEchoes, forkingSessions, forkOutcomes, selectedComputerOnline, uiV2])
 
   function timelineScrolled() {
     const timeline = timelineRef.current
@@ -17119,68 +17134,67 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             </SessionActions>
           ) : null}
         </header>
-        <div className="conversation-banners">
-          {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
-          {sessionLoadError && !signInExpired ? (
-            <div className="error-banner" role="alert">
-              <span>{sessionLoadError}</span>
-              <button
-                aria-label="Retry loading sessions"
-                className="error-banner__retry"
-                onClick={() => {
-                  setLoading(true)
-                  setSessionLoadError(undefined)
-                  setSessionLoadAttempt((current) => current + 1)
-                }}
-                type="button"
-              >
-                Retry
-              </button>
-            </div>
-          ) : null}
-          {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
-            <div className="error-banner error-banner--recovery" role="status">
-              <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
-            </div>
-          ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
-            : selected?.interruption || selected?.archivedAt ? (
-            <div className="error-banner" role="status">
-              <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
-              <button
-                className="error-banner__retry"
-                disabled={!selectedComputerOnline || reopening}
-                onClick={() => void reopenInterruptedSession()}
-                type="button"
-              >
-                {reopening ? 'Reopening...' : 'Reopen session'}
-              </button>
-            </div>
-          ) : null}
-          {error && !signInExpired ? (
-            <div className="error-banner" role="alert">
-              <span>{error}</span>
-              <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
-                <X size={16} />
-              </button>
-            </div>
-          ) : null}
-          {sessionCreationError &&
-          !signInExpired &&
-          !newSessionOpen &&
-          // A starting view that failed says why itself, with what to do next.
-          !selectedStart?.failure &&
-          (!sidebarOpen || sidebarView !== 'sessions') ? (
-            <div className="error-banner" role="alert">
-              <span>{sessionCreationError}</span>
-              <button
-                aria-label="Dismiss session creation error"
-                onClick={() => setSessionCreationError(undefined)}
-              >
-                <X size={16} />
-              </button>
-            </div>
-          ) : null}
-        </div>
+        {forkedFrom ? <ForkOrigin origin={forkedFrom} parent={forkParent} onOpen={selectSession} /> : null}
+
+        {sessionLoadError && !signInExpired ? (
+          <div className="error-banner" role="alert">
+            <span>{sessionLoadError}</span>
+            <button
+              aria-label="Retry loading sessions"
+              className="error-banner__retry"
+              onClick={() => {
+                setLoading(true)
+                setSessionLoadError(undefined)
+                setSessionLoadAttempt((current) => current + 1)
+              }}
+              type="button"
+            >
+              Retry
+            </button>
+          </div>
+        ) : null}
+        {signInExpired ? null : selected?.restartRecovery?.state === 'recovering' ? (
+          <div className="error-banner error-banner--recovery" role="status">
+            <span>{selected.restartRecovery.message || 'Recovering the SDK session. Queued work will wait until recovery finishes.'}</span>
+          </div>
+        ) : selected?.restartRecovery?.state === 'waiting-permission' ? null
+          : selected?.interruption || selected?.archivedAt ? (
+          <div className="error-banner" role="status">
+            <span>{selected.restartRecovery?.message || retainedSessionNotice(selected)}</span>
+            <button
+              className="error-banner__retry"
+              disabled={!selectedComputerOnline || reopening}
+              onClick={() => void reopenInterruptedSession()}
+              type="button"
+            >
+              {reopening ? 'Reopening...' : 'Reopen session'}
+            </button>
+          </div>
+        ) : null}
+        {error && !signInExpired ? (
+          <div className="error-banner" role="alert">
+            <span>{error}</span>
+            <button aria-label="Dismiss error" onClick={() => setError(undefined)}>
+              <X size={16} />
+            </button>
+          </div>
+        ) : null}
+        {sessionCreationError &&
+        !signInExpired &&
+        !newSessionOpen &&
+        // A starting view that failed says why itself, with what to do next.
+        !selectedStart?.failure &&
+        (!sidebarOpen || sidebarView !== 'sessions') ? (
+          <div className="error-banner" role="alert">
+            <span>{sessionCreationError}</span>
+            <button
+              aria-label="Dismiss session creation error"
+              onClick={() => setSessionCreationError(undefined)}
+            >
+              <X size={16} />
+            </button>
+          </div>
+        ) : null}
 
         <div className="timeline" onScroll={timelineScrolled} ref={timelineRef}>
           {!selected && selectedStart ? (

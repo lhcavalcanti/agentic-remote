@@ -2998,18 +2998,6 @@ button {
   outline-offset: 1px;
 }
 
-/* Banners above the transcript share its one row, so any number stack. */
-.conversation-banners {
-  grid-area: banner;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-}
-
-.conversation-banners:empty {
-  display: none;
-}
-
 /* In the composer's stack, above the message box: the area gives the sides. */
 .composer-context > .fork-status {
   margin: 0 0 8px;

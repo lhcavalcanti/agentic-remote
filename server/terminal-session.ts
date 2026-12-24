@@ -2002,6 +2002,7 @@ export class TmuxTerminalSessionController
     let attempted = false
     let result = false
     let failure: unknown
+    let refusal: TerminalPasteRefusedError | undefined
     const processStart = async () => {
       const data = await readFile(`/proc/${owner.pid}/stat`, 'utf8')
       return data.slice(data.lastIndexOf(')') + 2).split(' ')[19]
@@ -2202,26 +2203,27 @@ export class TmuxTerminalSessionController
             },
             paste: async (buffer, field) => {
               await validateInput(field)
-              await sendInput(`paste-buffer -p -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
+              // -d: tmux deletes the text as it pastes it.
+              await sendInput(`paste-buffer -p -d -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
+              loaded.splice(loaded.indexOf(buffer), 1)
             },
           })
+          progress.closed = result
         } catch (error) {
           operationFailed = true
           operationError = error
         }
-        // Delete every buffer; a failed deletion must not replace the
-        // operation's own error, such as a fixed paste refusal.
-        let cleanupError: unknown
+        // Only text a failure left unpasted remains. Deleting it is best
+        // effort and must not replace the operation's outcome, such as a
+        // confirmed reply or a fixed paste refusal.
         for (const buffer of loaded) {
-          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
-            .catch((error: unknown) => { cleanupError ??= error })
+          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
         }
         if (operationFailed) throw operationError
-        if (cleanupError !== undefined) throw cleanupError
-        progress.closed = result
       }
     } catch (error) {
       failure = error
+      if (error instanceof TerminalPasteRefusedError) refusal = error
     } finally {
       if (original && expanded) {
         try {
@@ -2233,9 +2235,10 @@ export class TmuxTerminalSessionController
         }
       }
     }
-    if (failure instanceof TerminalPasteRefusedError && !attempted && !result) {
-      // Its fixed text says what to change; a cause would carry tmux's command line.
-      throw new TerminalFormReplyError(failure.message, 'not-submitted', undefined, failure.statusCode)
+    if (refusal && !attempted && !result) {
+      // Its fixed text says what to change; a cause would carry tmux's
+      // command line. Nothing was typed even if restoring the size failed.
+      throw new TerminalFormReplyError(refusal.message, 'not-submitted', undefined, refusal.statusCode)
     }
     if (failure || (attempted && !result)) {
       const outcome = result ? 'submitted' : attempted ? 'uncertain' : 'not-submitted'

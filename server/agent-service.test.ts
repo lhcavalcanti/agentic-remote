@@ -13180,6 +13180,11 @@ describe('AgentService deletion', () => {
       const wake = vi.spyOn(service as unknown as { wakeTerminalQueue(id: string): void }, 'wakeTerminalQueue')
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, oversized)).rejects.toMatchObject(refusal)
       expect(wake).not.toHaveBeenCalled()
+      // A shortcut is written out in full before it is typed: /yolo is
+      // 20,478 bytes here, and /allow-all makes it 20,483.
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
       wake.mockRestore()
 
       const session = service.getSession(sessionId)

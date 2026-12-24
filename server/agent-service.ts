@@ -12723,11 +12723,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
             const content = this.validateQueuedContent(queuedContent, command)
-            // Counted as it will be typed, before the queue item is claimed.
-            // A refused rewrite must not wake the queue to send the original.
+            // Counted as it will be typed, with a shortcut written out in
+            // full, before the queue item is claimed. A refused rewrite must
+            // not wake the queue to send the original.
             if (terminal) {
+              const typed = command
+                ? await this.normalizeQueuedContent(sessionId, content, true).catch(() => content)
+                : content
               try {
-                assertTerminalMessageFits(content)
+                assertTerminalMessageFits(typed)
               } catch (error) {
                 resumeQueue = false
                 throw error

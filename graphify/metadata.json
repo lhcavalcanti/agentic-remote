@@ -1359,7 +1359,7 @@
     "docs/superpowers/specs/2026-11-05-session-knowledge-api-design.md": "5c227345d0162c5a3f82c1a1ce4426612cc7cb8fa4a87613ed901d2bc524a400",
     "docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md": "4cb88c3f4d0b9e551439829549ba65f11a56661d866f95993bb935d469341bb2",
     "docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md": "26efcb190545c2dd901159a7bf81df0703ce2ade82c5a2f3105d4c4a388fbb7d",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "288905583fadf17ff98f54b4cd90ac60879f514df8cc5f374bb5c1ec81c55299",
+    "docs/superpowers/specs/2026-12-12-session-fork-design.md": "0727bd29a97429e84c507783cf4b7d27fb5f36ec118e5133709a3585155e24c4",
     "docs/usage.md": "57d4fb0a8fbd5e745f15b993a87cb173ec1d0ec293a5865265015670570af6af",
     "docs/voice.md": "5589a14d18ada080e92e03a47dce456dd0a414fc40cd63c2f4623ef9e2b41002",
     "e2e/audio-owners.pw.ts": "86075ee99e60a10e0317228cfaebbea2fc7548787c8001ef73d4677d2f3ed4a0",
@@ -1399,7 +1399,7 @@
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "25817d269617adbf3c82af03507a3996ddf9be248b36b6baddeacfb0149c97e9",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
-    "e2e/session-fork.pw.ts": "b3364cf1b897e2ac3597308eefcb16acc6ce94bcfad4461ca9e25317f6982fa5",
+    "e2e/session-fork.pw.ts": "45eca20518988c0d13ea08214098bb35205e658575a8d17f628a5d12182f54e8",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
@@ -2203,7 +2203,7 @@
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
     "src/App.test.tsx": "168f3a925804118290d781b98adc53c87c0705f995314638c4f46d423261820b",
-    "src/App.tsx": "fc083afe0c5f649040de91b5e0ba95693d4ad710f49ba1a3d9eaf85fa789bc39",
+    "src/App.tsx": "6018a55834b83828c9dad4b857d1faa27fd5eb4cfe92c3cffc0988fcefe97cf6",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2973,20 +2973,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "455f7b36f7ea2a4b121e015be584db75cacbe85d9da51775a6087501bdc6cb7c",
+    "GRAPH_REPORT.md": "1c567a3dc32d5e44e8ad5be6cd4ee22f7af407d550256405a261fc2e67db3938",
     "communities.json": "629eb328f189e1d61a38657b42501f06a21c26759ac0c6607f6924a5098f46b8",
-    "graph.html": "df9940d476fd0401d42fa6f1f9ec67ba30d52392d7fa51eca8a5105172b9add1",
-    "graph.json": "72d153488da3591d8c678b8d679a323def1e49caa5a9a4c3563fb0e0b253e9c6"
+    "graph.html": "72262c93ccb2df0846c2044b799f17d55c932c49ad184bbdab9543d2db57cc3d",
+    "graph.json": "4b1da00e626a5d9946b0fab27723241cc725d75d9ea0c1dc31e9684ca8d7253c"
   },
   "schema_version": 1,
-  "source_commit": "4d44a14c257107d9df11a7ca220f9c3d15e100ca",
-  "source_fingerprint": "c31aadbfc912ce4eb3fb5c062ed1cc5f8042c6c98697c08574f8ccd5eba7a2eb",
+  "source_commit": "b4405ebbc5b857e0ded0c34dd0c6d94471fa61a4",
+  "source_fingerprint": "7a48ac8ac195918b658ba379dcaf609ddd2b8faecf612b391b28602764411a65",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "docs/superpowers/specs/2026-12-12-session-fork-design.md",
     "e2e/session-fork.pw.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/index.css"
+    "src/App.tsx"
   ]
 }

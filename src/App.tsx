@@ -9437,21 +9437,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // The banners above the transcript take their height from it as they come,
   // change and go: keep the end in view for a reader who follows it, and keep
   // what anyone else is reading where it is.
+  // A banner going can make the timeline taller than what is left to scroll,
+  // and the browser clamps scrollTop before the observer runs. So the shift
+  // starts from where the reader last was, not from the clamped position.
   const bannersRef = useRef<HTMLDivElement>(null)
+  const bannersHeightRef = useRef<number | undefined>(undefined)
+  const readerScrollTopRef = useRef(0)
   useLayoutEffect(() => {
     const banners = bannersRef.current
     if (!banners || typeof ResizeObserver !== 'function') return
-    let height = banners.getBoundingClientRect().height
+    bannersHeightRef.current = banners.getBoundingClientRect().height
+    readerScrollTopRef.current = timelineRef.current?.scrollTop ?? 0
     const observer = new ResizeObserver(() => {
-      const change = banners.getBoundingClientRect().height - height
-      height += change
+      const height = banners.getBoundingClientRect().height
+      const change = height - (bannersHeightRef.current ?? height)
+      bannersHeightRef.current = height
       const timeline = timelineRef.current
       if (!change || !timeline) return
       if (autoScrollRef.current) pinTimeline()
-      else timeline.scrollTop += change
+      else timeline.scrollTop = readerScrollTopRef.current + change
+      readerScrollTopRef.current = timeline.scrollTop
     })
     observer.observe(banners)
-    return () => observer.disconnect()
+    return () => {
+      observer.disconnect()
+      bannersHeightRef.current = undefined
+    }
   }, [pinTimeline, selectedKey, uiV2])
   useEffect(() => {
     if (autoScrollSessionRef.current !== selectedKey) {
@@ -9507,6 +9518,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!timeline) {
       return
     }
+    // The banners changed height and the observer hasn't settled the scroll
+    // yet: this is the browser clamping it, not the reader moving.
+    const banners = bannersRef.current
+    const bannersHeight = bannersHeightRef.current
+    if (banners && bannersHeight !== undefined && banners.getBoundingClientRect().height !== bannersHeight) {
+      return
+    }
+    readerScrollTopRef.current = timeline.scrollTop
     if (requiredActionScrollRef.current) {
       setFollowsLatest(false)
       return

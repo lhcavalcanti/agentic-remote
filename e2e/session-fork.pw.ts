@@ -247,7 +247,10 @@ for (const viewport of [
         })
         let release = () => {}
         const held = new Promise<void>((resolve) => { release = resolve })
+        const busy = 'The parent folder is busy with another checkout. '.repeat(8).trim()
+        let requests = 0
         await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+          if (++requests === 3) return route.fulfill({ status: 409, json: { error: busy } })
           await held
           await route.fallback()
         })
@@ -310,6 +313,24 @@ for (const viewport of [
           await expect(status).toContainText('Try a cache is ready.')
           await afterPaint(page)
           expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
+
+          // Near the end but not following it, a tall strip going leaves the
+          // view taller than what is left to scroll; the line read stays put.
+          await fork('Try a queue')
+          await expect(status).toContainText(busy)
+          const tall = (await status.boundingBox())!.height
+          expect(tall).toBeGreaterThan(70)
+          await timeline.evaluate((element, gap) => {
+            element.scrollTop = element.scrollHeight - element.clientHeight - gap
+          }, Math.round((tall + 48) / 2))
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+          await afterPaint(page)
+          const near = await markReading()
+          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+          await expect(status).toBeHidden()
+          await afterPaint(page)
+          expect(Math.abs(await readingTop() - near)).toBeLessThanOrEqual(1)
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
         } finally {
           release()
           fixture.assertHealthy()

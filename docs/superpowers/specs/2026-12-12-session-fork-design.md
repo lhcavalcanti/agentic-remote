@@ -59,6 +59,9 @@ current turn, and does not interrupt the parent.
   `.conversation-banners` re-pins the end for a reader who follows it
   (`pinTimeline`) and shifts `scrollTop` by the change for anyone scrolled
   up, so neither the strip nor the error banner moves what's being read.
+  The shift starts from the reader's last scroll position, not the current
+  one: when a tall banner goes near the end, the browser clamps `scrollTop`
+  first, and the scroll handler ignores that clamp until the observer runs.
 - An opened child's conversation header links back to its
   parent and displays the fork time. If the parent is unavailable, show the
   saved name without a dead link.

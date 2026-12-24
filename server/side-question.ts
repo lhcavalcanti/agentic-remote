@@ -9,7 +9,7 @@
  * one that has the source session loaded records the fork in its history.
  */
 
-import type { SideQuestionExchange } from '../shared/contracts.js'
+import type { ChatMessage, SideQuestionExchange } from '../shared/contracts.js'
 
 export {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -32,12 +32,18 @@ export const SIDE_QUESTION_CLEANUP_MS = 10_000
  * A question asked over an unanswered prompt is answered as that prompt, so
  * the fork ends at the first user message after the last completed turn.
  */
-export function sideQuestionBoundary(
-  events: readonly { id?: string; type: string; agentId?: string; data?: unknown }[],
-): string | undefined {
-  const foreground = ({ agentId, data }: typeof events[number]) =>
-    !agentId?.trim() && !(data && typeof data === 'object' && 'agentId' in data &&
-      typeof data.agentId === 'string' && data.agentId.trim())
+type LoggedEvent = { id?: string; type: string; agentId?: string; data?: unknown }
+
+/** An event of the session itself, not of one of its subagents. */
+export const foreground = ({ agentId, data }: LoggedEvent) =>
+  !agentId?.trim() && !(data && typeof data === 'object' && 'agentId' in data &&
+    typeof data.agentId === 'string' && data.agentId.trim())
+
+/** A prompt the user sent the session itself, not one to a subagent. */
+export const isForegroundPrompt = (event: LoggedEvent) =>
+  event.type === 'user.message' && Boolean(event.id) && foreground(event)
+
+export function sideQuestionBoundary(events: readonly LoggedEvent[]): string | undefined {
   let lastTurnEnd = -1
   for (let index = events.length - 1; index >= 0; index -= 1) {
     if (events[index].type === 'assistant.turn_end' && foreground(events[index])) {
@@ -47,7 +53,7 @@ export function sideQuestionBoundary(
   }
   return events
     .slice(lastTurnEnd + 1)
-    .find((event) => event.type === 'user.message' && event.id && foreground(event))?.id
+    .find(isForegroundPrompt)?.id
 }
 
 /**
@@ -68,6 +74,65 @@ export function sideQuestionPrompt(
     thread,
     `Follow-up question: ${question}`,
   ].join('\n\n')
+}
+
+/** The most a written record of a conversation may hold, in characters. */
+export const SIDE_QUESTION_RECORD_MAX_LENGTH = 300_000
+
+const RECORD_HEADER = 'This is the recent part of a longer conversation, for reference. ' +
+  'It may end with work still in progress. Answer only the question at the end.'
+const CUT = '[…]'
+const SEPARATOR = '\n\n'
+
+/** A record's budget: three quarters of the context window, one token to a character. */
+export function sideQuestionRecordBudget(contextTokenLimit?: number): number {
+  return contextTokenLimit && contextTokenLimit > 0
+    ? Math.min(SIDE_QUESTION_RECORD_MAX_LENGTH, Math.floor(contextTokenLimit * 0.75))
+    : SIDE_QUESTION_RECORD_MAX_LENGTH
+}
+
+/**
+ * A plain-text record of the newest prompts and replies in `messages`, the
+ * transcript the user sees, that fit `budget`, oldest first. The oldest
+ * message kept keeps its end.
+ */
+export function sideQuestionRecord(
+  messages: readonly Pick<ChatMessage, 'role' | 'content'>[],
+  budget: number,
+): string {
+  const quoted = messages.flatMap(({ role, content }) =>
+    (role === 'user' || role === 'assistant') && content.trim()
+      ? [`${role === 'user' ? 'User' : 'Assistant'}: ${content}`]
+      : [])
+  const kept: string[] = []
+  let room = budget
+  for (let index = quoted.length - 1; index >= 0; index -= 1) {
+    const separator = kept.length ? SEPARATOR.length : 0
+    const message = quoted[index]
+    if (message.length + separator <= room) {
+      kept.unshift(message)
+      room -= message.length + separator
+      continue
+    }
+    const space = room - separator - CUT.length
+    if (space > 0 || !kept.length) kept.unshift(CUT + message.slice(message.length - Math.max(0, space)))
+    break
+  }
+  return kept.join(SEPARATOR)
+}
+
+/** How much a conversation holds: the size of all its events' data, tool output included. */
+export function sideQuestionConversationLength(events: readonly { data?: unknown }[]): number {
+  return events.reduce((total, event) => total + (JSON.stringify(event.data)?.length ?? 0), 0)
+}
+
+/** A question asked over a written record instead of the conversation itself. */
+export function sideQuestionRecordPrompt(
+  record: string,
+  question: string,
+  earlier: readonly SideQuestionExchange[] = [],
+): string {
+  return [RECORD_HEADER, record, sideQuestionPrompt(question, earlier)].join(SEPARATOR)
 }
 
 export class SideQuestionError extends Error {

@@ -5,7 +5,7 @@ import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
 import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
 import { retainedDeleteQuerySchema } from './session-service.js'
-import { USER_INPUT_REPLY_BODY_LIMIT } from '../shared/contracts.js'
+import { USER_INPUT_REPLY_BODY_LIMIT, type SideQuestionAnswer } from '../shared/contracts.js'
 import {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
   SIDE_QUESTION_EARLIER_LIMIT,
@@ -1389,14 +1389,12 @@ export async function registerHubRoutes(
     '/api/computers/:computerId/sessions/:sessionId/ask',
     async (request) => {
       const input = sideQuestionSchema.parse(request.body)
-      return {
-        answer: await manager.askSession(
-          pairedComputer(request),
-          request.params.sessionId,
-          input.question,
-          input.earlier,
-        ),
-      }
+      return await manager.askSession(
+        pairedComputer(request),
+        request.params.sessionId,
+        input.question,
+        input.earlier,
+      ) satisfies SideQuestionAnswer
     },
   )
 

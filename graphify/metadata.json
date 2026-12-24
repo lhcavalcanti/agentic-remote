@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 383,
+  "communities": 373,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45833,
+  "edges": 45837,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2285,8 +2285,8 @@
     "src/app-viewport.ts": "5de0417ab28d3505abb13a42d073ab71c59b3743f356d736e33fc90dfe4975b1",
     "src/appearance.test.ts": "17ec4730181601cdd2aa09d03e4771f5d6529801e18312a9912cb94830406f12",
     "src/appearance.ts": "1d51e22ecf822496820c2fdcdb9d51ecbe6bec204368c3c1ad3bbd353c08bcfb",
-    "src/components/DialogFrame.test.tsx": "8b57c46b39486c982766b20878ebcc9cba2136450f5b322b0c0db9a5f86e6fd8",
-    "src/components/DialogFrame.tsx": "308154e6a8d0fe32fd0b7652d297f3632c0f4e7f3bf5ca6bbc83b6e7a571be4f",
+    "src/components/DialogFrame.test.tsx": "a702bbf745cb85509596248ef6e4430c6a385ec8ba7e7fd579e7bca6d550717d",
+    "src/components/DialogFrame.tsx": "82fa16c9ade48607ba0c4dee0f456dbf7348e33fec851c4bed9a81fb60ee8934",
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
@@ -2429,7 +2429,7 @@
     "src/scheduler/scheduler.css": "8d682fb8ab54b90f2c1ce45d3e28502c4b4a7f74da2fd0e2cdbaa6e0fa688a52",
     "src/scheduler/use-scheduler.ts": "019aecf3c2ac687ada09a4f306423959a1b00bc125ccd3ed229c66dd8f812d35",
     "src/sent-message.ts": "dae6a7760381979cd03fd55ede82c1ddd1b848ca85d65134e5c3589db6c546c0",
-    "src/session-actions-focus.ts": "e9d94fab652b1b505a6f3e86d0082fa7120d00720b4d81f49099530e2872b6d4",
+    "src/session-actions-focus.ts": "6a865ae2312b5822b8a51fbb4d381852fa7db7240f6dde184969a4f63a77d25c",
     "src/session-fork-rows.css": "564873ef8cc25bf62fec43566ccf19f4acc2298af4570476523ad14694f33f47",
     "src/session-knowledge-api.test.ts": "9a43f10f30831c1f42ed5524d98e9d90b4ad37778d62113cc803a71c1ee91b45",
     "src/session-list-announcements.test.ts": "8ab0a21c8a0b21ca591810d2912c908e34dbeb65535ac494da5d60577dab240e",
@@ -2549,7 +2549,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15861,
+  "nodes": 15862,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2993,17 +2993,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d8038810bc1e47166a096333c2797afcdf77856eedbfe9310ab2ee09aad81429",
-    "communities.json": "20a11698a61822e5359c1dc0e49eb6624cc0d4b3082d14fa6d9c31895118e3f6",
-    "graph.html": "5a69c66cdad8a5b4faac58bea42bc2ff7adb73ed9776af3a8739cd4f7465423c",
-    "graph.json": "779c2b1ae8e8d9aa41fac0431d21378d736011aacb31829427f977ec80fc62f0"
+    "GRAPH_REPORT.md": "c32a687e7c770b8c4fa84fc682bfe59bc6887b7726e973157c87eff10c341c0d",
+    "communities.json": "b0e595703961aad2adcd938341f82f3f61910837b34b7c2720beae0b31745803",
+    "graph.html": "e793ad09409468ebfbe279f7407e6f958301ec9d2e2432a3037efc1b94e0a9ee",
+    "graph.json": "ee0a67792b7adf8cf1bc068fc08ee7203981d83d2750277e02000faec0f7a7df"
   },
   "schema_version": 1,
-  "source_commit": "0ae8646b211352bcda9a386ddfeba857ad077766",
-  "source_fingerprint": "2b964084ab9df4964451c351a72b694c364cf17fe0c18e57a7b22c12b343ade5",
+  "source_commit": "2e42f0f4018603db60fe34bf937e9f82b62651b8",
+  "source_fingerprint": "0706228b3085d3257387c6146812b922ccc3b13b21b58b8f43e49afe194cb2ff",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "src/App.test.tsx",
-    "src/App.tsx"
+    "src/components/DialogFrame.test.tsx",
+    "src/components/DialogFrame.tsx",
+    "src/session-actions-focus.ts"
   ]
 }

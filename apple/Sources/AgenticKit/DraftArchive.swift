@@ -19,54 +19,6 @@ import LocalAuthentication
         }
     }
 
-    private let seal: DeviceSeal
-    private var loaded = false
-    package let profile: UUID
-    package let file: URL
-    package static var directory: URL { URL.applicationSupportDirectory.appending(path: "Drafts-v1") }
-
-    package init(profile: UUID, origin: URL, root: URL = DraftArchive.directory) {
-        self.profile = profile
-        let context = Data("AgenticRemote/draft/v1/\(profile.uuidString)/\(origin.absoluteString)".utf8)
-        seal = DeviceSeal(context: context)
-        let name = SHA256.hash(data: context).map { String(format: "%02x", $0) }.joined()
-        file = root.appending(path: profile.uuidString).appending(path: name + ".sealed")
-    }
-
-    package func load() throws -> [Entry] {
-        loaded = false
-        seal.reset()
-        guard FileManager.default.fileExists(atPath: file.path) else { loaded = true; return [] }
-        let plain = try seal.open(Data(contentsOf: file))
-        let entries = try JSONDecoder().decode([Entry].self, from: plain)
-        loaded = true
-        return entries
-    }
-
-    package func save(_ entries: [Entry]) throws {
-        guard loaded else { throw HubError.stale }
-        let fs = FileManager.default
-        if entries.isEmpty {
-            if fs.fileExists(atPath: file.path) { try fs.removeItem(at: file) }
-            seal.reset()
-            return
-        }
-        try seal.save(JSONEncoder().encode(entries), to: file)
-    }
-
-    static func forget(profile: UUID, root: URL) throws {
-        let directory = root.appending(path: profile.uuidString)
-        let fs = FileManager.default
-        guard fs.fileExists(atPath: directory.path) else { return }
-        guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw HubError.invalidInput }
-        for file in try fs.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
-            where file.lastPathComponent.wholeMatch(of: /[0-9a-f]{64}\.sealed/) != nil {
-            try fs.removeItem(at: file)
-        }
-    }
-}
-
-final class DeviceSeal {
     private struct Envelope: Codable {
         let wrapped, peer, ciphertext: Data
     }
@@ -74,11 +26,20 @@ final class DeviceSeal {
         let wrapped, peer: Data
         let aes: SymmetricKey
     }
+
     private let context: Data
     private var keys: Keys?
+    private var loaded = false
+    package let profile: UUID
+    package let file: URL
+    package static var directory: URL { URL.applicationSupportDirectory.appending(path: "Drafts-v1") }
 
-    init(context: Data) { self.context = context }
-    func reset() { keys = nil }
+    package init(profile: UUID, origin: URL, root: URL = DraftArchive.directory) {
+        self.profile = profile
+        context = Data("AgenticRemote/draft/v1/\(profile.uuidString)/\(origin.absoluteString)".utf8)
+        let name = SHA256.hash(data: context).map { String(format: "%02x", $0) }.joined()
+        file = root.appending(path: profile.uuidString).appending(path: name + ".sealed")
+    }
 
     private func key(for envelope: Envelope?) throws -> Keys {
         let auth = LAContext()
@@ -98,18 +59,30 @@ final class DeviceSeal {
         return Keys(wrapped: device.dataRepresentation, peer: peer.rawRepresentation, aes: aes)
     }
 
-    func open(_ data: Data) throws -> Data {
+    package func load() throws -> [Entry] {
+        loaded = false
+        keys = nil
+        guard FileManager.default.fileExists(atPath: file.path) else { loaded = true; return [] }
+        let data = try Data(contentsOf: file)
         let envelope = try PropertyListDecoder().decode(Envelope.self, from: data)
         let material = try key(for: envelope)
         let plain = try AES.GCM.open(.init(combined: envelope.ciphertext), using: material.aes, authenticating: context)
+        let entries = try JSONDecoder().decode([Entry].self, from: plain)
         keys = material
-        return plain
+        loaded = true
+        return entries
     }
 
-    func save(_ data: Data, to file: URL) throws {
+    package func save(_ entries: [Entry]) throws {
+        guard loaded else { throw HubError.stale }
         let fs = FileManager.default
+        if entries.isEmpty {
+            if fs.fileExists(atPath: file.path) { try fs.removeItem(at: file) }
+            keys = nil
+            return
+        }
         let material = try keys ?? key(for: nil)
-        let box = try AES.GCM.seal(data, using: material.aes, authenticating: context)
+        let box = try AES.GCM.seal(JSONEncoder().encode(entries), using: material.aes, authenticating: context)
         guard let ciphertext = box.combined else { throw HubError.malformed }
         let envelope = Envelope(wrapped: material.wrapped, peer: material.peer, ciphertext: ciphertext)
         var directory = file.deletingLastPathComponent()
@@ -124,4 +97,14 @@ final class DeviceSeal {
         keys = material
     }
 
+    static func forget(profile: UUID, root: URL) throws {
+        let directory = root.appending(path: profile.uuidString)
+        let fs = FileManager.default
+        guard fs.fileExists(atPath: directory.path) else { return }
+        guard try directory.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink != true else { throw HubError.invalidInput }
+        for file in try fs.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
+            where file.lastPathComponent.wholeMatch(of: /[0-9a-f]{64}\.sealed/) != nil {
+            try fs.removeItem(at: file)
+        }
+    }
 }

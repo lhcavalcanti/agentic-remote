@@ -139,11 +139,8 @@ minutes and restarting the hub drops all pending attempts.
 Both directions use authenticated HPKE (P-256, HKDF-SHA256, AES-256-GCM)
 bound to the configured origin, random attempt and protocol step. The
 fixed `agenticremote-login` callback carries only encrypted data. The
-browser cannot use it as a bearer. After the native roster loads, the phone
-stores that approved `connect` grant in a non-synchronizing, passcode-required
-device-only Keychain item. It is bound to the profile, exact origin, device
-public key and trusted issuer key. The app sends it only to that tunnel's
-native API and event stream. **Open web**
+browser cannot use it as a bearer. The decrypted grant stays in app memory
+and is sent only to that tunnel's native API and event stream. **Open web**
 does not perform this exchange. On an old hub, a missing header or an
 expired attempt, close the browser and start a fresh Login after correcting
 the setup. Do not enable request/response header or body tracing.
@@ -156,12 +153,6 @@ optional scope must be `connect` only. Current Dev Tunnel CLIs, such as
 1.0.2214, also report the tunnel (as `tunneldId`) and a port list. When present, these must
 name the configured tunnel and contain no port other than the configured one.
 The `lifeTime` and `expiration` fields are accepted and never logged.
-
-The phone stops reusing a grant at the earlier of a supplied expiry and one
-hour after receipt, on clock rollback before receipt, or on a tunnel refusal.
-An opaque grant has no client-verifiable deadline: the tunnel still decides
-whether it is valid. Relaunch never invokes the issuer. A new grant requires
-the normal browser and confirmation flow.
 
 Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
 read-only pre-checks begin as soon as the phone's proof verifies and run
@@ -236,8 +227,7 @@ A `response` `403` has one of two causes:
 ## Revoke / roll back
 
 Remove the operator profile to stop new grants, remove the drop-in, then
-reload and restart the hub. Disconnect on the phone to remove the saved grant;
-forget its pairing to also remove its keys. Existing grants
+reload and restart the hub. Clear the phone’s saved pairing. Existing grants
 are not revoked by removing the profile; for immediate containment stop the
 tunnel and follow Microsoft's revocation guidance. A release rollback does
 not remove operator files. To re-enroll, repeat setup with fresh keys.

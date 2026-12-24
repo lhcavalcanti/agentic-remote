@@ -5,11 +5,10 @@ package enum HubError: LocalizedError, Equatable {
     case unsupportedTunnel, invalidAttachment, settingsConflict
     case readOnly, passiveUnavailable
     case pairingGuardUnavailable, guardedActionUnavailable
-    case managedSetup, managedCancelled, managedRefused, managedBrowser, managedOffline, gatewayChanged
+    case managedSetup, managedCancelled, managedRefused, managedBrowser, managedOffline
 
     package var errorDescription: String? {
         switch self {
-        case .gatewayChanged: "This hub now responds without sign-in. Verify its access policy before choosing Connect."
         case .managedSetup: "Cloudflare Access isn’t ready for native sign-in. Ask the hub owner to enable Managed OAuth and allow the app callback for public clients."
         case .managedCancelled: "Sign-in cancelled or expired. Choose Connect to try again."
         case .managedRefused: "Cloudflare Access expired or refused the request. Check your account and choose Connect again."

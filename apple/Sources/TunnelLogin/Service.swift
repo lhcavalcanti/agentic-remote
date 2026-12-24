@@ -86,7 +86,7 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
         return (task.terminationStatus, data)
     }
 
-    func authorize(_ origin: String, provider: String, mode: String, expected: Data?,
+    func authorize(_ origin: String, provider: String, mode: String,
                    reply: @escaping @Sendable (String, Data?) -> Void) {
         guard used.withLock({ if $0 { return false }; $0 = true; return true }) else {
             reply(LoginIssue.service.rawValue, nil)
@@ -99,22 +99,22 @@ private final class Service: NSObject, TunnelLoginProtocol, Sendable {
             receiver = prompt
         } else { receiver = nil }
         DispatchQueue.global(qos: .userInitiated).async {
-            self.request(origin, provider: provider, mode: mode, expected: expected, receiver: receiver, reply: reply)
+            self.request(origin, provider: provider, mode: mode, receiver: receiver, reply: reply)
         }
     }
 
-    private func request(_ origin: String, provider: String, mode: String, expected: Data?, receiver: (any DevicePromptProtocol)?,
+    private func request(_ origin: String, provider: String, mode: String, receiver: (any DevicePromptProtocol)?,
                          reply: @escaping @Sendable (String, Data?) -> Void) {
         do {
             guard let tunnel = try Origin(origin).tunnel, let account = TunnelProvider(rawValue: provider),
                   let mode = LoginMode(rawValue: mode)
             else { throw LoginIssue.service }
-            let grant = try TunnelLoginFlow.authorize(tunnel, provider: account, mode: mode, expected: expected) { arguments, deadline in
+            let grant = try TunnelLoginFlow.authorize(tunnel, provider: account, mode: mode) { arguments, deadline in
                 try self.run(arguments, deadline: deadline, provider: account,
                              receiver: arguments.contains("--use-device-code-auth") ? receiver : nil)
             }
             guard !cancelled.withLock({ $0 }) else { throw LoginIssue.cancelled }
-            reply("ok", try PropertyListEncoder().encode(grant))
+            reply("ok", grant)
         } catch let issue as LoginIssue { reply(issue.rawValue, nil) }
         catch { reply(LoginIssue.execution.rawValue, nil) }
     }

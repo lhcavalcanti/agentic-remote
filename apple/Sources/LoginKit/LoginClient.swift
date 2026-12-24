@@ -20,7 +20,7 @@ package final class LoginClient {
     package init() {}
 
     package func request(_ tunnel: DevTunnel, provider: TunnelProvider, mode: LoginMode,
-                         prompt: LoginPrompt?, expected: Data? = nil) async throws -> TunnelGrant {
+                         prompt: LoginPrompt?) async throws -> TunnelGrant {
         guard waiting == nil, let id = Bundle.main.bundleIdentifier,
               (mode == .device) == (prompt != nil) else { throw LoginIssue.service }
         let url = Bundle.main.bundleURL.appending(path: "Contents/XPCServices/TunnelLogin.xpc")
@@ -53,7 +53,7 @@ package final class LoginClient {
                     Task { @MainActor in self?.finish(.failure(LoginIssue.service)) }
                 }
                 guard let service = proxy as? TunnelLoginProtocol else { finish(.failure(LoginIssue.service)); return }
-                service.authorize(tunnel.origin.url.absoluteString, provider: provider.rawValue, mode: mode.rawValue, expected: expected) {
+                service.authorize(tunnel.origin.url.absoluteString, provider: provider.rawValue, mode: mode.rawValue) {
                     [weak self] status, data in
                     Task { @MainActor in
                         if let issue = LoginIssue(rawValue: status) { self?.finish(.failure(issue)) }
@@ -66,9 +66,7 @@ package final class LoginClient {
             Task { @MainActor in self.cancel() }
         }
         try Task.checkCancellation()
-        let result = try PropertyListDecoder().decode(TunnelLoginFlow.Result.self, from: value)
-        guard expected == nil || result.account == expected else { throw LoginIssue.accountChanged }
-        return try TunnelGrant(tunnel, data: result.token, account: result.account)
+        return try TunnelGrant(tunnel, data: value)
     }
 
     package func cancel() { finish(.failure(LoginIssue.cancelled)) }

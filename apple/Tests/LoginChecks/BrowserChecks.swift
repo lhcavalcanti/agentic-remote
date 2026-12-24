@@ -243,7 +243,7 @@ private enum XPCChecks {
             return true
         }
 
-        func authorize(_ origin: String, provider: String, mode: String, expected: Data?, reply: @escaping @Sendable (String, Data?) -> Void) {
+        func authorize(_ origin: String, provider: String, mode: String, reply: @escaping @Sendable (String, Data?) -> Void) {
             guard mode == "device", provider == "github",
                   let receiver = NSXPCConnection.current()?.remoteObjectProxy as? DevicePromptProtocol else {
                 reply("service", nil)
@@ -272,7 +272,7 @@ private enum XPCChecks {
             let status: String = try await withCheckedThrowingContinuation { continuation in
                 let proxy = client.remoteObjectProxyWithErrorHandler { error in continuation.resume(throwing: error) }
                 guard let remote = proxy as? TunnelLoginProtocol else { preconditionFailure("missing service proxy") }
-                remote.authorize("https://fixture.invalid", provider: "github", mode: "device", expected: nil) { value, _ in
+                remote.authorize("https://fixture.invalid", provider: "github", mode: "device") { value, _ in
                     continuation.resume(returning: value)
                 }
             }

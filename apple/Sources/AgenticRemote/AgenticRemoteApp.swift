@@ -35,7 +35,7 @@ final class Desk {
         let preview = CommandLine.arguments.contains("--sample-preview")
         layoutDefaults = preview ? nil : .standard
         let model = ProfileSession(defaults: preview ? nil : .standard, archiveRoot: preview ? nil : DraftArchive.directory,
-                                   logins: preview ? nil : NativeLogins(defaults: .standard), isActive: { NSApp.isActive })
+                                   isActive: { NSApp.isActive })
         if preview {
             do {
                 let light = ProcessInfo.processInfo.environment["SAMPLE_LIGHT"] == "1"
@@ -59,8 +59,7 @@ final class Desk {
         }
         #else
         layoutDefaults = .standard
-        let model = ProfileSession(defaults: .standard, archiveRoot: DraftArchive.directory,
-                                   logins: NativeLogins(defaults: .standard), isActive: { NSApp.isActive })
+        let model = ProfileSession(defaults: .standard, archiveRoot: DraftArchive.directory, isActive: { NSApp.isActive })
         #endif
         session = model
         model.space.inspector = .none
@@ -68,12 +67,6 @@ final class Desk {
         appearance.activate(profile: model.active.id, address: model.active.address, defaults: layoutDefaults)
         oracleMode.activate(profile: model.active.id, address: model.active.address, defaults: layoutDefaults, restored: false)
         form = ProfileForm(model.active)
-        model.cachedTunnel = { tunnel, provider, pin in
-            do { return try await LoginClient().request(tunnel, provider: provider, mode: .cached, prompt: nil, expected: pin) }
-            catch LoginIssue.signedOut { throw HubError.access }
-            catch LoginIssue.accountChanged { throw HubError.access }
-            catch LoginIssue.ports { throw HubError.access }
-        }
         model.managedBrowser = { [weak self] attempt in
             guard let self, accessLogin == nil else { throw CancellationError() }
             let login = AccessBrowser(attempt: attempt)

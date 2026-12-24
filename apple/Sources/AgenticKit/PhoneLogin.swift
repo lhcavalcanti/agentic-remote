@@ -66,7 +66,6 @@ package enum PhoneLoginKeys {
                                      info: info("proof", nonce), authenticatedBy: device)
         let proof = try sender.encapsulatedKey + sender.seal(Data("connect".utf8))
         let result = try await exchange("confirm", proof: proof.webValue, purpose: "complete", nonce: nonce)
-        let binding = TunnelGrant.PhoneAuthorization.binding(device: PhoneLoginKeys.encode(device.publicKey), issuer: issuer)
-        return try TunnelGrant(tunnel, data: result, pairing: .init(data: result, binding: binding))
+        return try TunnelGrant(tunnel, data: result)
     }
 }

@@ -46,13 +46,6 @@ struct MainWindow: View {
             restoreFocus = nil
             settingsFocus = nil
         }
-        .task(id: phase == .active && desk.offers.isEmpty ? space.epoch : nil) {
-            guard phase == .active, desk.offers.isEmpty else { return }
-            while !Task.isCancelled {
-                await desk.session.restore()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
-        }
         #if DEBUG
         .onReceive(NotificationCenter.default.publisher(for: ResizeSweep.settingsRequested)) { _ in
             if desk.layoutDefaults == nil && (space.isSample || ConnectedSweep.endpoint != nil) { desk.openPreferences("Profiles") }
@@ -300,8 +293,6 @@ struct MainWindow: View {
         let profile = desk.profile
         return VStack(spacing: 0) {
                 if let error = desk.session.storageError { Notice(text: error).padding(12) }
-                if let warning = desk.session.loginWarning { Notice(text: warning).padding(12) }
-                if let problem = desk.session.restoreError { Notice(text: problem).padding(12) }
                 if let warning = space.draftWarning {
                     HStack {
                         Notice(text: warning)
@@ -321,11 +312,6 @@ struct MainWindow: View {
                 if let key = space.selection?.key, let session = space.data.session(key) {
                     Conversation(desk: desk, row: session, focus: $focus)
                         .id(space.selection)
-                } else if desk.session.reconnecting || space.resuming {
-                    VStack {
-                        ProgressView("Reconnecting to the hub…")
-                        Button("Disconnect") { desk.request(.disconnect, from: ticket) }
-                    }.frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if space.refreshing {
                     ProgressView("Connecting to the hub…").frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {

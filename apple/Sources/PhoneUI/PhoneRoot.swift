@@ -16,7 +16,7 @@ enum Page: String, CaseIterable {
 }
 
 public struct PhoneRoot: View {
-    @PhoneState private var phone = PhoneModel(logins: NativeLogins(defaults: .standard))
+    @PhoneState private var phone = PhoneModel()
     #if os(iOS)
     @PhoneState private var loginAnchor = LoginAnchor.Reference()
     #endif
@@ -56,7 +56,7 @@ public struct PhoneRoot: View {
 
     private func showRequests() {
         attentionBanner = false
-        phone.chooseTab(changing: page != .sessions)
+        if phone.space.selection != nil { phone.path = [] }
         page = .sessions
     }
 
@@ -93,7 +93,6 @@ public struct PhoneRoot: View {
             if attentionBanner && !(type.isAccessibilitySize && page == .oracle) {
                 requestBanner
             }
-            if let warning = phone.loginWarning { Notice(text: warning) }
             if page != .settings, space.lastRefresh != nil, let error = space.error,
                !(type.isAccessibilitySize && page == .oracle) {
                 Notice(text: "Showing the last snapshot. " + error)
@@ -156,10 +155,7 @@ public struct PhoneRoot: View {
                         }
                     }
                 } else {
-                    Welcome(phone: phone, header: scrollingHeading) {
-                        phone.chooseTab(changing: true)
-                        page = .settings
-                    }
+                    Welcome(phone: phone, header: scrollingHeading) { page = .settings }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -230,7 +226,8 @@ public struct PhoneRoot: View {
         .onChange(of: phone.profiles.active.alerts) { if !phone.profiles.active.alerts { attentionBanner = false } }
         .onChange(of: space.lastRefresh) { previous, current in
             guard current != nil && space.ready else { return }
-            if phone.sessionsLoaded(first: previous == nil, inSettings: page == .settings) { page = .sessions }
+            if phone.checkingSessions || (previous == nil && page == .settings) { page = .sessions }
+            phone.sessionsLoaded()
         }
         .onChange(of: space.selection) { old, current in
             if let old, current == nil, space.origin != nil, !space.stillPresent(old) {
@@ -247,13 +244,6 @@ public struct PhoneRoot: View {
                 space.conversation.stop()
             }
             if next != .inactive { foreground = next == .active }
-        }
-        .task(id: foreground ? space.epoch : nil) {
-            guard foreground else { return }
-            while !Task.isCancelled {
-                await phone.restore()
-                do { try await Task.sleep(for: .seconds(15)) } catch { return }
-            }
         }
         .task(id: connection) {
             guard foreground, space.origin != nil else { return }
@@ -288,7 +278,8 @@ struct PhoneDock: View {
     @Theme private var theme
 
     private func select(_ tab: Page) {
-        phone.chooseTab(changing: page != tab)
+        if phone.space.selection != nil { phone.path = [] }
+        else if page != tab { phone.space.interruptVoice() }
         page = tab
     }
 
@@ -421,9 +412,8 @@ private struct Welcome<Header: View>: View {
                 Text("Agentic Remote").font(.title.bold())
                 Text("Start a session, send a message or see what needs you across your computers.")
                     .foregroundStyle(theme.muted).multilineTextAlignment(.center)
-                if phone.space.refreshing || phone.reconnecting || phone.space.resuming {
-                    ProgressView(phone.reconnecting || phone.space.resuming ? "Reconnecting to the hub…" : "Reading hub…")
-                    if phone.reconnecting || phone.space.resuming { ConnectionIssue(phone: phone) }
+                if phone.space.refreshing {
+                    ProgressView("Reading hub…")
                     Button("Disconnect", action: phone.disconnect).frame(minHeight: 44)
                 } else {
                     ConnectionIssue(phone: phone)
@@ -593,7 +583,7 @@ private struct PhoneSettings<Header: View>: View {
                         }.disabled(phone.space.refreshing)
                         SafariNote(browserOnly: entered?.browserOnly == true)
                     }
-                    if phone.canDisconnect {
+                    if phone.space.origin != nil {
                         Button(action: phone.disconnect) {
                             ActionLabel(title: "Disconnect", symbol: "power")
                         }

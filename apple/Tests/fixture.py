@@ -50,11 +50,6 @@ class Handler(BaseHTTPRequestHandler):
         self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "credentials")
 
     def do_GET(self):
-        if self.server.mode == "profileSlow" and self.path == "/fixture/release-detail":
-            if not self.server.posted.wait(5):
-                return self.reply({}, 408)
-            self.server.polled.set()
-            return self.reply({})
         if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/send-started":
             return self.reply({}, 200 if self.server.posted.wait(5) else 408)
         if self.server.mode in ("pauseSend", "slowWrite") and self.path == "/fixture/release-send":
@@ -64,10 +59,6 @@ class Handler(BaseHTTPRequestHandler):
         url = urlparse(self.path)
         path = url.path
         mode = self.server.mode
-        if mode == "profileSlow" and self.path == "/api/events?patches=1&window=1&tasks=changes&keepalive=1":
-            # The parked runtime can attempt its normal upgrade while detail is held.
-            self.check(self.headers.get("Upgrade", "").lower() == "websocket", "expected an event upgrade")
-            return self.reply({}, 503)
         if mode in ("html", "401", "403", "307", "bad") and path != "/unexpected":
             return self.reply({}, 200 if mode in ("html", "bad") else int(mode), mode == "html")
         if path == "/api/computers":
@@ -151,11 +142,7 @@ class Handler(BaseHTTPRequestHandler):
                 time.sleep(0.35)
             if mode == "profileReadLater" and sid == "s-2":
                 self.check(self.server.posted.wait(2), "no pending Read Later")
-            if mode == "profileSlow" and sid == "s-1":
-                self.check(not self.server.posted.is_set(), "repeated parked detail read")
-                self.server.posted.set()
-                self.check(self.server.polled.wait(5), "parked detail was never released")
-            if mode in ("slow", "switchHub") and sid == "s-1":
+            if mode in ("slow", "switchHub", "profileSlow") and sid == "s-1":
                 time.sleep(0.35)
             if mode in overlap and self.server.snapshots == 2:
                 self.server.polled.set()

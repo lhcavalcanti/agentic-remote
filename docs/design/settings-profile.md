@@ -30,7 +30,7 @@ The profile then reloads from the hub.
 
 | Scope | Settings | Why |
 |---|---|---|
-| **Synced** (hub profile) | Appearance, accent, status line, new-session runtimes (model, effort, context, mode), new-session folders, session sort, computer order, Oracle's response style, what notifies you, preview features | How you work, not what the device is |
+| **Synced** (hub profile) | Appearance, accent, status line, new-session runtimes (model, effort, context, mode), new-session folders, session sort, computer order, desktop rail order, Oracle's response style, what notifies you, preview features | How you work, not what the device is |
 | **This device** | Keyboard shortcuts, sidebar, Knowledge and Oracle panel widths, Oracle's Ask/Delegate mode, Knowledge reading positions, notification permission and push subscription | Depend on the keyboard, viewport, browser, or local file being read |
 | **Never stored in the profile** | Drafts, queued prompts, transcripts, credentials, push subscriptions, machine capabilities | Content or secrets |
 
@@ -54,6 +54,7 @@ unread sessions (`/api/session-order`);
 | `newSessionBackend` | `terminal` \| `sdk` — where New Session starts; one session can still override it | `terminal` |
 | `sessionSort` | `custom` \| `recent` \| `attention` \| `name` | `custom` |
 | `computerOrder` | Unique computer IDs, at most 200 | pairing order |
+| `railOrder` | Unique desktop UI v2 rail entry IDs, at most 32, each at most 64 characters | Sessions, Oracle, Knowledge, Recently closed, Host monitor, Notifications, Scheduler |
 | `oracleResponseStyle` | `concise` \| `balanced` \| `detailed` | `balanced` |
 | `notificationScope` | `all` \| `oracle` \| `off` | `all` |
 | `previewFeatures` | Partial map of known preview feature names to booleans | all off |
@@ -71,6 +72,8 @@ Oracle runs on the hub, so it reads `oracleResponseStyle` from the same store as
 reaches all devices at once (see app-spec §10).
 - A later per-session or per-project scope becomes its own key, applied after
 this one. The existing hub-side session mute already works that way. See [Oracle → Prompt composition](session-manager.md#prompt-composition).
+
+`railOrder` keeps IDs it does not know, so an order saved by a newer release survives an older one. Readers normalize it (`shared/rail-order.ts`): unknown entries and repeats are ignored, and an entry the list does not name goes right after the entry it follows by default. A move in Rail order writes the unknown IDs back, each after the known entry it followed (`withUnknownRailEntries`), dropping only any surplus beyond 32; Reset to default removes the key. A release from before the setting ignores the key when it loads the profile and shows its own order; its next settings write drops the key.
 
 `system` follows the device's `prefers-color-scheme` live, and an unset appearance means the same thing. Choosing Graphite or Light pins the appearance on every device.
 

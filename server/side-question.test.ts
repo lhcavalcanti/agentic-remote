@@ -1,10 +1,45 @@
 import { describe, expect, it, vi } from 'vitest'
 import {
+  SIDE_QUESTION_TOOL_TEXT_MAX,
   SideQuestionError,
+  completedSideQuestionHistory,
   sideQuestionBoundary,
+  sideQuestionExcerpt,
+  sideQuestionExcerptPrompt,
   sideQuestionPrompt,
+  sideQuestionReplaySize,
   withSideQuestionTimeout,
 } from './side-question.js'
+
+type HistoryEvent = { id?: string; type: string; agentId?: string; data?: unknown }
+
+/** A completed synthetic turn: a prompt, tool calls with results, and a reply. */
+function turn(
+  name: string,
+  options: { prompt?: string; reply?: string; tools?: number; output?: number; args?: number } = {},
+): HistoryEvent[] {
+  const tools = Array.from({ length: options.tools ?? 0 }, (_, index) => `${name}-tool-${index}`)
+  return [
+    { id: `${name}-user`, type: 'user.message', data: { content: options.prompt ?? `prompt ${name}` } },
+    {
+      id: `${name}-call`,
+      type: 'assistant.message',
+      data: {
+        content: '',
+        toolRequests: tools.map((toolCallId) => ({
+          toolCallId, name: 'synthetic_read', arguments: { path: 'p'.repeat(options.args ?? 8) },
+        })),
+      },
+    },
+    ...tools.map((toolCallId) => ({
+      id: `${toolCallId}-done`,
+      type: 'tool.execution_complete',
+      data: { toolCallId, success: true, result: { content: 'o'.repeat(options.output ?? 16) } },
+    })),
+    { id: `${name}-reply`, type: 'assistant.message', data: { content: options.reply ?? `reply ${name}` } },
+    { id: `${name}-end`, type: 'assistant.turn_end', data: { turnId: name } },
+  ]
+}
 
 describe('side question prompt', () => {
   it('asks a first question as it was typed', () => {
@@ -68,6 +103,141 @@ describe('side question boundary', () => {
       ])).toBe('running')
     },
   )
+})
+
+describe('side question history', () => {
+  it('leaves out an unfinished turn', () => {
+    const done = turn('one')
+    const history = [
+      ...done,
+      { id: 'two-user', type: 'user.message', data: { content: 'still running' } },
+      { id: 'two-start', type: 'assistant.turn_start' },
+    ]
+    expect(completedSideQuestionHistory(history)).toEqual(done)
+    expect(completedSideQuestionHistory(done)).toEqual(done)
+  })
+
+  it('estimates what a fork replays since the last compaction, foreground only', () => {
+    const before = turn('old', { prompt: 'x'.repeat(10_000) })
+    const after = turn('new', { prompt: 'abc', reply: 'de', tools: 2, output: 100, args: 30 })
+    const background = turn('bg', { prompt: 'y'.repeat(5_000), tools: 1, output: 5_000 })
+      .map((event) => ({ ...event, agentId: 'background' }))
+    const compacted = [
+      ...before,
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 's'.repeat(40) } },
+      ...after,
+      ...background,
+    ]
+    const size = sideQuestionReplaySize(compacted)
+    // Prompt, reply, summary, both outputs and both requests' arguments.
+    expect(size).toBeGreaterThanOrEqual(3 + 2 + 40 + 200 + 60)
+    expect(size).toBeLessThan(1_000)
+    expect(sideQuestionReplaySize([...before, ...after])).toBeGreaterThan(10_000)
+    expect(sideQuestionReplaySize([
+      ...turn('r'),
+      { id: 'r2', type: 'assistant.message', data: { content: '', reasoningOpaque: 'r'.repeat(2_000) } },
+    ])).toBeGreaterThan(2_000)
+  })
+
+  it('ignores a compaction that did not succeed', () => {
+    const before = turn('old', { prompt: 'x'.repeat(10_000) })
+    expect(sideQuestionReplaySize([
+      ...before,
+      { id: 'compact', type: 'session.compaction_complete', data: { success: false } },
+      ...turn('new'),
+    ])).toBeGreaterThan(10_000)
+  })
+})
+
+describe('side question excerpt', () => {
+  it('keeps every completed turn whole when they fit', () => {
+    const excerpt = sideQuestionExcerpt([...turn('one'), ...turn('two', { tools: 1 })], 10_000)!
+    expect(excerpt).toMatchObject({ turns: 2, omittedTurns: 0 })
+    expect(excerpt.text.indexOf('prompt one')).toBeLessThan(excerpt.text.indexOf('prompt two'))
+    expect(excerpt.text).toContain('reply two')
+    expect(excerpt.text).toContain('synthetic_read')
+    expect(excerpt.text.length).toBeLessThanOrEqual(10_000)
+  })
+
+  it('drops the oldest turns first to stay within its budget', () => {
+    const history = Array.from({ length: 20 }, (_, index) =>
+      turn(`t${index}`, { prompt: `prompt t${index} ${'x'.repeat(1_000)}` })).flat()
+    const excerpt = sideQuestionExcerpt(history, 5_000)!
+    expect(excerpt.text.length).toBeLessThanOrEqual(5_000)
+    expect(excerpt.turns).toBeGreaterThan(1)
+    expect(excerpt.turns + excerpt.omittedTurns).toBe(20)
+    expect(excerpt.text).toContain('prompt t19')
+    expect(excerpt.text).not.toContain('prompt t0 ')
+  })
+
+  it('shortens long tool calls and output with a marker, keeping the conversation whole', () => {
+    const prompt = `long prompt ${'p'.repeat(SIDE_QUESTION_TOOL_TEXT_MAX * 2)}`
+    const reply = `long reply ${'r'.repeat(SIDE_QUESTION_TOOL_TEXT_MAX * 2)}`
+    const excerpt = sideQuestionExcerpt(
+      turn('one', { prompt, reply, tools: 1, output: 50_000, args: 50_000 }),
+      100_000,
+    )!
+    expect(excerpt.text).toContain(prompt)
+    expect(excerpt.text).toContain(reply)
+    expect(excerpt.text).toMatch(/characters left out/)
+    expect(excerpt.text.length).toBeLessThan(prompt.length + reply.length + SIDE_QUESTION_TOOL_TEXT_MAX * 3)
+  })
+
+  it('leaves out the tool calls of a turn whose shortened tools still do not fit', () => {
+    const excerpt = sideQuestionExcerpt(
+      turn('busy', { prompt: 'what happened', reply: 'all done', tools: 400, output: 50_000 }),
+      20_000,
+    )!
+    expect(excerpt.turns).toBe(1)
+    expect(excerpt.text).toContain('what happened')
+    expect(excerpt.text).toContain('all done')
+    expect(excerpt.text).toMatch(/400 tool calls left out/)
+    expect(excerpt.text.length).toBeLessThanOrEqual(20_000)
+  })
+
+  it('includes the compaction summary only when there is room for it', () => {
+    const history = [
+      ...turn('old'),
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 'summary text' } },
+      ...turn('new'),
+    ]
+    const roomy = sideQuestionExcerpt(history, 10_000)!
+    expect(roomy.text).toContain('summary text')
+    expect(roomy.text).not.toContain('prompt old')
+    expect(roomy.text.indexOf('summary text')).toBeLessThan(roomy.text.indexOf('prompt new'))
+    const tight = sideQuestionExcerpt([
+      ...turn('old'),
+      { id: 'compact', type: 'session.compaction_complete', data: { success: true, summaryContent: 's'.repeat(5_000) } },
+      ...turn('new'),
+    ], 1_000)!
+    expect(tight.text).toContain('prompt new')
+    expect(tight.text).not.toContain('sssss')
+    expect(tight.omittedTurns).toBeGreaterThan(0)
+  })
+
+  it('leaves out background agents and the unfinished turn', () => {
+    const excerpt = sideQuestionExcerpt([
+      ...turn('one'),
+      ...turn('bg').map((event) => ({ ...event, agentId: 'background' })),
+      { id: 'two-user', type: 'user.message', data: { content: 'still running' } },
+    ], 10_000)!
+    expect(excerpt.text).toContain('prompt one')
+    expect(excerpt.text).not.toContain('prompt bg')
+    expect(excerpt.text).not.toContain('still running')
+  })
+
+  it('cannot fit when the latest completed turn alone is over budget', () => {
+    expect(sideQuestionExcerpt(turn('huge', { prompt: 'x'.repeat(20_000) }), 10_000)).toBeUndefined()
+    expect(sideQuestionExcerpt([], 10_000)).toMatchObject({ turns: 0, omittedTurns: 0 })
+  })
+
+  it('asks over the excerpt within the budget it was given', () => {
+    const excerpt = sideQuestionExcerpt(turn('one'), 10_000)!
+    const prompt = sideQuestionExcerptPrompt(excerpt, 'What changed?', [{ question: 'Before?', answer: 'Yes.' }])
+    expect(prompt).toContain(excerpt.text)
+    expect(prompt).toContain('Before?')
+    expect(prompt.endsWith('Follow-up question: What changed?')).toBe(true)
+  })
 })
 
 describe('side question timeout', () => {

@@ -72,6 +72,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
@@ -134,12 +135,17 @@ import {
 } from './event-log.js'
 import {
   SIDE_QUESTION_CLEANUP_MS,
+  SIDE_QUESTION_CONTEXT_BUDGET,
   SIDE_QUESTION_MAX_LENGTH,
   SIDE_QUESTION_RUNTIME_IDLE_MS,
   SIDE_QUESTION_TIMEOUT_MS,
   SideQuestionError,
+  completedSideQuestionHistory,
   sideQuestionBoundary,
+  sideQuestionExcerpt,
+  sideQuestionExcerptPrompt,
   sideQuestionPrompt,
+  sideQuestionReplaySize,
   withSideQuestionTimeout,
 } from './side-question.js'
 import { listHomeDirectories,
@@ -2925,7 +2931,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     question: string,
     earlier: readonly SideQuestionExchange[] = [],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     const text = question.trim()
     if (!text) throw new SideQuestionError('Ask a question first.', 400)
     if (text.length > SIDE_QUESTION_MAX_LENGTH) {
@@ -2941,7 +2947,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const deadline = Date.now() + this.sideQuestionTimeoutMs
     const inTime = <T>(work: Promise<T>) =>
       withSideQuestionTimeout(work, Math.max(0, deadline - Date.now()))
-    const boundary = sideQuestionBoundary(await inTime(this.sessionEventReader(id)))
+    const events = await inTime(this.sessionEventReader(id))
+    const completed = completedSideQuestionHistory(events)
+    if (sideQuestionReplaySize(completed) + sideQuestionPrompt(text, earlier).length > SIDE_QUESTION_CONTEXT_BUDGET) {
+      // Too long to replay: a temporary session is asked over the latest
+      // completed turns instead. Allowing the most digits an omitted count can
+      // have keeps the prompt within budget whatever is left out.
+      const overhead = sideQuestionExcerptPrompt(
+        { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, earlier,
+      ).length
+      const excerpt = sideQuestionExcerpt(completed, SIDE_QUESTION_CONTEXT_BUDGET - overhead)
+      if (!excerpt) {
+        throw new SideQuestionError(
+          "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",
+          413,
+        )
+      }
+      const answer = await this.askTemporarySession(id, sideQuestionExcerptPrompt(excerpt, text, earlier), inTime)
+      return { answer, contextTrimmed: true }
+    }
+    const boundary = sideQuestionBoundary(events)
     return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
       const fork = client.rpc.sessions?.fork
       if (!fork) {
@@ -2977,7 +3002,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             501,
           )
         }
-        return (await inTime(ask({ question: sideQuestionPrompt(text, earlier) }))).answer
+        return { answer: (await inTime(ask({ question: sideQuestionPrompt(text, earlier) }))).answer }
       } finally {
         if (forked) {
           await withSideQuestionTimeout(forked.disconnect(), this.sideQuestionCleanupMs)
@@ -2986,6 +3011,81 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         for (const forkId of forks) await this.discardSideQuestionFork(client, forkId)
       }
     }))
+  }
+
+  /**
+   * Asks a new session with no history and no tools, made by the side-question
+   * runtime with the source's model and folder, and always deletes it.
+   */
+  private askTemporarySession(
+    sourceId: string,
+    question: string,
+    inTime: <T>(work: Promise<T>) => Promise<T>,
+  ): Promise<string> {
+    const source = this.store.get(sourceId, { window: 1 })
+    if (!source) throw new SideQuestionError('Session not found', 404)
+    const runtime = source.runtime
+    const tier = runtime?.contextTier
+    return this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (client) => {
+      const creating = client.createSession({
+        workingDirectory: source.cwd,
+        ...(runtime?.model ? { model: runtime.model } : {}),
+        ...(isRuntimeReasoningEffort(runtime?.reasoningEffort) ? { reasoningEffort: runtime.reasoningEffort } : {}),
+        ...(tier === 'default' || tier === 'long_context' ? { contextTier: tier } : {}),
+        availableTools: [],
+        streaming: false,
+        infiniteSessions: { enabled: false },
+        onPermissionRequest: () => ({ kind: 'user-not-available' }),
+        onExitPlanModeRequest: () => ({ approved: false }),
+      })
+      const temporary = await inTime(creating).catch((error: unknown) => {
+        this.settleLateSideQuestionSession(client, creating, sourceId)
+        throw error
+      })
+      try {
+        if (!this.isProvisionalFork(temporary.sessionId, sourceId)) {
+          throw new SideQuestionError('Copilot returned an invalid or existing session identity.', 502)
+        }
+        this.deletedSessionIds.add(temporary.sessionId)
+        const ask = temporary.rpc.ui?.ephemeralQuery
+        if (!ask) {
+          throw new SideQuestionError('Side questions need a newer GitHub Copilot on this computer.', 501)
+        }
+        return (await inTime(ask({ question }))).answer
+      } finally {
+        await withSideQuestionTimeout(temporary.disconnect(), this.sideQuestionCleanupMs)
+          .catch(() => undefined)
+        if (this.deletedSessionIds.has(temporary.sessionId)) {
+          await this.discardSideQuestionFork(client, temporary.sessionId)
+        }
+      }
+    }))
+  }
+
+  /** Discovery waits until a temporary session made too late is deleted. */
+  private settleLateSideQuestionSession(
+    client: CopilotClientLike,
+    creating: Promise<CopilotSessionLike>,
+    sourceId: string,
+  ): void {
+    const settle = async () => {
+      const landed = await withSideQuestionTimeout(creating, this.sideQuestionCleanupMs)
+        .catch(() => undefined)
+      if (!landed) {
+        const runtime = this.sideQuestionRuntime
+        if (runtime?.client !== client) return
+        this.sideQuestionRuntime = undefined
+        await this.closeSideQuestionRuntime(runtime)
+        return
+      }
+      await withSideQuestionTimeout(landed.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
+      if (!this.isProvisionalFork(landed.sessionId, sourceId)) return
+      this.deletedSessionIds.add(landed.sessionId)
+      await this.discardSideQuestionFork(client, landed.sessionId)
+    }
+    const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
+    this.sideQuestionCleanups.add(cleanup)
+    void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
   }
 
   private isProvisionalFork(id: string, sourceId: string): boolean {

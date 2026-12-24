@@ -30,6 +30,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { SessionPatchReceiver } from '../src/session-patches.js'
@@ -583,9 +584,9 @@ class FakeSessionService extends EventEmitter implements SessionService {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<string> {
+  ): Promise<SideQuestionAnswer> {
     this.lastSideQuestion = { sessionId, question, ...(earlier ? { earlier } : {}) }
-    return `Remote answer: ${question}`
+    return { answer: `Remote answer: ${question}`, ...(question.includes('long ago') ? { contextTrimmed: true } : {}) }
   }
 
   async forkManagedSession(parentId: string, input: ForkSessionInput): Promise<SessionDetail> {
@@ -3065,6 +3066,12 @@ describe('multi-node hub', () => {
         sessionId: 'remote-session',
         question: 'What changed?',
       })
+      const trimmed = await hub.app.inject({
+        method: 'POST',
+        url: `/api/computers/${remoteComputerId}/sessions/remote-session/ask`,
+        payload: { question: 'What happened long ago?' },
+      })
+      expect(trimmed.json()).toEqual({ answer: 'Remote answer: What happened long ago?', contextTrimmed: true })
       const followUp = await hub.app.inject({
         method: 'POST',
         url: `/api/computers/${remoteComputerId}/sessions/remote-session/ask`,

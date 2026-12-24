@@ -727,7 +727,10 @@ test.describe('Mermaid viewer canvas on desktop', () => {
         await expect(button).toBeFocused()
         await expect(button).toHaveAttribute('aria-disabled', 'true')
         await expect(other).not.toHaveAttribute('aria-disabled', 'true')
-        expect(await button.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeLessThan(0.5)
+        // Only the icon dims, so the focus ring around the button keeps its contrast.
+        await expect(button).toHaveCSS('opacity', '1')
+        await expect(button).toHaveCSS('outline-style', 'solid')
+        await expect(button.locator('svg')).toHaveCSS('opacity', '0.4')
       }
     } finally {
       fixture.assertHealthy()

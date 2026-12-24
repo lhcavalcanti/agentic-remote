@@ -8,17 +8,25 @@ import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 
 // The log's first prompt, as the scan of its head finds it.
-const logHead = vi.hoisted(() => ({ scan: 'finds' as 'finds' | 'reads' | 'hangs' | 'fails' | 'none' }))
+const logHead = vi.hoisted(() => ({
+  scan: 'finds' as 'finds' | 'reads' | 'hangs' | 'fails' | 'none',
+  started: false,
+  aborted: false,
+}))
 vi.mock('./event-log.js', async (importOriginal) => {
   const actual = await importOriginal<typeof import('./event-log.js')>()
   return {
     ...actual,
-    findFirstSessionEvent: (...args: Parameters<typeof actual.findFirstSessionEvent>) =>
-      logHead.scan === 'finds' ? Promise.resolve({ id: 'u1', type: 'user.message' })
-        : logHead.scan === 'hangs' ? new Promise<never>(() => {})
+    findFirstSessionEvent: (...args: Parameters<typeof actual.findFirstSessionEvent>) => {
+      logHead.started = true
+      args[2]?.addEventListener('abort', () => { logHead.aborted = true })
+      return logHead.scan === 'finds' ? Promise.resolve({ id: 'u1', type: 'user.message' })
+        : logHead.scan === 'hangs' ? new Promise<never>((_resolve, reject) =>
+          args[2]?.addEventListener('abort', () => reject(args[2]!.reason)))
         : logHead.scan === 'fails' ? Promise.reject(Object.assign(new Error('EIO'), { code: 'EIO' }))
         : logHead.scan === 'none' ? Promise.resolve(undefined)
-        : actual.findFirstSessionEvent(...args),
+        : actual.findFirstSessionEvent(...args)
+    },
   }
 })
 
@@ -103,6 +111,8 @@ const directories: string[] = []
 
 afterEach(async () => {
   logHead.scan = 'finds'
+  logHead.started = false
+  logHead.aborted = false
   vi.unstubAllEnvs()
   for (const service of services.splice(0)) await service.stop()
   for (const directory of directories.splice(0)) {
@@ -658,6 +668,51 @@ describe('AgentService side questions', () => {
       await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
       expect(client.asked).toHaveLength(1)
       expect(client.forkRequests).toHaveLength(1)
+      // The scan stops reading once the question is over.
+      expect(logHead.aborted).toBe(true)
+    })
+
+    it('stops the scan for the first prompt when the service stops, keeping the refusal', async () => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      logHead.scan = 'hangs'
+      const asking = service.askSession('source', 'Why?')
+      await vi.waitFor(() => expect(logHead.started).toBe(true))
+      const stopping = service.stop()
+      await expect(asking).rejects.toThrow('Request body too large')
+      await stopping
+      expect(logHead.aborted).toBe(true)
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(1)
+    })
+
+    it.each([
+      ['the second fork is made', 'fork'],
+      ['the second fork is resumed', 'resume'],
+    ] as const)('does not ask again when shutdown begins while %s', async (_, step) => {
+      const { client, service } = await fixture(long())
+      rejectFirst(client)
+      const stop = () => { (service as unknown as { stopped: boolean }).stopped = true }
+      if (step === 'fork') {
+        client.forkWith = async (request) => {
+          if (request.toEventId === 'u1') stop()
+          return { sessionId: `fork-${client.forkRequests.length}` }
+        }
+      } else {
+        const resume = client.resumeSession.getMockImplementation()!
+        client.resumeSession.mockImplementation(async (sessionId: string) => {
+          if (sessionId === 'fork-2') stop()
+          return resume(sessionId)
+        })
+      }
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(2)
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      ;(service as unknown as { stopped: boolean }).stopped = false
+      vi.mocked(console.warn).mockRestore()
     })
 
     it('does not ask again when forking fails', async () => {

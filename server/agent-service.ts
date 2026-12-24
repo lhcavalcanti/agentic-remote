@@ -2529,6 +2529,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private sideQuestionIdleMs = SIDE_QUESTION_RUNTIME_IDLE_MS
   private sideQuestionCleanupMs = SIDE_QUESTION_CLEANUP_MS
   private readonly sideQuestionCleanups = new Set<Promise<void>>()
+  /** Scans of a log's head for a side question's record, which stop stops. */
+  private readonly sideQuestionScans = new Set<AbortController>()
   private sideQuestionRuntime?: {
     client: CopilotClientLike
     started: Promise<void>
@@ -2988,7 +2990,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }
       let refused: unknown
-      const askInFork = async (toEventId: string | undefined, prompt: string, recheck: boolean) => {
+      const askInFork = async (
+        toEventId: string | undefined,
+        prompt: string,
+        recheck: boolean,
+        beforeAsking?: () => void,
+      ) => {
         const forks: string[] = []
         const forkFrom = (sessionId: string, cut?: string) =>
           this.copyCopilotFork(client, sessionId, cut, inTime, forks)
@@ -3016,6 +3023,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               501,
             )
           }
+          beforeAsking?.()
           return (await inTime(ask({ question: prompt }).catch((error: unknown) => {
             if (!this.stopped) refused = error
             throw error
@@ -3042,10 +3050,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // A fork cannot be empty, so the record's fork keeps what precedes the log's first prompt.
         // Any later prompt would be the wrong cut, so a scan that fails or finds none keeps the refusal.
         let first: string | undefined
+        const scan = new AbortController()
+        this.sideQuestionScans.add(scan)
         try {
-          first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)))?.id
+          first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt, scan.signal)))?.id
         } catch {
           throw error
+        } finally {
+          // A scan the deadline left behind stops reading.
+          scan.abort()
+          this.sideQuestionScans.delete(scan)
         }
         if (!first || !retrying()) throw error
         const category = error instanceof Error
@@ -3056,7 +3070,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           `${record.length} of ${length} characters (budget ${budget})`,
         )
         return {
-          answer: await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false),
+          // Shutdown or the deadline can arrive while the second fork is made.
+          answer: await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false, () => {
+            if (!retrying()) throw error
+          }),
           contextTrimmed: true,
         }
       }
@@ -3580,6 +3597,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.resourceReads.stop()
     this.resourceEpoch += 1
     this.stopped = true
+    for (const scan of this.sideQuestionScans) scan.abort()
     this.stopTask ??= this.stopSettled()
     return this.stopTask
   }

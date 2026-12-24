@@ -50,6 +50,18 @@ describe('findFirstSessionEvent', () => {
     await expect(findFirstSessionEvent('long-session', prompt)).resolves.toMatchObject({ id: 'u1' })
     await expect(findFirstSessionEvent('long-session', (event) => event.type === 'abort')).resolves.toBeUndefined()
     await expect(findFirstSessionEvent('missing-session', prompt)).resolves.toBeUndefined()
+
+    // An aborted scan stops reading at once.
+    const scan = new AbortController()
+    let read = 0
+    await expect(findFirstSessionEvent('long-session', () => {
+      read += 1
+      scan.abort()
+      return false
+    }, scan.signal)).rejects.toMatchObject({ name: 'AbortError' })
+    expect(read).toBe(1)
+    await expect(findFirstSessionEvent('long-session', prompt, AbortSignal.abort()))
+      .rejects.toMatchObject({ name: 'AbortError' })
   })
 })
 

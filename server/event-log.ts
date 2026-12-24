@@ -342,16 +342,20 @@ async function readAppendedEvents(
 
 /**
  * The first event in a session's log that `matches`, read from the start of
- * the file, which a long log's retained window may not reach.
+ * the file, which a long log's retained window may not reach. Aborting
+ * `signal` stops the read and rejects.
  */
 export async function findFirstSessionEvent(
   sessionId: string,
   matches: (event: SessionEvent) => boolean,
+  signal?: AbortSignal,
 ): Promise<SessionEvent | undefined> {
-  const stream = createReadStream(eventLogPath(sessionId), { encoding: 'utf8' })
+  signal?.throwIfAborted()
+  const stream = createReadStream(eventLogPath(sessionId), { encoding: 'utf8', ...(signal ? { signal } : {}) })
   const lines = createInterface({ input: stream, crlfDelay: Infinity })
   try {
     for await (const line of lines) {
+      signal?.throwIfAborted()
       let event: SessionEvent
       try {
         event = JSON.parse(line) as SessionEvent
@@ -360,6 +364,7 @@ export async function findFirstSessionEvent(
       }
       if (matches(event)) return event
     }
+    signal?.throwIfAborted()
     return undefined
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined

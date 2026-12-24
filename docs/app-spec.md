@@ -2129,10 +2129,13 @@ A `202` admits a message; it does not confirm delivery. A message typed into
 Copilot's own queue while a terminal session works MUST stay counted as
 unconfirmed, and the composer MUST show how many are waiting there, until the
 event log records a foreground `user.message` that is that whole message, or
-those messages sent together in order, logged after it was typed in and after
-the record that confirmed any earlier one. A record that merely contains its
-text, one logged before it was typed in, one that already confirmed another
-copy, or one a background agent was given MUST NOT confirm it. Once Copilot's
+those messages sent together in order with only whitespace between them,
+logged after it was typed in and after the record that confirmed any earlier
+one. The text MUST match exactly, except for what Copilot does to pasted
+text: a tab logged as four spaces, a CR or LF as a line break, and outer
+whitespace trimmed. A record that merely contains its text, differs from it
+in any other whitespace, was logged before it was typed in, already confirmed
+another copy, or was given to a background agent MUST NOT confirm it. Once Copilot's
 work has ended without that record (the turn is over or ended in an error with
 no attached background shell or background agent still running, which Copilot
 holds its queue for, or the terminal is gone; a detached shell does not count) for about 60 seconds, including after a hub restart, the message MUST

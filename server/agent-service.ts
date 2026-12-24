@@ -2374,24 +2374,45 @@ function isUnsupportedBackgroundTaskError(error: unknown): boolean {
   )
 }
 
-function flattenTerminalText(text: string): string {
-  return text.replace(/\s+/gu, ' ').trim()
+/**
+ * A message as Copilot logs it once pasted through tmux. Probed with Copilot
+ * 1.0.129: a tab becomes four spaces, CR and LF each a line break, and outer
+ * whitespace is trimmed; every other space, line break and indent is kept.
+ */
+function asLoggedFromPaste(text: string): string {
+  return text.replaceAll('\t', '    ').replaceAll('\r', '\n').trim()
+}
+
+/** Whether a record is these messages, in order, with only whitespace between. */
+function isRecordOf(record: string, texts: readonly string[]): boolean {
+  let at = 0
+  for (const [index, text] of texts.entries()) {
+    if (index) {
+      const gap = /^\s+/u.exec(record.slice(at))
+      if (!gap) return false
+      at += gap[0].length
+    }
+    if (!record.startsWith(text, at)) return false
+    at += text.length
+  }
+  return at === record.length
 }
 
 /**
  * Pairs messages typed into Copilot's own queue with the `user.message`
- * records that started them, however Copilot rewrapped their whitespace. A
- * record is one whole message or, when Copilot sent several together, those
- * messages in order. Only a record logged after the one that last confirmed
- * any of them, and not before a message was handed over, can confirm it, so
- * a repeated message needs a record of its own.
+ * records that started them, compared exactly but for the conversions Copilot
+ * makes to pasted text. A record is one whole message or, when Copilot sent
+ * several together, those messages in order with only whitespace between.
+ * Only a record logged after the one that last confirmed any of them, and not
+ * before a message was handed over, can confirm it, so a repeated message
+ * needs a record of its own.
  */
 export function confirmTerminalNativeQueue(
   entries: readonly TerminalNativeQueueEntry[],
   events: readonly SessionEvent[],
 ): { confirmed: string[]; loggedThrough?: string } {
   const open = entries.map((entry) => ({
-    id: entry.id, text: flattenTerminalText(entry.content), handedAt: Date.parse(entry.handedAt),
+    id: entry.id, text: asLoggedFromPaste(entry.content), handedAt: Date.parse(entry.handedAt),
   }))
   const after = new Set(entries.flatMap((entry) => entry.loggedAfter ? [entry.loggedAfter] : []))
   let start = 0
@@ -2409,15 +2430,17 @@ export function confirmTerminalNativeQueue(
     const event = events[index]
     const content = isForegroundUserMessage(event) ? (event.data as { content?: unknown }).content : undefined
     if (typeof content !== 'string') continue
-    const logged = flattenTerminalText(content)
+    const logged = content.trim()
     const at = Date.parse(event.timestamp)
     if (!logged) continue
     search: for (let first = 0; first < open.length; first += 1) {
-      let joined = ''
+      const run: string[] = []
+      let shortest = -1
       for (let last = first; last < open.length && open[last].handedAt <= at; last += 1) {
-        joined = joined ? `${joined} ${open[last].text}` : open[last].text
-        if (joined.length > logged.length) break
-        if (joined !== logged) continue
+        run.push(open[last].text)
+        shortest += open[last].text.length + 1
+        if (shortest > logged.length) break
+        if (!isRecordOf(logged, run)) continue
         confirmed.push(...open.splice(first, last - first + 1).map((entry) => entry.id))
         loggedThrough = event.id
         break search

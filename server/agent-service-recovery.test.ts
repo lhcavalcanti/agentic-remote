@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import type { ServerEvent, SessionDetail } from '../shared/contracts.js'
-import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
+import { AgentService, confirmTerminalNativeQueue, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 import type { TerminalSendOptions, TerminalSessionController } from './terminal-session.js'
 import { readyComposer } from './terminal-test-fixtures.js'
@@ -1346,7 +1346,7 @@ describe('Messages typed into Copilot\'s own queue', () => {
     f.log([
       f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
       f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
-      f.event('queued', 4_100, 'user.message', { content: `  ${content.replaceAll(' ', '\n')}  ` }),
+      f.event('queued', 4_100, 'user.message', { content: `  ${content}\n` }),
       f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
       f.event('next-end', 9_000, 'assistant.turn_end', { turnId: 'two' }),
       f.event('idle', 9_100, 'session.idle'),
@@ -3699,5 +3699,54 @@ describe('Interruption causes', () => {
     }])
     // Recovery started its terminal again.
     expect(f.store.get('pending')?.interruption).toBeUndefined()
+  })
+})
+
+describe('confirmTerminalNativeQueue', () => {
+  const handedAt = '2026-01-01T00:00:00.000Z'
+  const entry = (id: string, content: string) => ({ id, content, handedAt })
+  const logged = (...contents: string[]) => contents.map((content, index) => ({
+    id: `record-${index}`, parentId: null, timestamp: '2026-01-01T00:00:05.000Z',
+    type: 'user.message', data: { content },
+  }) as unknown as SessionEvent)
+
+  it.each([
+    ['one space', '"Synthetic a b"', '"Synthetic a  b"'],
+    ['two spaces', '"Synthetic a  b"', '"Synthetic a b"'],
+    ['a line break', 'Synthetic first\nsecond', 'Synthetic first second'],
+  ])('does not let a message differing only in whitespace confirm one with %s', (_shape, typed, other) => {
+    expect(confirmTerminalNativeQueue([entry('a', typed)], logged(other)).confirmed).toEqual([])
+  })
+
+  it('confirms an indented multi-line message by its exact text', () => {
+    const content = 'Synthetic plan:\n  - step one\n      nested  detail\n\nend'
+    expect(confirmTerminalNativeQueue([entry('a', content)], logged(content)).confirmed).toEqual(['a'])
+  })
+
+  // Probed with Copilot 1.0.129 through the same tmux paste: a tab is logged
+  // as four spaces, CR and LF each as a line break, and outer space trimmed.
+  it('allows only the conversions Copilot makes to pasted text', () => {
+    const typed = '  Synthetic\ttab\r\nnext\n\tindented  '
+    expect(confirmTerminalNativeQueue([entry('a', typed)], logged('Synthetic    tab\n\nnext\n    indented')).confirmed)
+      .toEqual(['a'])
+    expect(confirmTerminalNativeQueue([entry('a', typed)], logged('Synthetic tab\nnext\n indented')).confirmed)
+      .toEqual([])
+  })
+
+  it('confirms messages sent together, in order, with only whitespace between them', () => {
+    const first = 'Synthetic  first'
+    const second = 'Synthetic\n  second'
+    expect(confirmTerminalNativeQueue([entry('a', first), entry('b', second)], logged(`${first}\n\n${second}`)).confirmed)
+      .toEqual(['a', 'b'])
+    for (const record of [`${second}\n\n${first}`, `${first}x${second}`, `${first}${second}`]) {
+      expect(confirmTerminalNativeQueue([entry('a', first), entry('b', second)], logged(record)).confirmed).toEqual([])
+    }
+  })
+
+  it('does not confirm messages sent together whose inner spacing differs', () => {
+    expect(confirmTerminalNativeQueue(
+      [entry('a', 'Synthetic  first'), entry('b', 'Synthetic second')],
+      logged('Synthetic first\n\nSynthetic  second'),
+    ).confirmed).toEqual([])
   })
 })

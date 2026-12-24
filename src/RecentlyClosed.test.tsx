@@ -125,15 +125,46 @@ describe('closing a session', () => {
           onCloseSession={vi.fn()}
           onDelete={vi.fn()}
           recoverable
-          session={session('one', { title: 'Release review', queuedCount: 1 })}
+          session={session('one', { title: 'Release review', queuedCount: 1, undeliveredMessages: 1 })}
         />
       </PreviewFeaturesContext.Provider>,
     )
     const dialog = screen.getByRole('dialog', { name: 'Close “Release review”?' })
     expect(dialog).toHaveTextContent('You can reopen it from Recently closed for 14 days.')
-    expect(dialog).toHaveTextContent('Its 1 queued message is discarded.')
+    expect(dialog).toHaveTextContent('Its 1 undelivered message won’t be sent; the conversation keeps a copy.')
     expect(within(dialog).getByRole('button', { name: 'Close session' })).toHaveFocus()
     expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeEnabled()
+  })
+
+  it('keeps the discard warning for a computer whose close keeps no copy', () => {
+    render(
+      <CloseSessionDialog
+        onCancel={vi.fn()}
+        onCloseSession={vi.fn()}
+        onDelete={vi.fn()}
+        recoverable
+        // An earlier release reports no undelivered count and records no notice.
+        session={session('one', { title: 'Release review', queuedCount: 2 })}
+      />,
+    )
+    const dialog = screen.getByRole('dialog', { name: 'Close session' })
+    expect(dialog).toHaveTextContent('Its 2 queued messages are discarded.')
+    expect(dialog).not.toHaveTextContent('keeps a copy')
+  })
+
+  it('shows the count the close notice will list when the computer reports it', () => {
+    render(
+      <CloseSessionDialog
+        onCancel={vi.fn()}
+        onCloseSession={vi.fn()}
+        onDelete={vi.fn()}
+        recoverable
+        // A queue head the provider took is in neither the queue nor a visible failed send.
+        session={session('one', { title: 'Release review', queuedCount: 1, undeliveredMessages: 2 })}
+      />,
+    )
+    expect(screen.getByRole('dialog', { name: 'Close session' }))
+      .toHaveTextContent('Its 2 undelivered messages won’t be sent; the conversation keeps a copy.')
   })
 
   it('offers a close that can be undone for 14 days, a permanent delete, and a way back', () => {
@@ -146,7 +177,7 @@ describe('closing a session', () => {
         onCloseSession={onCloseSession}
         onDelete={onDelete}
         recoverable
-        session={session('one', { title: 'Release review', queuedCount: 2 })}
+        session={session('one', { title: 'Release review', queuedCount: 2, undeliveredMessages: 2 })}
       />,
     )
     const dialog = screen.getByRole('dialog', { name: 'Close session' })
@@ -154,7 +185,7 @@ describe('closing a session', () => {
     expect(dialog).toHaveTextContent(
       'Close “Release review” on development? You can reopen it from Recently closed for 14 days.',
     )
-    expect(dialog).toHaveTextContent('Its 2 queued messages are discarded.')
+    expect(dialog).toHaveTextContent('Its 2 undelivered messages won’t be sent; the conversation keeps a copy.')
     fireEvent.click(within(dialog).getByRole('button', { name: 'Close session' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Delete permanently' }))
     fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))

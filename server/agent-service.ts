@@ -112,6 +112,7 @@ import {
   type TranscriptObservation,
   type QueuedPromptReservation,
   type TerminalHandoff,
+  type TerminalNativeQueueEntry,
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
@@ -535,6 +536,11 @@ const TERMINAL_QUEUE_OVERLAY_MESSAGE =
   'Close the full-screen view in the terminal to deliver queued messages.'
 const TERMINAL_QUEUE_UNREADABLE_MESSAGE =
   'Copilot\'s prompt has not appeared in the terminal. Check the terminal to deliver queued messages.'
+// How long a pane may look busy after the log ended the turn, as when it
+// waits on a shell the log does not show running, before the reader is told.
+const TERMINAL_COMPOSER_BUSY_AFTER_TURN_GRACE_MS = 120_000
+const TERMINAL_QUEUE_BUSY_AFTER_TURN_MESSAGE =
+  'Copilot\'s terminal still looks busy, though its last turn ended. Queued messages go in when its prompt returns; check the terminal if it does not.'
 
 function sessionInUseQueueMessage(pane: string): string {
   return isTerminalSessionInUsePrompt(pane)
@@ -1720,6 +1726,12 @@ function eventAgentId(event: SessionEvent): string | undefined {
   )
 }
 
+/** A prompt the session itself took in, not one a background agent was given. */
+function isForegroundUserMessage(event: SessionEvent): event is Extract<SessionEvent, { type: 'user.message' }> {
+  return event.type === 'user.message' && !eventAgentId(event) &&
+    !stringValue(recordValue(event.data).source)?.startsWith('agent-')
+}
+
 function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   return !eventAgentId(event) && foregroundLifecycleEvents.has(event.type)
 }
@@ -2375,6 +2387,82 @@ function isUnsupportedBackgroundTaskError(error: unknown): boolean {
   )
 }
 
+/**
+ * A message as Copilot logs it once pasted through tmux. Probed with Copilot
+ * 1.0.129: a tab becomes four spaces, CR and LF each a line break, and outer
+ * whitespace is trimmed; every other space, line break and indent is kept.
+ */
+function asLoggedFromPaste(text: string): string {
+  return text.replaceAll('\t', '    ').replaceAll('\r', '\n').trim()
+}
+
+/** Whether a record is these messages, in order, with only whitespace between. */
+function isRecordOf(record: string, texts: readonly string[]): boolean {
+  let at = 0
+  for (const [index, text] of texts.entries()) {
+    if (index) {
+      const gap = /^\s+/u.exec(record.slice(at))
+      if (!gap) return false
+      at += gap[0].length
+    }
+    if (!record.startsWith(text, at)) return false
+    at += text.length
+  }
+  return at === record.length
+}
+
+/**
+ * Pairs messages typed into Copilot's own queue with the `user.message`
+ * records that started them, compared exactly but for the conversions Copilot
+ * makes to pasted text. A record is one whole message or, when Copilot sent
+ * several together, those messages in order with only whitespace between.
+ * Only a record logged after the one that last confirmed any of them, and not
+ * before a message was handed over, can confirm it, so a repeated message
+ * needs a record of its own.
+ */
+export function confirmTerminalNativeQueue(
+  entries: readonly TerminalNativeQueueEntry[],
+  events: readonly SessionEvent[],
+): { confirmed: string[]; loggedThrough?: string } {
+  const open = entries.map((entry) => ({
+    id: entry.id, text: asLoggedFromPaste(entry.content), handedAt: Date.parse(entry.handedAt),
+  }))
+  const after = new Set(entries.flatMap((entry) => entry.loggedAfter ? [entry.loggedAfter] : []))
+  let start = 0
+  if (after.size) {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      if (after.has(events[index].id)) {
+        start = index + 1
+        break
+      }
+    }
+  }
+  const confirmed: string[] = []
+  let loggedThrough: string | undefined
+  for (let index = start; index < events.length && open.length; index += 1) {
+    const event = events[index]
+    const content = isForegroundUserMessage(event) ? (event.data as { content?: unknown }).content : undefined
+    if (typeof content !== 'string') continue
+    const logged = content.trim()
+    const at = Date.parse(event.timestamp)
+    if (!logged) continue
+    search: for (let first = 0; first < open.length; first += 1) {
+      const run: string[] = []
+      let shortest = -1
+      for (let last = first; last < open.length && open[last].handedAt <= at; last += 1) {
+        run.push(open[last].text)
+        shortest += open[last].text.length + 1
+        if (shortest > logged.length) break
+        if (!isRecordOf(logged, run)) continue
+        confirmed.push(...open.splice(first, last - first + 1).map((entry) => entry.id))
+        loggedThrough = event.id
+        break search
+      }
+    }
+  }
+  return { confirmed, ...(loggedThrough ? { loggedThrough } : {}) }
+}
+
 function normalizedTitle(value: string | undefined, fallback: string): string {
   const firstLine = value?.trim().split(/\r?\n/, 1)[0]?.trim() || fallback
   return firstLine.length > 72 ? `${firstLine.slice(0, 72)}…` : firstLine
@@ -2479,6 +2567,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** When a waiting head's pane was first found empty or unreadable. */
   private readonly terminalQueueUnreadable = new Map<string, { promptId: string; since: number }>()
   private terminalComposerUnreadableGraceMs = TERMINAL_COMPOSER_UNREADABLE_GRACE_MS
+  private terminalComposerBusyGraceMs = TERMINAL_COMPOSER_BUSY_AFTER_TURN_GRACE_MS
+  // Since when a queue head has waited on a pane that looks busy after its
+  // turn ended by the log.
+  private readonly terminalQueueBusyAfterTurn = new Map<string, { promptId: string; since: number }>()
+  // When a session with messages in Copilot's queue was first seen without its terminal.
+  private readonly terminalNativeQueueOwnerGoneAt = new Map<string, number>()
+  /** The last log read for a session's natively queued messages, and what it showed. */
+  private readonly terminalNativeQueueScans = new Map<string, {
+    key: string
+    status?: SessionStatus
+    /** A background shell or agent is still running, so Copilot holds its queue. */
+    backgroundRunning?: boolean
+    /** When the log last recorded anything: work cannot have ended before it. */
+    lastLoggedAt?: number
+    missing: string[]
+  }>()
   /** Set when the service is shutting down, so retries stop with it. */
   private stopped = false
   private startupRecoveryPending = false
@@ -5119,6 +5223,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.terminalNativeQueueOwnerGoneAt.delete(id)
+      this.terminalNativeQueueScans.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -6104,6 +6210,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const confirm = terminalBacked ? () => this.assertSendNotHeld(sessionId) : undefined
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
+    // When a message typed into Copilot's own queue went in: Copilot can log
+    // it before the hub has written it down.
+    let nativeHandedAt: number | undefined
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
       ? { idleOnly: true }
       : steer
@@ -6114,9 +6223,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               ? { backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) } }
               : { onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working } }),
           }
-        : replaceTerminalDraft
-          ? { replaceExistingInput: true }
-          : undefined
+        : nativeEnqueue
+          ? {
+              ...(replaceTerminalDraft ? { replaceExistingInput: true } : {}),
+              onSubmitted: (_working, submittedAt) => { nativeHandedAt = submittedAt },
+            }
+          : replaceTerminalDraft
+            ? { replaceExistingInput: true }
+            : undefined
     let terminalSent: boolean
     try {
       terminalSent = await this.sendTerminalInput(
@@ -6162,9 +6276,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (nativeEnqueue) {
         await this.recordDelivery(sessionId, answers, delivery)
         await this.store.claimTerminalRecovery(sessionId)
-        const queued = await this.store.update(sessionId, (session) => {
-          session.activity = 'Queued in terminal'
-        })
+        // Only Copilot holds it now: it is watched for until its turn starts,
+        // from the submit keystroke, so nothing logged while it was typed
+        // counts and nothing logged while this was written down is missed.
+        const queued = await this.store.recordTerminalNativeQueue(
+          sessionId,
+          content,
+          nativeHandedAt === undefined ? undefined : new Date(nativeHandedAt).toISOString(),
+        )
         this.publish(queued)
         return queued
       }
@@ -6177,10 +6296,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // Receipt persistence may fail and release the recovery's FIFO. Install
       // its independent post-send barrier first, retaining failures for retry.
       const preceding = workingAtSubmit ? this.store.terminalHandoff(sessionId) : undefined
+      const handoffId = randomUUID()
+      // A resend delivers the failed message, so its handoff stands for that message.
+      const failed = this.store.failedPrompt(sessionId)
+      const resent = answers !== undefined && failed?.failedAt === answers ? failed.messageId : undefined
       const handoff = !answerDelivery
         ? {
-            id: randomUUID(), dispatchedAt, content, handedAt: new Date().toISOString(), workingAtSubmit,
-            precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
+            id: handoffId, messageId: resent ?? handoffId, dispatchedAt, content, handedAt: new Date().toISOString(),
+            workingAtSubmit, precedingDispatchAt: preceding?.precedingDispatchAt ?? preceding?.dispatchedAt,
           }
         : undefined
       const dispatch = { dispatchedAt, handoff }
@@ -8445,6 +8568,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
+      this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
+      this.terminalNativeQueueScans.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -10578,9 +10703,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...this.pendingTerminalQueueSettlements.keys(),
       ...this.pendingTerminalQueueClaims.keys(),
     ])
+    // Messages in Copilot's queue are watched until each is started or
+    // reported, even once nothing else about their terminal is.
+    const unownedNativeQueues = this.store.terminalNativeQueueSessionIds()
+      .filter((sessionId) => !sessionIds.has(sessionId))
     await this.runTranscriptSyncs(
       sessionIds,
       (sessionId) => this.syncSessionTranscript(sessionId, passStartedAt),
+    )
+    await this.runTranscriptSyncs(
+      unownedNativeQueues,
+      async (sessionId) => this.reconcileTerminalNativeQueue(sessionId, await this.sessionEventVersion(sessionId)),
     )
   }
 
@@ -10730,6 +10863,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const projection = this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
         if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)) return
       }
+      await this.reconcileTerminalNativeQueue(sessionId, version)
       await this.recoverHiddenUserInput(sessionId)
       return
     }
@@ -10739,6 +10873,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const takeIn = { startedAt: performance.now(), endedAt: undefined as number | undefined }
     try {
       await this.takeInTranscript(sessionId, observed, version, takeIn)
+      await this.reconcileTerminalNativeQueue(sessionId, version)
     } finally {
       // Not for a session deleted while it was being read.
       if (this.store.has(sessionId)) {
@@ -10748,6 +10883,80 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       }
     }
+  }
+
+  /**
+   * Follows messages typed into Copilot's own queue. One is delivered once its
+   * `user.message` is logged after it was handed over. One still missing once
+   * Copilot's work has ended -- the turn is over or ended in an error with no
+   * background shell or agent still running, which Copilot holds its queue
+   * for, or the terminal is gone -- for as long as a handoff may take to
+   * start, counted from the log's last record, is reported as an uncertain
+   * delivery, and never sent again. An unchanged log is not read again: only
+   * the deadline can have moved.
+   */
+  private async reconcileTerminalNativeQueue(sessionId: string, version?: string): Promise<void> {
+    const entries = this.store.terminalNativeQueue(sessionId)
+    if (!entries.length || this.stopped || this.deletedSessionIds.has(sessionId)) {
+      this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
+      this.terminalNativeQueueScans.delete(sessionId)
+      return
+    }
+    const key = version && `${version}\n${entries.map((entry) => `${entry.id}:${entry.loggedAfter ?? ''}`).join(',')}`
+    let scan = key ? this.terminalNativeQueueScans.get(sessionId) : undefined
+    if (!scan || scan.key !== key) {
+      const events = await this.sessionEventReader(sessionId)
+      const { confirmed, loggedThrough } = confirmTerminalNativeQueue(entries, events)
+      if (confirmed.length && loggedThrough) {
+        const updated = await this.store.confirmTerminalNativeQueue(sessionId, confirmed, loggedThrough)
+        if (updated) this.publish(updated)
+      }
+      const status = !events.length ? undefined : this.externalSessionIds.has(sessionId)
+        ? this.eventProjection(sessionId, events).status()
+        : statusFromEvents(events)
+      const missing = entries.filter((entry) => !confirmed.includes(entry.id)).map((entry) => entry.id)
+      // Copilot holds its queue for attached shells and background agents. A
+      // detached shell outlives its turn, and one from before a resume may
+      // never log its end, so it does not hold the prompt.
+      const backgroundRunning = missing.length > 0 && (status === 'idle' || status === 'error') &&
+        this.backgroundTasksInLog(sessionId, events).tasks.some((task) =>
+          isLiveTask(task) && !(task.type === 'shell' && task.attachmentMode === 'detached'))
+      const lastLoggedAt = Date.parse(events.at(-1)?.timestamp ?? '')
+      scan = {
+        key: key || '', status, backgroundRunning, missing,
+        ...(Number.isFinite(lastLoggedAt) ? { lastLoggedAt } : {}),
+      }
+      // Confirming changed what is tracked, so the next pass looks again.
+      if (key && !confirmed.length) this.terminalNativeQueueScans.set(sessionId, scan)
+      else this.terminalNativeQueueScans.delete(sessionId)
+    }
+    const ownerGone = this.nativeDiscoveryCompleted && this.store.backend(sessionId) === 'terminal' &&
+      !this.externalSessionIds.has(sessionId) && !this.sessions.has(sessionId)
+    if (!ownerGone) this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
+    else if (!this.terminalNativeQueueOwnerGoneAt.has(sessionId)) {
+      this.terminalNativeQueueOwnerGoneAt.set(sessionId, Date.now())
+    }
+    const workEnded = ownerGone ||
+      ((scan.status === 'idle' || scan.status === 'error') && !scan.backgroundRunning)
+    if (!scan.missing.length || !workEnded) return
+    // The wait counts from the last thing that could have held the messages:
+    // the log's last record, so a turn between two looks or a hub restart
+    // does not move it; never before a message was handed over or, when the
+    // terminal is gone, before that was seen. Later is the safe side.
+    const startedAt = Math.max(
+      scan.lastLoggedAt ?? 0,
+      ...entries.filter((entry) => scan.missing.includes(entry.id))
+        .map((entry) => Date.parse(entry.handedAt) || 0),
+      this.terminalNativeQueueOwnerGoneAt.get(sessionId) ?? 0,
+    )
+    if (Date.now() - startedAt < TERMINAL_HANDOFF_START_TIMEOUT_MS) return
+    this.terminalNativeQueueOwnerGoneAt.delete(sessionId)
+    const expired = await this.store.expireTerminalNativeQueue(sessionId, scan.missing)
+    if (!expired) return
+    console.warn(
+      `${scan.missing.length} message(s) queued in terminal session ${sessionId} did not start a turn; they were not resent`,
+    )
+    this.publish(expired)
   }
 
   /** Reads, projects, installs and publishes a session's changed event log. */
@@ -12091,8 +12300,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.rememberLiveActivityEvent(sessionId, event)
     this.handleSessionMetadata(sessionId, event, Boolean(stored))
 
-    if (activePrompt && event.type === 'user.message' && !eventAgentId(event) &&
-      !stringValue(recordValue(event.data).source)?.startsWith('agent-')) {
+    if (activePrompt && isForegroundUserMessage(event)) {
       void this.store.confirmPromptDelivery(sessionId, activePrompt.assistantMessageId, {
         content: visibleUserContent(event.data.content), createdAt: event.timestamp,
       })
@@ -13031,18 +13239,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** What a session's event log says of the work its finished turn left. */
   private async readBackgroundShellsEvidence(sessionId: string): Promise<BackgroundShellsEvidence> {
     try {
-      const events = await this.sessionEventReader(sessionId)
-      if (this.externalSessionIds.has(sessionId)) {
-        const projection = this.eventProjection(sessionId, events)
-        return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
-      }
-      const liveEvents = this.liveForkEvents(sessionId, events)
-      return backgroundShellsEvidence(
-        backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
-        statusFromEvents(liveEvents),
-      )
+      const { tasks, status } = this.backgroundTasksInLog(sessionId, await this.sessionEventReader(sessionId))
+      return backgroundShellsEvidence(tasks, status)
     } catch {
       return { turnOver: false, shellsRunning: false }
+    }
+  }
+
+  /** Every background task a session's event log shows, and its status. */
+  private backgroundTasksInLog(
+    sessionId: string, events: SessionEvent[],
+  ): { tasks: BackgroundTask[]; status: SessionStatus } {
+    if (this.externalSessionIds.has(sessionId)) {
+      const projection = this.eventProjection(sessionId, events)
+      return { tasks: projection.tasks(Infinity), status: projection.status() }
+    }
+    const liveEvents = this.liveForkEvents(sessionId, events)
+    return {
+      tasks: backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
+      status: statusFromEvents(liveEvents),
     }
   }
 
@@ -13216,6 +13431,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     } else {
       this.terminalQueueUnreadable.delete(sessionId)
     }
+    let busySince: number | undefined
+    if (session.status === 'idle' && !terminalInputReady(pane) && !isTerminalOverlay(pane) &&
+        (isTerminalAgentWorking(pane) || /waiting for background shells/i.test(pane))) {
+      const seen = this.terminalQueueBusyAfterTurn.get(sessionId)
+      busySince = seen?.promptId === promptId ? seen.since : now
+      this.terminalQueueBusyAfterTurn.set(sessionId, { promptId, since: busySince })
+    } else {
+      this.terminalQueueBusyAfterTurn.delete(sessionId)
+    }
     return this.showTerminalQueueNotice(
       sessionId,
       session,
@@ -13224,7 +13448,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? TERMINAL_QUEUE_OVERLAY_MESSAGE
         : unreadableSince !== undefined && now - unreadableSince >= this.terminalComposerUnreadableGraceMs
           ? TERMINAL_QUEUE_UNREADABLE_MESSAGE
-          : undefined,
+          : busySince !== undefined && now - busySince >= this.terminalComposerBusyGraceMs
+            ? TERMINAL_QUEUE_BUSY_AFTER_TURN_MESSAGE
+            : undefined,
     )
   }
 
@@ -13237,6 +13463,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): boolean {
     this.terminalQueueWaits.set(sessionId, promptId)
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
     this.terminalQueueStates.set(sessionId, {
       state: 'waiting',
       promptId,
@@ -13286,6 +13513,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private quietTerminalQueueWait(sessionId: string, session: SessionDetail): void {
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
     const previous = this.terminalQueueStates.get(sessionId)
     if (!previous || (previous.message === QUEUE_REOPEN_MESSAGE &&
         (session.interruption || session.archivedAt))) return
@@ -13298,6 +13526,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalQueueStates.delete(sessionId)
     this.terminalQueueWaits.delete(sessionId)
     this.terminalQueueUnreadable.delete(sessionId)
+    this.terminalQueueBusyAfterTurn.delete(sessionId)
   }
 
   private settleTerminalRecoveryForActivation(sessionId: string): void {
@@ -13538,7 +13767,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.publish(await this.store.markTerminalPromptDispatched(
       sessionId, dispatchedAt, undefined, prompt.command ? undefined : {
-        id: randomUUID(), dispatchedAt, content: prompt.content, handedAt,
+        id: randomUUID(), messageId: prompt.id, dispatchedAt, content: prompt.content, handedAt,
       },
     ))
   }

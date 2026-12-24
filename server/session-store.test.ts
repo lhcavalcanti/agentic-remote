@@ -796,6 +796,58 @@ describe('SessionStore', () => {
     await reloaded.close()
   })
 
+  it('keeps the text of messages left in the terminal\'s own queue when the conversation is recovered', async () => {
+    const { store } = await createStore()
+    await store.create({
+      id: 'before-recovery', cwd: '/project', title: 'Recovery project',
+      updatedAt: '2026-09-09T00:00:00.000Z', status: 'error', messages: [],
+    }, { backend: 'terminal', managedOpen: true })
+    await store.recordTerminalNativeQueue('before-recovery', 'Synthetic natively queued request')
+
+    const recovered = await store.replaceWithRecoveredSession(
+      'before-recovery', 'after-recovery', 'provider-error', 0, false, 'Persisted recovery seed',
+    )
+
+    expect(store.terminalNativeQueue('after-recovery')).toEqual([])
+    expect(recovered.messages).toEqual(expect.arrayContaining([expect.objectContaining({
+      role: 'notice',
+      content: expect.stringMatching(/not been confirmed delivered[\s\S]*not resent[\s\S]*Synthetic natively queued request/i),
+    })]))
+    await store.close()
+  })
+
+  it('keeps the text of an expired terminal message whose only copy is its failed send when the conversation is recovered', async () => {
+    const { store } = await createStore()
+    await store.create({
+      id: 'before-recovery', cwd: '/project', title: 'Recovery project',
+      updatedAt: '2026-09-09T00:00:00.000Z', status: 'idle', messages: [], isOpen: true,
+      queuedPrompts: [{ id: 'kept', content: 'Synthetic still queued request', createdAt: '2026-09-09T00:00:00.000Z' }],
+    }, { backend: 'terminal', managedOpen: true })
+    await store.recordTerminalNativeQueue('before-recovery', 'Synthetic expired request')
+    const [entry] = store.terminalNativeQueue('before-recovery')
+    const expired = await store.expireTerminalNativeQueue('before-recovery', [entry.id])
+    expect(expired?.failedPrompt).toMatchObject({ content: 'Synthetic expired request', uncertain: true })
+    expect(expired?.messages.some((message) => message.content.includes('Synthetic expired request'))).toBe(false)
+
+    const recovered = await store.replaceWithRecoveredSession(
+      'before-recovery', 'after-recovery', 'provider-error', 0, false, 'Persisted recovery seed',
+    )
+
+    const notice = recovered.messages.find((message) =>
+      message.role === 'notice' && message.content.includes('Synthetic expired request'))
+    expect(notice?.content).toMatch(/not been confirmed delivered[\s\S]*not resent/i)
+    // The queue goes on in the replacement, so it is not reported as left behind.
+    expect(recovered.queuedPrompts).toEqual([expect.objectContaining({ id: 'kept' })])
+    expect(notice?.content).not.toContain('Synthetic still queued request')
+    // A second recovery replaces the first one's brief, which nobody typed.
+    const again = await store.replaceWithRecoveredSession(
+      'after-recovery', 'recovered-again', 'provider-error', 0, false, 'Second recovery seed',
+    )
+    expect(again.messages.filter((message) => message.role === 'notice')
+      .some((message) => message.content.includes('Persisted recovery seed'))).toBe(false)
+    await store.close()
+  })
+
   it('turns an interrupted recovery seed dispatch into a durable blocking failure', async () => {
     const { directory, store } = await createStore()
     await store.create({

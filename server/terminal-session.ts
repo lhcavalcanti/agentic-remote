@@ -102,8 +102,11 @@ export interface TerminalSendOptions {
    * Whatever it throws is rethrown with nothing typed.
    */
   confirm?: () => void
-  /** Reports the last confirmed composer frame only after submission succeeds. */
-  onSubmitted?: (working: boolean | undefined) => void
+  /**
+   * Reports the last confirmed composer frame only after submission succeeds,
+   * with the time taken just before the submit keystroke.
+   */
+  onSubmitted?: (working: boolean | undefined, submittedAt: number) => void
 }
 
 export interface TerminalCancelOptions {
@@ -2895,6 +2898,7 @@ export class TmuxTerminalSessionController
       }
       let paneTty = ''
       let restoreIxon = false
+      let submittedAt = Date.now()
       if (enqueue) {
         paneTty = (
           await execTmux([
@@ -2934,6 +2938,7 @@ export class TmuxTerminalSessionController
         if (!(await this.sameOwner(sessionId, owner))) {
           throw new Error('The terminal owner changed before the message was submitted')
         }
+        submittedAt = Date.now()
         await execTmux(enqueue
             ? ['send-keys', '-t', target, '-H', '11']
             : ['send-keys', '-t', target, 'Enter'],
@@ -2943,7 +2948,7 @@ export class TmuxTerminalSessionController
           await execFileAsync('stty', ['-F', paneTty, 'ixon'])
         }
       }
-      onSubmitted?.(paste.working)
+      onSubmitted?.(paste.working, submittedAt)
       return true
   }
 

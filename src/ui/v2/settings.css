@@ -465,6 +465,16 @@
   overflow-wrap: anywhere;
 }
 
+/* The impossible move at either end stays focusable, so it is dimmed by its ARIA state. */
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"],
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"]:hover {
+  color: var(--muted-strong);
+  border-color: transparent;
+  background: transparent;
+  cursor: not-allowed;
+  opacity: 0.45;
+}
+
 :root[data-ui="v2"] .rail-order__entry--off {
   color: var(--muted);
 }

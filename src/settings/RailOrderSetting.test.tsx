@@ -43,9 +43,9 @@ describe('Rail order', () => {
     expect(entries()).toEqual([
       'Sessions', 'Oracle', 'Knowledge', 'Recently closed', 'Host monitor (off)', 'Notifications', 'Scheduler (off)',
     ])
-    expect(screen.getByRole('button', { name: 'Move Sessions up' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move Scheduler down' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move Oracle up' })).toBeEnabled()
+    expect(screen.getByRole('button', { name: 'Move Sessions up' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Move Scheduler down' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Move Oracle up' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('moves an entry, keeps focus on it, and announces where it went', () => {
@@ -61,12 +61,22 @@ describe('Rail order', () => {
     expect(screen.getByRole('button', { name: 'Move Knowledge up' })).toHaveFocus()
     expect(screen.getByRole('status')).toHaveTextContent('Knowledge moved to position 2 of 7.')
 
-    // At the top Move up is disabled, so focus goes to the entry's other move.
+    // At the top Move up stays focused but unavailable, so a quick repeat
+    // press does nothing rather than landing on Move down and moving it back.
     fireEvent.click(screen.getByRole('button', { name: 'Move Knowledge up' }))
     expect(entries()[0]).toBe('Knowledge')
-    expect(screen.getByRole('button', { name: 'Move Knowledge up' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Move Knowledge down' })).toHaveFocus()
+    const top = screen.getByRole('button', { name: 'Move Knowledge up' })
+    expect(top).toHaveAttribute('aria-disabled', 'true')
+    expect(top).toHaveFocus()
     expect(screen.getByRole('status')).toHaveTextContent('Knowledge moved to position 1 of 7.')
+    onChange.mockClear()
+    fireEvent.click(top)
+    fireEvent.click(top)
+    expect(onChange).not.toHaveBeenCalled()
+    expect(entries().slice(0, 2)).toEqual(['Knowledge', 'Sessions'])
+    expect(top).toHaveFocus()
+    expect(screen.getByRole('button', { name: 'Move Scheduler down' })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: 'Move Knowledge down' })).not.toHaveAttribute('aria-disabled')
   })
 
   it('keeps entries saved by a newer release when moving others', () => {

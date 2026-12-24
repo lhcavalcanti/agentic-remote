@@ -2,6 +2,7 @@ import { useContext, type ReactNode } from 'react'
 import { BookOpen, History, List, MonitorCog } from 'lucide-react'
 import { normalizeRailOrder, type RailEntryId } from '../../../../shared/rail-order'
 import { OracleButton, type OracleIndicator } from '../../../ManagerAssistant'
+import { OracleIcon } from '../../../oracle-icon'
 import { usePreviewFeatures } from '../../../preview-features'
 import { ShellEntryButton, ShellNavigation } from '../../../rail/ShellNavigation'
 import { shellFeatures } from '../../../rail/shell-features'
@@ -39,7 +40,13 @@ export function DesktopRail({
           <List aria-hidden="true" size={20} />
         </button>
       case 'oracle':
-        return <OracleButton compact navigation indicator={oracle} key={id} onToggle={onOracle} open={oracleOpen} />
+        if (oracle.available) return <OracleButton compact navigation indicator={oracle} key={id} onToggle={onOracle} open={oracleOpen} />
+        // Until the hub confirms Oracle is off, its place is held, so the entries
+        // below it don't move under the pointer when it arrives.
+        if (oracle.confirmedUnavailable) return null
+        return <button aria-description={oracle.unavailableReason} aria-label="Oracle, unavailable" className="shell-rail__entry" disabled key={id} title="Oracle, unavailable" type="button">
+          <OracleIcon aria-hidden="true" size={22} strokeWidth={2} />
+        </button>
       case 'knowledge':
         return <button aria-label="Knowledge" aria-pressed={knowledgeOpen} className="shell-rail__entry" key={id} onClick={onKnowledge} title="Knowledge" type="button">
           <BookOpen aria-hidden="true" size={20} />

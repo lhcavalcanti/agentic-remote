@@ -34,19 +34,19 @@ export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingP
   const pendingFocus = useRef<{ entry: RailEntryId; step: -1 | 1 } | undefined>(undefined)
   const key = order.join(' ')
 
-  // A moved entry's button is re-placed in the list, and may now be disabled at
-  // either end, so focus is put back on it, or on its other move, explicitly.
+  // A moved entry's button is re-placed in the list, so focus is put back on it.
+  // At either end it stays focusable (aria-disabled), so a quick repeat press
+  // does nothing instead of landing on the other move and undoing this one.
   useLayoutEffect(() => {
     const pending = pendingFocus.current
     if (!pending) return
     pendingFocus.current = undefined
-    const same = buttons.current.get(`${pending.entry}:${pending.step}`)
-    const other = buttons.current.get(`${pending.entry}:${-pending.step}`)
-    ;(same && !same.disabled ? same : other)?.focus()
+    buttons.current.get(`${pending.entry}:${pending.step}`)?.focus()
   }, [key])
 
   const move = (entry: RailEntryId, step: -1 | 1) => {
     const next = moveRailEntry(order, entry, step)
+    if (next.join(' ') === key) return
     pendingFocus.current = { entry, step }
     onChange(withUnknownRailEntries(value, next))
     setAnnouncement(`${railEntries[entry].name} moved to position ${next.indexOf(entry) + 1} of ${next.length}.`)
@@ -73,9 +73,9 @@ export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingP
               <span className="rail-order__name">{off ? `${name} (off)` : name}</span>
               {([-1, 1] as const).map((step) => (
                 <button
+                  aria-disabled={(step < 0 ? index === 0 : index === order.length - 1) || undefined}
                   aria-label={`Move ${name} ${step < 0 ? 'up' : 'down'}`}
                   className="icon-button rail-order__move"
-                  disabled={step < 0 ? index === 0 : index === order.length - 1}
                   key={step}
                   onClick={() => move(entry, step)}
                   ref={(element) => {

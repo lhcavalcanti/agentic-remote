@@ -59,7 +59,14 @@ test('the desktop rail puts Oracle after Sessions, and Rail order reorders it, p
   // The rail follows at once, while Settings is still open.
   await expect.poll(() => railOrder(page)).toEqual(['Sessions', 'Knowledge', 'Oracle', 'Recently closed'])
   await up.press('Enter')
-  await expect(list.getByRole('button', { name: 'Move Knowledge down' })).toBeFocused()
+  // At the top, Move up keeps focus but does nothing, so a quick repeat press
+  // cannot land on Move down and undo the move.
+  await expect(up).toBeFocused()
+  await expect(up).toHaveAttribute('aria-disabled', 'true')
+  await expect.poll(() => railOrder(page)).toEqual(['Knowledge', 'Sessions', 'Oracle', 'Recently closed'])
+  await up.press('Enter')
+  await up.press('Enter')
+  await expect(up).toBeFocused()
   await expect.poll(() => railOrder(page)).toEqual(['Knowledge', 'Sessions', 'Oracle', 'Recently closed'])
   await expect.poll(() => state.settings.values.railOrder).toEqual([
     'knowledge', 'sessions', 'oracle', 'recentlyClosed', 'host', 'notifications', 'scheduler',

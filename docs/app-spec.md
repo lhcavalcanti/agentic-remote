@@ -2964,8 +2964,13 @@ people sharing a hub share its profile. See
 - Above 960 px, the v2 rail's top group lists Sessions, Oracle, Knowledge and
   Recently closed, then Host monitor, Notifications and Scheduler while their
   previews are on; Manage computers and App settings stay at its bottom.
+  Until the hub confirms Oracle is off, Oracle's place MUST stay held by a
+  dimmed, disabled "Oracle, unavailable" entry, so the entries below it don't
+  move when its availability arrives.
   **App settings → Interface → Rail order** MUST reorder the top group: each
-  entry has Move up and Move down, disabled where the move is impossible, and
+  entry has Move up and Move down. Where a move is impossible it stays
+  focusable but is marked unavailable (`aria-disabled`) and does nothing, so a
+  repeated press at either end cannot undo the move; and
   **Reset to default** restores the order above. The order syncs as
   `railOrder`, applies to the rail at once, keeps focus on the moved entry and
   announces each move politely. Entries that are off show "(off)". A saved

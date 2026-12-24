@@ -12349,8 +12349,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const signInExpired = error instanceof HubSignInExpiredError
         if (signInExpired || (refusal && !(error as SubmissionError).uncertainDelivery)) {
           outcome = { message: `Couldn’t fork: ${reason}`, retry: true }
-          // The sign-in notice, an alert, gives that reason itself.
-          announcement = signInExpired ? `Couldn’t fork ${parent.title}.` : `Couldn’t fork ${parent.title}: ${reason}`
+          // The sign-in notice gives the reason while it shows; an answer to a
+          // newer request can have cleared it.
+          announcement = signInExpired && hubSignInExpired()
+            ? `Couldn’t fork ${parent.title}.`
+            : `Couldn’t fork ${parent.title}: ${reason}`
         } else {
           outcome = { message: refusal
             ? `Couldn’t confirm the fork: ${reason} Check the session list before trying again.`

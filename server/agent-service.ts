@@ -2994,7 +2994,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         toEventId: string | undefined,
         prompt: string,
         recheck: boolean,
-        beforeAsking?: () => void,
+        sending?: () => void,
       ) => {
         const forks: string[] = []
         const forkFrom = (sessionId: string, cut?: string) =>
@@ -3023,7 +3023,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               501,
             )
           }
-          beforeAsking?.()
+          sending?.()
           return (await inTime(ask({ question: prompt }).catch((error: unknown) => {
             if (!this.stopped) refused = error
             throw error
@@ -3069,12 +3069,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           `Side question in session ${id} was refused (${category}); asking over a record of ` +
           `${record.length} of ${length} characters (budget ${budget})`,
         )
-        return {
-          // Shutdown or the deadline can arrive while the second fork is made.
-          answer: await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false, () => {
+        // Until the second query is sent, any failure, shutdown and the
+        // deadline included, keeps the refusal; once sent, its own error.
+        let sent = false
+        try {
+          const answer = await askInFork(first, sideQuestionRecordPrompt(record, text, earlier), false, () => {
             if (!retrying()) throw error
-          }),
-          contextTrimmed: true,
+            sent = true
+          })
+          return { answer, contextTrimmed: true }
+        } catch (second) {
+          throw sent ? second : error
         }
       }
     }))

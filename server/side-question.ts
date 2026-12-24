@@ -9,6 +9,8 @@
  * one that has the source session loaded records the fork in its history.
  */
 
+import { randomBytes } from 'node:crypto'
+
 import type { ChatMessage, SideQuestionExchange } from '../shared/contracts.js'
 
 export {
@@ -81,10 +83,6 @@ export const SIDE_QUESTION_RECORD_MAX_LENGTH = 300_000
 
 const RECORD_HEADER = 'This is the recent part of a longer conversation, for reference. ' +
   'It may end with work still in progress. Answer only the question after the record.'
-const RECORD_START = '--- Start of the record ---'
-const RECORD_END = '--- End of the record ---'
-// A quoted line that reads as either marker would end or restart the record early.
-const RECORD_MARKER_LINE = /^[ \t]*-{3}[ \t]*(?:start|end) of the record[ \t]*-{3}[ \t]*$/gimu
 const CUT = '[…]'
 const SEPARATOR = '\n\n'
 
@@ -136,12 +134,14 @@ export function sideQuestionRecordPrompt(
   question: string,
   earlier: readonly SideQuestionExchange[] = [],
 ): string {
-  const quoted = record.replace(RECORD_MARKER_LINE, (line) => `(quoted) ${line.trim().replaceAll('---', '- - -')}`)
+  // A value made for this question, which quoted text cannot hold, marks the
+  // record's bounds, so nothing in it has to be escaped.
+  const mark = randomBytes(8).toString('hex')
   return [
     RECORD_HEADER,
-    RECORD_START,
-    quoted,
-    RECORD_END,
+    `--- Record ${mark} start ---`,
+    record,
+    `--- Record ${mark} end ---`,
     earlier.length ? sideQuestionPrompt(question, earlier) : `Question: ${question}`,
   ].join(SEPARATOR)
 }

@@ -715,6 +715,51 @@ describe('AgentService side questions', () => {
       vi.mocked(console.warn).mockRestore()
     })
 
+    it.each([
+      ['the second fork', 'fork'],
+      ['resuming the second fork', 'resume'],
+    ] as const)('keeps the refusal when %s runs out of time, and deletes both forks', async (_, step) => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 1_000
+      rejectFirst(client)
+      if (step === 'fork') {
+        // The fork lands after the deadline and is deleted then.
+        client.forkWith = async (request) => {
+          const sessionId = `fork-${client.forkRequests.length}`
+          if (request.toEventId === 'u1') await new Promise((resolve) => setTimeout(resolve, 1_300))
+          return { sessionId }
+        }
+      } else {
+        const resume = client.resumeSession.getMockImplementation()!
+        client.resumeSession.mockImplementation((sessionId: string) =>
+          sessionId === 'fork-2' ? new Promise(() => {}) : resume(sessionId))
+      }
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+      expect(client.forkRequests).toHaveLength(2)
+      await vi.waitFor(() => expect(client.deleted).toEqual(['fork-1', 'fork-2']), { timeout: 2_000 })
+      vi.mocked(console.warn).mockRestore()
+    })
+
+    it('returns the timeout of a second query that was sent', async () => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 1_000
+      let calls = 0
+      client.answerWith(async () => {
+        calls += 1
+        if (calls === 1) throw tooLong()
+        return new Promise(() => {})
+      })
+      vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toMatchObject({ statusCode: 504 })
+      expect(client.asked).toHaveLength(2)
+      expect(client.deleted).toEqual(['fork-1', 'fork-2'])
+      vi.mocked(console.warn).mockRestore()
+    })
+
     it('does not ask again when forking fails', async () => {
       const { client, service } = await fixture(long())
       client.forkWith = async () => { throw tooLong() }

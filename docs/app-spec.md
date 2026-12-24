@@ -921,16 +921,17 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   completion's summary and not a subagent's prompts. It leaves out tool
   output, reasoning and attachments, keeps the newest messages that fit with
   the oldest kept cut at its start, and is marked as quoted context that may
-  end mid-work. It stands between start and end markers, with the question
-  labelled after it, and a quoted line that reads as a marker is altered so it
-  cannot close the record early. That answer MUST say, in the UI and to Oracle, that some of
+  end mid-work. It stands unaltered between start and end markers carrying a
+  random value made for that question, which quoted text cannot contain, with
+  the question labelled after it. That answer MUST say, in the UI and to Oracle, that some of
   the session, such as earlier turns, tool output or attachments, was left
   out. Oracle is told that tool output and attachments were left out and that
   earlier messages may have been, since tool output alone can make a
   conversation too long. A shorter conversation, a record with no prompt or
   reply, a scan of the log's head that fails or finds no prompt, or shutdown
-  or the deadline arriving first, up to the moment the second question is
-  sent, keeps the first error, and a second refusal returns its own. The scan
+  or the deadline arriving first keeps the first error. So does any failure of
+  the second try before its question is sent, such as making or resuming its
+  fork running out of time; once sent, the second try returns its own error. The scan
   stops reading at the deadline or shutdown. The fallback logs the error's
   category and sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers

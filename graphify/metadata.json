@@ -1303,7 +1303,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "055f8bf1a44eef97fe91c049aac6395efe15ac658665b4c50b0d6d4c6bb21be3",
+    "docs/app-spec.md": "add58c818fb6e8b1374be7f1eb003ef2a5d8d3e89516d17f6c56fd40339f7c9f",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1752,9 +1752,9 @@
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
-    "server/agent-service-side-question.test.ts": "24e9be230e6a13fb1aa3b956240396edb79fc34f36011ea51228ec567d4f0288",
+    "server/agent-service-side-question.test.ts": "d3190749f8bb13def3ac7b1799e395d9f807d3050a05763870a2742de983608e",
     "server/agent-service.test.ts": "89819161f6a64ef0fb8e5e0698bd0cf65fec26d42beeb9e57513e94b421c411f",
-    "server/agent-service.ts": "24a6ce0c1156c9e9f257371ba4b9d0e996a2634cd4e3730a25fb5f6b101ad146",
+    "server/agent-service.ts": "8848c2b586f30c5f643221e128169f559f1535c2e07fcf8939b9547181051af2",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2058,8 +2058,8 @@
     "server/sherpa-module.ts": "c6b88b387cd40d392d9fa86e19c301ee3ac27fa228861d7ab4313416fa71215c",
     "server/sherpa-onnx-node.d.ts": "b47ceabc976c4df6581fc4d29b44e0613d900a89c5a6029325680e813ed4b4e2",
     "server/side-question-sdk.test.ts": "ca489bd200f2634af29fa13c3b6dc72d02f2dffb2ad3b396025c855ed2e51a09",
-    "server/side-question.test.ts": "b335435f430604e326b332ca7e3a40ca036631701e12481ea39cdcdf0daec12e",
-    "server/side-question.ts": "99613db1029603d1f8ec6a81267092b1d3464318a8e0886458aaf92212f4b3f6",
+    "server/side-question.test.ts": "e71341c2c8b4fced94ab109589d3aebe653bfcd50ac9310521c2368e35846f88",
+    "server/side-question.ts": "dd5b8173f45b4ef00e51deb035c5bd846d639fb195deec04255957c5dfba4331",
     "server/skill-builtin-roots.ts": "20de410c91c96707c3217cb7c074dfcccd2c7408a1e58d1c9507baddee432033",
     "server/skill-settings-jsonc.test.ts": "8ebc35c1cbac609903c4efbac2bae494d526281a79330dddb46fe31132adb9ab",
     "server/skill-settings-jsonc.ts": "6ae758ec51f3582b7f6aac4b8b5792803289b89085ba543953697d14a6be9ff8",
@@ -2991,20 +2991,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "da7afb98a8cc8a1e325df7989b3df461f048493640a99ecc4fa2ca728a6724bc",
+    "GRAPH_REPORT.md": "936084da1dcdbe1dc0aba25d9b91b40c3b678a41844e32aaca9c0d5f26dd1733",
     "communities.json": "2da8051ff5a88384324b5ec524c589df312c6a421c730812dd43d79c1cbb246a",
-    "graph.html": "b85bc78c91935f13c7959a223b876037337f59b818bb7748209e811a29c51e1f",
-    "graph.json": "fd0f443f376fd8e7b0f4bca6e5440efd5443f9eecba7cc27fd69f1be6315849b"
+    "graph.html": "636d792c7d5630eaec3b95a95fc01a5ba5263af703b1bf4ef301df13e714029c",
+    "graph.json": "bd5d7621987066ba7d1e8709ddeee16ec462085e732c614ef2e63413f73fab0a"
   },
   "schema_version": 1,
-  "source_commit": "ab84e43a14599e5b5e5d0bb717a32bbc24892f83",
-  "source_fingerprint": "15dd01484c79595cdb8c5619b77e7fa41d43c349667380d1e3d4dd0df888265d",
+  "source_commit": "cc906fbdbe1890891d98ab47207faba0609ce9d4",
+  "source_fingerprint": "dfe6da4d0a01156e91fd7ec296d5f4343e02d6c23b231079a74a3dfacb426a31",
   "working_tree_changes": [
     "docs/app-spec.md",
     "server/agent-service-side-question.test.ts",
     "server/agent-service.ts",
-    "server/event-log.test.ts",
-    "server/event-log.ts",
     "server/side-question.test.ts",
     "server/side-question.ts"
   ]

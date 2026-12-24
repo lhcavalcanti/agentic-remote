@@ -47,6 +47,21 @@
   grid-area: 1 / 1;
 }
 
+/* A diagram needs the bubble's whole width, so beside one the details take a
+   row of their own above it rather than a column. */
+:root[data-ui="v2"] .timeline .message--user:has(.mermaid-viewer) {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+:root[data-ui="v2"] .timeline .message--user:has(.mermaid-viewer) > :is(.message__metadata, .message__content) {
+  grid-area: auto;
+}
+
+:root[data-ui="v2"] .timeline .message--user:has(.mermaid-viewer) > .message__metadata {
+  justify-self: end;
+  margin-bottom: var(--space-1);
+}
+
 :root[data-ui="v2"] .timeline .conversation-byline {
   display: inline-flex;
   flex-wrap: wrap;

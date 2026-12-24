@@ -143,6 +143,7 @@ import {
   SideQuestionError,
   isForegroundPrompt,
   sideQuestionBoundary,
+  sideQuestionConversationLength,
   sideQuestionPrompt,
   sideQuestionRecord,
   sideQuestionRecordBudget,
@@ -3028,7 +3029,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const retrying = () => error === refused && !this.stopped && Date.now() < deadline
         if (!retrying()) throw error
         const budget = sideQuestionRecordBudget(this.store.get(id)?.runtime?.contextTokenLimit)
-        const { record, length } = sideQuestionRecord(events, budget)
+        const length = sideQuestionConversationLength(events)
+        const record = length > budget ? sideQuestionRecord(messagesFromHistory(events), budget) : ''
         // Tool output can fill the window read, leaving no prompt or reply.
         if (length <= budget || !record) throw error
         // A fork cannot be empty, so the record's fork keeps what precedes the first prompt.

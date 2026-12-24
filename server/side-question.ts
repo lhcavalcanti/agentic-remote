@@ -9,7 +9,7 @@
  * one that has the source session loaded records the fork in its history.
  */
 
-import type { SideQuestionExchange } from '../shared/contracts.js'
+import type { ChatMessage, SideQuestionExchange } from '../shared/contracts.js'
 
 export {
   SIDE_QUESTION_EARLIER_ANSWER_MAX_LENGTH,
@@ -90,57 +90,24 @@ export function sideQuestionRecordBudget(contextTokenLimit?: number): number {
     : SIDE_QUESTION_RECORD_MAX_LENGTH
 }
 
-const record = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
-const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
-
-/** Prompts and replies as the transcript shows them, and attachments by name. */
-function recordedMessages(events: readonly LoggedEvent[]): string[] {
-  const messages: string[] = []
-  let completionSummary = ''
-  for (const event of events) {
-    if (!foreground(event)) continue
-    const data = record(event.data)
-    if (event.type === 'user.message' && !text(data.source).startsWith('agent-')) {
-      const names = (Array.isArray(data.attachments) ? data.attachments : []).map((item) => {
-        const attachment = record(item)
-        return text(attachment.displayName) || text(attachment.path).split('/').filter(Boolean).pop() ||
-          text(attachment.type) || 'attachment'
-      })
-      messages.push(`User: ${typeof data.content === 'string' ? data.content : ''}` +
-        (names.length ? `\n(Attached: ${names.join(', ')})` : ''))
-    } else if (event.type === 'assistant.message' && text(data.content)) {
-      messages.push(`Assistant: ${data.content as string}`)
-    } else if (event.type === 'tool.execution_start' &&
-      text(data.toolName).toLowerCase().replaceAll('-', '_') === 'task_complete') {
-      completionSummary = text(record(data.arguments).summary)
-    } else if (event.type === 'session.task_complete') {
-      // An accepted completion's summary is the reply the transcript shows.
-      const summary = text(data.summary) || completionSummary
-      if (summary && data.success !== false && data.outcome !== 'continue' && data.outcome !== 'blocked') {
-        messages.push(`Assistant: ${summary}`)
-      }
-      completionSummary = ''
-    }
-  }
-  return messages
-}
-
 /**
- * A plain-text record of the newest prompts and replies that fit `budget`,
- * oldest first, and `length`, the size of all the conversation holds. Tool
- * output, reasoning and attachments are left out; the oldest message kept
- * keeps its end.
+ * A plain-text record of the newest prompts and replies in `messages`, the
+ * transcript the user sees, that fit `budget`, oldest first. The oldest
+ * message kept keeps its end.
  */
 export function sideQuestionRecord(
-  events: readonly LoggedEvent[],
+  messages: readonly Pick<ChatMessage, 'role' | 'content'>[],
   budget: number,
-): { record: string; length: number } {
-  const messages = recordedMessages(events)
+): string {
+  const quoted = messages.flatMap(({ role, content }) =>
+    (role === 'user' || role === 'assistant') && content.trim()
+      ? [`${role === 'user' ? 'User' : 'Assistant'}: ${content}`]
+      : [])
   const kept: string[] = []
   let room = budget
-  for (let index = messages.length - 1; index >= 0; index -= 1) {
+  for (let index = quoted.length - 1; index >= 0; index -= 1) {
     const separator = kept.length ? SEPARATOR.length : 0
-    const message = messages[index]
+    const message = quoted[index]
     if (message.length + separator <= room) {
       kept.unshift(message)
       room -= message.length + separator
@@ -150,8 +117,12 @@ export function sideQuestionRecord(
     if (space > 0 || !kept.length) kept.unshift(CUT + message.slice(message.length - Math.max(0, space)))
     break
   }
-  const length = events.reduce((total, event) => total + (JSON.stringify(event.data)?.length ?? 0), 0)
-  return { record: kept.join(SEPARATOR), length }
+  return kept.join(SEPARATOR)
+}
+
+/** How much a conversation holds: the size of all its events' data, tool output included. */
+export function sideQuestionConversationLength(events: readonly { data?: unknown }[]): number {
+  return events.reduce((total, event) => total + (JSON.stringify(event.data)?.length ?? 0), 0)
 }
 
 /** A question asked over a written record instead of the conversation itself. */

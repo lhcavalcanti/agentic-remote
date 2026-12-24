@@ -939,6 +939,51 @@ for (const ui of ['classic', 'v2'] as const) {
         fixture.assertHealthy()
       }
     })
+
+    // A question the agent waits on is not a reply to read later: it comes
+    // into the pane's sight even from the message box below it.
+    for (const following of [true, false]) {
+      test(`brings a question into sight from the message box, ${following ? 'following' : 'scrolled back'}, in ${ui}`, async ({ page }, testInfo) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
+        const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', state })
+        await page.goto(fixture.url)
+        try {
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await message.fill(Array.from({ length: 30 }, (_, line) => `Line ${line + 1} of a long message.`).join('\n'))
+          await showUpdate(page)
+          await expectClearOfNotices(page, page.getByRole('button', { name: 'Send message', exact: true }), 'Send', true)
+          if (!following) {
+            const timeline = page.locator('.timeline')
+            expect(await timeline.evaluate((element) => element.scrollHeight > element.clientHeight + 40), 'a timeline to scroll back').toBe(true)
+            await timeline.evaluate((element) => {
+              element.scrollTop = 0
+              element.dispatchEvent(new Event('scroll'))
+            })
+            await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+          }
+          await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
+          const question = 'Which release should ship first?'
+          fixture.emit({
+            type: 'session.upserted',
+            session: {
+              ...structuredClone(session),
+              status: 'waiting',
+              pendingUserInput: { requestId: 'short-pane-question', question, choices: ['The fix', 'The feature'], allowFreeform: true },
+              revision: (session.revision ?? 1) + 1,
+              updatedAt: FIXTURE_NOW,
+            },
+          })
+          const asked = page.locator('.timeline').getByText(question)
+          await expect(asked).toBeVisible()
+          await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
+          await expectInSight(asked, 'the question')
+        } finally {
+          fixture.assertHealthy()
+        }
+      })
+    }
   })
 }
 

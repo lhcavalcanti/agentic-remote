@@ -572,6 +572,21 @@ function revealInScrollers(element: Element | null): void {
   }
 }
 
+/**
+ * Lines the element's bottom up with the fold of each box around it that a
+ * reader can scroll, as `scrollIntoView({ block: 'end' })` would, but leaves
+ * a box that only clips, such as the app shell, where it is.
+ */
+function alignEndInScrollers(element: Element): void {
+  for (let node = element.parentElement; node; node = node.parentElement) {
+    const { overflowY, scrollPaddingBottom } = getComputedStyle(node)
+    if (overflowY !== 'auto' && overflowY !== 'scroll') continue
+    const fold = node.getBoundingClientRect().top + node.clientTop + node.clientHeight
+      - (Number.parseFloat(scrollPaddingBottom) || 0)
+    node.scrollTop += Math.round(element.getBoundingClientRect().bottom - fold)
+  }
+}
+
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -9430,16 +9445,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
       requiredActionScrollRef.current = preserveDisabledAutoScroll
+      const timeline = timelineRef.current
       if (preserveDisabledAutoScroll) {
-        // Only the timeline scrolls: a pane cut short by the notices stays
-        // where the writer is, at the message box.
-        const timeline = timelineRef.current
         if (timeline) timeline.scrollTop = timeline.scrollHeight
         releaseFrame = window.requestAnimationFrame(() => {
           requiredActionScrollRef.current = false
         })
       } else {
         pinTimeline()
+      }
+      // Only a request the agent waits on moves the pane around the
+      // timeline: a reply that streams in leaves a pane cut short by the
+      // notices where the writer is, at the message box.
+      if (pendingActionArrived && timeline) {
+        alignEndInScrollers(timeline)
+        // A request taller than what the timeline shows opens at its start,
+        // where it asks, rather than at its last line.
+        const request = timeline.querySelector(':scope > .timeline-bottom')?.previousElementSibling
+        const above = request
+          ? request.getBoundingClientRect().top
+            - (timeline.getBoundingClientRect().top + timeline.clientTop)
+          : 0
+        if (above < 0) {
+          setFollowsLatest(false)
+          timeline.scrollTop += Math.floor(above)
+        }
       }
     })
     return () => {

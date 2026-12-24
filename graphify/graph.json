@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "94eb89fd13058de5e157db041074d0a7e1fe1b82",
+  "built_at_commit": "6d162b3be1adb90e028483024c054aec82d7534e",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -422412,7 +422412,7 @@
       "relation": "calls",
       "source": "shared_context_size_contextsizelabel",
       "source_file": "shared/context-size.ts",
-      "source_location": "L28",
+      "source_location": "L27",
       "target": "shared_context_size_compacttokens",
       "weight": 1.0
     },

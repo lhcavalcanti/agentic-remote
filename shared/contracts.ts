@@ -508,6 +508,8 @@ export interface SessionSummary {
   unconfirmedDeliveries?: number
   /** Of those, messages typed into Copilot's own queue while its turn ran. */
   terminalNativeQueued?: number
+  /** Every message a close would keep as a notice and never send: the set that notice lists. */
+  undeliveredMessages?: number
   /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.

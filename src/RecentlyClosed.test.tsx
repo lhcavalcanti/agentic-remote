@@ -154,6 +154,21 @@ describe('closing a session', () => {
       .toHaveTextContent('Its 3 undelivered messages won’t be sent; the conversation keeps a copy.')
   })
 
+  it('shows the count the close notice will list when the computer reports it', () => {
+    render(
+      <CloseSessionDialog
+        onCancel={vi.fn()}
+        onCloseSession={vi.fn()}
+        onDelete={vi.fn()}
+        recoverable
+        // A queue head the provider took is in neither the queue nor a visible failed send.
+        session={session('one', { title: 'Release review', queuedCount: 1, undeliveredMessages: 2 })}
+      />,
+    )
+    expect(screen.getByRole('dialog', { name: 'Close session' }))
+      .toHaveTextContent('Its 2 undelivered messages won’t be sent; the conversation keeps a copy.')
+  })
+
   it('offers a close that can be undone for 14 days, a permanent delete, and a way back', () => {
     const onCloseSession = vi.fn()
     const onDelete = vi.fn()

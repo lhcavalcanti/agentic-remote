@@ -61,7 +61,8 @@ export function CloseSessionDialog({
   onCancel: () => void
 }) {
   // Close keeps a copy of each in the conversation and sends none of them.
-  const undelivered = (session.queuedCount || session.queuedPrompts?.length || 0) +
+  // A computer on an earlier release reports only the parts.
+  const undelivered = session.undeliveredMessages ?? (session.queuedCount || session.queuedPrompts?.length || 0) +
     (session.failedPrompt ? 1 : 0) + (session.unconfirmedDeliveries || 0)
   const uiV2 = usePreviewFeature('uiV2')
   const primary = recoverable ? (

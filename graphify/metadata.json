@@ -1049,9 +1049,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 376,
+  "communities": 379,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45751,
+  "edges": 45752,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1302,7 +1302,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "8a2cab96c3ac82170c46a44ae340b82022c5668005f2ef0f301ef7164f718f41",
+    "docs/app-spec.md": "8f37729c4b72eb67bc54a17f8a53b6c1bc38da8aef8d53020cece943df70b51f",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2038,7 +2038,7 @@
     "server/session-resource-transport.ts": "fb4c03106830ebaa394608536270ce2861d67039811eeedf258d4276436b7c27",
     "server/session-resources.test.ts": "5728f3537fc81a925285431eac7b417c1b4d11397e932653d8c9a056053e4a96",
     "server/session-resources.ts": "df2e7398e0c4fc859df93c0130e2ea19c56003297d74bc9aafc39b57ed5f4889",
-    "server/session-retention.test.ts": "d26e22881f21296091ddcffedb6053c470a8336c456ff414c7400526293e1c98",
+    "server/session-retention.test.ts": "850ec1c3bdbdc515313edb929d9704ad3df2dc21d6d1e63db89c3be72aed1e45",
     "server/session-retention.ts": "30c36ad2384c744c1d4aab69b833ab5df3502ef334eab198ede50c158c3fdc08",
     "server/session-scope.test.ts": "a3b4d6ab30e4a3ac50ed052809dc5467b7997b94a455ff2f9394770fbbc9e930",
     "server/session-scope.ts": "c2d40372ebbb1cb7179113bb8d2055619a719946b9b9b1875d89a5f3c14c11ea",
@@ -2047,7 +2047,7 @@
     "server/session-store-providers.test.ts": "c0c0f9e5db0618b35e53b9080580b8f3712c880dac675c9c17844638505c5470",
     "server/session-store-serialization.test.ts": "71282d420e93f3c58082becfd38e0f5b7698f303412db76eb9c65a2b5853016c",
     "server/session-store.test.ts": "1d000684ac74cb207096cbd34d584737e14fa3369e5ad69e4659acd458bb64e8",
-    "server/session-store.ts": "edcb5eb19e581f14333f08663e63258f85d9c7340a319c9e36b00c50f4e5ceec",
+    "server/session-store.ts": "8985baf77d211af0fd79438e1bedae6aeb831221f23f1358f47d62c6268b4e69",
     "server/session-unread-tracker.test.ts": "cc894db2105329abb7a20d782454def4608cd19ac0eaf1d92d517bb8929ef9ca",
     "server/session-unread-tracker.ts": "e126fbb9d5bb6d23ab98a62a2848ec0586bcf64797f1350488285e11312d03b7",
     "server/settings-profile-routes.test.ts": "cda0def4b6ada81398420ff233f2a01874fa97d948adf14b13ab1a6f77f22a72",
@@ -2140,7 +2140,7 @@
     "shared/closed-sessions.ts": "7c4b9618cf335fa64d573441ff70d1bfd5d98b82bd3bf6a3f933009518b4cae3",
     "shared/context-size.test.ts": "a2c5b1a5e6fa66980470399eaa8415fac24c2978ad23ecc3cb04f1589e3d0ca2",
     "shared/context-size.ts": "0484ff977f6c680ef99ec48cc95117f96d2a7949b1e33274d90c11cd416d0e14",
-    "shared/contracts.ts": "5bdafa98e355904f9cfc8a722e6da3c5342a95005942868556b1bb5c80243071",
+    "shared/contracts.ts": "36b8d44321893c974f899934645270a95efc6759fb2c98e457ee650428cdf9a8",
     "shared/dictation.test.ts": "3bed79073906f35d0073ae6807d585c2f1fd874faa7d5cde42cab8ebadd819c0",
     "shared/dictation.ts": "ad3cd493038dda0e2026e84f7c7807c9e89636a6082fa45e7cb79a6561153685",
     "shared/dreamer.ts": "8a1095260e58e1cbecaa1b4ae6b8710de6bb511d6a091868bc98af9c6df9653c",
@@ -2245,8 +2245,8 @@
     "src/PreviewFeaturesSettings.tsx": "cff3a6b72e6bea474aeec0cd3cfacca4c7efba11c65364606ddbaa8719694be0",
     "src/ReaderWorkspace.test.tsx": "5656d5bb5f85a10de474e57b94e23cf0203f4354c8e8b2db26d3ed89b748b904",
     "src/ReaderWorkspace.tsx": "9c70fef2e4f2e937d6e606192acdf600703c7d9717d62fb97275425252798cf4",
-    "src/RecentlyClosed.test.tsx": "be708658c9811c8042bc834ef0b68803c5151e9a2055c654527e2d99f6c1cbbf",
-    "src/RecentlyClosed.tsx": "1eba2dd705a509b4cc0531103ca77fe93a977fb8eb076abb729aeeb777d97771",
+    "src/RecentlyClosed.test.tsx": "fe322caf277137161c12f39b0d41a8b6b9be04c7778914f407a6e2a9405dd905",
+    "src/RecentlyClosed.tsx": "18bd2a3349999fe5942649b552471af5be3da8c1345f9c435882f71f91c8e8b9",
     "src/RuntimeModelName.tsx": "b1bb96d03cb4c0536ffe6df43ca122f65ea7bb725eccc0d2a66ed2289617d6d5",
     "src/ScheduleProposalCards.test.tsx": "d905e7db4c26b77584d5da3e5a418e328a655abf7cc6a99ff3fe6374300fb943",
     "src/ScheduleProposalCards.tsx": "b3c6dc4ad78ae1747ae78c548055d60b8524b5862d33c117c1d91186c1a1e379",
@@ -2989,17 +2989,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "198564215ef9f0c043c389067299a1db584a0d06ee0ffabf02024c9f5898875a",
-    "communities.json": "489782401c42db25dddc25d98cc87124c7224bfb31a40c8f0352278d2d90406c",
-    "graph.html": "c8f687be974669a860c18f29531a2165dcec20e5be4f295eb79c2d2d31cefe9e",
-    "graph.json": "4687e7827c0e03464d9d3fc69bbedf7347f2cbe62629c921a82ac573ec10e7d3"
+    "GRAPH_REPORT.md": "bb0f2c57332d02306cb1d81c1e504b45e47df4ad6bf3fda54aaa65a4ac68f5f3",
+    "communities.json": "08262a998aacff5e73690e133480a8052c22b2fb012cfd0d7a2352a3ec967941",
+    "graph.html": "1a8936684da122682c5048c069b58c86238d8697a736fac5c32f3221c6d13962",
+    "graph.json": "8e53df780215ed8bfe9851e192636015a82557225e1ce4ef77af41050db14b70"
   },
   "schema_version": 1,
-  "source_commit": "c6caea7427c717d0c6e94aeb99e8759f08c5034f",
-  "source_fingerprint": "82b7dcf3dcb0e86cb7f70de66ae6a264c30bd630983bd28f1c292ec2bc059cdd",
+  "source_commit": "15dba1dde9aed6c8c5fcc8f8226c54b087555f13",
+  "source_fingerprint": "f1d266fc58cecbd29fe9f109163267cc522269c7cc311693c1d4325c29a5f429",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "server/agent-service-recovery.test.ts",
-    "server/agent-service.ts"
+    "server/session-retention.test.ts",
+    "server/session-store.ts",
+    "shared/contracts.ts",
+    "src/RecentlyClosed.test.tsx",
+    "src/RecentlyClosed.tsx"
   ]
 }

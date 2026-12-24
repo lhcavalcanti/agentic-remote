@@ -459,7 +459,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Implicit archival MUST require an absent provider owner, an idle session,
   and the configured elapsed age. It MUST NOT
   affect running/waiting work, queued, running, or detached background tasks,
-  pending questions/permissions, queued or uncertain delivery,
+  pending questions/permissions, queued or uncertain delivery (including a
+  message in Copilot's own queue, which still has to expire to a notice),
   failed/recovering work, or review pins. It MUST NOT delete provider
   history, metadata, files, worktrees, or saved resumability. Archival MUST NOT
   run before startup recovery has probed managed owners, and MUST re-check
@@ -797,8 +798,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   sends none of the messages still waiting to be delivered: queued ones, a
   failed or uncertain send, and any typed into the terminal or Copilot's own
   queue that its log has not yet shown as delivered, including a queued one
-  already claimed for the terminal. The confirmation counts each, identical
-  ones separately, and closing records a notice in the conversation that names
+  already claimed for the terminal or the provider. The confirmation counts
+  each, identical ones separately, from the same set the notice lists, and closing records a notice in the conversation that names
   how many there were and quotes each, marked as possibly delivered or not
   sent, so none disappears silently. The notice MUST survive the provider
   history a reopened session loads; Reopen MUST NOT send them again. The owning computer

@@ -473,8 +473,55 @@ describe('closed sessions stay reopenable without running', () => {
     const queued = { id: 'head', content: 'Synthetic claimed request', createdAt: '2026-10-18T00:00:00Z' }
     const { store } = await fixture({ queuedPrompts: [queued], status: 'idle' })
     const { session } = await store.claimTerminalQueuedPrompt('retained', queued, () => true)
-    expect(session).toMatchObject({ queuedPrompts: [], unconfirmedDeliveries: 1 })
+    expect(session).toMatchObject({ queuedPrompts: [], unconfirmedDeliveries: 1, undeliveredMessages: 1 })
     expect(session.failedPrompt).toBeUndefined()
+    await store.close()
+  })
+
+  it('counts a queue head the provider took as the close notice does', async () => {
+    const queuedPrompts = ['head', 'next'].map((id) =>
+      ({ id, content: `Synthetic ${id} request`, createdAt: '2026-10-18T00:00:00Z' }))
+    const { store } = await fixture({ queuedPrompts, status: 'idle' })
+    const { reservation } = await store.reserveQueuedPrompt('retained', () => true)
+    await store.beginPrompt('retained', queuedPrompts[0]!.content, 'assistant', () => true, reservation)
+    // The head left the queue and its stand-in failed send is hidden from the summary.
+    expect(store.get('retained')).toMatchObject({ queuedCount: 1, undeliveredMessages: 2 })
+    expect(store.get('retained')?.failedPrompt).toBeUndefined()
+
+    const closed = await store.closeSession('retained')
+
+    expect(closed.messages.at(-1)!.content).toMatch(/closed with 2 messages/i)
+    await store.close()
+  })
+
+  it('keeps a session with messages in Copilot’s own queue from archival, so they can still expire', async () => {
+    const { store, advance } = await fixture()
+    await store.configureRetention('retained', { idleDays: 7, pinned: false })
+    const queued = await store.recordTerminalNativeQueue('retained', 'Synthetic native request')
+    expect(queued).toMatchObject({ undeliveredMessages: 1 })
+    advance(365 * day)
+
+    expect(store.archivalCandidates([])).toEqual([])
+    await store.syncOpen([])
+    expect(store.get('retained')).toMatchObject({ isOpen: true })
+    expect(store.get('retained')?.archivedAt).toBeUndefined()
+    const [entry] = store['state'].sessions.retained!.terminalNativeQueue!
+    const expired = await store.expireTerminalNativeQueue('retained', [entry!.id])
+    expect(expired?.failedPrompt).toMatchObject({ content: 'Synthetic native request', uncertain: true })
+    await store.close()
+  })
+
+  it('stops showing a message as queued in the terminal once Copilot logs the last one', async () => {
+    const { store } = await fixture({ status: 'running' })
+    await store.recordTerminalNativeQueue('retained', 'Synthetic first')
+    await store.recordTerminalNativeQueue('retained', 'Synthetic second')
+    const [first, second] = store['state'].sessions.retained!.terminalNativeQueue!
+
+    await store.confirmTerminalNativeQueue('retained', [first!.id], 'logged-1')
+    expect(store.get('retained')?.activity).toBe('Queued in terminal')
+    const confirmed = await store.confirmTerminalNativeQueue('retained', [second!.id], 'logged-2')
+
+    expect(confirmed?.activity).toBeUndefined()
     await store.close()
   })
 

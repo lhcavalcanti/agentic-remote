@@ -753,6 +753,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     terminalHandoff,
     terminalNativeQueue,
     unconfirmedDeliveries: _unconfirmedDeliveries,
+    undeliveredMessages: _undeliveredMessages,
     terminalNativeQueued: _terminalNativeQueued,
     terminalPlanDeliveries: _terminalPlanDeliveries,
     terminalQueueDispatch,
@@ -779,6 +780,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     detail.failedPrompt = undefined
   }
   if (ownsRecoverySeedFailure(session)) detail.failedPrompt = undefined
+  const undelivered = undeliveredPrompts(session)
   const restartRecovery = sdkRestartRecovery
     ? {
         state: sdkRestartRecovery.state === 'pending'
@@ -820,6 +822,7 @@ function cloneSession(session: StoredSession): SessionDetail {
         }
       : {}),
     ...(terminalNativeQueue?.length ? { terminalNativeQueued: terminalNativeQueue.length } : {}),
+    undeliveredMessages: undelivered.length,
     ...(recoverySeed ? { recoverySeedState: recoverySeed.state } : {}),
     ...(restartRecovery ? { restartRecovery } : {}),
   }
@@ -1591,7 +1594,8 @@ export class SessionStore {
     return Boolean(session.retention?.pinned ||
       session.queuedPrompts?.length || session.pendingPermission || session.pendingUserInput ||
       session.failedPrompt || session.recoverySeed || session.queuedDispatch ||
-      session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedPromptReservation)
+      session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedPromptReservation ||
+      session.terminalNativeQueue?.length)
   }
 
   private isArchivable(session: StoredSession): boolean {
@@ -3643,6 +3647,7 @@ export class SessionStore {
         ?.filter((entry) => !ids.includes(entry.id))
         .map((entry) => ({ ...entry, loggedAfter: loggedThrough }))
       session.terminalNativeQueue = remaining?.length ? remaining : undefined
+      if (!remaining?.length && session.activity === 'Queued in terminal') session.activity = undefined
     }, tracked)
   }
 

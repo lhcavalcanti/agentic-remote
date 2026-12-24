@@ -2221,8 +2221,9 @@ px tall (44 px on phones) and wrapping at 320 px. Before either is pressed,
 Send again says that an unconfirmed message can arrive twice, and Skip it that
 the waiting messages go on and its text stays in the conversation. While an
 answer is pending both stay focusable but refuse it, and a held Enter or Space
-(a repeat) never answers, so the next hold, which reuses them, needs a new
-press; a held Tab still moves on. The hold is announced politely once, when it starts, and a failed
+(a repeat) does not answer again; a held Tab still moves on. Each hold MUST get
+buttons of its own, so a press, click or key that began on one hold cannot end
+on the next. The hold is announced politely once, when it starts, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the
@@ -2230,10 +2231,12 @@ queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Either one clears a failed status, then
-the queue drains in order; a Clear that waited on Send again is refused. Afterwards focus moves to the message box on desktop with nothing
-to answer, otherwise to Session actions, also when the next hold is shown at
-once, unless the user has moved focus outside the line; a refused answer keeps
-focus on its button while the line is still shown. A notice that quotes a message wraps the
+the queue drains in order; a Clear that waited on Send again is refused. When
+the line or its hold goes away while it has focus, through an answer here or a
+change from another window, focus moves to the message box on desktop with
+nothing to answer, otherwise to Session actions, but only while it is still
+lost when that frame comes; a refused answer keeps focus on its button while
+the line is still shown. A notice that quotes a message wraps the
 quote rather than scrolling it sideways. A send that this request put in
 the queue while the queue is held answers 202 with `held` so its sender knows it
 waits; a send handed straight to the provider, or whose own message is the

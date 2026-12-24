@@ -39,6 +39,7 @@ export function Composer(props: ComposerProps) {
     audioInputRef,
     onDiscardUnconfirmed,
     onResolveQueueHold,
+    onQueueHoldFocusLost,
     queueHoldPending,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
@@ -130,6 +131,8 @@ export function Composer(props: ComposerProps) {
           <QueueHoldLine
             disabled={Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained}
             hold={selected.queueHold}
+            key={selected.queueHold.acknowledges}
+            onFocusLost={onQueueHoldFocusLost}
             onResolve={onResolveQueueHold}
           />
         ) : null}

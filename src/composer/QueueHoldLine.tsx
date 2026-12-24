@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
 import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription, queueHoldSkipDescription } from '../queue-hold'
 
@@ -7,25 +7,37 @@ import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription, queueH
  * (#1052). It says so, and offers the two ways on: send that message again,
  * or skip it. The hold is announced once, when it starts; its count changing
  * afterwards is not news. A busy answer stays focusable rather than disabled,
- * so the button pressed keeps focus when the computer refuses it. A held key
- * never answers: the next hold reuses these buttons, so only a new press does.
+ * so the button pressed keeps focus when the computer refuses it.
+ *
+ * Render it keyed by the hold's token: each hold then has buttons of its own,
+ * and a press, click or held key that began on one hold cannot end on the next.
+ * When it goes away while holding focus, it says so, so focus can be put
+ * somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, disabled, onResolve }: {
+export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   hold: QueueHold
   disabled: boolean
   onResolve: (action: QueueHoldAction) => void
+  onFocusLost?: () => void
 }) {
   const id = useId()
   const reason = queueHoldReason(hold)
-  const heldKey = useRef(false)
-  // Only the keys that press a button are held back; a held Tab still moves on.
+  const root = useRef<HTMLDivElement>(null)
+  const focusLost = useRef(onFocusLost)
+  focusLost.current = onFocusLost
+  // A layout cleanup runs before the line leaves the document, while its
+  // button may still have focus.
+  useLayoutEffect(() => {
+    const line = root.current
+    return () => {
+      if (line?.contains(document.activeElement)) focusLost.current?.()
+    }
+  }, [])
+  // A held Enter or Space would otherwise answer once per repeat.
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    heldKey.current = event.repeat && (event.key === 'Enter' || event.key === ' ')
-    if (heldKey.current) event.preventDefault()
+    if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
   }
-  const answer = (action: QueueHoldAction) => (event: MouseEvent<HTMLButtonElement>) => {
-    // A keyboard click (detail 0) from a repeating key is not a decision.
-    if (event.detail === 0 && heldKey.current) return
+  const answer = (action: QueueHoldAction) => () => {
     if (!disabled) onResolve(action)
   }
   const [announcement, setAnnouncement] = useState('')
@@ -43,7 +55,7 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
     return () => window.clearTimeout(timer)
   }, [hold.acknowledges, reason])
   return (
-    <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" role="group">
+    <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" ref={root} role="group">
       <span>{reason} {queueHoldInstruction}</span>
       <div className="queue-hold__actions">
         <button
@@ -52,7 +64,6 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
           className="queued-edit-banner__save"
           onClick={answer('send')}
           onKeyDown={keyDown}
-          onKeyUp={() => { heldKey.current = false }}
           title={queueHoldSendDescription(hold)}
           type="button"
         >
@@ -64,7 +75,6 @@ export function QueueHoldLine({ hold, disabled, onResolve }: {
           className="queued-edit-banner__save"
           onClick={answer('skip')}
           onKeyDown={keyDown}
-          onKeyUp={() => { heldKey.current = false }}
           title={queueHoldSkipDescription(hold)}
           type="button"
         >

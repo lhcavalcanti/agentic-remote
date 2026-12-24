@@ -176,16 +176,50 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
   })
 
-  // A held Enter repeats into whatever has focus, and the next hold reuses
-  // these buttons: only a new press answers.
-  it('ignores a held key, and answers a new press', () => {
+  // A press that began on one hold must not finish on the next: a browser only
+  // clicks the element a press both started and ended on, so each hold gets
+  // buttons of its own, and focus is not carried over to them.
+  it.each(['Send again', 'Skip it'])('gives a new hold new buttons (%s)', (name) => {
+    const onResolveQueueHold = vi.fn()
+    const onQueueHoldFocusLost = vi.fn()
+    const next = { ...held('unconfirmed'), queueHold: { reason: 'unconfirmed' as const, count: 3, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: held('unconfirmed'), onResolveQueueHold, onQueueHoldFocusLost })} />)
+    const pressed = screen.getByRole('button', { name })
+    pressed.focus()
+    fireEvent.pointerDown(pressed)
+    fireEvent.keyDown(pressed, { key: ' ' })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold, onQueueHoldFocusLost })} />)
+    const fresh = screen.getByRole('button', { name })
+    expect(pressed.isConnected).toBe(false)
+    expect(fresh).not.toBe(pressed)
+    expect(fresh).not.toHaveFocus()
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps its buttons while the same hold only changes its count', () => {
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4) })} />)
+    expect(screen.getByRole('button', { name: 'Send again' })).toBe(again)
+  })
+
+  it('says when it goes away holding focus, and only then', () => {
+    const onQueueHoldFocusLost = vi.fn()
+    const view = render(<Composer {...props({ selected: held('failed'), onQueueHoldFocusLost })} />)
+    screen.getByRole('button', { name: 'Skip it' }).focus()
+    view.rerender(<Composer {...props({ onQueueHoldFocusLost })} />)
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+    view.rerender(<Composer {...props({ selected: held('failed'), onQueueHoldFocusLost })} />)
+    view.rerender(<Composer {...props({ onQueueHoldFocusLost })} />)
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not repeat an answer while a key is held, and answers a new press', () => {
     const onResolveQueueHold = vi.fn()
     render(<Composer {...props({ selected: held('unconfirmed'), onResolveQueueHold })} />)
     const again = screen.getByRole('button', { name: 'Send again' })
     expect(fireEvent.keyDown(again, { key: 'Enter', repeat: true })).toBe(false)
-    fireEvent.click(again, { detail: 0 })
-    expect(onResolveQueueHold).not.toHaveBeenCalled()
-    fireEvent.keyUp(again, { key: 'Enter' })
     expect(fireEvent.keyDown(again, { key: 'Enter' })).toBe(true)
     fireEvent.click(again, { detail: 0 })
     expect(onResolveQueueHold.mock.calls).toEqual([['send']])

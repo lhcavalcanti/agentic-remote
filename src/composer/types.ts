@@ -85,6 +85,8 @@ export type ComposerProps = {
   onDiscardUnconfirmed: () => void
   /** Answers a held queue (#1052). */
   onResolveQueueHold: (action: QueueHoldAction) => void
+  /** The hold line went away, or was replaced, while it had focus. */
+  onQueueHoldFocusLost?: () => void
   queueHoldPending?: boolean
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void

@@ -6533,6 +6533,88 @@ describe('App', () => {
     }
   })
 
+  // Another window answered, or the hold moved on: the focused button goes
+  // away without an answer from here, and focus must not fall to the page.
+  it.each([
+    { change: 'replaced', layout: 'desktop', width: 1440 },
+    { change: 'released', layout: 'phone', width: 390 },
+  ])('moves focus off a hold $change elsewhere ($layout)', async ({ change, layout, width }) => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const updated: ManagedSession = change === 'replaced'
+      ? {
+          ...heldSession,
+          failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+          queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+        }
+      : { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      ;(await screen.findByRole('button', { name: 'Skip it' })).focus()
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: updated }),
+        } as MessageEvent)
+      })
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+      expect(resolveQueueHold).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('leaves focus the user moves before the message box takes it', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queueHold: undefined })
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    const frames: FrameRequestCallback[] = []
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+      try {
+        fireEvent.click(button)
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+        // The check sees focus lost and asks the message box for it next frame.
+        for (const frame of frames.splice(0)) frame(0)
+        const elsewhere = document.querySelector<HTMLElement>('.conversation-header .session-actions > button')!
+        elsewhere.focus()
+        for (const frame of frames.splice(0)) frame(0)
+        expect(elsewhere).toHaveFocus()
+      } finally {
+        raf.mockRestore()
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
   it('keeps a held queue offered and says why when the computer refuses the answer', async () => {
     const heldSession: ManagedSession = {
       ...session,

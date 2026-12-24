@@ -10683,7 +10683,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  function focusComposer(targetKey: string | undefined, cursor?: number): boolean {
+  function focusComposer(
+    targetKey: string | undefined,
+    cursor?: number,
+    stillWanted?: () => boolean,
+  ): boolean {
     const current = selectedRef.current
     // A session still starting has a composer too, under its pending id.
     const showing = (key: string) => current
@@ -10717,7 +10721,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         textarea.disabled ||
         textarea.readOnly ||
         textarea.closest('[hidden], [inert]') ||
-        document.querySelector('.dialog[aria-modal="true"]')
+        document.querySelector('.dialog[aria-modal="true"]') ||
+        (stillWanted && !stillWanted())
       ) {
         return
       }
@@ -14527,37 +14532,41 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
-  // #1052: send the message the queue waits behind again, or skip it. An
-  // answer accepted moves focus as after a fork: to the message box on a
-  // desktop with nothing to answer, otherwise to Session actions, even when
-  // the next hold reuses the same buttons, so a held key cannot answer it;
-  // focus the user has since moved elsewhere stays there. A refused answer
-  // keeps focus on its button while the line is still there, and otherwise
-  // moves it the same way.
+  // #1052: send the message the queue waits behind again, or skip it. Each
+  // hold has buttons of its own, so an answered or replaced one takes its
+  // focus with it; a refused answer keeps focus on the button pressed.
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
     if (!target || !hold || queueHoldPending || selectedRetained) return
     setQueueHoldPending(true)
     setError(undefined)
-    let answered = false
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
-      answered = true
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setQueueHoldPending(false)
     }
-    const key = sessionKey(target)
-    window.requestAnimationFrame(() => {
+    refocusLostQueueHold()
+  }
+
+  // Focus the hold line no longer has, through an answer here or a change from
+  // another window, goes where the fork strip sends it: to the message box on
+  // a desktop with nothing to answer, otherwise to Session actions. Only while
+  // it is still lost, up to the frame that moves it; focus the user has since
+  // put somewhere stays there.
+  function refocusLostQueueHold() {
+    const lost = () => {
       const active = document.activeElement
-      if (active && active !== document.body && active.isConnected &&
-          !(answered && active.closest('.queue-hold'))) return
+      return !active || active === document.body || !active.isConnected
+    }
+    window.requestAnimationFrame(() => {
+      if (!lost()) return
       const current = selectedRef.current
       const waiting = current?.pendingUserInput || current?.pendingPermission
-      if (desktopLayout && !waiting && focusComposer(key)) return
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current), undefined, lost)) return
       document.querySelector<HTMLElement>('.conversation-header .session-actions > button')
         ?.focus({ preventScroll: true })
     })
@@ -17388,6 +17397,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
             onResolveQueueHold={(action) => void answerQueueHold(action)}
+            onQueueHoldFocusLost={refocusLostQueueHold}
             queueHoldPending={queueHoldPending}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}

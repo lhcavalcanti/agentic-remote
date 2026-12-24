@@ -1414,7 +1414,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         parseSubmissionReceipt(payload?.submission),
         payload?.uncertainDelivery,
         payload?.terminalDraftConflict,
-        definiteStatuses,
+        // A body that can't be read may have stated a doubt.
+        payload ? definiteStatuses : undefined,
       )
     }
     if (markOnline) {

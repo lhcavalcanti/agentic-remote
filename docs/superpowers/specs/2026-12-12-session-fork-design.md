@@ -19,8 +19,9 @@ current turn, and does not interrupt the parent.
   widths; **Fork** is the primary action. Tools require approval.
 - Confirming forks in the background (#1022): the dialog closes, the reader
   stays put with focus back on the opener, and the one fork request runs as
-  before. There is no placeholder row, starting view or held prompt, and no
-  server change: every computer gets the same request.
+  before. There is no placeholder row, starting view or held prompt, and no node
+  or protocol change: every computer gets the same request. The hub only
+  forwards a paired node's refusal differently (below).
 - Progress and outcome live in one strip inside the parent's conversation,
   directly above the message box as the first item in the composer's stack,
   styled as the conversation's error banner. It's in normal flow, so it needs

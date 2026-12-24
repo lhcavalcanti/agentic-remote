@@ -65,6 +65,7 @@ it('keeps a node’s bare fork refusal definite, and its stated doubt unclear', 
     .mockResolvedValueOnce(Response.json({ error: 'Pairing changed mid-fork.', uncertainDelivery: true }, { status: 409 }))
     .mockResolvedValueOnce(Response.json({ error: 'Request timed out.' }, { status: 408 }))
     .mockResolvedValueOnce(Response.json({ error: 'Unexpected server error' }, { status: 500 }))
+    .mockResolvedValueOnce(new Response('{"error":"Pairing chan', { status: 409 }))
   const node = client('http://127.0.0.1:4317')
   try {
     await expect(node.forkSession('parent id', { workspace: 'worktree' }))
@@ -77,6 +78,9 @@ it('keeps a node’s bare fork refusal definite, and its stated doubt unclear', 
       .rejects.toMatchObject({ statusCode: 408, uncertainDelivery: true })
     await expect(node.forkSession('parent id', { workspace: 'worktree' }))
       .rejects.toMatchObject({ statusCode: 500, uncertainDelivery: true })
+    // A body cut short may have stated a doubt.
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
   } finally {
     node.stop()
   }

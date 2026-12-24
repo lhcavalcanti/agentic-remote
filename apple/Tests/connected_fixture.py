@@ -57,6 +57,26 @@ def follow_messages(server, oracle):
     return turns
 
 
+def interval_messages(step):
+    first = dict(message, id="m0", role="user", content="First endpoint.")
+    last = dict(first, id="last-endpoint", content="Last endpoint.")
+    if step <= 5 or step >= 16:
+        result = "diff --git a/guide b/guide\n-old\n" + "\n".join(f"+line {i}" for i in range(24))
+        if step >= 16:
+            result = "diff --git a/map b/map\n-" + ("first" if step == 16 else "second") + "\n+ready"
+        tool = dict(message, id=f"tool:waiting-{min(step, 4)}", role="activity", activityKind="tool",
+                    activityStatus="completed", content="Edit · Map" if step >= 18 else "Edit · Guide",
+                    activityResult="Replaced." if step == 5 else result)
+        return [first, tool, last]
+    repeated = "Trail north."
+    pair = [repeated, repeated, "End."]
+    def patch(line):
+        return [f"```diff\n-prefix\n+🌲 café {line}\n+tail\n```", "After patch."]
+    revisions = [pair, pair[1:], pair, pair[1:] + ["Added."], pair, pair + ["Added."],
+                 patch("trail"), patch("Trail"), patch("trail"), patch("trails")]
+    return [first, dict(message, id="pending-middle", content="\n\n".join(revisions[step - 6])), last]
+
+
 def anchor_messages(step):
     original, edited = "Trail north.", "Trail west."
     identical = [original, original, "Last note."]
@@ -404,6 +424,9 @@ class Connected(Handler):
                     model="field-model", mode="autopilot", reasoningEffort="high", contextTier="default"))))))
         if path == base + "/s-1":
             self.check(parse_qs(url.query).get("passive") == ["1"], "non-passive read")
+            if s.intervals and s.step:
+                return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
+                                                    messages=interval_messages(s.step), messagesStart=3, messagesTotal=6)))
             if s.anchors and s.step:
                 return self.reply(dict(session=dict(rows[0], title="Trail handoff", revision=1 + s.step,
                                                     messages=anchor_messages(s.step), messagesStart=3, messagesTotal=6)))
@@ -690,6 +713,7 @@ class Connected(Handler):
 for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
     assert appearance in ("dark", "light", "keys", "speech", "pointer", "selection-dark", "selection-light", "workspace-dark", "workspace-light",
                           "selection-anchors-dark", "selection-anchors-light",
+                          "selection-intervals-dark", "selection-intervals-light",
                           "panels-dark", "panels-light", "spacing-dark", "spacing-light", "tables-dark", "tables-light",
                           "navigation-dark", "navigation-light",
                           "stage-dark", "stage-light", "history-dark", "history-light", "tall-dark", "tall-light",
@@ -705,6 +729,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.speech = appearance == "speech"
         s.step, s.local_turns = 0, {True: [], False: []}
         s.anchors = appearance.startswith("selection-anchors-")
+        s.intervals = appearance.startswith("selection-intervals-")
         s.workspace = appearance.startswith(("workspace-", "panels-"))
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
@@ -755,6 +780,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
                             "--env", "SYNTHETIC_UI_SPACING=" + str(int(s.spacing or s.selection)),
                             "--env", "SYNTHETIC_UI_SELECTION=" + str(int(s.selection)),
                             "--env", "SYNTHETIC_UI_ANCHORS=" + str(int(s.anchors)),
+                            "--env", "SYNTHETIC_UI_INTERVALS=" + str(int(s.intervals)),
                             "--env", "SYNTHETIC_UI_NAVIGATION=" + str(int(s.navigation)),
                             "--stdout", str(output), "--stderr", str(log), str(fixture_app), "--args", "--sample-preview"],
                            check=True, timeout=100)

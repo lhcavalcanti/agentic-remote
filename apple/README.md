@@ -114,7 +114,7 @@ press **Command-C** or right-click **Copy**. Double-click selects a word.
 You can start or end a drag on the visible lines while Markdown loads.
 Plain paragraphs keep their selection as they render, and restyling a
 table cell leaves its selected text intact.
-If a refresh removes the anchor or changes the rows inside the excerpt,
+If a refresh replaces either end of the selection or changes the rows inside the excerpt,
 select again. Copy won't silently skip new text or substitute another row.
 Resolving a Markdown link elsewhere or editing text after the click can
 preserve a Shift-click anchor. If another paragraph replaces the clicked
@@ -125,6 +125,9 @@ could look identical.
 Hold the pointer near the edge of a long diff or tool result to scroll it
 while selecting. Scrolling away keeps the excerpt; collapsing the selected
 output or replacing its tool call prevents copying the hidden text.
+If an expanded tool diff is still loading, Copy waits for the lines
+instead of skipping them. Collapsing it or changing the selection cancels
+that copy.
 **Copy message** keeps the original Markdown and all lines of a collapsed
 prompt. **Copy conversation** uses the active session's loaded turns in order,
 not the viewport. With partial history, use **Copy loaded messages only**
@@ -156,7 +159,8 @@ the debug bundle and the nonactivating panel fixtures:
 bash scripts/bundle.sh debug
 SYNTHETIC_UI_BACKGROUND=1 /usr/bin/python3 -B Tests/connected_fixture.py \
   panels-dark panels-light spacing-dark spacing-light navigation-dark navigation-light \
-  selection-dark selection-light selection-anchors-dark selection-anchors-light
+  selection-dark selection-light selection-anchors-dark selection-anchors-light \
+  selection-intervals-dark selection-intervals-light
 ```
 
 Selection checks use a private pasteboard and in-process mouse and keyboard

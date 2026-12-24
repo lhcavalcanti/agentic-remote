@@ -205,10 +205,21 @@ struct ReadingDiff: View {
     let text: String
     var part = 0
     @Environment(\.transcriptFragment) private var fragment
-    @LocalState private var lines = [ReadingPatch.Line]()
+    private struct Source: Equatable {
+        let text: String
+        let activity: TranscriptActivity?
+    }
+
+    @LocalState private var parsed: (source: Source, lines: [ReadingPatch.Line])?
+    @LocalState private var toolPatch: UUID?
     @Environment(\.v2Density) private var density
 
     var body: some View {
+        let activity: TranscriptActivity? = if case .activity(let owner) = fragment?.source { owner } else { nil }
+        let source = Source(text: text, activity: activity)
+        // Reusing a tool view must not label the previous result's lines
+        // with the new result's identity during the asynchronous parse.
+        let lines = activity == nil || parsed?.source == source ? parsed?.lines ?? [] : []
         ScrollView([.horizontal, .vertical]) {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(lines) { line in
@@ -231,17 +242,33 @@ struct ReadingDiff: View {
         }.defaultScrollAnchor(.topLeading, for: .alignment)
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: CGFloat(min(16, max(2, lines.count))) * (density.size(18) + 4))
-            .task(id: text) {
-                let finish = lines.isEmpty ? fragment.map { $0.selection.loadingPatch($0) } : nil
+            .onDisappear {
+                if let toolPatch { fragment?.selection.removeToolPatch(toolPatch) }
+                toolPatch = nil
+            }
+            .task(id: source) {
+                if let toolPatch { fragment?.selection.removeToolPatch(toolPatch) }
+                let token = fragment.flatMap { $0.selection.registerToolPatch($0, part: part) }
+                toolPatch = token
+                if let token, !lines.isEmpty {
+                    fragment?.selection.finishToolPatch(token, lines: lines)
+                    return
+                }
+                let finish = token == nil && lines.isEmpty ? fragment.map { $0.selection.loadingPatch($0) } : nil
                 defer { finish?() }
                 #if DEBUG
-                if ConnectedSweep.background, fragment?.block.message == "pending-middle", ConnectedSweep.holdPatch {
+                if ConnectedSweep.background, let id = fragment?.block.message, ConnectedSweep.holdPatch,
+                   id == "pending-middle" || id.hasPrefix("tool:waiting-") {
+                    ConnectedSweep.heldDiff = id
+                    defer { ConnectedSweep.heldDiff = nil }
                     await ConnectedSweep.waitFor("release delayed patch") { Task.isCancelled || !ConnectedSweep.holdPatch }
                     guard !Task.isCancelled else { return }
                 }
                 #endif
                 let next = await Self.parse(text)
-                if !Task.isCancelled { lines = next }
+                guard !Task.isCancelled else { return }
+                parsed = (source, next)
+                if let token { fragment?.selection.finishToolPatch(token, lines: next) }
             }
     }
 

@@ -5,6 +5,7 @@ import AgenticKit
 extension ConnectedSweep {
     static var holdMiddle = false
     static var holdPatch = false
+    static var heldDiff: String?
     static var heldMiddle: (token: UUID, source: String)?
 
     static func selection(_ desk: Desk, window: NSWindow, target: Target) async {
@@ -80,6 +81,13 @@ extension ConnectedSweep {
             view.mouseUp(with: event(.leftMouseUp, to ?? from, clicks: clicks))
         }
         let reverse = desk.scheme == .light
+        if ProcessInfo.processInfo.environment["SYNTHETIC_UI_INTERVALS"] == "1" {
+            await checkIntervals()
+            require(desk.space.draft(target) == "Draft stays here.", "interval selection changed the draft")
+            checkIsolation("selection intervals")
+            log(failed ? "FAIL transcript selection" : "PASS transcript selection")
+            return
+        }
         if ProcessInfo.processInfo.environment["SYNTHETIC_UI_ANCHORS"] == "1" {
             checkAnchorHistories()
             await checkParagraphAnchors()
@@ -1028,12 +1036,18 @@ extension ConnectedSweep {
             }
             if step != 74 { require(board.changeCount == revision, "anchor click wrote before extension") }
             let endpoint = reverse ? "First endpoint." : "Later prose"
+            // A right-click outside a discarded selection selects a new word.
+            // Check the existing Copy action separately from that fresh gesture.
+            let saved = responder.contextMenu(for: "pending-middle")
             shiftClick(locate(endpoint, reverse ? 6 : 5))
             let context = locate(endpoint, reverse ? 8 : 2)
             let suffix = step == 78 ? "\n+streamed" : ""
             let wanted = reverse ? "endpoint.\n\nCopilot SDK\n\(lastStamp())\n-prefix\n+🌲 café " :
                 "trail\n+tail\(suffix)\n\nLater"
-            await checkExcerpt("anchor pending \(step)", at: context, expected: step == 76 ? nil : wanted)
+            if step == 76 {
+                require(field(endpoint)?.selectedRange().length == 0, "stale click highlighted its destination")
+                await checkExcerpt("anchor pending \(step)", expected: nil) { saved }
+            } else { await checkExcerpt("anchor pending \(step)", at: context, expected: wanted) }
             holdPatch = false
             let current = step == 76 ? "+changed destination" : anchorText
             await waitFor("missing remounted anchor") { field(current) != nil }
@@ -1044,8 +1058,14 @@ extension ConnectedSweep {
                 require(field(current)?.selectedRange() == expected, "anchor did not retain its exact range")
                 require(field(reverse ? "+tail" : "-prefix")?.selectedRange().length == 0, "excluded line highlighted")
             }
-            await checkExcerpt("anchor mounted \(step)", at: locate(endpoint, reverse ? 8 : 2),
-                               expected: step == 76 ? nil : wanted)
+            if step == 76 {
+                await checkExcerpt("anchor mounted \(step)", expected: nil) { saved }
+                let beforeWord = board.changeCount
+                choose("Copy", menu(at: locate(endpoint, reverse ? 8 : 2)))
+                await responder.finishCopy()
+                require(board.changeCount != beforeWord && board.string(forType: .string) == (reverse ? "endpoint" : "Later"),
+                        "fresh word copy after replacement")
+            } else { await checkExcerpt("anchor mounted \(step)", at: locate(endpoint, reverse ? 8 : 2), expected: wanted) }
             if step == 72 {
                 shiftClick(locate(anchorText, reverse ? 4 : 11))
                 require(copy("anchor narrow") == (reverse ? "café " : "tr"), "narrowed Unicode endpoint mismatch")
@@ -1436,6 +1456,134 @@ extension ConnectedSweep {
         await settle()
         require((window.firstResponder as? NSTextView)?.string == "Draft stays here.", "composer lost focus")
         require(desk.space.draft(target) == "Draft stays here.", "selection changed the draft")
+        func checkIntervals() async {
+            log("INTERVALS reverse=\(reverse)")
+            window.setContentSize(.init(width: 1440, height: 1250))
+            for step in 1...4 {
+                let id = "tool:waiting-\(step)"
+                holdPatch = true
+                await nextSurvey()
+                await waitFor("missing activity \(id)") { ready("Edit · Guide", at: 2) }
+                drag(locate("Edit · Guide", 2))
+                await waitFor("missing pending tool diff \(id)") {
+                    heldDiff == id && ready("First endpoint.", at: 6) && ready("Last endpoint.", at: 4)
+                }
+                require(field("-old") == nil, "pending diff was already mounted")
+                let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+                drag(reverse ? right : left, reverse ? left : right)
+                let saved = menu(at: locate("First endpoint.", 8))
+                let before = board.changeCount
+                if step == 2 || step == 4 { choose("Copy", saved) }
+                else {
+                    require(window.firstResponder?.tryToPerform(#selector(NSText.copy(_:)), with: command) == true,
+                            "missing pending Copy responder")
+                }
+                await responder.finishCopy()
+                log("WAIT \(step) delta=\(board.changeCount - before)")
+                require(board.changeCount == before, "partial write while waiting \(step)")
+                if step == 3 { drag(locate("Edit · Guide", 2)) }
+                if step == 4 { await nextSurvey() }
+                holdPatch = false
+                await waitFor("diff task did not finish") { heldDiff == nil }
+                await responder.finishCopy()
+                if step >= 3 {
+                    require(board.changeCount == before, "cancelled diff wrote \(step)")
+                    await checkExcerpt("cancelled \(step)", expected: nil) { saved }
+                    continue
+                }
+                await waitFor("missing tool lines") { field("-old") != nil }
+                let lines = (0..<24).map { "+line \($0)" }.joined(separator: "\n")
+                let expected = "endpoint.\n\nEdit · Guide\ndiff --git a/guide b/guide\n-old\n\(lines)\n\nYou\n\(lastStamp())\nLast"
+                let copied = board.changeCount == before ? nil : board.string(forType: .string)
+                log("RELEASE \(step) \(String(describing: copied))")
+                require(copied == expected && board.changeCount == before + 1, "pending tool diff missing or repeated \(step)")
+                require(field("-old")?.selectedRange().length == 4, "released tool lost its highlight")
+                await checkExcerpt("released \(step)", expected: expected) { saved }
+                drag(locate("Edit · Guide", 2))
+                await checkExcerpt("collapsed \(step)", expected: nil) { saved }
+            }
+            for scenario in ["deleted", "replaced", "appended"] {
+                await nextSurvey()
+                func original() -> TranscriptTextView? {
+                    responder.views.allObjects.first {
+                        $0.window === window && $0.key.block == .init(message: "pending-middle", block: 0) &&
+                            $0.string == "Trail north." && !$0.visibleRect.isEmpty
+                    }
+                }
+                await waitFor("missing repeated prose") { original() != nil && ready("First endpoint.", at: 6) }
+                guard let paragraph = original() else { require(false, "missing endpoint"); return }
+                let left = locate("First endpoint.", 6), right = locate(paragraph, 5)
+                drag(reverse ? right : left, reverse ? left : right)
+                let saved = menu(at: locate("First endpoint.", 8))
+                let expected = "endpoint.\n\nCopilot SDK\n\(lastStamp())\n\nTrail"
+                await checkExcerpt("original \(scenario)", expected: expected) { saved }
+                holdMiddle = true
+                await nextSurvey()
+                let retained = scenario == "appended"
+                await checkExcerpt("pending \(scenario)", expected: retained ? expected : nil) { saved }
+                holdMiddle = false
+                await waitFor("missing revised paragraph") { original() != nil && heldMiddle == nil }
+                require(original()?.selectedRange().length == (retained ? 5 : 0), "wrong endpoint highlight \(scenario)")
+                await checkExcerpt("mounted \(scenario)", expected: retained ? expected : nil) { saved }
+            }
+            for changed in [true, false] {
+                let old = "+🌲 café trail"
+                await nextSurvey()
+                await waitFor("missing original line") { ready(old, at: 9) }
+                drag(locate(old, 9), locate(old, reverse ? 4 : 11))
+                let saved = menu(at: locate(old, reverse ? 6 : 10))
+                let before = reverse ? "café " : "tr"
+                await checkExcerpt("before patch \(changed)", expected: before) { saved }
+                holdMiddle = true
+                holdPatch = true
+                await nextSurvey()
+                await checkExcerpt("parsing patch \(changed)", expected: changed ? nil : before) { saved }
+                holdMiddle = false
+                await waitFor("missing pending patch") { heldDiff == "pending-middle" && ready("After patch.", at: 1) }
+                await checkExcerpt("loading patch \(changed)", expected: changed ? nil : before) { saved }
+                holdPatch = false
+                let new = changed ? "+🌲 café Trail" : "+🌲 café trails"
+                await waitFor("missing revised line") { ready(new, at: 9) }
+                require(field(new)?.selectedRange().length == (changed ? 0 : before.utf16.count), "wrong patch highlight \(changed)")
+                shiftClick(locate(new, 13))
+                await checkExcerpt("extend patch \(changed)", expected: changed ? nil : "trai") { saved }
+                drag(locate(new, 9), locate(new, 11))
+                await checkExcerpt("fresh patch \(changed)", expected: changed ? "Tr" : "tr") { saved }
+            }
+            await nextSurvey()
+            await waitFor("missing updated call") { ready("Edit · Guide", at: 2) }
+            drag(locate("Edit · Guide", 2))
+            await waitFor("missing initial result") { field("-first") != nil }
+            holdPatch = true
+            await nextSurvey()
+            await waitFor("changed result not pending") { heldDiff == "tool:waiting-4" }
+            let left = locate("First endpoint.", 6), right = locate("Last endpoint.", 4)
+            drag(reverse ? right : left, reverse ? left : right)
+            let before = board.changeCount
+            responder.copy(nil)
+            await responder.finishCopy()
+            require(board.changeCount == before, "old visible lines supplied a pending result")
+            board.clearContents()
+            board.setString("Newer copy", forType: .string)
+            let newer = board.changeCount
+            holdPatch = false
+            await waitFor("missing second result") { field("-second") != nil }
+            await responder.finishCopy()
+            require(board.changeCount == newer, "pending result replaced a later copy")
+            let expected = "endpoint.\n\nEdit · Guide\ndiff --git a/map b/map\n-second\n+ready\n\nYou\n\(lastStamp())\nLast"
+            await checkExcerpt("updated tool", expected: expected) { responder.contextMenu(for: "m0") }
+            holdPatch = true
+            await nextSurvey()
+            await waitFor("missing revised label") { heldDiff == "tool:waiting-4" && ready("Edit · Map", at: 2) }
+            await checkExcerpt("changed tool", expected: nil) { responder.contextMenu(for: "m0") }
+            holdPatch = false
+            await waitFor("missing renamed output") { heldDiff == nil && field("-second") != nil }
+            let start = locate("First endpoint.", 6), end = locate("Last endpoint.", 4)
+            drag(reverse ? end : start, reverse ? start : end)
+            await checkExcerpt("fresh renamed tool", expected: expected.replacingOccurrences(of: "Guide", with: "Map")) {
+                responder.contextMenu(for: "m0")
+            }
+        }
         func checkParagraphAnchors() async {
             func paragraph(_ index: Int) -> TranscriptTextView? {
                 let current = desk.space.detail?.messages.first { $0.id == "pending-middle" }?.content

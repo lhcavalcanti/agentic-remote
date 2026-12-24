@@ -90,6 +90,17 @@ enum TranscriptSource {
         return !previous.blocks.dropFirst(index + 1).contains { $0.text.characters.elementsEqual(after.text.characters) }
     }
 
+    // An identical replacement passes the ordinary selected-byte check.
+    // Check its owner too, without claiming the character past the drag end.
+    func retainsParagraphEnd(_ index: Int, offset: Int, in next: ReadingDocument, content: String) -> Bool {
+        guard case .message(let source, let previous?) = self, source != content else { return true }
+        guard previous.blocks.indices.contains(index), next.blocks.indices.contains(index) else { return false }
+        let before = previous.blocks[index], after = next.blocks[index]
+        guard before.language == nil, before.text.characters.elementsEqual(after.text.characters) else { return true }
+        return Self.keepsParagraph(before, at: offset, unchanged: true, previous: previous, next: next,
+                                   appended: content.utf8.starts(with: source.utf8))
+    }
+
     // Neither block indices nor list markers survive renumbering. Distinct
     // structures can have the same text, or no text at all for a table.
     private struct Boundary: Hashable {
@@ -587,6 +598,11 @@ final class TranscriptSelection: NSView {
         case .parsing(let text):
             guard let index = messagePosition(view.key.block.message) else { return false }
             return messages[index].content == text
+        case .activity(let activity) where view.patch != nil:
+            // The old lazy rows can remain attached while the replacement
+            // parses. They must not stand in for the current tool result.
+            guard let index = messagePosition(activity.id) else { return false }
+            return activity == TranscriptActivity(messages[index], output: true, row: activity.row, slot: activity.slot)
         default: return true
         }
     }
@@ -606,9 +622,19 @@ final class TranscriptSelection: NSView {
         let key: TranscriptKey
         let offset: Int
 
-        func retained(by source: TranscriptSource, in document: ReadingDocument, message: String, content: String) -> Bool {
-            key.block.message != message || !key.isBody || key.path.count != 1 ||
-                source.retains(key.block.block, in: document, anchor: (offset, content))
+        func retained(by field: Slice, in document: ReadingDocument, message: String, content: String) -> Bool {
+            guard key.block.message == message, key.isBody, case .message(let old, _?) = field.source,
+                  old != content else { return true }
+            let index = key.block.block
+            if field.patch != nil, let line = key.path.last {
+                guard field.source.retains(index, in: document) else { return false }
+                let block = document.blocks[index]
+                guard block.language != nil, block.preview == nil else { return false }
+                let lines = String(block.text.characters).split(omittingEmptySubsequences: false, whereSeparator: \.isNewline)
+                return lines.indices.contains(line) &&
+                    TranscriptSource.keepsClick(offset, from: field.text, to: String(lines[line]))
+            }
+            return key.path.count != 1 || field.source.retains(index, in: document, anchor: (offset, content))
         }
     }
     private struct Span {
@@ -695,6 +721,7 @@ final class TranscriptSelection: NSView {
         let patch: [ReadingPatch.Line]?
         var source: TranscriptSource
         let range: NSRange
+        var pendingTool: UUID?
 
         @MainActor static func captured(_ view: TranscriptTextView, range: NSRange? = nil) -> Self {
             let selection = range ?? NSRange(location: 0, length: view.visibleLength)
@@ -823,10 +850,43 @@ final class TranscriptSelection: NSView {
         }
     }
     private var anchor: (point: Endpoint, field: Slice)?
+    private var paragraphEnd: (point: Endpoint, source: TranscriptSource)?
     private var span: Span?
     private var slices = [TranscriptKey: Slice]()
     private var pendingBodies = [String: Task<Void, Never>]()
     private var loadingPatches = [UUID: (Transcript.BlockID, TranscriptSource)]()
+    private var toolPatches = [UUID: (key: TranscriptKey, owner: TranscriptActivity, lines: [ReadingPatch.Line]?)]()
+    private var deferredCopy: (() -> Void)?
+
+    // A tool's label and its expanded output share a block, but not a
+    // selection key. Keep the registration until the view leaves so there
+    // is no gap between parsing the lines and mounting the first one.
+    func registerToolPatch(_ fragment: TranscriptFragment, part: Int) -> UUID? {
+        guard case .activity(let owner) = fragment.source, owner.output else { return nil }
+        let token = UUID()
+        toolPatches[token] = (TranscriptKey(block: fragment.block, call: fragment.call, path: [part, 0]), owner, nil)
+        return token
+    }
+
+    func removeToolPatch(_ token: UUID) {
+        guard let patch = toolPatches.removeValue(forKey: token) else { return }
+        if slices[patch.key]?.pendingTool == token { clear() }
+    }
+
+    func finishToolPatch(_ token: UUID, lines: [ReadingPatch.Line]) {
+        guard let patch = toolPatches[token] else { return }
+        toolPatches[token]?.lines = lines
+        guard slices[patch.key]?.pendingTool == token else { return }
+        guard let first = lines.first, patch.owner.matches(Self.rowsByID(messages)[patch.key.block.message]) else {
+            clear()
+            return
+        }
+        slices[patch.key] = Slice(text: first.text, separator: "\n", patch: lines, source: .activity(patch.owner),
+                                  range: NSRange(location: 0, length: first.text.utf16.count))
+        let resume = deferredCopy
+        deferredCopy = nil
+        resume?()
+    }
 
     // Register the mounted fence, not a selection. Only an explicit gesture
     // crossing it can claim the code before its lazy line views are ready.
@@ -850,9 +910,11 @@ final class TranscriptSelection: NSView {
         stopScrolling()
         viewport = nil
         startingScroll = nil
+        deferredCopy = nil
         export?.cancel()
         selectedAll = false
         anchor = nil
+        paragraphEnd = nil
         span = nil
         slices.removeAll()
         for task in pendingBodies.values { task.cancel() }
@@ -953,6 +1015,12 @@ final class TranscriptSelection: NSView {
         guard let first = mapped(span.first), let last = mapped(span.last) else { return false }
         let updated = Span(first: first, last: last, rows: span.rows)
         self.span = updated
+        if let origin = self.anchor?.point {
+            let end = first.key == origin.key && first.offset == origin.offset ? last : first
+            if end.key != origin.key, end.key.block.message == key.block.message {
+                paragraphEnd = (end, owner)
+            }
+        }
         slices.removeValue(forKey: key)
         for part in fields where !before(part.key, first.key) && !before(last.key, part.key) {
             let range = updated.range(for: part.key, length: part.field.range.length)
@@ -966,8 +1034,14 @@ final class TranscriptSelection: NSView {
     func refreshBody(_ message: Message, document: ReadingDocument) {
         guard let anchor, message.role == "assistant" else { return }
         let key = anchor.point.key
-        guard anchor.point.retained(by: anchor.field.source, in: document, message: message.id, content: message.content)
+        guard anchor.point.retained(by: anchor.field, in: document, message: message.id, content: message.content)
         else { clear(); return }
+        if let end = paragraphEnd, end.point.key.block.message == message.id {
+            guard end.source.retainsParagraphEnd(end.point.key.block.block, offset: end.point.offset,
+                                                 in: document, content: message.content)
+            else { clear(); return }
+            paragraphEnd = (end.point, .message(message.content, document))
+        }
         if key.block.message == message.id, key.isBody, key.path.count == 1, case .message(_, _?) = anchor.field.source,
            document.blocks[key.block.block].language == nil {
             // Compare the next refresh against the verified revision, not
@@ -1103,7 +1177,9 @@ final class TranscriptSelection: NSView {
         view.highlight(range)
         slices[key] = .captured(view, range: range)
         if let point = anchor?.point, point.key == key, view.patch != nil {
-            anchor = (point, .captured(view))
+            if let field = anchor?.field, TranscriptSource.keepsClick(point.offset, from: field.text, to: view.string) {
+                anchor = (point, .captured(view))
+            }
         }
     }
 
@@ -1241,10 +1317,16 @@ final class TranscriptSelection: NSView {
         }
         // Keep selected text when scrolling retires a lazy row. Moving back
         // across the anchor must discard the old side of the drag.
+        deferredCopy = nil
         export?.cancel()
         let rows = blocks[start...finish].compactMap { $0.block == 0 || $0 == first.key.block ? $0.message : nil }
         let span = Span(first: first, last: last, rows: rows)
         self.span = span
+        paragraphEnd = nil
+        if end.key != anchor.key, end.key.isBody, end.key.path.count == 1,
+           case .message(_, _?) = endpoint.source {
+            paragraphEnd = (end, endpoint.source)
+        }
         slices = slices.filter { key, slice in
             // Narrowing into a preview replaces the entire provisional body,
             // including later blocks captured while it was an interior reply.
@@ -1292,6 +1374,12 @@ final class TranscriptSelection: NSView {
             }
             select(view, in: span)
         }
+        for (token, patch) in toolPatches where includes(patch.key) && slices[patch.key] == nil {
+            let text = patch.lines?.first?.text ?? ""
+            slices[patch.key] = Slice(text: text, separator: "\n", patch: patch.lines, source: .activity(patch.owner),
+                                     range: NSRange(location: 0, length: text.utf16.count),
+                                     pendingTool: patch.lines == nil ? token : nil)
+        }
         // Later prose can be selectable while a different block in the
         // same reply is still waiting for its first line.
         let represented = Set(slices.keys.filter(\.isBody).map(\.block))
@@ -1324,6 +1412,15 @@ final class TranscriptSelection: NSView {
 
     func copyExcerpt(parse: @escaping @MainActor (String) async -> ReadingDocument) {
         guard let session, let span, !slices.isEmpty else { return }
+        if slices.values.contains(where: { $0.pendingTool != nil }), let visit {
+            let revision = TranscriptClipboard.board.changeCount
+            export?.cancel()
+            deferredCopy = { [weak self] in
+                guard visit.current, TranscriptClipboard.board.changeCount == revision else { return }
+                self?.copyExcerpt(parse: parse)
+            }
+            return
+        }
         if !pendingBodies.isEmpty, let visit {
             let revision = TranscriptClipboard.board.changeCount
             export?.cancel()
@@ -1349,13 +1446,16 @@ final class TranscriptSelection: NSView {
         let bodyBlocks = Set(keys.filter(\.isBody).map(\.block))
         let selectedKeys = Set(keys)
         let origin = anchor
+        let destination = paragraphEnd
         // Validate only the selected interval, not the rest of either reply.
         // A divider or preview needs no native slice, but a new diff does.
         func covered(_ document: ReadingDocument, id: String, source: String) -> Bool {
             // On a reverse extension the clicked character is just beyond
             // the selected bytes. Verify it even before the new views mount.
-            if let origin, case .message(let original, _) = origin.field.source, original != source,
-               !origin.point.retained(by: origin.field.source, in: document, message: id, content: source) { return false }
+            if let origin, !origin.point.retained(by: origin.field, in: document, message: id, content: source) { return false }
+            if let end = destination, end.point.key.block.message == id,
+               !end.source.retainsParagraphEnd(end.point.key.block.block, offset: end.point.offset,
+                                              in: document, content: source) { return false }
             guard let selected = span.blocks(in: document, message: id) else { return false }
             return selected.allSatisfy { block in
                 let blockID = Transcript.BlockID(message: id, block: block.id)
@@ -1499,6 +1599,7 @@ final class TranscriptSelection: NSView {
 
     private func publish(_ prepare: @escaping @MainActor () async -> String?) {
         guard let visit, visit.current else { return }
+        deferredCopy = nil
         export?.cancel()
         let revision = TranscriptClipboard.board.changeCount
         export = Task { [weak self] in

@@ -10802,8 +10802,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? this.eventProjection(sessionId, events).status()
         : statusFromEvents(events)
       const missing = entries.filter((entry) => !confirmed.includes(entry.id)).map((entry) => entry.id)
+      // Copilot holds its queue for attached shells and background agents. A
+      // detached shell outlives its turn, and one from before a resume may
+      // never log its end, so it does not hold the prompt.
       const backgroundRunning = missing.length > 0 && (status === 'idle' || status === 'error') &&
-        this.backgroundTasksInLog(sessionId, events).tasks.some(isLiveTask)
+        this.backgroundTasksInLog(sessionId, events).tasks.some((task) =>
+          isLiveTask(task) && !(task.type === 'shell' && task.attachmentMode === 'detached'))
       scan = { key: key || '', status, backgroundRunning, missing }
       // Confirming changed what is tracked, so the next pass looks again.
       if (key && !confirmed.length) this.terminalNativeQueueScans.set(sessionId, scan)

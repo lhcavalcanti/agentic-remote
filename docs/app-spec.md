@@ -2134,8 +2134,8 @@ the record that confirmed any earlier one. A record that merely contains its
 text, one logged before it was typed in, one that already confirmed another
 copy, or one a background agent was given MUST NOT confirm it. Once Copilot's
 work has ended without that record (the turn is over or ended in an error with
-no background shell or agent still running, which Copilot holds its queue for,
-or the terminal is gone) for about 60 seconds, including after a hub restart, the message MUST
+no attached background shell or background agent still running, which Copilot
+holds its queue for, or the terminal is gone; a detached shell does not count) for about 60 seconds, including after a hub restart, the message MUST
 become a durable uncertain delivery with a notice in the conversation that
 Restart keeps, and MUST NOT be typed again automatically. Recovering the
 conversation keeps the text of every such message, of a handoff not yet seen

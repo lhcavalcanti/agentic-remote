@@ -1452,6 +1452,28 @@ describe('Messages typed into Copilot\'s own queue', () => {
     expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
   })
 
+  it('reports once the work ends, though a detached shell from before a resume never logged its end', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('old-start', -9_000, 'assistant.turn_start', { turnId: 'old' }),
+      f.event('server', -8_000, 'tool.execution_start', {
+        toolCallId: 'server-call', toolName: 'bash',
+        arguments: { command: 'node synthetic-server.js', mode: 'async', detach: true },
+      }),
+      f.event('old-end', -7_000, 'assistant.turn_end', { turnId: 'old' }),
+      f.event('resume', -6_000, 'session.resume'),
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    f.advance(200_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
   it('keeps waiting while a background agent still runs, and reports once nothing does', async () => {
     const f = await queueNatively()
     const running = [

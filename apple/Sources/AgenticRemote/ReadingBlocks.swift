@@ -99,7 +99,7 @@ struct ReadingBlocks: View {
         else if let level = block.heading {
             let factor: CGFloat = level == 1 ? 1.5 : level == 2 ? 1.25 : level == 3 ? 1.1 : 1
             let points = article ? density.size(level == 1 ? 26 : level == 2 ? 19 : 16) : size * factor
-            TranscriptInline(text: block.text, size: points).fontWeight(.bold)
+            TranscriptInline(text: block.text, size: points, separator: "\n", bold: true, height: points * 1.3).fontWeight(.bold)
                 .lineHeight(.multiple(factor: 1.3)).accessibilityAddTraits(.isHeader)
                 #if DEBUG
                 .background {
@@ -115,7 +115,8 @@ struct ReadingBlocks: View {
         } else if !block.table.isEmpty {
             TranscriptTable(block: block, size: size, article: article)
         } else {
-            TranscriptInline(text: block.text, size: size)
+            TranscriptInline(text: block.text, size: size, separator: document.transcriptSeparator(for: block),
+                             color: block.quote ? Palette(scheme).strongText : nil)
                 #if DEBUG
                 .background {
                     if ConnectedSweep.measuringTranscript && !article &&
@@ -131,6 +132,8 @@ struct ReadingBlocks: View {
 struct ReadingCode: View {
     let text: String
     let language: String
+    var part = 0
+    @Environment(\.transcriptFragment) private var fragment
     @LocalState private var copyStatus = "Copy"
     @Environment(\.v2Scheme) private var scheme
     @Environment(\.v2Density) private var density
@@ -143,19 +146,22 @@ struct ReadingCode: View {
                 Text(verbatim: language.isEmpty ? "Code" : language).lineLimit(1)
                 Spacer(minLength: 0)
                 Button(copyStatus, systemImage: "doc.on.doc") {
-                    let clipboard = NSPasteboard.general
-                    clipboard.clearContents()
-                    copyStatus = clipboard.setString(text, forType: .string) ? "Copied" : "Copy failed"
+                    copyStatus = TranscriptClipboard.write(text) ? "Copied" : "Copy failed"
                 }.buttonStyle(.link).onChange(of: text) { copyStatus = "Copy" }
             }.font(.caption).foregroundStyle(p.strongText)
             if ["patch", "diff"].contains(language.lowercased()) || text.hasPrefix("diff --git ") ||
                 (text.hasPrefix("--- ") && text.contains("\n+++ ")) {
-                ReadingDiff(text: text)
+                ReadingDiff(text: text, part: part)
             } else {
                 ScrollView([.horizontal, .vertical]) {
-                    Text(verbatim: text).fixedSize().textSelection(.enabled)
-                        .font(.system(size: density.size(12.5), design: .monospaced))
-                        .lineHeight(.exact(points: density.size(20)))
+                    if let fragment {
+                        TranscriptText(fragment: fragment, text: AttributedString(text), size: density.size(12.5),
+                                       path: [part], separator: "\n", mono: true, height: density.size(20)).fixedSize()
+                    } else {
+                        Text(verbatim: text).fixedSize().textSelection(.enabled)
+                            .font(.system(size: density.size(12.5), design: .monospaced))
+                            .lineHeight(.exact(points: density.size(20)))
+                    }
                 }.defaultScrollAnchor(.topLeading, for: .alignment)
                     .scrollBounceBehavior(.basedOnSize)
                     .frame(height: CGFloat(min(16, 1 + text.prefix(8_000).count(where: \.isNewline))) * density.size(20))
@@ -197,6 +203,8 @@ private struct DocumentPicture: View {
 
 struct ReadingDiff: View {
     let text: String
+    var part = 0
+    @Environment(\.transcriptFragment) private var fragment
     @LocalState private var lines = [ReadingPatch.Line]()
     @Environment(\.v2Density) private var density
 
@@ -207,7 +215,13 @@ struct ReadingDiff: View {
                     HStack(spacing: 6) {
                         Text(verbatim: line.old.map(String.init) ?? "").frame(minWidth: 36, alignment: .trailing)
                         Text(verbatim: line.new.map(String.init) ?? "").frame(minWidth: 36, alignment: .trailing)
-                        Text(verbatim: line.text).fixedSize().textSelection(.enabled)
+                        if let fragment {
+                            TranscriptText(fragment: fragment, text: AttributedString(line.text), size: density.size(12.5),
+                                           path: [part, line.id], separator: "\n", mono: true, height: density.size(18),
+                                           patch: lines).fixedSize()
+                        } else {
+                            Text(verbatim: line.text).fixedSize().textSelection(.enabled)
+                        }
                     }.padding(.horizontal, 6).padding(.vertical, 2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .background(color(line.kind).opacity(0.15))
@@ -218,6 +232,14 @@ struct ReadingDiff: View {
             .scrollBounceBehavior(.basedOnSize)
             .frame(height: CGFloat(min(16, max(2, lines.count))) * (density.size(18) + 4))
             .task(id: text) {
+                let finish = lines.isEmpty ? fragment.map { $0.selection.loadingPatch($0) } : nil
+                defer { finish?() }
+                #if DEBUG
+                if ConnectedSweep.background, fragment?.block.message == "pending-middle", ConnectedSweep.holdPatch {
+                    await ConnectedSweep.waitFor("release delayed patch") { Task.isCancelled || !ConnectedSweep.holdPatch }
+                    guard !Task.isCancelled else { return }
+                }
+                #endif
                 let next = await Self.parse(text)
                 if !Task.isCancelled { lines = next }
             }

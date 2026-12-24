@@ -34229,7 +34229,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
     })
 
-    it('reports a fork the gateway refused for an expired sign-in as refused, with Try again, said once by the notice', async () => {
+    it('reports a fork the gateway refused for an expired sign-in as refused, with Try again', async () => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
@@ -34242,9 +34242,9 @@ describe('App', () => {
       expect(forkStatus()).not.toHaveTextContent('Couldn’t confirm')
       const tryAgain = within(forkStatus()!).getByRole('button', { name: 'Try again' })
       expect(screen.getAllByRole('alert').some((alert) => alert.textContent?.includes('Your sign-in has expired'))).toBe(true)
-      // The sign-in notice already says why; the fork's region doesn't repeat it.
-      await new Promise((resolve) => setTimeout(resolve, 50))
-      expect(announcement()).toBeEmptyDOMElement()
+      // The notice is about the sign-in; the fork's region says the fork failed.
+      await waitFor(() => expect(announcement()).toHaveTextContent(
+        'Couldn’t fork Project chat: Your sign-in has expired; sign in again to reconnect.'))
 
       act(() => setHubSignInExpired(false))
       act(() => tryAgain.focus())

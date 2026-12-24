@@ -12345,12 +12345,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // by the gateway before the hub sees the fork, so it is definite too.
         const status = error instanceof SubmissionError ? error.statusCode : undefined
         const refusal = status !== undefined && ((status >= 400 && status < 500 && status !== 408) || status === 501)
-        const signInExpired = error instanceof HubSignInExpiredError
         const reason = error instanceof Error ? error.message.replace(/(?<![.!?])$/, '.') : 'The fork failed.'
-        if (signInExpired || (refusal && !(error as SubmissionError).uncertainDelivery)) {
+        if (error instanceof HubSignInExpiredError || (refusal && !(error as SubmissionError).uncertainDelivery)) {
           outcome = { message: `Couldn’t fork: ${reason}`, retry: true }
-          // The sign-in notice, an alert, already says this.
-          announcement = signInExpired ? '' : `Couldn’t fork ${parent.title}: ${reason}`
+          announcement = `Couldn’t fork ${parent.title}: ${reason}`
         } else {
           outcome = { message: refusal
             ? `Couldn’t confirm the fork: ${reason} Check the session list before trying again.`
@@ -12363,7 +12361,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // An answer for a pairing since removed has nowhere to go.
       if (!samePairing(computer.id, computer.lifecycleGeneration)) return
       setForkOutcome(key, outcome)
-      if (announcement) announceForkOutcome(announcement, computer.id, computer.lifecycleGeneration)
+      announceForkOutcome(announcement, computer.id, computer.lifecycleGeneration)
     })()
   }
 

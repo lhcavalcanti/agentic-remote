@@ -4666,6 +4666,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.clearPendingTerminalRuntimeRetry(id)
       return
     }
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
+      this.retryPendingTerminalRuntime(id)
+      return
+    }
+    this.clearPendingTerminalRuntimeRetry(id)
+    // The stored status can lag the log, which may already show a new turn.
+    const work = await this.readTerminalWork(id).catch(() => undefined)
+    if (!work || work.turnOpen || work.attachedTasks) return
+    // Read only now, right before relaunching.
     if (!(await this.runtimeCatalogRead())) {
       this.retryPendingTerminalRuntime(id)
       return
@@ -4676,14 +4685,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.dropPendingRuntime(id)
       return
     }
-    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
-      this.retryPendingTerminalRuntime(id)
-      return
-    }
-    this.clearPendingTerminalRuntimeRetry(id)
-    // The stored status can lag the log, which may already show a new turn.
-    const work = await this.readTerminalWork(id).catch(() => undefined)
-    if (!work || work.turnOpen || work.attachedTasks) return
     await this.restartForPendingTerminalRuntime(id, stored, pending)
   }
 
@@ -12344,6 +12345,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           task.canCancel ? { ...task, canCancel: false } : task,
         )
       : tasks
+    const heldRestart = this.externalSessionIds.has(sessionId) &&
+      Boolean(this.store.get(sessionId)?.pendingRuntime?.restart)
+    const attachedBefore = heldRestart
+      ? attachedActiveBackgroundTasks(this.backgroundTaskTracker.get(sessionId).tasks)
+      : 0
     const update = this.backgroundTaskTracker.replace(
       sessionId,
       owned,
@@ -12352,8 +12358,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     )
     if (update.changed) {
       this.publishBackgroundTasks(sessionId, update.snapshot)
-      // A relaunch kept for attached background work looks again as it ends.
-      if (this.externalSessionIds.has(sessionId) && this.store.get(sessionId)?.pendingRuntime?.restart) {
+      // A relaunch kept for attached background work looks again as that
+      // work comes or goes, not as it reports progress.
+      if (heldRestart && attachedActiveBackgroundTasks(update.snapshot.tasks) !== attachedBefore) {
         this.wakeTerminalQueue(sessionId)
       }
     }

@@ -14,7 +14,7 @@ import type {
   SessionEvent,
   SessionMetadata,
 } from '@github/copilot-sdk'
-import type { ServerEvent, SessionDetail, UserInputForm } from '../shared/contracts.js'
+import type { BackgroundTask, ServerEvent, SessionDetail, UserInputForm } from '../shared/contracts.js'
 import { hasRunningBackgroundAgent } from '../shared/background-tasks.js'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -8265,6 +8265,37 @@ describe('AgentService deletion', () => {
         } finally {
           vi.useRealTimers()
         }
+      })
+
+      it('reads no model catalog while attached background work holds the restart', async () => {
+        const { service, terminal, client } = await terminalSession({ events: backgroundShell('0', false) })
+        await service.configureRuntime('working', highEffort)
+        const reads = client.listModelsCalls
+
+        await service['drainTerminalQueue']('working')
+
+        expect(client.listModelsCalls).toBe(reads)
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      it('looks again only when the attached background work changes in number', async () => {
+        const { service } = await terminalSession({ events: backgroundShell('0', false) })
+        await service.configureRuntime('working', highEffort)
+        const agent = (latestResponse: string, status: BackgroundTask['status'] = 'running'): BackgroundTask => ({
+          id: 'agent-0', type: 'agent', description: 'Review', status, startedAt: new Date().toISOString(),
+          latestResponse, canCancel: false,
+        })
+        const wake = vi.spyOn(service as unknown as { wakeTerminalQueue: (id: string) => void }, 'wakeTerminalQueue')
+        service['replaceBackgroundTasks']('working', [agent('one')], true)
+        wake.mockClear()
+
+        service['replaceBackgroundTasks']('working', [agent('two')], true)
+        service['replaceBackgroundTasks']('working', [agent('three')], true)
+        expect(wake).not.toHaveBeenCalled()
+
+        service['replaceBackgroundTasks']('working', [agent('done', 'completed')], true)
+        expect(wake).toHaveBeenCalledExactlyOnceWith('working')
       })
 
       it('restarts beside a detached shell, which outlives Copilot', async () => {

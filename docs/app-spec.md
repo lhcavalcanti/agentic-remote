@@ -796,10 +796,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   process or SDK owner and discards pending questions and permissions. It
   sends none of the messages still waiting to be delivered: queued ones, a
   failed or uncertain send, and any typed into the terminal or Copilot's own
-  queue that its log has not yet shown as delivered. The confirmation counts
-  them, and closing records a notice in the conversation that names how many
-  there were and quotes each, marked as possibly delivered or not sent, so
-  none disappears silently; Reopen MUST NOT send them again. The owning computer
+  queue that its log has not yet shown as delivered, including a queued one
+  already claimed for the terminal. The confirmation counts each, identical
+  ones separately, and closing records a notice in the conversation that names
+  how many there were and quotes each, marked as possibly delivered or not
+  sent, so none disappears silently. The notice MUST survive the provider
+  history a reopened session loads; Reopen MUST NOT send them again. The owning computer
   keeps the record, uploads, and the provider's saved session, with a short
   context computed without a model when it closes: title, folder, the last
   three prompts, and an excerpt of the last reply, each read as Markdown and
@@ -2116,11 +2118,17 @@ interrupted or archived session.
 
 A `202` admits a message; it does not confirm delivery. A message typed into
 Copilot's own queue while a terminal session works MUST stay counted as
-unconfirmed until the event log records a matching `user.message` after it was
-typed. An earlier or unrelated `user.message` MUST NOT confirm it. When the log
-has shown nothing running for about 60 seconds, including after a restart,
-without that record, the message MUST become a durable uncertain delivery
-with a notice in the conversation, and MUST NOT be typed again automatically.
+unconfirmed, and the composer MUST show how many are waiting there, until the
+event log records a `user.message` that is that whole message, or those
+messages sent together in order, logged after it was typed in and after the
+record that confirmed any earlier one. A record that merely contains its text,
+one logged before it was typed in, or one that already confirmed another copy
+MUST NOT confirm it. Once Copilot's work has ended without that record (the
+log shows nothing running or a turn ending in an error, or the terminal is
+gone) for about 60 seconds, including after a hub restart, the message MUST
+become a durable uncertain delivery with a notice in the conversation that
+Restart keeps, and MUST NOT be typed again automatically. Recovering the
+conversation keeps such messages' text in a notice and does not send them.
 
 An app-queued terminal prompt MUST be durably removed from automatic retry
 before delivery begins. A failed completion write MUST NOT resend the prompt;

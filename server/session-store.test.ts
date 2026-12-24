@@ -796,6 +796,26 @@ describe('SessionStore', () => {
     await reloaded.close()
   })
 
+  it('keeps the text of messages left in the terminal\'s own queue when the conversation is recovered', async () => {
+    const { store } = await createStore()
+    await store.create({
+      id: 'before-recovery', cwd: '/project', title: 'Recovery project',
+      updatedAt: '2026-09-09T00:00:00.000Z', status: 'error', messages: [],
+    }, { backend: 'terminal', managedOpen: true })
+    await store.recordTerminalNativeQueue('before-recovery', 'Synthetic natively queued request')
+
+    const recovered = await store.replaceWithRecoveredSession(
+      'before-recovery', 'after-recovery', 'provider-error', 0, false, 'Persisted recovery seed',
+    )
+
+    expect(store.terminalNativeQueue('after-recovery')).toEqual([])
+    expect(recovered.messages).toEqual(expect.arrayContaining([expect.objectContaining({
+      role: 'notice',
+      content: expect.stringMatching(/not been confirmed delivered[\s\S]*not resent[\s\S]*Synthetic natively queued request/i),
+    })]))
+    await store.close()
+  })
+
   it('turns an interrupted recovery seed dispatch into a durable blocking failure', async () => {
     const { directory, store } = await createStore()
     await store.create({

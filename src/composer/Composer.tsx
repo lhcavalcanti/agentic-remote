@@ -122,6 +122,15 @@ export function Composer(props: ComposerProps) {
             <span>{selected.queueState.message}</span>
           </div>
         ) : null}
+        {selected.terminalNativeQueued ? (
+          <div className="queued-edit-banner queued-edit-banner--queue-waiting" role="status">
+            <span>
+              {selected.terminalNativeQueued === 1
+                ? '1 message is waiting in Copilot’s queue in the terminal.'
+                : `${selected.terminalNativeQueued} messages are waiting in Copilot’s queue in the terminal.`}
+            </span>
+          </div>
+        ) : null}
         {selected.queuedPrompts?.length ? <QueuedPromptList {...props} /> : null}
         {heldQueue && (heldQueue.messages.length > 0 || heldQueue.failure) ? (
           <HeldMessageList

@@ -1407,6 +1407,115 @@ describe('Messages typed into Copilot\'s own queue', () => {
     f.advance(5_000)
     await f.service.refreshTranscripts()
     expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    // The record that confirmed the first copy does not confirm the repeat on
+    // a later pass, whether or not the log changed meanwhile.
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('queued', 4_100, 'user.message', { content: `${content}\n\nSynthetic second request` }),
+      f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
+      f.event('progress', 4_300, 'assistant.message', { content: 'Synthetic progress' }),
+    ])
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+  })
+
+  it('needs the whole message, not text that merely contains it', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('other', 4_100, 'user.message', { content: `Before: ${content}, and more` }),
+      f.event('next-start', 4_200, 'assistant.turn_start', { turnId: 'two' }),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+  })
+
+  it('is not confirmed by the same text logged while it was still being typed in', async () => {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    await f.service.start()
+    await f.store.update('pending', (session) => {
+      session.status = 'running'
+      session.foregroundTurnActive = true
+    })
+    const startedAt = Date.now()
+    const at = (ms: number) => new Date(startedAt + ms).toISOString()
+    f.terminal.send.mockImplementationOnce(async () => {
+      vi.setSystemTime(startedAt + 1_000)
+      return true
+    })
+    await f.service.sendMessage('pending', content, true)
+    f.readEvents.mockResolvedValue([
+      { id: 'start', parentId: null, timestamp: at(-5_000), type: 'assistant.turn_start', data: { turnId: 'one' } },
+      { id: 'typed', parentId: null, timestamp: at(500), type: 'user.message', data: { content } },
+    ] as unknown as SessionEvent[])
+    f.eventVersion.mockResolvedValue('native-early')
+    vi.setSystemTime(startedAt + 2_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ unconfirmedDeliveries: 1 })
+  })
+
+  it('stays visibly queued while the log updates the activity', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('tool', 1_000, 'tool.execution_start', { toolCallId: 'tool', toolName: 'bash', arguments: {} }),
+    ])
+    f.advance(2_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ terminalNativeQueued: 1 })
+  })
+
+  it('reports an uncertain delivery when the turn ended in an error', async () => {
+    const f = await queueNatively()
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('failed', 4_000, 'session.error', { errorType: 'synthetic', message: 'Synthetic failure' }),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    f.advance(70_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
+  it('reports an uncertain delivery once the terminal is gone', async () => {
+    const f = await queueNatively()
+    f.log([f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' })])
+    f.ownership.owners.delete('pending')
+    await f.service['discoverSessions']()
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')?.failedPrompt).toBeUndefined()
+    f.advance(70_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
+  })
+
+  it('keeps the uncertain message through Restart', async () => {
+    const f = await queueNatively()
+    Object.assign(f.terminal, { restart: vi.fn(async () => true) })
+    f.log([
+      f.event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      f.event('end', 4_000, 'assistant.turn_end', { turnId: 'one' }),
+      f.event('idle', 4_100, 'session.idle'),
+    ])
+    f.advance(5_000)
+    await f.service.refreshTranscripts()
+    f.advance(70_000)
+    await f.service.refreshTranscripts()
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    await f.service.restartSession('pending')
+    expect(f.service.getSession('pending')).toMatchObject({ failedPrompt: { content, uncertain: true } })
+    expect(f.terminal.send).toHaveBeenCalledOnce()
   })
 
   it('waits while Copilot is still working through its queue', async () => {

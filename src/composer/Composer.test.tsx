@@ -144,3 +144,19 @@ describe('runtime setup button', () => {
     expect(screen.queryByTestId('composer-runtime')).toBeNull()
   })
 })
+
+describe('messages waiting in the terminal\'s own queue', () => {
+  it.each([
+    { count: 1, text: /1 message is waiting in Copilot’s queue in the terminal/i },
+    { count: 2, text: /2 messages are waiting in Copilot’s queue in the terminal/i },
+  ])('shows how many ($count)', ({ count, text }) => {
+    const base = props().selected
+    render(<Composer {...props({ selected: { ...base, terminalNativeQueued: count } })} />)
+    expect(screen.getByText(text).closest('[role="status"]')).not.toBeNull()
+  })
+
+  it('shows nothing when none is waiting', () => {
+    render(<Composer {...props()} />)
+    expect(screen.queryByText(/in Copilot’s queue in the terminal/i)).toBeNull()
+  })
+})

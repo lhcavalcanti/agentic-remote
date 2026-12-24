@@ -502,10 +502,12 @@ export interface SessionSummary {
   /** A claimed terminal queue head is still awaiting a safe delivery outcome. */
   terminalQueueDispatchPending?: boolean
   /**
-   * Messages handed to the terminal, or typed into Copilot's own queue, whose
-   * turn has not been seen to start yet.
+   * Messages handed to the terminal, claimed from the queue for it, or typed
+   * into Copilot's own queue, whose turn has not been seen to start yet.
    */
   unconfirmedDeliveries?: number
+  /** Of those, messages typed into Copilot's own queue while its turn ran. */
+  terminalNativeQueued?: number
   /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.

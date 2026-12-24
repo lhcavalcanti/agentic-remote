@@ -441,6 +441,43 @@ describe('closed sessions stay reopenable without running', () => {
     await store.close()
   })
 
+  it('counts identical messages each, labelled by where each was', async () => {
+    const { store, directory } = await fixture({
+      queuedPrompts: [
+        { id: 'first', content: 'Synthetic repeated request', createdAt: '2026-10-18T00:00:00Z' },
+        { id: 'second', content: 'Synthetic repeated request', createdAt: '2026-10-18T00:00:01Z' },
+      ],
+    })
+    await store.recordTerminalNativeQueue('retained', 'Synthetic repeated request')
+
+    const closed = await store.closeSession('retained')
+
+    const notice = closed.messages.at(-1)!.content
+    expect(notice).toMatch(/closed with 3 messages/i)
+    expect(notice.match(/Not sent:/g)).toHaveLength(2)
+    expect(notice.match(/May have reached the terminal:/g)).toHaveLength(1)
+    // A reopened session's provider history replaces the transcript; the notice stays.
+    await store.setOpen('retained', true, true)
+    await store.replaceMessages('retained', [prompt('provider', 'Synthetic provider history')])
+    expect(store.get('retained')?.messages).toEqual(expect.arrayContaining([
+      expect.objectContaining({ id: closed.messages.at(-1)!.id, role: 'notice' }),
+    ]))
+    await store.close()
+    const restored = new SessionStore(directory, () => now)
+    await restored.initialize()
+    expect(restored.get('retained')?.messages.some((message) => message.content === notice)).toBe(true)
+    await restored.close()
+  })
+
+  it('counts a claimed queue head among the messages a close would not deliver', async () => {
+    const queued = { id: 'head', content: 'Synthetic claimed request', createdAt: '2026-10-18T00:00:00Z' }
+    const { store } = await fixture({ queuedPrompts: [queued], status: 'idle' })
+    const { session } = await store.claimTerminalQueuedPrompt('retained', queued, () => true)
+    expect(session).toMatchObject({ queuedPrompts: [], unconfirmedDeliveries: 1 })
+    expect(session.failedPrompt).toBeUndefined()
+    await store.close()
+  })
+
   it('stays closed through discovery, a live process, and archival', async () => {
     const { store, advance } = await fixture()
     await store.configureRetention('retained', { idleDays: 7, pinned: false })

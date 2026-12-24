@@ -111,6 +111,7 @@ import {
   type TranscriptObservation,
   type QueuedPromptReservation,
   type TerminalHandoff,
+  type TerminalNativeQueueEntry,
   type TerminalQueueOutcome,
 } from './session-store.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
@@ -2372,11 +2373,52 @@ function flattenTerminalText(text: string): string {
 }
 
 /**
- * Whether a logged message holds text typed into the terminal, however
- * Copilot rewrapped or trimmed its whitespace.
+ * Pairs messages typed into Copilot's own queue with the `user.message`
+ * records that started them, however Copilot rewrapped their whitespace. A
+ * record is one whole message or, when Copilot sent several together, those
+ * messages in order. Only a record logged after the one that last confirmed
+ * any of them, and not before a message was handed over, can confirm it, so
+ * a repeated message needs a record of its own.
  */
-function loggedTerminalText(logged: unknown, flattened: string): boolean {
-  return typeof logged === 'string' && Boolean(flattened) && flattenTerminalText(logged).includes(flattened)
+export function confirmTerminalNativeQueue(
+  entries: readonly TerminalNativeQueueEntry[],
+  events: readonly SessionEvent[],
+): { confirmed: string[]; loggedThrough?: string } {
+  const open = entries.map((entry) => ({
+    id: entry.id, text: flattenTerminalText(entry.content), handedAt: Date.parse(entry.handedAt),
+  }))
+  const after = new Set(entries.flatMap((entry) => entry.loggedAfter ? [entry.loggedAfter] : []))
+  let start = 0
+  if (after.size) {
+    for (let index = events.length - 1; index >= 0; index -= 1) {
+      if (after.has(events[index].id)) {
+        start = index + 1
+        break
+      }
+    }
+  }
+  const confirmed: string[] = []
+  let loggedThrough: string | undefined
+  for (let index = start; index < events.length && open.length; index += 1) {
+    const event = events[index]
+    const content = event.type === 'user.message' ? (event.data as { content?: unknown }).content : undefined
+    if (typeof content !== 'string') continue
+    const logged = flattenTerminalText(content)
+    const at = Date.parse(event.timestamp)
+    if (!logged) continue
+    search: for (let first = 0; first < open.length; first += 1) {
+      let joined = ''
+      for (let last = first; last < open.length && open[last].handedAt <= at; last += 1) {
+        joined = joined ? `${joined} ${open[last].text}` : open[last].text
+        if (joined.length > logged.length) break
+        if (joined !== logged) continue
+        confirmed.push(...open.splice(first, last - first + 1).map((entry) => entry.id))
+        loggedThrough = event.id
+        break search
+      }
+    }
+  }
+  return { confirmed, ...(loggedThrough ? { loggedThrough } : {}) }
 }
 
 function normalizedTitle(value: string | undefined, fallback: string): string {
@@ -2490,6 +2532,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // When the log of a session with messages in Copilot's queue first showed
   // nothing running.
   private readonly terminalNativeQueueIdleSince = new Map<string, number>()
+  /** The last log read for a session's natively queued messages, and what it showed. */
+  private readonly terminalNativeQueueScans = new Map<string, {
+    key: string
+    status?: SessionStatus
+    missing: string[]
+  }>()
   /** Set when the service is shutting down, so retries stop with it. */
   private stopped = false
   private startupRecoveryPending = false
@@ -5060,6 +5108,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
       this.terminalNativeQueueIdleSince.delete(id)
+      this.terminalNativeQueueScans.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -6103,8 +6152,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (nativeEnqueue) {
         await this.recordDelivery(sessionId, answers, delivery)
         await this.store.claimTerminalRecovery(sessionId)
-        // Only Copilot holds it now: it is watched for until its turn starts.
-        const queued = await this.store.recordTerminalNativeQueue(sessionId, content, dispatchedAt)
+        // Only Copilot holds it now: it is watched for until its turn starts,
+        // from when it was in, so nothing logged while it was typed counts.
+        const queued = await this.store.recordTerminalNativeQueue(sessionId, content)
         this.publish(queued)
         return queued
       }
@@ -8386,6 +8436,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
       this.terminalNativeQueueIdleSince.delete(sessionId)
+      this.terminalNativeQueueScans.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -10519,9 +10570,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...this.pendingTerminalQueueSettlements.keys(),
       ...this.pendingTerminalQueueClaims.keys(),
     ])
+    // Messages in Copilot's queue are watched until each is started or
+    // reported, even once nothing else about their terminal is.
+    const unownedNativeQueues = this.store.terminalNativeQueueSessionIds()
+      .filter((sessionId) => !sessionIds.has(sessionId))
     await this.runTranscriptSyncs(
       sessionIds,
       (sessionId) => this.syncSessionTranscript(sessionId, passStartedAt),
+    )
+    await this.runTranscriptSyncs(
+      unownedNativeQueues,
+      async (sessionId) => this.reconcileTerminalNativeQueue(sessionId, await this.sessionEventVersion(sessionId)),
     )
   }
 
@@ -10671,7 +10730,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const projection = this.eventProjection(sessionId, await this.sessionEventReader(sessionId))
         if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)) return
       }
-      await this.reconcileTerminalNativeQueue(sessionId)
+      await this.reconcileTerminalNativeQueue(sessionId, version)
       await this.recoverHiddenUserInput(sessionId)
       return
     }
@@ -10681,7 +10740,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const takeIn = { startedAt: performance.now(), endedAt: undefined as number | undefined }
     try {
       await this.takeInTranscript(sessionId, observed, version, takeIn)
-      await this.reconcileTerminalNativeQueue(sessionId)
+      await this.reconcileTerminalNativeQueue(sessionId, version)
     } finally {
       // Not for a session deleted while it was being read.
       if (this.store.has(sessionId)) {
@@ -10695,41 +10754,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Follows messages typed into Copilot's own queue. One is delivered once its
-   * `user.message` is logged after it was handed over. One still missing when
-   * the log has shown nothing running for as long as a handoff may take to
-   * start is reported as an uncertain delivery, and never sent again.
+   * `user.message` is logged after it was handed over. One still missing once
+   * Copilot's work has ended -- the log shows nothing running, the turn ended
+   * in an error, or the terminal is gone -- for as long as a handoff may take
+   * to start is reported as an uncertain delivery, and never sent again. An
+   * unchanged log is not read again: only the deadline can have moved.
    */
-  private async reconcileTerminalNativeQueue(sessionId: string): Promise<void> {
+  private async reconcileTerminalNativeQueue(sessionId: string, version?: string): Promise<void> {
     const entries = this.store.terminalNativeQueue(sessionId)
     if (!entries.length || this.stopped || this.deletedSessionIds.has(sessionId)) {
       this.terminalNativeQueueIdleSince.delete(sessionId)
+      this.terminalNativeQueueScans.delete(sessionId)
       return
     }
-    const events = await this.sessionEventReader(sessionId)
-    // Copilot may log queued messages together, so one record can confirm
-    // several, but the same text sent twice needs a record each time.
-    const logged = new Set<string>()
-    const confirmed: string[] = []
-    for (const entry of entries) {
-      const handedAt = Date.parse(entry.handedAt)
-      const text = flattenTerminalText(entry.content)
-      const index = events.findIndex((event, position) =>
-        !logged.has(`${position}\n${text}`) && event.type === 'user.message' &&
-        Date.parse(event.timestamp) >= handedAt &&
-        loggedTerminalText((event.data as { content?: unknown }).content, text))
-      if (index < 0) continue
-      logged.add(`${index}\n${text}`)
-      confirmed.push(entry.id)
+    const key = version && `${version}\n${entries.map((entry) => `${entry.id}:${entry.loggedAfter ?? ''}`).join(',')}`
+    let scan = key ? this.terminalNativeQueueScans.get(sessionId) : undefined
+    if (!scan || scan.key !== key) {
+      const events = await this.sessionEventReader(sessionId)
+      const { confirmed, loggedThrough } = confirmTerminalNativeQueue(entries, events)
+      if (confirmed.length && loggedThrough) {
+        const updated = await this.store.confirmTerminalNativeQueue(sessionId, confirmed, loggedThrough)
+        if (updated) this.publish(updated)
+      }
+      const status = !events.length ? undefined : this.externalSessionIds.has(sessionId)
+        ? this.eventProjection(sessionId, events).status()
+        : statusFromEvents(events)
+      scan = { key: key || '', status, missing: entries.filter((entry) => !confirmed.includes(entry.id)).map((entry) => entry.id) }
+      // Confirming changed what is tracked, so the next pass looks again.
+      if (key && !confirmed.length) this.terminalNativeQueueScans.set(sessionId, scan)
+      else this.terminalNativeQueueScans.delete(sessionId)
     }
-    if (confirmed.length) {
-      const updated = await this.store.confirmTerminalNativeQueue(sessionId, confirmed)
-      if (updated) this.publish(updated)
-    }
-    const missing = entries.filter((entry) => !confirmed.includes(entry.id))
-    const status = !events.length ? undefined : this.externalSessionIds.has(sessionId)
-      ? this.eventProjection(sessionId, events).status()
-      : statusFromEvents(events)
-    if (!missing.length || status !== 'idle') {
+    const ownerGone = this.nativeDiscoveryCompleted && this.store.backend(sessionId) === 'terminal' &&
+      !this.externalSessionIds.has(sessionId) && !this.sessions.has(sessionId)
+    const workEnded = ownerGone || scan.status === 'idle' || scan.status === 'error'
+    if (!scan.missing.length || !workEnded) {
       this.terminalNativeQueueIdleSince.delete(sessionId)
       return
     }
@@ -10737,10 +10795,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalNativeQueueIdleSince.set(sessionId, idleSince)
     if (Date.now() - idleSince < TERMINAL_HANDOFF_START_TIMEOUT_MS) return
     this.terminalNativeQueueIdleSince.delete(sessionId)
-    const expired = await this.store.expireTerminalNativeQueue(sessionId, missing.map((entry) => entry.id))
+    const expired = await this.store.expireTerminalNativeQueue(sessionId, scan.missing)
     if (!expired) return
     console.warn(
-      `${missing.length} message(s) queued in terminal session ${sessionId} did not start a turn; they were not resent`,
+      `${scan.missing.length} message(s) queued in terminal session ${sessionId} did not start a turn; they were not resent`,
     )
     this.publish(expired)
   }

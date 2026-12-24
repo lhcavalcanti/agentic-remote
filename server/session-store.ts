@@ -200,6 +200,8 @@ export interface TerminalNativeQueueEntry {
   id: string
   content: string
   handedAt: string
+  /** The logged record that last confirmed a message: only later ones count. */
+  loggedAfter?: string
 }
 
 export interface TerminalPlanDelivery {
@@ -484,26 +486,45 @@ function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff)
 
 const closedUndeliveredNoticePrefix = 'closed-undelivered:'
 const terminalNativeQueueNoticePrefix = 'terminal-native-queue:'
+/** Notices the app wrote itself, kept when provider history replaces a transcript. */
+const retainedNoticePrefixes = [
+  terminalHandoffNoticePrefix, closedUndeliveredNoticePrefix, terminalNativeQueueNoticePrefix,
+]
 
 /**
  * Every message the app accepted for a session and never saw delivered: its
  * queue, a send that failed or may have gone out, one handed to the terminal
  * whose turn was not seen to start, and those in Copilot's own queue. A claim
- * repeats what a failed send or a handoff holds, so each text counts once.
+ * and the failed send or handoff that stands for it are one message, so each
+ * is keyed by what it is, never by its text: two identical messages count twice.
  */
 function undeliveredPrompts(session: Readonly<StoredSession>): { content: string; maybeSent: boolean }[] {
-  const found = new Map<string, boolean>()
-  const add = (content: string | undefined, maybeSent: boolean) => {
+  const found = new Map<string, { content: string; maybeSent: boolean }>()
+  const add = (key: string, content: string | undefined, maybeSent: boolean) => {
     if (!content?.trim()) return
-    found.set(content, (found.get(content) ?? false) || maybeSent)
+    const previous = found.get(key)
+    found.set(key, { content, maybeSent: (previous?.maybeSent ?? false) || maybeSent })
   }
-  add(session.terminalQueueDispatch?.prompt.content, true)
-  add(session.queuedDispatch?.content, true)
-  add(session.terminalHandoff?.content, true)
-  for (const entry of session.terminalNativeQueue || []) add(entry.content, true)
-  add(session.failedPrompt?.content, Boolean(session.failedPrompt?.uncertain))
-  for (const prompt of session.queuedPrompts || []) add(prompt.content, false)
-  return [...found].map(([content, maybeSent]) => ({ content, maybeSent }))
+  const claim = session.terminalQueueDispatch
+  const queued = session.queuedDispatch
+  const admission = session.sdkQueueAdmission
+  const failed = session.failedPrompt
+  if (claim) add(`dispatch:${claim.id}`, claim.prompt.content, true)
+  if (queued) add(`queued:${queued.promptId}`, queued.content, true)
+  if (session.terminalHandoff) add(`dispatch:${session.terminalHandoff.id}`, session.terminalHandoff.content, true)
+  for (const entry of session.terminalNativeQueue || []) add(`native:${entry.id}`, entry.content, true)
+  if (failed) {
+    const key = claim?.startedAt === failed.failedAt
+      ? `dispatch:${claim.id}`
+      : queued && queued.recoveryFailedAt === failed.failedAt
+        ? `queued:${queued.promptId}`
+        : admission?.startedAt === failed.failedAt
+          ? `queued:${admission.prompt.id}`
+          : `failed:${failed.failedAt}`
+    add(key, failed.content, Boolean(failed.uncertain))
+  }
+  for (const prompt of session.queuedPrompts || []) add(`queued:${prompt.id}`, prompt.content, false)
+  return [...found.values()]
 }
 
 function closedUndeliveredNotice(prompts: readonly { content: string; maybeSent: boolean }[]): string {
@@ -728,6 +749,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     terminalHandoff,
     terminalNativeQueue,
     unconfirmedDeliveries: _unconfirmedDeliveries,
+    terminalNativeQueued: _terminalNativeQueued,
     terminalPlanDeliveries: _terminalPlanDeliveries,
     terminalQueueDispatch,
     queuedPromptReservation: _queuedPromptReservation,
@@ -787,9 +809,13 @@ function cloneSession(session: StoredSession): SessionDetail {
     messages: [...(archivedMessages || []), ...detail.messages],
     executionMode: backend === 'terminal' ? 'tmux' : 'sdk',
     ...(terminalQueueDispatch ? { terminalQueueDispatchPending: true } : {}),
-    ...(terminalHandoff || terminalNativeQueue?.length
-      ? { unconfirmedDeliveries: (terminalHandoff ? 1 : 0) + (terminalNativeQueue?.length ?? 0) }
+    ...(terminalHandoff || terminalQueueDispatch || terminalNativeQueue?.length
+      ? {
+          unconfirmedDeliveries: (terminalHandoff ? 1 : 0) + (terminalQueueDispatch ? 1 : 0) +
+            (terminalNativeQueue?.length ?? 0),
+        }
       : {}),
+    ...(terminalNativeQueue?.length ? { terminalNativeQueued: terminalNativeQueue.length } : {}),
     ...(recoverySeed ? { recoverySeedState: recoverySeed.state } : {}),
     ...(restartRecovery ? { restartRecovery } : {}),
   }
@@ -1449,11 +1475,11 @@ export class SessionStore {
     observation = this.observeTranscript(sessionId),
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      const handoffNotices = session.messages.filter((message) =>
-        message.role === 'notice' && message.id.startsWith(terminalHandoffNoticePrefix) &&
+      const appNotices = session.messages.filter((message) =>
+        message.role === 'notice' && retainedNoticePrefixes.some((prefix) => message.id.startsWith(prefix)) &&
         !messages.some((entry) => entry.id === message.id))
-      session.messages = markGeneratedPrompt(session, handoffNotices.length
-        ? [...messages, ...handoffNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
+      session.messages = markGeneratedPrompt(session, appNotices.length
+        ? [...messages, ...appNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
         : messages)
       return true
     })
@@ -2382,6 +2408,24 @@ export class SessionStore {
         ...(existing.archivedMessages || []),
         ...existing.messages,
       ].map(archivedMessage)
+      // Copilot's queue goes with the replaced conversation, so its messages are
+      // kept as text, never sent again.
+      const unconfirmed = [
+        ...(existing.terminalHandoff ? [existing.terminalHandoff.content] : []),
+        ...(existing.terminalNativeQueue || []).map((entry) => entry.content),
+      ]
+      if (unconfirmed.length) {
+        priorMessages.push({
+          id: `${terminalNativeQueueNoticePrefix}recovered:${recoveredAt}`,
+          role: 'notice',
+          content: [
+            `${unconfirmed.length === 1 ? 'A message' : `${unconfirmed.length} messages`} handed to the terminal ` +
+              `had not been confirmed delivered when the conversation was replaced. ${unconfirmed.length === 1 ? 'It was' : 'They were'} not resent. Check before sending again.`,
+            ...unconfirmed,
+          ].join('\n\n'),
+          createdAt: recoveredAt,
+        })
+      }
       const boundary: ChatMessage = {
         id: randomUUID(),
         role: 'notice',
@@ -3568,22 +3612,39 @@ export class SessionStore {
     handedAt = new Date(this.now()).toISOString(),
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
+      const queue = session.terminalNativeQueue || []
+      const loggedAfter = queue.at(-1)?.loggedAfter
       session.terminalNativeQueue = [
-        ...(session.terminalNativeQueue || []),
-        { id: randomUUID(), content, handedAt },
+        ...queue,
+        { id: randomUUID(), content, handedAt, ...(loggedAfter ? { loggedAfter } : {}) },
       ]
       session.activity = 'Queued in terminal'
     })
   }
 
-  async confirmTerminalNativeQueue(sessionId: string, ids: readonly string[]): Promise<SessionDetail | undefined> {
+  /**
+   * Stops tracking messages Copilot logged. The rest are confirmed only by
+   * records logged after `loggedThrough`, the record that confirmed these.
+   */
+  async confirmTerminalNativeQueue(
+    sessionId: string, ids: readonly string[], loggedThrough: string,
+  ): Promise<SessionDetail | undefined> {
     const tracked = (session: Readonly<StoredSession>) =>
       session.terminalNativeQueue?.some((entry) => ids.includes(entry.id)) ?? false
     if (!this.inspect(sessionId, tracked)) return undefined
     return this.mutate(sessionId, (session) => {
-      const remaining = session.terminalNativeQueue?.filter((entry) => !ids.includes(entry.id))
+      const remaining = session.terminalNativeQueue
+        ?.filter((entry) => !ids.includes(entry.id))
+        .map((entry) => ({ ...entry, loggedAfter: loggedThrough }))
       session.terminalNativeQueue = remaining?.length ? remaining : undefined
     }, tracked)
+  }
+
+  /** Sessions with messages in Copilot's own queue, owned or not. */
+  terminalNativeQueueSessionIds(): string[] {
+    return Object.values(this.state.sessions)
+      .filter((session) => session.terminalNativeQueue?.length && !this.isRetiredSession(session.id))
+      .map((session) => session.id)
   }
 
   /**
@@ -3610,6 +3671,8 @@ export class SessionStore {
         } else {
           session.failedPrompt = {
             content: entry.content, failedAt: `${terminalNativeQueueNoticePrefix}${entry.id}`, uncertain: true,
+            // Restart keeps it: this is the message's only copy.
+            reason: 'terminal-start-timeout',
           }
         }
         session.messages.push({

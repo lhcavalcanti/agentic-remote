@@ -45,6 +45,11 @@ export interface SessionCategorySection {
   /** Collapsed to its counts, whether the open session is in it, hidden or not. */
   hidesSelected: boolean
   /**
+   * The sessions whose starting forks it lists: those it shows, and collapsed,
+   * all of its own, so a fork never leaves its parent's category for being out of sight.
+   */
+  forkParents: readonly string[]
+  /**
    * The most recently active of its sessions the list includes, whether or
    * not it is shown: a new session in the category starts beside it.
    */
@@ -90,6 +95,8 @@ export interface CategorizedSessions {
   keptKey?: string
   /** What a collapsed category keeps in sight; the default when unset. */
   collapsedShows?: CollapsedCategoryShows
+  /** Sessions with a fork starting or failed, which a collapsed category keeps in sight with it. */
+  startingForkParents?: ReadonlySet<string>
 }
 
 export interface SessionNavigationView {
@@ -278,16 +285,17 @@ export function sessionNavigationView(
     }
     if (filtering) {
       const shown = included.filter((entry) => matches(entry, entry.computer)).map(({ session }) => session)
-      return shown.length ? [{ ...section, ...expanded, sessions: shown }] : []
+      return shown.length ? [{ ...section, ...expanded, sessions: shown, forkParents: shown.map(sessionKey) }] : []
     }
-    if (!category.collapsed) return [{ ...section, ...expanded, sessions: included.map(({ session }) => session) }]
+    const all = included.map(({ session }) => session)
+    if (!category.collapsed) return [{ ...section, ...expanded, sessions: all, forkParents: all.map(sessionKey) }]
     // Needs you before unread, then the open session, each in the list's order;
     // counts only keeps none of them.
     const kept = new Set(shows === 'none' ? [] : [
       ...included.filter(({ state }) => state.needsAttention),
       ...shows === 'attention' ? [] : included.filter((entry) => entry.unread && !entry.state.needsAttention),
     ].slice(0, COLLAPSED_CATEGORY_ROWS).map(({ session }) => sessionKey(session)))
-    for (const key of [categorized.selectedKey, categorized.keptKey]) {
+    for (const key of [categorized.selectedKey, categorized.keptKey, ...categorized.startingForkParents ?? []]) {
       if (key && shows !== 'none' && included.some(({ session }) => sessionKey(session) === key)) kept.add(key)
     }
     if (categorized.revealedKey && included.some(({ revealed }) => revealed)) {
@@ -302,6 +310,7 @@ export function sessionNavigationView(
       countsOnly: shows === 'none',
       // Hidden or not: the header is all that says where the open session is.
       hidesSelected: shows === 'none' && states.some(({ session }) => sessionKey(session) === categorized.selectedKey),
+      forkParents: all.map(sessionKey),
     }]
   })
   const groups = computers.map((computer) => {

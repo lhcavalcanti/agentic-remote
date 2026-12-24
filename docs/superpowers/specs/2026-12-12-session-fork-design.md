@@ -27,7 +27,10 @@ current turn, and does not interrupt the parent.
   its parent among that parent's forks. Under Custom order it comes after the
   forks the parent had when it was asked for and before any made later (it
   records their ids, adding each fork asked for before it as that one becomes
-  ready), so no row moves as another fork becomes ready or fails; under the
+  ready), so no row moves as another fork becomes ready or fails; **Try again**
+  asks anew, so the row then goes after the forks the parent has by then and
+  those still starting, where the hub will list it, and does not move again
+  when it is made. Under the
   other orders it stands where its idle, newest session will sort. It then becomes the child's row, whether
   the child or the response arrives first: the child is recognized by its
   launch identity, so a child listed before a lost response settles the start
@@ -36,8 +39,15 @@ current turn, and does not interrupt the parent.
   A child listed before the hub copies its parent's category stays under its
   parent in that category until the hub's categories hold it, the reader moves
   it, or a moment after the response; where the hub then keeps it wins, even
-  out of every category. A fork already in a category when it is listed waits
-  nowhere, and one dropped while it waits counts as in its parent's category.
+  out of every category. A fork listed before a response that is then lost
+  was never placed by the hub, so the browser asks again with the same launch
+  identity, a few times, keeping it by its parent meanwhile: the computer
+  answers with the fork it made and the hub copies the category as it would
+  have. A fork already in a category when it is listed waits
+  nowhere, and one dropped while it waits counts as in its parent's category;
+  a session dropped on it goes just after the parent. A waiting fork moved
+  elsewhere shows there until the hub answers, and waits by its parent again
+  if the hub refuses the move.
   The hub copies a parent's category into a fork once: a fork a browser has
   placed, and a launch-identity retry of one already copied, keep their place,
   even after a hub restart, since the hub saves which forks are placed with the
@@ -58,8 +68,10 @@ current turn, and does not interrupt the parent.
   a failure, a definite refusal included, shows its reason in the dialog and
   leaves later forks of the parent free. No starting row, type-ahead, or held
   prompts exist for such a fork, and no listed child is claimed by matching.
-- An open starting fork keeps its parent in sight in a closed category,
-  so its row stays with its parent. A starting or failed row's accessible
+- A closed category keeps a parent with a starting or failed fork in sight,
+  as it does the open session, so the fork's row stays with its parent there;
+  showing counts only, both stay inside it, out of sight, never under the
+  computer. A starting or failed row's accessible
   name is "Forking/Could not fork <parent> as <fork name> on <computer>", so
   forks of one parent are told apart. The child's
   conversation header links back to its parent and displays the fork time. If the parent is unavailable, show the

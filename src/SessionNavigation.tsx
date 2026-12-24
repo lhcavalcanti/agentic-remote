@@ -1118,7 +1118,7 @@ export function SessionNavigation({
   const forksListedInCategories = new Set<string>()
   if (categoryActions && !loading) {
     for (const section of view.categories) {
-      const listed = new Set(section.sessions.map(sessionKey))
+      const listed = new Set(section.forkParents)
       const forks = pendingCreations.filter((creation) =>
         creation.forkedFrom && !forksListedInCategories.has(creation.id) && listed.has(forkParentKey(creation)))
       for (const creation of forks) forksListedInCategories.add(creation.id)

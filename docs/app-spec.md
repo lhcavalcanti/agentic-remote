@@ -706,19 +706,23 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   focus returned there. Its starting row MUST stand under its parent among
   that parent's forks: under Custom order after those there when it was asked
   for and before any made later, so no row moves as another becomes ready,
-  and under the other orders where its session will sort, named by the fork and
+  after **Try again** after the forks there by then, so it does not move once
+  made, and under the other orders where its session will sort, named by the fork and
   saying which session it forks, and MUST become the fork's own row, never a
   second one, whether the session or the response arrives first; a fork
   listed with its launch identity before its response, or whose response is
   lost, MUST be taken as made rather than reported as failed. A fork listed
   before the hub copies its parent's category MUST stay under its parent in
   that category meanwhile, until the hub's categories hold it or the reader
-  moves it, and a drop treats it as there; where the hub then keeps it MUST
+  moves it, and a drop treats it as there, a session dropped on it going just
+  after its parent; a refused move MUST put it back by its parent. One whose
+  response is lost after it was listed MUST be asked for again with its launch
+  identity, so the hub copies the category. Where the hub then keeps it MUST
   NOT be overridden, nor by a retried fork, as the hub copies a parent's
   category into a fork only once, across restarts, and never over a browser's
-  move. An open
-  starting fork keeps its parent in sight in a closed category, so its row
-  stays there. Without a fork launch identity nothing tells one fork's child
+  move. A closed
+  category MUST keep a parent with a starting or failed fork in sight, so the
+  fork's row stays there, and with counts only keeps the fork inside it. Without a fork launch identity nothing tells one fork's child
   from another's, even across browser tabs, so a fork there MUST NOT start in
   the background: the dialog stays open with **Forking…** until the response,
   then opens the fork, or shows why it failed. There is no starting row, no

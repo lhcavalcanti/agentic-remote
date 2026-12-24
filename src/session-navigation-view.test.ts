@@ -395,6 +395,18 @@ describe('categories in the session navigation view', () => {
       expect(moved('none')).toMatchObject({ sessions: [], more: 8, countsOnly: true })
     })
 
+    it('keeps a session with a fork starting in sight with it, and its fork in the category even counted only', () => {
+      const starting = (collapsedShows?: CollapsedCategoryShows) =>
+        sessionNavigationView(computers, new Map([['one', members]]), {}, '', 'all', undefined, unread, {
+          categories: [lab(members, true)], selectedKey: 'one:open', startingForkParents: new Set(['one:quiet-2']),
+          collapsedShows,
+        }).categories[0]
+      expect(starting().sessions.map((entry) => entry.id)).toContain('quiet-2')
+      expect(starting('none')).toMatchObject({ sessions: [], more: 8, countsOnly: true })
+      // Out of sight or not, the fork stays in its parent's category rather than going to its computer.
+      expect(starting('none').forkParents).toEqual(members.map((entry) => `one:${entry.id}`))
+    })
+
     it('still says the open session is in it when that session is hidden, though its counts leave it out', () => {
       const view = sessionNavigationView(computers, new Map([['one', [...members, first]]]), {}, '', 'all',
         { keys: new Set(['one:open']), shown: false }, unread, {

@@ -40,7 +40,6 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
-  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { ScheduleTarget } from '../shared/schedules.js'
@@ -1474,7 +1473,7 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<SideQuestionAnswer> {
+  ): Promise<string> {
     if (computerId === this.identity.info.id) {
       if (!this.localService.askSession) {
         throw Object.assign(

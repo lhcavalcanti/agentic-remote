@@ -28,7 +28,6 @@ import type {
   SessionMcpServersSnapshot,
   SlashCommand,
   SteerMessageInput,
-  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
@@ -172,7 +171,7 @@ export interface SessionService {
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<SideQuestionAnswer>
+  ): Promise<string>
   forkManagedSession?(sessionId: string, input: ForkSessionInput): Promise<SessionDetail>
   /** A tool call's complete arguments and output, from the session's event log. */
   readActivityDetail?(sessionId: string, toolCallId: string): Promise<ActivityDetail>

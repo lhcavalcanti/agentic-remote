@@ -33,7 +33,7 @@ import {
   SIDE_QUESTION_EARLIER_LIMIT,
   SIDE_QUESTION_MAX_LENGTH,
 } from './side-question.js'
-import { USER_INPUT_REPLY_BODY_LIMIT, type ServerEvent, type SideQuestionAnswer } from '../shared/contracts.js'
+import { USER_INPUT_REPLY_BODY_LIMIT, type ServerEvent } from '../shared/contracts.js'
 import { activityDetailsUnavailable, toolCallIdSchema } from './activity-details.js'
 import {
   FileUploadError,
@@ -1034,11 +1034,13 @@ export async function registerNodeRoutes(
               { statusCode: 501 },
             )
           }
-          return await service.askSession(
-            request.params.sessionId,
-            input.question,
-            input.earlier,
-          ) satisfies SideQuestionAnswer
+          return {
+            answer: await service.askSession(
+              request.params.sessionId,
+              input.question,
+              input.earlier,
+            ),
+          }
         },
       )
 

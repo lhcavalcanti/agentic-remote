@@ -70,6 +70,7 @@ import { AppSettingsDialog } from './settings/AppSettingsDialog'
 import { SettingsPageNavigationContext } from './settings/settings-page-navigation'
 import { ShellNavigation } from './rail/ShellNavigation'
 import { DesktopRail } from './ui/v2/components/DesktopRail'
+import type { RailOrderSettingProps } from './settings/RailOrderSetting'
 import { DesktopPanel, type PanelTab } from './ui/v2/components/DesktopPanel'
 import { PhoneNavBar, phoneSessionsId } from './ui/v2/components/PhoneNavBar'
 import { publishFeatureEvent } from './features/events'
@@ -776,6 +777,7 @@ const settingNames: Record<SettingsProfileKey, string> = {
   newSessionBackend: 'New-session backend',
   sessionSort: 'Session sort',
   computerOrder: 'Computer order',
+  railOrder: 'Rail order',
   oracleResponseStyle: 'Oracle’s response style',
   notificationScope: 'What notifies you',
   previewFeatures: 'Preview features',
@@ -4938,6 +4940,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     },
     [settingsClient],
   )
+  // Only the desktop UI v2 rail has an order to choose.
+  const railOrderSetting = useMemo<RailOrderSettingProps | undefined>(() => v2Desktop ? {
+    value: profile.railOrder,
+    onChange: (order) => saveSetting('railOrder', order),
+    onReset: () => saveSetting('railOrder', null),
+    oracleOff: oracleIndicator.confirmedUnavailable === true,
+  } : undefined, [oracleIndicator.confirmedUnavailable, profile.railOrder, saveSetting, v2Desktop])
   const statusline = useMemo<StatuslineSettings>(
     () => ({ ...defaultStatusline, ...profile.statusline }),
     [profile.statusline],
@@ -12175,15 +12184,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
-      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
+      settle({
+        status: 'answered',
+        answer: await askSession(session.computerId, session.id, question, earlier),
+      })
     } catch (caught) {
       settle({
         status: 'failed',
         error: caught instanceof Error ? caught.message : String(caught),
-        // The thread is too long for the model, and asking again sends it
-        // again; a latest turn too large (422) may be followed by one that fits.
-        ...(caught instanceof SubmissionError && caught.statusCode === 413 ? { retryable: false } : {}),
       })
     }
   }
@@ -16201,6 +16209,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             knowledgeOpen={knowledgeMode !== 'hidden'}
             oracle={oracleIndicator}
             oracleOpen={oracleOpen}
+            order={profile.railOrder}
             unreadCount={notifications.unreadCount}
             onKnowledge={() => settingsOpen ? leaveSettingsForRail('knowledge') : toggleKnowledgePanel()}
             onManageComputers={openManageComputers}
@@ -17829,6 +17838,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           : sessionCategories.unavailable ?? 'Waiting for the hub’s categories…'}
         onCollapsedCategoryShowsChange={(next) => void sessionCategories.changeCollapsedShows(
           next, 'Could not change what collapsed categories show')}
+        railOrder={railOrderSetting}
         shortcutOverrides={shortcutOverrides}
         shortcuts={shortcuts}
         onUpdateReady={setUpdateRegistration}

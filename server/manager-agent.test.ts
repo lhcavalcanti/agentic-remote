@@ -183,7 +183,7 @@ describe('ManagerAgent', () => {
         if (folder.includes('missing')) throw Object.assign(new Error('That folder does not exist'), { statusCode: 400 })
         return folder.replace(/^~/, '/home/me')
       }),
-      askSession: vi.fn(async () => ({ answer: 'answer' })),
+      askSession: vi.fn(async () => 'answer'),
       createSession: vi.fn(async () => {
         const created = session('worker-1', { cwd: '/home/me/src/web' })
         sessions = [...sessions, created]

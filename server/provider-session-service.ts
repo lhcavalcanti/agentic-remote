@@ -27,7 +27,6 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
-  SideQuestionAnswer,
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { dispatchConfirmedQueuedPromptOnOwner, type SessionService } from './session-service.js'
@@ -467,7 +466,7 @@ export class ProviderSessionService
     sessionId: string,
     question: string,
     earlier?: readonly SideQuestionExchange[],
-  ): Promise<SideQuestionAnswer> {
+  ): Promise<string> {
     const service = this.serviceFor(sessionId)
     const provider = service.getSession(sessionId)?.provider || 'copilot'
     if (!service.askSession || !service.providers().some((capability) =>

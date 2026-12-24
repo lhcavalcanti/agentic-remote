@@ -7,7 +7,6 @@ import { filterSentMessages } from '../src/composer/composer-state.js'
 import { checkedMessagesFromHistory as messagesFromHistory } from './transcript-test-helpers.js'
 import {
   forgetSessionEvents,
-  isPartialSessionEventRead,
   readSessionEvents,
   readSessionWorkspaceMetadata,
   sessionEventLogVersion,
@@ -48,7 +47,6 @@ describe('readSessionEvents', () => {
 
     expect(events).toHaveLength(1)
     expect(events[0]).toMatchObject({ id: 'large-event', data: { content } })
-    expect(isPartialSessionEventRead(events)).toBe(false)
     expect(read.mock.calls.length).toBeGreaterThan(2)
     for (const call of read.mock.calls) {
       expect(call[2]).toBeLessThanOrEqual(1024 * 1024)
@@ -80,7 +78,6 @@ describe('readSessionEvents', () => {
 
     expect(initial.some(({ id }) => id === 'event-0')).toBe(false)
     expect(initial.at(-1)?.id).toBe('event-19')
-    expect(isPartialSessionEventRead(initial)).toBe(true)
 
     await appendFile(
       logPath,
@@ -90,7 +87,6 @@ describe('readSessionEvents', () => {
 
     expect(advanced.some(({ id }) => id === 'event-19')).toBe(false)
     expect(advanced.at(-1)?.id).toBe('event-39')
-    expect(isPartialSessionEventRead(advanced)).toBe(true)
   })
 
   it('preserves foreground lifecycle state before the retained window', async () => {

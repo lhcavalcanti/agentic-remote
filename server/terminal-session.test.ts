@@ -3073,20 +3073,24 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const logged = [
       vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error'),
     ]
-    const secret = 'Confidential plan: rotate the vault key'
-    const error: unknown = await controller.send(sessionId, secret, false).then(() => undefined, (caught) => caught)
-    expect(error).toMatchObject({
-      statusCode: 422,
-      uncertainDelivery: false,
-      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
-    })
-    expect(error).not.toHaveProperty('cause')
-    const described = error instanceof Error ? [error.message, error.stack, JSON.stringify(error)].join('\n') : ''
-    expect(described).not.toContain('Confidential')
-    expect(JSON.stringify(logged.flatMap((spy) => spy.mock.calls))).not.toContain('Confidential')
-    expect(await readFile(argv, 'utf8')).not.toContain('Confidential')
-    expect(await readFile(output, 'utf8')).toBe('')
-    expect(controller.sending(sessionId)).toBe(false)
+    try {
+      const secret = 'Confidential plan: rotate the vault key'
+      const error: unknown = await controller.send(sessionId, secret, false).then(() => undefined, (caught) => caught)
+      expect(error).toMatchObject({
+        statusCode: 422,
+        uncertainDelivery: false,
+        message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+      })
+      expect(error).not.toHaveProperty('cause')
+      const described = error instanceof Error ? [error.message, error.stack, JSON.stringify(error)].join('\n') : ''
+      expect(described).not.toContain('Confidential')
+      expect(JSON.stringify(logged.flatMap((spy) => spy.mock.calls))).not.toContain('Confidential')
+      expect(await readFile(argv, 'utf8')).not.toContain('Confidential')
+      expect(await readFile(output, 'utf8')).toBe('')
+      expect(controller.sending(sessionId)).toBe(false)
+    } finally {
+      logged.forEach((spy) => spy.mockRestore())
+    }
   }, 15_000)
 
   it.each([

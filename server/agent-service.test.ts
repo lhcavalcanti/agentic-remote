@@ -13184,6 +13184,20 @@ describe('AgentService deletion', () => {
       expect(terminal.send).not.toHaveBeenCalled()
       expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
       expect(JSON.stringify(session)).not.toContain('ooooooooo')
+
+      // 7,000 three-byte characters: 21,000 bytes in a command under the 10,000-character cap.
+      await expect(service.executeCommand(sessionId, `/model ${'\u20ac'.repeat(7_000)}`, true))
+        .rejects.toMatchObject(refusal)
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toHaveLength(1)
+
+      // Only what is stored and typed counts, not surrounding whitespace.
+      const sendNow = await service.dispatchQueuedPrompt(sessionId, promptId!, `/model${' '.repeat(21_000)}`)
+        .catch((error: unknown) => error)
+      expect(sendNow).not.toMatchObject({ statusCode: 413 })
+      expect(terminal.send.mock.calls.map((call) => call[1])).toEqual(['/model'])
+      const padded = await service.sendMessage(sessionId, `padded${' '.repeat(21_000)}`, true, undefined, false, randomUUID())
+      expect(padded.queuedPrompts?.at(-1)?.content).toBe('padded')
     } finally {
       await service.stop()
     }
@@ -15696,6 +15710,71 @@ describe('AgentService deletion', () => {
     expect(content).toContain('confirmTransfer: true')
     expect(content).not.toContain('{"confirmTransfer"')
     await service.stop()
+  })
+
+  it.each([
+    {
+      name: 'form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      // 7,000 three-byte characters fit the form's 20,000-character field limit.
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+    },
+    {
+      name: 'native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+    },
+  ])('refuses an oversized $name fallback answer before dismissing its question', async ({ args, input }) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const events = [{
+      type: 'tool.execution_start',
+      id: 'ask-start',
+      parentId: null,
+      timestamp: '2026-09-01T04:30:21.270Z',
+      data: { toolCallId: 'ask-call', toolName: 'ask_user', arguments: args },
+    }] as unknown as SessionEvent[]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      pendingPermission: vi.fn(async () => undefined),
+      pendingUserInput: vi.fn(async () => undefined),
+      replyUserInput: vi.fn(async () => true),
+      dismissUserInput: vi.fn(async () => true),
+      fillUserInputForm: vi.fn(async () => false),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: client.session.sessionId,
+        cwd: directory,
+        title: 'Answer the question',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => events,
+      async () => 'oversized-fallback-v1',
+      terminal,
+    )
+    try {
+      await service.start()
+      const sessionId = client.session.sessionId
+      await expect(service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input))
+        .rejects.toMatchObject({
+          statusCode: 413,
+          uncertainDelivery: false,
+          message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+        })
+      expect(terminal.dismissUserInput).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.store.get(sessionId)?.pendingUserInput?.requestId)
+        .toBe('persisted-user-input:ask-call')
+    } finally {
+      await service.stop()
+    }
   })
 
   it.each([false, true])('keeps recovery ownership of a confirmed form dismissal when its answer cannot follow (confirmed late: %s)', async (late) => {

@@ -432,12 +432,17 @@ describe('bounded terminal form viewport', () => {
     const error: unknown = await f.controller.fillUserInputForm(f.sessionId, f.steps, f.identity)
       .then(() => undefined, (caught) => caught)
     expect(error).toBeInstanceOf(TerminalFormReplyError)
-    expect(error).toMatchObject({ outcome: 'not-submitted', uncertainDelivery: false })
-    const described = error instanceof Error
-      ? [error.message, error.stack, error.cause instanceof Error ? `${error.cause.message}\n${error.cause.stack}` : ''].join('\n')
-      : ''
-    expect(described).toContain('nothing was typed')
-    expect(described).not.toContain('Confidential')
+    expect(error).toMatchObject({
+      outcome: 'not-submitted',
+      uncertainDelivery: false,
+      statusCode: 422,
+      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+    })
+    expect((error as Error).cause).toBeUndefined()
+    expect((error as Error).stack).not.toContain('Confidential')
+    // Every value is loaded before the first key, so a refusal leaves the
+    // form's own input, including the text field's default, untouched.
+    expect((await f.receipt()).keys).toEqual([])
     expect((await f.receipt()).actions).toEqual([])
   }, 20_000)
 

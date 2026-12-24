@@ -441,6 +441,12 @@ function isRuntimeReasoningEffort(
   )
 }
 
+/** The terminal refused the text itself, so waiting for it to be idle would not help. */
+function terminalRefusedText(error: unknown): boolean {
+  const status = error && typeof error === 'object' ? Reflect.get(error, 'statusCode') : undefined
+  return status === 413 || status === 422
+}
+
 function terminalAnswerRefused(cause?: unknown): Error {
   return Object.assign(new Error(
     'The terminal is no longer idle at an empty prompt, so the answer was not sent. The question is still open; try again once the terminal is idle.',
@@ -5338,7 +5344,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           if (!existing?.promptReceipts?.some((receipt) => receipt.deliveryId === deliveryId)) {
             if (this.stopped || this.deletingSessions.has(sessionId)) throw queueConflict('The session service is stopping.')
             this.assertSendNotHeld(sessionId)
-            this.assertFitsTerminal(sessionId, rawContent)
+            this.assertFitsTerminal(sessionId, rawContent.trim())
           }
           const accepted = await this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
           this.admissions.markCommitted(sessionId)
@@ -6748,6 +6754,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     priority = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
+    this.assertFitsTerminal(sessionId, content)
     const prompt: QueuedPrompt = {
       id: randomUUID(),
       content,
@@ -6790,6 +6797,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     priority = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
+    assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
@@ -7701,6 +7709,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const canonicalCommand = `/${canonicalName}${
       argument ? ` ${argument}` : ''
     }`
+    this.assertFitsTerminal(sessionId, canonicalCommand)
     const stored = await this.store.readAfterWrites(sessionId)
     this.assertTerminalQueueSettled(sessionId)
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
@@ -9401,7 +9410,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // readiness, and lock refusals all happen before anything is typed.
       if (!receipt.delivered && !isUncertainDelivery(error)) {
         forget()
-        if (terminalRefused(error)) throw terminalAnswerRefused(error)
+        if (terminalRefused(error) && !terminalRefusedText(error)) throw terminalAnswerRefused(error)
         if (error && typeof error === 'object' && deliveryUncertaintyFromError(error) === undefined) {
           Reflect.set(error, 'uncertainDelivery', false)
         }
@@ -9685,6 +9694,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.queuedDispatches.assertAvailable(sessionId)
+      // The answer is typed only after the question is dismissed, so its
+      // length is checked first; a refusal afterwards would lose the card.
+      if (terminalBacked) {
+        assertTerminalMessageFits(request.form ? persistedFormAnswer(request, input.values || {}) : answer)
+      }
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
@@ -12669,7 +12683,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw queueConflict('The session is no longer available.')
     }
     this.assertNotRetained(sessionId, 'dispatching its queue')
-    this.assertFitsTerminal(sessionId, target.content)
     // Refuse before marking a drain; the move wakes the settled owner.
     if (this.movingSdkToTerminal.has(sessionId)) {
       throw queueConflict('The session is moving to tmux. Your rewrite was not sent.')
@@ -12708,7 +12721,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
-            return this.validateQueuedContent(queuedContent, command)
+            const content = this.validateQueuedContent(queuedContent, command)
+            // Counted as it will be typed, before the queue item is claimed.
+            if (terminal) assertTerminalMessageFits(content)
+            return content
           },
           async (prompt, delivery) => {
             const content = prompt.command

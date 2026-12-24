@@ -2023,7 +2023,10 @@ Questions and permissions are the highest-priority UI state.
   tmux refuses a command over about 16 KiB, and its error repeats the command
   line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
   a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
-  error reaches the log, the error or the queue state.
+  error reaches the log, the error or the queue state. A form loads every
+  field's text before it moves or clears anything, so a refusal leaves the
+  form and its existing input untouched and stays a `422`, not a request to
+  wait. A stale answer's fallback keeps that `422` or a `413` as it is.
 - A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
   tab as four spaces, as Copilot does. The text is counted as sent, so an
   `Attached file:` line the composer added is included. Copilot CLI 1.0.129
@@ -2032,9 +2035,12 @@ Questions and permissions are the highest-priority UI state.
   shows only a reference, which cannot be confirmed as this message. A longer
   message is refused with `413`, `uncertainDelivery: false` and "This message
   is too long for the terminal (limit 20 KB). Attach it as a file instead."
-  before anything is typed. Sending, queueing, editing a queued message and
-  Send now with a rewrite are all refused up front, so a direct send keeps its draft and nothing
-  oversized waits in the queue; one queued by an older version is held with
+  before anything is typed. Only the text that is stored and typed counts, so
+  surrounding whitespace that is trimmed away does not. Sending, slash
+  commands, queueing, editing a queued message and Send now with a rewrite are
+  all refused up front, so a direct send keeps its draft and nothing oversized
+  waits in the queue. A free-text or form answer that would be typed after its
+  question is dismissed is checked before the dismissal, so its card stays; one queued by an older version is held with
   the same reason when its turn comes, to edit or remove. An attached text
   file has no such limit: Copilot reads it with its tools. Other messages are
   limited to 200,000 characters.

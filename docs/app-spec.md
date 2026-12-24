@@ -720,7 +720,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   identity while the hub has placed it in no category, and only once the hub
   has refused any move of it, or the browser has called off a move the hub left
   unanswered for 15 seconds and read the hub's categories again, so the hub
-  copies the category; a computer MUST
+  copies the category. That read MUST also be called off after 15 seconds and
+  tried again after a pause, a few times, before the fork goes where its
+  categories put it; a computer MUST
   refuse that request once the fork is closed rather than hand it back. Where
   the hub then keeps it MUST
   NOT be overridden, nor by a retried fork, as the hub copies a parent's

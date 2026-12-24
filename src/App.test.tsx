@@ -16875,6 +16875,48 @@ describe('App', () => {
       }
     })
 
+    it('reads the categories again when the read after a called-off move of a fork goes unanswered', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        await lost.fail('The node did not answer.')
+        // The hub stops answering reads of its categories for a while.
+        let answering = false
+        vi.mocked(fetchSessionCategories).mockImplementation(() => answering
+          ? new Promise((resolve) => { setTimeout(() => resolve(structuredClone(hubCategories)), 500) })
+          : new Promise(() => {}))
+        await act(async () => { await vi.advanceTimersByTimeAsync(30_000) })
+        expect(forkSession).toHaveBeenCalledOnce()
+        answering = true
+        await act(async () => { await vi.advanceTimersByTimeAsync(5_000) })
+      } finally {
+        vi.useRealTimers()
+      }
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+    })
+
     it('lists a fork asked for again after the forks its parent has by then, where it will stay', async () => {
       const failing = slowFork()
       const second = slowFork()

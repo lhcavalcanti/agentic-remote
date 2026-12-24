@@ -23,8 +23,11 @@ export interface SessionCategoriesState {
   unavailable?: string
   /** Takes a snapshot from the hub; an older revision is a late delivery and is ignored. */
   apply: (snapshot: SessionCategoriesSnapshot) => void
-  /** Reads the hub's categories again, as after a reconnect. */
-  sync: () => Promise<void>
+  /**
+   * Reads the hub's categories again, as after a reconnect; resolves whether
+   * the hub answered. A `bounded` read is called off after 15 seconds.
+   */
+  sync: (options?: { bounded?: boolean }) => Promise<boolean>
   /**
    * Shows a change at once and sends it. A refused change puts back what the
    * hub committed and reports `failure` with the reason, to `report`, with
@@ -114,9 +117,10 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     render()
   }, [render])
 
-  const sync = useCallback(async () => {
+  const sync = useCallback(async (options?: { bounded?: boolean }) => {
     try {
-      apply(await fetchSessionCategories())
+      apply(await (options?.bounded ? withinHubSnapshotTimeout(fetchSessionCategories) : fetchSessionCategories()))
+      return true
     } catch (error) {
       const status = (error as { statusCode?: unknown }).statusCode
       // A hub from before categories, or one that cannot use its file: no
@@ -128,7 +132,9 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
         setAvailable(false)
         setUnavailable(status === 404 ? 'This hub does not keep categories' : message(error))
         render()
+        return true
       }
+      return false
     }
   }, [apply, render])
 

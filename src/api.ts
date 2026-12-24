@@ -541,9 +541,10 @@ export async function saveLastOpenedSession(
 }
 
 /** The hub's session categories, shared by every browser connected to it. */
-export async function fetchSessionCategories(): Promise<SessionCategoriesSnapshot> {
+export async function fetchSessionCategories(signal?: AbortSignal): Promise<SessionCategoriesSnapshot> {
   const response = await request<{ sessionCategories: SessionCategoriesSnapshot }>(
     '/api/session-categories',
+    signal ? { signal } : undefined,
   )
   return response.sessionCategories
 }

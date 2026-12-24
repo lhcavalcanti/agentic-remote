@@ -49,7 +49,9 @@ current turn, and does not interrupt the parent.
   that move, so the hub's copy never makes it stale; a move the hub leaves
   unanswered for 15 seconds is called off. Refused or called off, the browser
   reads the hub's categories again and asks only if the hub still has the fork
-  in no category. A computer refuses a launch identity
+  in no category. A read left unanswered for 15 seconds is called off and tried
+  again after a pause, as a failed ask is; after a few, the fork goes where its
+  categories put it. A computer refuses a launch identity
   asked for again once its fork is closed rather than handing it back, so the
   hub never lists it again. A fork already in a category when it is listed waits
   nowhere, and one dropped while it waits counts as in its parent's category;

@@ -12664,7 +12664,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * as it would have, copying the parent's category; the fork waits by its
    * parent until then.
    */
-  async function replayListedFork(entry: SessionStartEntry, key: string) {
+  /** `reconcile`: a move of it was refused or called off, so the hub's categories are read first. */
+  async function replayListedFork(entry: SessionStartEntry, key: string, reconcile = false) {
     const listed = () => sessionsRef.current.some((session) => sessionKey(session) === key)
     // Placed by the hub, not just shown moving somewhere a move of it may yet be refused.
     const placed = () => sessionCategories.committedCategories().some((category) => category.sessions.includes(key))
@@ -12673,6 +12674,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     for (let attempt = 0; attempt < forkReplayAttempts; attempt += 1) {
       if (attempt > 0) await new Promise((resolve) => window.setTimeout(resolve, forkCategoryHoldMs * attempt))
+      // Unread, where the hub placed it is unknown: read again after a pause
+      // when the hub leaves the read unanswered.
+      if (reconcile) {
+        if (!await sessionCategories.sync({ bounded: true })) continue
+        reconcile = false
+      }
       // Asked again before the hub answers a move of it, the hub's copy would
       // make the move stale: it waits for that answer, however long it takes.
       if (forkMovesRef.current.has(key)) {
@@ -15659,7 +15666,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // Accepted, it is where the reader put it. Refused or called off, it
           // may still have landed: asked again only where the hub placed it nowhere.
           if (committed) releaseForkCategoryHold(key)
-          else void sessionCategories.sync().then(() => replayListedFork(owed, key))
+          else void replayListedFork(owed, key, true)
         }
       })
     }

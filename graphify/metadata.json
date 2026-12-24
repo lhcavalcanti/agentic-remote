@@ -2214,8 +2214,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "7c53087934de42952f5ad64e013bf554952b56c1f7cb5cb01533ff8375513707",
-    "src/App.tsx": "8395b96fff73d5f5756e13f544f4820e0ae932bf71471504bb2adc0ffa725e6a",
+    "src/App.test.tsx": "6ec1fe94114d24f93af59e1fdcc5d8507ec4833ee7ce7d4755eb28bfc0cf2727",
+    "src/App.tsx": "c766812e75ab583f7defc79a7dd288ed32d49115b9ddadc152683deec19a0487",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2989,17 +2989,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "866359d10a12766c1a80aa6ce6e3cd87a19ed97e1c3557501c4b5634702d777a",
+    "GRAPH_REPORT.md": "ed7b4e54f54eddb065209302f793891906dcff4f4a2b8a37d9fb876747bac420",
     "communities.json": "02da2c9f0070290eb5b2ca1824338f58202e5f070237271b37ed3a2385b27c95",
-    "graph.html": "aa5a6fb62387e37afc157fe5a9a275e153ad819635c6ae5cf542fd0fdf6476fa",
-    "graph.json": "3b738c1c78855fd928a8bc4e905341bf4452fef5c8ac2a91a10d1f2347023718"
+    "graph.html": "1a4e0837542f330145c53099a47da7865eab96ac388d5af88530c59691a25bef",
+    "graph.json": "fc888867b57aa48bcfdcc955d3030a80d93b8b4af905a431dd4e8ad05485c2f5"
   },
   "schema_version": 1,
-  "source_commit": "ddac379eae412e7f4f0625fb02fb1b91147ab853",
-  "source_fingerprint": "b21e3f493bedcfdae5614ac9def98fa37921f3ebfcd6eae62807b7f27a653656",
+  "source_commit": "85237c28b67b3cbeb9220c7614a87b1d78015eca",
+  "source_fingerprint": "50b7331e54e4b3d634d52fe8c9714ffd2d718f071417d49dd96cd98ec924e623",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "docs/superpowers/specs/2026-12-12-session-fork-design.md",
     "src/App.test.tsx",
     "src/App.tsx"
   ]

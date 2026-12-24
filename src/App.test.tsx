@@ -33974,6 +33974,36 @@ describe('App', () => {
       expect(announcement()).toBeEmptyDOMElement()
     })
 
+    it('does not say a held-back outcome whose fork this browser closes before effects run', async () => {
+      const made = child(session, 'Try a cache')
+      vi.mocked(listSessions).mockResolvedValue([session, sibling, made])
+      const fork = slowFork()
+      let closed!: (value: ManagedSession) => void
+      vi.mocked(closeSession).mockReturnValueOnce(new Promise((resolve) => { closed = resolve }))
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(await screen.findByRole('button', { name: /^Try a cache,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Close session'))
+      // Held behind the Close dialog.
+      await fork.finish(made)
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+      try {
+        act(() => confirmClose())
+        // The close lands and the announcement flushes before React runs its effects.
+        await act(async () => {
+          closed({ ...made, isOpen: false, closedAt: '2026-07-22T01:00:00.000Z' })
+          for (let i = 0; i < 5; i += 1) await Promise.resolve()
+          vi.advanceTimersByTime(100)
+        })
+        expect(announcement()).toBeEmptyDOMElement()
+      } finally {
+        vi.useRealTimers()
+      }
+      expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
+    })
+
     it('does not say a held-back outcome once its fork is closed, even if it is reopened before the dialog closes', async () => {
       const fork = slowFork()
       render(<App />)

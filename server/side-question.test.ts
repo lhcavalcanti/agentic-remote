@@ -160,6 +160,13 @@ describe('side question record', () => {
     expect(record.endsWith('END')).toBe(true)
   })
 
+  it('does not cut an emoji in half', () => {
+    // The budget leaves room for 97 code units: the emoji's second half and the text after it.
+    const record = sideQuestionRecord([reply(`${'x'.repeat(500)}\u{1F600}${'y'.repeat(96)}`)], 100)
+    expect(record).toBe(`[…]${'y'.repeat(96)}`)
+    expect(record).not.toMatch(/(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/)
+  })
+
   it('measures everything the conversation holds, tool output included', () => {
     const prompt = { type: 'user.message', data: { content: 'Prompt' } }
     const output = { type: 'tool.execution_complete', data: { result: { content: 'o'.repeat(5_000) } } }

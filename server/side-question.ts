@@ -117,7 +117,11 @@ export function sideQuestionRecord(
       continue
     }
     const space = room - separator - CUT.length
-    if (space > 0 || !kept.length) kept.unshift(CUT + message.slice(message.length - Math.max(0, space)))
+    let start = message.length - Math.max(0, space)
+    // A cut inside an emoji or other surrogate pair starts after it.
+    const unit = message.charCodeAt(start)
+    if (unit >= 0xDC00 && unit <= 0xDFFF) start += 1
+    if (space > 0 || !kept.length) kept.unshift(CUT + message.slice(start))
     break
   }
   return kept.join(SEPARATOR)

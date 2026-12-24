@@ -2058,8 +2058,8 @@
     "server/sherpa-module.ts": "c6b88b387cd40d392d9fa86e19c301ee3ac27fa228861d7ab4313416fa71215c",
     "server/sherpa-onnx-node.d.ts": "b47ceabc976c4df6581fc4d29b44e0613d900a89c5a6029325680e813ed4b4e2",
     "server/side-question-sdk.test.ts": "ca489bd200f2634af29fa13c3b6dc72d02f2dffb2ad3b396025c855ed2e51a09",
-    "server/side-question.test.ts": "e71341c2c8b4fced94ab109589d3aebe653bfcd50ac9310521c2368e35846f88",
-    "server/side-question.ts": "dd5b8173f45b4ef00e51deb035c5bd846d639fb195deec04255957c5dfba4331",
+    "server/side-question.test.ts": "5eca2b498ae4f3ed34c177b35458a25826d0c5afe752980a4a7f5fdbb8d9ca20",
+    "server/side-question.ts": "ca020f3b9db62de0e090a7915134c7748064c3c22d83d809373581b88be55a21",
     "server/skill-builtin-roots.ts": "20de410c91c96707c3217cb7c074dfcccd2c7408a1e58d1c9507baddee432033",
     "server/skill-settings-jsonc.test.ts": "8ebc35c1cbac609903c4efbac2bae494d526281a79330dddb46fe31132adb9ab",
     "server/skill-settings-jsonc.ts": "6ae758ec51f3582b7f6aac4b8b5792803289b89085ba543953697d14a6be9ff8",
@@ -2991,18 +2991,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "936084da1dcdbe1dc0aba25d9b91b40c3b678a41844e32aaca9c0d5f26dd1733",
+    "GRAPH_REPORT.md": "447ff221572c141e8c873af91c31dc5f6e4cbde15296436a797cc1651f515149",
     "communities.json": "2da8051ff5a88384324b5ec524c589df312c6a421c730812dd43d79c1cbb246a",
-    "graph.html": "636d792c7d5630eaec3b95a95fc01a5ba5263af703b1bf4ef301df13e714029c",
-    "graph.json": "bd5d7621987066ba7d1e8709ddeee16ec462085e732c614ef2e63413f73fab0a"
+    "graph.html": "f2eb73d8531c33964cc0d704908bbb0ac9cae0b66cb13c216dbc5437da7ef8b7",
+    "graph.json": "ae68805a58bcf8e99acc9572f3d68bfdcc09eaa3195a3f29f034186c6fb08ac3"
   },
   "schema_version": 1,
-  "source_commit": "cc906fbdbe1890891d98ab47207faba0609ce9d4",
-  "source_fingerprint": "dfe6da4d0a01156e91fd7ec296d5f4343e02d6c23b231079a74a3dfacb426a31",
+  "source_commit": "86d3478f83212c1a9a5b61ebd0c05f1bd4afd1c6",
+  "source_fingerprint": "eda20797a74a5adc89c70de45f68f4de1b109706590c63842da4d9306dbd818c",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service-side-question.test.ts",
-    "server/agent-service.ts",
     "server/side-question.test.ts",
     "server/side-question.ts"
   ]

@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "cc906fbdbe1890891d98ab47207faba0609ce9d4",
+  "built_at_commit": "86d3478f83212c1a9a5b61ebd0c05f1bd4afd1c6",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -388450,7 +388450,7 @@
       "relation": "contains",
       "source": "server_side_question",
       "source_file": "server/side-question.ts",
-      "source_location": "L127",
+      "source_location": "L131",
       "target": "server_side_question_sidequestionconversationlength",
       "weight": 1.0
     },
@@ -388461,7 +388461,7 @@
       "relation": "contains",
       "source": "server_side_question",
       "source_file": "server/side-question.ts",
-      "source_location": "L149",
+      "source_location": "L153",
       "target": "server_side_question_sidequestionerror",
       "weight": 1.0
     },
@@ -388505,7 +388505,7 @@
       "relation": "contains",
       "source": "server_side_question",
       "source_file": "server/side-question.ts",
-      "source_location": "L132",
+      "source_location": "L136",
       "target": "server_side_question_sidequestionrecordprompt",
       "weight": 1.0
     },
@@ -388516,7 +388516,7 @@
       "relation": "contains",
       "source": "server_side_question",
       "source_file": "server/side-question.ts",
-      "source_location": "L157",
+      "source_location": "L161",
       "target": "server_side_question_withsidequestiontimeout",
       "weight": 1.0
     },
@@ -388883,7 +388883,7 @@
       "relation": "method",
       "source": "server_side_question_sidequestionerror",
       "source_file": "server/side-question.ts",
-      "source_location": "L150",
+      "source_location": "L154",
       "target": "server_side_question_sidequestionerror_constructor",
       "weight": 1.0
     },
@@ -388895,7 +388895,7 @@
       "relation": "calls",
       "source": "server_side_question_sidequestionrecordprompt",
       "source_file": "server/side-question.ts",
-      "source_location": "L145",
+      "source_location": "L149",
       "target": "server_side_question_sidequestionprompt",
       "weight": 1.0
     },
@@ -389051,7 +389051,7 @@
       "relation": "calls",
       "source": "server_side_question_withsidequestiontimeout",
       "source_file": "server/side-question.ts",
-      "source_location": "L168",
+      "source_location": "L172",
       "target": "server_side_question_sidequestionerror",
       "weight": 1.0
     },
@@ -672153,7 +672153,7 @@
       "label": "sideQuestionConversationLength()",
       "norm_label": "sidequestionconversationlength()",
       "source_file": "server/side-question.ts",
-      "source_location": "L127"
+      "source_location": "L131"
     },
     {
       "_callable": true,
@@ -672166,7 +672166,7 @@
       "label": "SideQuestionError",
       "norm_label": "sidequestionerror",
       "source_file": "server/side-question.ts",
-      "source_location": "L149"
+      "source_location": "L153"
     },
     {
       "_callable": true,
@@ -672178,7 +672178,7 @@
       "label": ".constructor()",
       "norm_label": ".constructor()",
       "source_file": "server/side-question.ts",
-      "source_location": "L150"
+      "source_location": "L154"
     },
     {
       "_callable": true,
@@ -672226,7 +672226,7 @@
       "label": "sideQuestionRecordPrompt()",
       "norm_label": "sidequestionrecordprompt()",
       "source_file": "server/side-question.ts",
-      "source_location": "L132"
+      "source_location": "L136"
     },
     {
       "_origin": "ast",
@@ -672249,7 +672249,7 @@
       "label": "withSideQuestionTimeout()",
       "norm_label": "withsidequestiontimeout()",
       "source_file": "server/side-question.ts",
-      "source_location": "L157"
+      "source_location": "L161"
     },
     {
       "_origin": "ast",

@@ -12,8 +12,9 @@ import { navigableSettingsSections, settingsSectionLabels, type SettingsSectionP
 
 afterEach(cleanup)
 
-function Harness({ initial, onChange = vi.fn(), onReset = vi.fn(), preferences = { notificationPanel: true } }: {
+function Harness({ initial, onChange = vi.fn(), onReset = vi.fn(), oracleOff, preferences = { notificationPanel: true } }: {
   initial?: string[]
+  oracleOff?: boolean
   onChange?: (order: string[]) => void
   onReset?: () => void
   preferences?: PreviewFeatures
@@ -24,6 +25,7 @@ function Harness({ initial, onChange = vi.fn(), onReset = vi.fn(), preferences =
     preferences, hubFlags, effective: effectivePreviewFeatures(preferences, hubFlags), set: vi.fn(),
   }}>
     <RailOrderSetting
+      oracleOff={oracleOff}
       value={value}
       onChange={(order) => { onChange(order); setValue(order) }}
       onReset={() => { onReset(); setValue(undefined) }}
@@ -37,6 +39,14 @@ function entries() {
 }
 
 describe('Rail order', () => {
+  it('marks Oracle off only once the hub confirms it, not while it loads', () => {
+    const { rerender } = render(<Harness />)
+    expect(entries()[1]).toBe('Oracle')
+    rerender(<Harness oracleOff />)
+    expect(entries()[1]).toBe('Oracle (off)')
+    expect(screen.getByRole('button', { name: 'Move Oracle up' })).toBeInTheDocument()
+  })
+
   it('lists the rail in its order, marking entries that are off', () => {
     render(<Harness />)
     expect(screen.getByRole('heading', { name: 'Rail order' })).toBeVisible()

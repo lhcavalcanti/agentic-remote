@@ -22,10 +22,12 @@ export interface RailOrderSettingProps {
   /** Receives the new order, with any entries only a newer release knows kept in place. */
   onChange: (order: string[]) => void
   onReset: () => void
+  /** Whether the hub has confirmed Oracle is off; unknown while it loads. */
+  oracleOff?: boolean
 }
 
 /** The order of the desktop rail's entries, which the hub keeps for every browser. */
-export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingProps) {
+export function RailOrderSetting({ value, onChange, onReset, oracleOff = false }: RailOrderSettingProps) {
   const id = useId()
   const { effective } = usePreviewFeatures()
   const order = normalizeRailOrder(value)
@@ -66,7 +68,7 @@ export function RailOrderSetting({ value, onChange, onReset }: RailOrderSettingP
       <ol aria-labelledby={`${id}-heading`} className="rail-order__list" role="list">
         {order.map((entry, index) => {
           const { name, icon: Icon, preview } = railEntries[entry]
-          const off = preview !== undefined && !effective[preview]
+          const off = entry === 'oracle' ? oracleOff : preview !== undefined && !effective[preview]
           return (
             <li className={`rail-order__entry${off ? ' rail-order__entry--off' : ''}`} key={entry}>
               <Icon aria-hidden="true" size={18} />

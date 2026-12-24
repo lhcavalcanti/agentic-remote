@@ -2969,11 +2969,13 @@ people sharing a hub share its profile. See
   move when its availability arrives.
   **App settings → Interface → Rail order** MUST reorder the top group: each
   entry has Move up and Move down. Where a move is impossible it stays
-  focusable but is marked unavailable (`aria-disabled`) and does nothing, so a
+  focusable but is marked unavailable (`aria-disabled`), dims only its
+  chevron so the focus ring keeps full contrast, and does nothing, so a
   repeated press at either end cannot undo the move; and
   **Reset to default** restores the order above. The order syncs as
   `railOrder`, applies to the rail at once, keeps focus on the moved entry and
-  announces each move politely. Entries that are off show "(off)". A saved
+  announces each move politely. Entries that are off show "(off)", including
+  Oracle once the hub confirms it is off (not while that is still loading). A saved
   order ignores unknown and repeated entries; an entry it does not name goes
   right after the one it follows by default. A move MUST keep unknown entries
   in the saved order, each after the entry it followed. The classic rail and

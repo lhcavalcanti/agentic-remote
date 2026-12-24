@@ -465,13 +465,17 @@
   overflow-wrap: anywhere;
 }
 
-/* The impossible move at either end stays focusable, so it is dimmed by its ARIA state. */
+/* The impossible move at either end stays focusable, so it is dimmed by its ARIA
+   state; only the chevron dims, so the focus ring keeps its full contrast. */
 :root[data-ui="v2"] .rail-order__move[aria-disabled="true"],
 :root[data-ui="v2"] .rail-order__move[aria-disabled="true"]:hover {
   color: var(--muted-strong);
   border-color: transparent;
   background: transparent;
   cursor: not-allowed;
+}
+
+:root[data-ui="v2"] .rail-order__move[aria-disabled="true"] svg {
   opacity: 0.45;
 }
 

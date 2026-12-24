@@ -63,6 +63,9 @@ test('the desktop rail puts Oracle after Sessions, and Rail order reorders it, p
   // cannot land on Move down and undo the move.
   await expect(up).toBeFocused()
   await expect(up).toHaveAttribute('aria-disabled', 'true')
+  // Only the chevron dims, so the focus ring around the button keeps its contrast.
+  await expect(up).toHaveCSS('opacity', '1')
+  await expect(up.locator('svg')).toHaveCSS('opacity', '0.45')
   await expect.poll(() => railOrder(page)).toEqual(['Knowledge', 'Sessions', 'Oracle', 'Recently closed'])
   await up.press('Enter')
   await up.press('Enter')

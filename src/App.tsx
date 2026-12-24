@@ -4945,7 +4945,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     value: profile.railOrder,
     onChange: (order) => saveSetting('railOrder', order),
     onReset: () => saveSetting('railOrder', null),
-  } : undefined, [profile.railOrder, saveSetting, v2Desktop])
+    oracleOff: oracleIndicator.confirmedUnavailable === true,
+  } : undefined, [oracleIndicator.confirmedUnavailable, profile.railOrder, saveSetting, v2Desktop])
   const statusline = useMemo<StatuslineSettings>(
     () => ({ ...defaultStatusline, ...profile.statusline }),
     [profile.statusline],

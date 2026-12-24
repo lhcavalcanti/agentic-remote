@@ -8278,6 +8278,56 @@ describe('AgentService deletion', () => {
       })
       const clone = <T,>(value: T): T => JSON.parse(JSON.stringify(value)) as T
 
+      // A change carried from the SDK, or one the pane has partly made since,
+      // takes the way its settings need when it applies.
+      it('relaunches for a carried change whose effort /model cannot set', async () => {
+        const { service, terminal } = await terminalSession()
+        await service.refreshRuntimeModels()
+        await service.store.update('working', (session) => {
+          session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString() }
+        })
+
+        service['wakeTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(terminal.configure).toHaveBeenCalledExactlyOnceWith('working', expect.any(String), expect.objectContaining(highEffort))
+      })
+
+      it('drops a carried change Copilot already runs with, typing nothing', async () => {
+        const { service, terminal } = await terminalSession()
+        await service.refreshRuntimeModels()
+        await service.store.update('working', (session) => {
+          session.runtime = { ...session.runtime!, ...highEffort }
+          session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString() }
+        })
+
+        service['wakeTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(notices(service.store.get('working'))).toEqual([])
+      })
+
+      it('types /model for a held restart once the pane has made its mode change', async () => {
+        const { service, terminal } = await terminalSession()
+        await service.refreshRuntimeModels()
+        await service.store.update('working', (session) => {
+          session.runtime = { ...session.runtime!, mode: 'plan' }
+          session.pendingRuntime = {
+            model: 'fixture-configurable', contextTier: 'default', mode: 'plan',
+            requestedAt: new Date().toISOString(), restart: true,
+          }
+        })
+
+        service['wakeTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+      })
+
       it('restarts when the turn ends with nothing queued', async () => {
         vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
         let eventVersion = 'events-v0'

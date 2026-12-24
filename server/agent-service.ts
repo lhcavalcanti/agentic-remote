@@ -4656,10 +4656,39 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       void busy.then(() => this.wakeTerminalQueue(id))
       return false
     }
-    await this.serializeLifecycle(id, () => pending.restart
-      ? this.applyPendingTerminalRestartSerialized(id, pending.requestedAt, withinAdmission)
-      : this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission))
+    await this.serializeLifecycle(id, async () => {
+      const restart = await this.classifyPendingTerminalRuntime(id, pending.requestedAt)
+      if (restart === undefined) return
+      return restart
+        ? this.applyPendingTerminalRestartSerialized(id, pending.requestedAt, withinAdmission)
+        : this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission)
+    })
     return true
+  }
+
+  /**
+   * Decides, as a kept change applies, whether it needs Copilot relaunched,
+   * against the runtime the session has now: a change carried from the SDK
+   * was never decided, and the pane may have made part of it since. Keeps
+   * the decision it was stored with while the catalog cannot be read.
+   */
+  private async classifyPendingTerminalRuntime(id: string, requestedAt: string): Promise<boolean | undefined> {
+    await this.ensureRuntimeModels().catch(() => undefined)
+    const stored = await this.store.readAfterWrites(id)
+    const pending = stored.pendingRuntime
+    if (!pending || pending.requestedAt !== requestedAt) return undefined
+    const target = this.runtimeModels.get(pending.model)
+    if (!target) return Boolean(pending.restart)
+    const restart = terminalRuntimeChangeKind(stored.runtime, target, pending) === 'restart'
+    if (restart === pending.restart) return restart
+    const updated = await this.store.updateIf(id, (session) => {
+      if (session.pendingRuntime?.requestedAt !== requestedAt) return false
+      session.pendingRuntime.restart = restart
+      return true
+    })
+    if (!updated) return undefined
+    this.publish(updated)
+    return restart
   }
 
   /**
@@ -4795,6 +4824,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const target = this.runtimeModels.get(pending.model)
     if (!target) return fail('that model is no longer available')
+    // Copilot already runs with everything the change asks for.
+    if (terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
+      await this.dropPendingRuntime(id)
+      return
+    }
     const used = stored.runtime?.contextTokens
     const largest = largestContextWindow(target)
     if (used && largest && used > largest) {

@@ -749,9 +749,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   status"). With a coarse pointer the strip's buttons MUST be at least 40 px
   tall, and its text MUST keep 4.5:1 contrast in every appearance. When the
   composer is 480 px or narrower its buttons MUST take their own row under the
-  text, and in a short viewport (420 px or less, or with the keyboard up) the
-  text MUST show one line, still read in full by screen readers, so the
-  buttons and Send stay in view. As the
+  text; in a short viewport (420 px or less, or with the keyboard up) the
+  text MUST show one line beside the buttons, still read in full by screen
+  readers, so the buttons and Send stay in view. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

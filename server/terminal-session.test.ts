@@ -1185,8 +1185,10 @@ process.stdin.on('data', () => undefined)
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
       const onSubmitted = vi.fn()
+      const sending = Date.now()
       expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
-      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false, expect.any(Number))
+      expect(onSubmitted.mock.calls[0][1]).toBeGreaterThanOrEqual(sending)
       const received = await eventually(
         () => readFile(output, 'utf8'),
         (value) => Boolean(value && JSON.parse(value).submits.length),

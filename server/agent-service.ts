@@ -6094,6 +6094,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const confirm = terminalBacked ? () => this.assertSendNotHeld(sessionId) : undefined
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
+    // When a message typed into Copilot's own queue went in: Copilot can log
+    // it before the hub has written it down.
+    let nativeHandedAt: number | undefined
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
       ? { idleOnly: true }
       : steer
@@ -6104,9 +6107,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               ? { backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) } }
               : { onSubmitted: (working) => { if (working !== undefined) workingAtSubmit = working } }),
           }
-        : replaceTerminalDraft
-          ? { replaceExistingInput: true }
-          : undefined
+        : nativeEnqueue
+          ? {
+              ...(replaceTerminalDraft ? { replaceExistingInput: true } : {}),
+              onSubmitted: (_working, submittedAt) => { nativeHandedAt = submittedAt },
+            }
+          : replaceTerminalDraft
+            ? { replaceExistingInput: true }
+            : undefined
     let terminalSent: boolean
     try {
       terminalSent = await this.sendTerminalInput(
@@ -6153,8 +6161,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.recordDelivery(sessionId, answers, delivery)
         await this.store.claimTerminalRecovery(sessionId)
         // Only Copilot holds it now: it is watched for until its turn starts,
-        // from when it was in, so nothing logged while it was typed counts.
-        const queued = await this.store.recordTerminalNativeQueue(sessionId, content)
+        // from the submit keystroke, so nothing logged while it was typed
+        // counts and nothing logged while this was written down is missed.
+        const queued = await this.store.recordTerminalNativeQueue(
+          sessionId,
+          content,
+          nativeHandedAt === undefined ? undefined : new Date(nativeHandedAt).toISOString(),
+        )
         this.publish(queued)
         return queued
       }

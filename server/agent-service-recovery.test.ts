@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } fr
 import type { ServerEvent, SessionDetail } from '../shared/contracts.js'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
-import type { TerminalSessionController } from './terminal-session.js'
+import type { TerminalSendOptions, TerminalSessionController } from './terminal-session.js'
 import { readyComposer } from './terminal-test-fixtures.js'
 
 const fixtures: { directory: string; service: AgentService }[] = []
@@ -1359,6 +1359,47 @@ describe('Messages typed into Copilot\'s own queue', () => {
     const session = f.service.getSession('pending')
     expect(session?.failedPrompt).toBeUndefined()
     expect(session?.messages.some((message) => message.role === 'notice')).toBe(false)
+  })
+
+  it('counts a message Copilot logs between the submit keystroke and the hub recording it', async () => {
+    const f = await fixture()
+    f.ownership.aggregateError = undefined
+    f.ownership.owners.add('pending')
+    await f.service.start()
+    await f.store.update('pending', (session) => {
+      session.status = 'running'
+      session.foregroundTurnActive = true
+    })
+    const sentAt = Date.now()
+    const at = (ms: number) => new Date(sentAt + ms).toISOString()
+    f.terminal.send.mockImplementationOnce(async (...args: unknown[]) => {
+      const options = args[3] as TerminalSendOptions | undefined
+      vi.setSystemTime(sentAt + 100)
+      options?.onSubmitted?.(undefined, sentAt + 100)
+      // A loaded hub takes in the send well after Copilot has logged it.
+      vi.setSystemTime(sentAt + 2_000)
+      return true
+    })
+    await f.service.sendMessage('pending', content, true)
+    const event = (id: string, ms: number, type: string, data: Record<string, unknown> = {}) =>
+      ({ id, parentId: null, timestamp: at(ms), type, data }) as unknown as SessionEvent
+    f.readEvents.mockResolvedValue([
+      event('start', -5_000, 'assistant.turn_start', { turnId: 'one' }),
+      event('end', 120, 'assistant.turn_end', { turnId: 'one' }),
+      event('queued', 150, 'user.message', { content }),
+      event('next-start', 160, 'assistant.turn_start', { turnId: 'two' }),
+      event('next-end', 1_000, 'assistant.turn_end', { turnId: 'two' }),
+      event('idle', 1_100, 'session.idle'),
+    ])
+    f.eventVersion.mockResolvedValue('native-early')
+    vi.setSystemTime(sentAt + 3_000)
+    await f.service.refreshTranscripts()
+    vi.setSystemTime(sentAt + 200_000)
+    await f.service.refreshTranscripts()
+    const session = f.service.getSession('pending')
+    expect(session?.unconfirmedDeliveries).toBeUndefined()
+    expect(session?.failedPrompt).toBeUndefined()
+    expect(f.terminal.send).toHaveBeenCalledOnce()
   })
 
   it('reports an uncertain delivery, never resending, when the work ends without it', async () => {

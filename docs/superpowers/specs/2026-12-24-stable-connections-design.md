@@ -1,8 +1,8 @@
 # Stable connections: one hub, several ways in
 
-**Status:** proposed, not built. Tracks #1042. The owner approved writing this design on
-Dec 23, 2026, with Cloudflare as the main address and Dev Tunnels as the
-backup. Building it waits for the owner's review.
+**Status:** proposed, not built. Tracks #1042. The owner approved writing this
+design on Dec 23, 2026, with Cloudflare as the main address and Dev Tunnels as
+the backup. Building it waits for the owner's review.
 
 This is step 1 of three. Step 2 (the hub knows who is connecting) and step 3
 (sharing chosen sessions with other people) get their own designs.
@@ -15,14 +15,17 @@ main address is down, there is a second way in.
 
 Done means:
 
-1. Once a restarted hub is back, every open client shows live data again within
-   15 seconds without a tap.
-2. With the main address down and the backup ready, the Mac app is working
-   through the backup within 60 seconds. No message is sent twice or lost.
-3. Every connection failure names one cause and one action.
-4. The app shows whether the backup would work *before* it is needed.
-5. The hub's log can answer "how often did connections drop this week, and
-   why".
+1. Once a restarted hub is back, every open client shows live data again without
+   a tap: within 15 seconds when its connection was closed, and within 75
+   seconds when it went silent.
+2. When the main tunnel is down or its provider can't be reached, a Mac with a
+   ready backup is working through it within 60 seconds.
+3. Nothing is sent twice. A message the app can't confirm stays with you as a
+   draft marked "not confirmed", and you decide whether to send it again. No app
+   can promise more than that after a lost connection.
+4. Every connection failure shows its most likely cause and one action.
+5. Each device shows whether *it* could use the backup, before it is needed.
+6. The hub can answer "how often did connections drop this week, and why".
 
 ## What exists today
 
@@ -46,9 +49,12 @@ These come from the providers and browsers, so the design works around them.
 2. **A Dev Tunnels sign-in on the hub lasts "several days"**
    ([CLI reference](https://learn.microsoft.com/azure/developer/dev-tunnels/cli-commands)).
    Someone then has to sign in again.
-3. **A Dev Tunnels pass for an iPhone lasts 24 hours**
-   ([security](https://learn.microsoft.com/azure/developer/dev-tunnels/security)).
-   On iPhone it can be a backup you approve when needed, not one that is
+3. **An iPhone's Dev Tunnels approval is short.** Microsoft's token lasts 24
+   hours
+   ([security](https://learn.microsoft.com/azure/developer/dev-tunnels/security)),
+   and with #985 the app reuses a saved approval for at most one hour. The hub
+   must also have phone login set up, and the phone must be paired to that exact
+   tunnel. On iPhone it is a backup you approve when needed, not one that is
    always ready.
 4. **Dev Tunnels is a preview** without a service guarantee, with 5 GB of
    traffic a month and 16 MB per upload.
@@ -57,6 +63,10 @@ These come from the providers and browsers, so the design works around them.
    hub cannot test itself that way.
 6. **A second address helps only when the first provider fails.** It does not
    help when the hub or its internet connection is down.
+7. **The hub sends a sign of life every 25 seconds.** A client can't call a
+   silent connection dead much sooner, and today it waits 60 seconds.
+8. **Dev Tunnels hides the public name.** It forwards requests to the hub as
+   plain `localhost`.
 
 ## Approaches considered
 
@@ -77,7 +87,7 @@ Everything marked *new* is proposed.
                                                                     Linux hub
                     backup address (new)                                ▲
  Mac ······ switches by itself ·······┐                                 │
- iPhone ··· after approval ···········┼─► Dev Tunnels ─────── tunnel ───┘
+ iPhone ··· asks first ···············┼─► Dev Tunnels ─────── tunnel ───┘
  Web ······ "Open backup" link ·······┘
 
  Linux hub ── "main and backup, and is each ready?" (new) ──► every app
@@ -85,7 +95,7 @@ Everything marked *new* is proposed.
 
 In words: every app normally uses the Cloudflare address. The hub tells
 signed-in apps about both addresses and their state. If the main one fails, the
-Mac app moves to the backup, the iPhone app asks for approval first, and the web
+Mac app moves to the backup, the iPhone app asks first, and the web
 app offers a link.
 
 ### 1. The hub knows its addresses
@@ -97,6 +107,8 @@ app offers a link.
   `AGENTIC_REMOTE_ALLOWED_ORIGINS`. `agentic-remote setup` gains `--address` and
   `--backup-address`, and writes both settings. A bad entry fails at startup,
   like the allowed origins do.
+- When an address is a Dev Tunnel, setup also allows `http://localhost`, because
+  that is the name the hub sees. Without it every request would be refused.
 - Unset means today's behaviour, unchanged.
 - The provider comes from the hostname: `devtunnels.ms` is Dev Tunnels, and
   anything else is shown by its hostname. A Tailscale or custom address
@@ -109,32 +121,39 @@ New route `GET /api/connection`:
   "hubId": "…",
   "addresses": [
     { "url": "https://agents.example.com", "role": "main",
-      "state": "ready", "checkedAt": "…", "lastUsedAt": "…" },
+      "state": "working", "checkedAt": "…", "lastUsedAt": "…" },
     { "url": "https://abc-4317.usw2.devtunnels.ms", "role": "backup",
       "state": "attention", "reason": "tunnel-sign-in-expired" }
   ]
 }
 ```
 
-`state` is `ready`, `attention` or `unknown`. The hub never reports `ready`
-without evidence.
+`state` is about the hub's side only: `working` (checked in the last 20
+minutes), `attention` (something needs you) or `unknown`. `lastUsedAt` is
+history, not proof that the address works now.
+
+**Ready** is decided on each device: the hub says `working`, and this device
+holds a valid sign-in for that address. An expired phone approval therefore
+never shows as ready.
 
 ### 2. The hub checks each address honestly
 
-| Evidence | How | Applies to |
+| Evidence | How | Proves |
 |---|---|---|
-| **Someone used it** | The hub notes the `Origin` of each event socket that connects | Every address |
-| **The tunnel is connected** | Reads `cloudflared`'s local readiness address when `AGENTIC_REMOTE_CLOUDFLARED_METRICS` names it | Cloudflare, when it runs on the same machine |
-| **The tunnel is allowed and running** | Runs the read-only `devtunnel` checks `doctor` already has (signed in, no anonymous access), and sees that the tunnel service from section 3 is running | Dev Tunnels, when its CLI is on the hub |
+| **In use now** | An event socket from that address is open | The address works |
+| **The tunnel is connected** | Reads `cloudflared`'s local readiness address when `AGENTIC_REMOTE_CLOUDFLARED_METRICS` names it | Cloudflare can reach this machine |
+| **The tunnel is private and running** | The read-only `devtunnel` checks `doctor` already has, plus the tunnel service from section 3 | The Dev Tunnel is up and only its owner can use it |
 
 - Checks run every 15 minutes and when someone opens Settings → Connection. A
   `devtunnel` command takes about 1.4 s, so they share the phone-login queue and
   always give way to a phone waiting for approval.
-- An address with recent use but no other evidence is `ready` for 24 hours after
-  its last use, then `unknown`.
-- For a tunnel hosted elsewhere, such as on Windows, recent use is the only
-  evidence today. Slice 2 looks for a better one in `devtunnel show`.
-- A Dev Tunnel that allows anonymous access is never offered as a backup.
+- **Only a tunnel proven private is ever offered.** The hub checks both the
+  tunnel's and the port's access rules and accepts only "owner only". If it
+  can't check, for example because the CLI isn't installed, it doesn't offer the
+  address, however recently someone used it.
+- A tunnel hosted elsewhere, such as on Windows, gets the same access check from
+  the hub's own CLI. Whether it is running shows only while it is in use. Slice
+  2 looks for a better sign in `devtunnel show`.
 
 ### 3. Keeping the backup tunnel running
 
@@ -142,9 +161,14 @@ without evidence.
   service that runs `devtunnel host <tunnel>` and restarts it if it stops. It
   only accepts an existing named tunnel. It never creates one, signs in, or
   changes access.
+- **It refuses to host a tunnel anyone else can reach.** The owner-only check
+  runs before every start, and the service does not start if the check fails or
+  can't be made. If a later check finds wider access, the hub stops the service
+  and says why.
 - It is a separate service, so updating the hub never drops the tunnel.
+  `agentic-remote tunnel remove` stops and deletes it.
 - A tunnel hosted elsewhere stays as it is: Windows for the WSL hub, and
-  `cloudflared` wherever its own installer put it. The hub only checks those.
+  `cloudflared` wherever its own installer put it.
 - When the Dev Tunnels sign-in has expired, the app says so and shows the
   command to run on the hub. The hub cannot renew it.
 
@@ -152,32 +176,39 @@ without evidence.
 
 Web and native use the same rules, in this order:
 
-| What the app sees | It means | What it says | Try the backup? |
+| What the app sees | Most likely cause | What it says | Try the backup? |
 |---|---|---|---|
 | The device has no network | You're offline | "You're offline. Reconnecting when your network returns." | No |
 | 401 with a sign-in header, or a redirect to a sign-in page | Sign-in expired | "Your sign-in expired." **Sign in** | No |
-| 502, 503 or 504 without the hub's own error header | The hub is restarting | "The hub is restarting…" | After 60 s |
+| 403 that isn't from the hub | This account isn't allowed | "This account can't open the hub." **Use another account** | No |
+| 502, 503 or 504 without the hub's own error header | The hub isn't answering, often because it is restarting | "The hub isn't answering. It may be restarting." | After 45 s |
 | Cloudflare error 1033 (sent as HTTP 530) | The tunnel is down | "Cloudflare can't reach the hub." | After 15 s |
 | No answer while the device is online | The provider can't be reached | "Can't reach *hostname*." | After 15 s |
 | A different hub ID | The address points at another hub | "This address belongs to another hub." | Never |
+| Anything else | Unknown | "Something between you and the hub failed (*code*)." **Try again**, **Copy details** | No |
 
-- 60 seconds for a restart leaves room beyond the 10 to 17 s measured in #757.
-- While the hub is restarting, apps retry every 5 to 10 s instead of backing off
-  to 30 s. That is what meets the first goal.
+- The app says "may be restarting" because a 502 doesn't prove it. Restarts
+  measured 10 to 17 s in #757, so 45 s rules most of them out.
+- While the hub isn't answering, apps retry every 5 to 10 s instead of backing
+  off to 30 s. That is what meets the first goal.
 - The exact answers need measuring. We found no documentation of what Dev
-  Tunnels returns when its host is down, so slice 1 records what each provider really
-  sends and corrects this table.
+  Tunnels returns when its host is down, so slice 1 records what each provider
+  really sends and corrects this table.
 
 ### 5. Mac and iPhone: switching
 
 - After connecting to the main address, the app reads `/api/connection` and
   offers once: **Set up backup**. You sign in to the backup while everything
   works, so it is ready later.
+- On iPhone, setup needs two things first: phone login turned on for this hub,
+  and this phone paired to the backup's exact address. The app lists what is
+  missing instead of failing later.
 - The app accepts a backup only from a hub it is already signed in to, and only
   after that address returns the same hub ID.
-- **It switches by itself** only when the table says so, the backup is signed
-  in, and the hub ID matches. On iPhone, an expired pass shows **Approve this
-  iPhone** instead.
+- **Mac:** switches by itself when the table allows it, the backup is ready on
+  this Mac, and the hub ID matches.
+- **iPhone:** always asks first, **Use backup**, even when a saved approval is
+  still valid. If it isn't, the same step asks for a new approval.
 - **It never sends anything twice.** A message without a confirmed answer stays
   "not confirmed" after a switch, as it does today.
 - **It keeps your drafts.** Saved drafts are locked to a profile and its exact
@@ -195,21 +226,33 @@ Web and native use the same rules, in this order:
   opens the same session in a new tab. The app never leaves the page by itself,
   because an unsent draft would stay behind.
 - The message says: "Drafts in this window stay here."
+- The link carries the expected hub ID. The page that opens compares it with its
+  own hub before opening the session, and stops with "This address belongs to
+  another hub" if they differ. A browser can't check that before the click.
 
 ### 7. Seeing what happened
 
-- **Settings → Connection** (new, web and native): both addresses, their state,
-  which one you're using, and this device's last 50 connection changes with
-  time, cause and duration. **Copy details** leaves out addresses, session names
-  and sign-in data.
-- **Hub log:** one line when an event socket opens or closes, with the address
+A hub never sees a request that its gateway refused, and it can't tell a dropped
+tunnel from a closed laptop. So both sides keep notes, and the hub joins them.
+
+- **On each device:** the last 50 connection changes with time, cause and
+  duration. After reconnecting, the app sends the new ones to the hub as fixed
+  categories, never addresses, session names or sign-in data.
+- **On the hub:** one line when an event socket opens or closes, with the address
   role (`main`, `backup` or `other`), kind of client, duration and close code.
-  `agentic-remote logs --why` summarises the last 7 days.
+- **Settings → Connection** (new, web and native): both addresses, whether this
+  device is ready for each, which one is in use, and the recent changes, with
+  **Copy details**.
+- **`agentic-remote connections [--since TIME] [--json]`** (new) reports drops by
+  cause from both sides. `agentic-remote logs --why` keeps its present job of
+  explaining failed starts.
 
 ## Security
 
 - This step does not make it safe to give other people access. The hub still
   has no users, and both addresses must stay private to the owner.
+- Hosting a tunnel is what exposes the hub, not showing its link. That is why the
+  owner-only check guards the service itself (section 3) as well as the offer.
 - `/api/connection` sits behind the same sign-in as the rest of the API.
   `/health` does not list addresses.
 - Each address keeps its own sign-in. Nothing is copied between them.
@@ -222,45 +265,58 @@ Each slice is one PR that is useful alone.
 
 | # | Slice | Depends on |
 |---|---|---|
-| 1 | Causes and messages, the hub's connection log, and measuring what each provider returns when it is down | — |
+| 1 | Causes and messages, both connection logs, the `connections` report, and measuring what each provider returns when it is down | — |
 | 2 | Addresses, checks, `/api/connection`, `doctor`, Settings → Connection on the web | 1 |
-| 3 | `agentic-remote tunnel install` | 2 |
+| 3 | `agentic-remote tunnel install` and `remove` | 2 |
 | 4 | **Open backup address** on the web | 2 |
-| 5 | Backup and switching on Mac, then iPhone | 2, and #985 (staying signed in) |
-| 6 | Turn it on for the production hub | 3 and 4, and the owner's sign-in there |
+| 5 | Backup on Mac, then iPhone | 2, and #985 (staying signed in) |
+| 6 | Turn it on for development, with both a Cloudflare and a Dev Tunnels address, and test real failures | 3 to 5, and the owner's sign-in there |
+| 7 | Turn it on for production | 6, and the owner's separate approval |
 
-Slice 1 comes first because we don't yet know *why* connections drop. If its log
-shows that most drops are hub restarts or expired sign-ins, those get fixed
-before slices 3 to 5, since a backup address would not help with either.
+Slice 1 comes first because we don't yet know *why* connections drop. If its
+report shows that most drops are hub restarts or expired sign-ins, those get
+fixed before slices 3 to 5, since a backup address would not help with either.
 
-Nothing stored is migrated. `agentic-remote rollback` works at every step:
-older releases ignore the new settings, and older apps ignore the new route.
+**Undoing it.** Nothing stored is migrated, and older releases and apps ignore
+the new settings and route. But `agentic-remote rollback` changes only the
+release: the tunnel keeps running and its address stays allowed. To close the
+backup, run `agentic-remote tunnel remove`, then `agentic-remote setup` without
+`--backup-address`, which also removes that address and its `localhost` entry
+from the allowed origins.
 
 ## Testing
 
 - **Causes:** one table of recorded answers per provider, run against both the
   TypeScript and the Swift rules so they cannot drift apart.
 - **Hub:** address parsing and startup errors; each check with a fake
-  `devtunnel` and a fake readiness address; never `ready` without evidence;
+  `devtunnel` and a fake readiness address; never `working` without evidence;
   phone approvals always go first.
+- **Private tunnels only:** the service refuses to start, and the hub refuses to
+  offer the address, for tunnel-wide and port-only access by anyone, by an
+  organisation or by a tenant, and when the check can't be made. A rule changed
+  while running stops the service.
 - **Switching:** a local proxy in front of a test hub that restarts, goes
   silent, returns 530, or answers with another hub's ID. Send a message during
-  each and count arrivals: exactly one, or "not confirmed".
+  each: it arrives at most once, and a message that may not have arrived is
+  marked "not confirmed" with its text kept.
 - **Web:** Playwright with the same proxy, for the messages, the link, and a
   draft that survives.
-- **For real:** stop the tunnel on development for two minutes with the web,
-  Mac and iPhone apps open, and compare with the goals above.
+- **For real, on development with both addresses:** stop each tunnel for two
+  minutes, and restart the hub, with the web, Mac and iPhone apps open. Compare
+  with the goals above.
 
 ## Decisions for the owner
 
-1. **Which hub first?** *Proposed: production,* because it already has
-   Cloudflare with native sign-in. The WSL hub keeps Dev Tunnels as its only
-   address unless that machine may also run Cloudflare.
-2. **What should back up the iPhone?** Dev Tunnels needs a fresh approval every
-   24 hours. Tailscale doesn't, and it already runs on the development server,
-   but the iPhone must keep Tailscale's VPN on. *Proposed: start with Dev
-   Tunnels as agreed, and add Tailscale if the daily approval is annoying.* The
-   design supports both without extra code.
+1. **Which hub first?** *Proposed: development to prove it, then production,*
+   which already has Cloudflare with native sign-in. Development needs its own
+   Cloudflare address and Dev Tunnel for that. The WSL hub keeps Dev Tunnels as
+   its only address unless that machine may also run Cloudflare.
+2. **What should back up the iPhone?** With Dev Tunnels you approve the phone
+   whenever you need the backup. Tailscale needs no approval and already runs on
+   the development server, but the iPhone must keep its VPN on, and it would
+   *replace* Dev Tunnels as that hub's backup, since a hub has two addresses.
+   *Proposed: start with Dev Tunnels as agreed.* Changing later is a setting, not
+   new code.
 3. **How long should a Cloudflare sign-in last?** It lapses after about 24 hours
    today (#562). A longer session means fewer interruptions, but a lost device
    stays signed in for longer. *Proposed: one week.*

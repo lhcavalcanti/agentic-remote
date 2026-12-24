@@ -4628,6 +4628,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       session.pendingRuntime = { ...configuration, requestedAt, restart: false }
     })
     this.publish(updated)
+    // A drain already running sends from the queue's admission; typing here
+    // could land between its steps, so its end applies the change instead,
+    // or the retry once the session is free if that end wakes nothing.
+    if (this.drainingSessions.has(id)) {
+      this.terminalDrainRequested.add(id)
+      this.retryPendingTerminalRuntime(id)
+      return this.publicSession(updated)
+    }
     // configureRuntime already holds the lifecycle lock.
     await this.applyPendingTerminalRuntimeSerialized(id, requestedAt)
     return this.publicSession(await this.store.readAfterWrites(id))

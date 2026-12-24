@@ -7893,6 +7893,26 @@ describe('AgentService deletion', () => {
       expect(notices(service.store.get('working'))).toEqual(['Switched to Configurable Model (100K context).'])
     })
 
+    it('leaves an idle switch to a drain already running, which applies it next', async () => {
+      const { service, terminal } = await terminalSession()
+      service['drainingSessions'].add('working')
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+      })
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(configured.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
+      expect(service['terminalDrainRequested'].has('working')).toBe(true)
+
+      // As the running drain's end does.
+      service['drainingSessions'].delete('working')
+      service['wakeTerminalQueue']('working')
+
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+      expect(terminal.send.mock.calls).toEqual([['working', '/model fixture-configurable', false, { idleOnly: true }]])
+    })
+
     it('says only the model when Copilot logs no window for it', async () => {
       const { service } = await terminalSession({ confirm: 'without-window' })
 

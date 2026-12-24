@@ -14,6 +14,8 @@ export interface SessionCategoriesState {
   categories: readonly SessionCategory[]
   /** What a collapsed category keeps in sight, the hub's choice with this browser's on its way. */
   collapsedShows: CollapsedCategoryShows
+  /** What the hub has committed so far, without this browser's changes on their way. */
+  committedCategories: () => readonly SessionCategory[]
   /** Whether the hub keeps categories; an older or unusable one does not. */
   available: boolean
   /** Why the hub keeps no categories, once it has said so. */
@@ -180,5 +182,7 @@ export function useSessionCategories({ onError, onCategoriesChange }: {
     return send({ collapsedShows: shows }, (revision) => saveCollapsedCategoryShows(revision, shows), failure)
   }, [kept, send])
 
-  return { categories, collapsedShows, available, unavailable, apply, sync, change, changeCollapsedShows }
+  const committedCategories = useCallback(() => acknowledged.current.categories, [])
+
+  return { categories, collapsedShows, committedCategories, available, unavailable, apply, sync, change, changeCollapsedShows }
 }

@@ -12662,7 +12662,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    */
   async function replayListedFork(entry: SessionStartEntry, key: string) {
     const listed = () => sessionsRef.current.some((session) => sessionKey(session) === key)
-    const placed = () => sessionCategoryListRef.current.some((category) => category.sessions.includes(key))
+    // Placed by the hub, not just shown moving somewhere a move of it may yet be refused.
+    const placed = () => sessionCategories.committedCategories().some((category) => category.sessions.includes(key))
     const assertPairingCurrent = () => {
       if (!isCurrentPairing(entry.pairing)) throw new Error(retiredPairingMessage)
     }
@@ -15879,9 +15880,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
     const categories = sessionCategories.categories
-    // A fork waiting by its parent is in its parent's category as far as a drop is concerned.
+    // A fork waiting by its parent is in its parent's category as far as a drop
+    // is concerned; one on its way elsewhere is where it is shown going.
+    const heldBy = (key: string) => movingForks.has(key) ? undefined : forkCategoryHolds.get(key)
     const shownIn = (key: string) => {
-      const held = forkCategoryHolds.get(key)
+      const held = heldBy(key)
       return sessionCategoryOf(categories, key) ?? (held ? sessionCategoryOf(categories, held) : undefined)
     }
     const from = shownIn(draggedKey)
@@ -15893,7 +15896,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const rest = target.sessions.filter((key) => key !== draggedKey)
       const at = overKey ? rest.indexOf(overKey) : -1
       // A fork waiting by its parent is shown with it, so what is dropped on it goes just after the parent.
-      const heldParent = overKey && !target.sessions.includes(overKey) ? forkCategoryHolds.get(overKey) : undefined
+      const heldParent = overKey && !target.sessions.includes(overKey) ? heldBy(overKey) : undefined
       const afterParent = heldParent && heldParent !== draggedKey && rest.includes(heldParent)
         ? rest.indexOf(heldParent) + 1
         : undefined

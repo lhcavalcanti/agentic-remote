@@ -2793,6 +2793,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (session.forkedFrom?.sessionId !== id) {
       throw new SideQuestionError('This launch identity started another session; fork again.', 409)
     }
+    // Asked for again once closed, it is not handed back as a new fork; Recently closed keeps it.
+    if (session.closedAt) {
+      throw new SideQuestionError('This fork has been closed; reopen it from Recently closed.', 409)
+    }
     return this.publicSession(session)
   }
 

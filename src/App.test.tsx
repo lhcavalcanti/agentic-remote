@@ -16764,6 +16764,45 @@ describe('App', () => {
         .queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
     })
 
+    it('asks again for a fork whose answer was lost while a move of it is still unanswered', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      hubCategories = {
+        revision: 2,
+        categories: [
+          { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+          { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [] },
+        ],
+      }
+      const lost = slowFork()
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      let refuse!: (error: Error) => void
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((_resolve, reject) => {
+        refuse = reject
+      }))
+      finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
+
+      await lost.fail('The node did not answer.')
+
+      // Shown in Ideas only until the hub answers: the hub has placed it nowhere yet.
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(2))
+      await act(async () => {
+        refuse(new SubmissionError('Ideas changed on another device', 409))
+        await Promise.resolve()
+      })
+    })
+
     it('lists a fork asked for again after the forks its parent has by then, where it will stay', async () => {
       const failing = slowFork()
       const second = slowFork()
@@ -16817,6 +16856,36 @@ describe('App', () => {
       await waitFor(() => expect(saveSessionCategoryChange).toHaveBeenLastCalledWith(2, {
         type: 'move', sessions: [otherKey], categoryId: 'lab', index: sameIndex ?? 1,
       }))
+    })
+
+    it('drops nothing into its parent’s category for a fork shown under its computer while it moves out', async () => {
+      const parentKey = `${computer.id}:${parent.id}`
+      const other: ManagedSession = { ...parent, id: 'session-2', title: 'Other chat' }
+      vi.mocked(listSessions).mockResolvedValue([parent, other])
+      hubCategories = { revision: 2, categories: [{ id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] }] }
+      slowFork()
+      render(<App />)
+      await screen.findByLabelText('Message')
+      const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
+      await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat,/ })).toBeVisible())
+      await forkFromHeader()
+      await waitFor(() => expect(forkSession).toHaveBeenCalledOnce())
+      const [[, , input]] = vi.mocked(forkSession).mock.calls
+      const child = fork({ launchId: input.launchId })
+      const childKey = `${computer.id}:${child.id}`
+      emit({ type: 'session.upserted', session: child })
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
+      finishReorder('session-navigation', `session:${childKey}`, `computer:${computer.id}`)
+      await waitFor(() => expect(saveSessionCategoryChange)
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }))
+      await waitFor(() => expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull())
+
+      // Shown under its computer, what is dropped on it stays there with it.
+      finishReorder('session-navigation', `session:${computer.id}:${other.id}`, `session:${childKey}`)
+      await act(async () => {
+        await Promise.resolve()
+      })
+      expect(lab().queryByRole('button', { name: /^Other chat,/ })).toBeNull()
     })
 
     it('sends no launch identity or context size to a computer that does not take them', async () => {

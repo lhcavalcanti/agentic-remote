@@ -43,11 +43,15 @@ current turn, and does not interrupt the parent.
   was never placed by the hub, so the browser asks again with the same launch
   identity, a few times, keeping it by its parent meanwhile: the computer
   answers with the fork it made and the hub copies the category as it would
-  have. A fork already in a category when it is listed waits
+  have. Only a lost response is asked again, never one that arrived after the
+  fork was listed, and only while the hub has placed it in no category: a move
+  of it still unanswered does not count. A computer refuses a launch identity
+  asked for again once its fork is closed rather than handing it back, so the
+  hub never lists it again. A fork already in a category when it is listed waits
   nowhere, and one dropped while it waits counts as in its parent's category;
   a session dropped on it goes just after the parent. A waiting fork moved
-  elsewhere shows there until the hub answers, and waits by its parent again
-  if the hub refuses the move.
+  elsewhere shows there until the hub answers, a drop treating it as there,
+  and waits by its parent again if the hub refuses the move.
   The hub copies a parent's category into a fork once: a fork a browser has
   placed, and a launch-identity retry of one already copied, keep their place,
   even after a hub restart, since the hub saves which forks are placed with the

@@ -282,6 +282,18 @@ describe('AgentService managed forks', () => {
     expect(store.reconcileLaunch('fork-launch-1')?.sessionId).toBe('fork-1')
   })
 
+  it('refuses a launch identity asked for again once its fork is closed, rather than handing it back', async () => {
+    const { client, service, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    await service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' })
+    await service.closeSession('fork-1')
+
+    await expect(service.forkManagedSession('source', { workspace: 'same-folder', launchId: 'fork-launch-1' }))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('closed') })
+    expect(client.forkRequests).toHaveLength(1)
+  })
+
   it('refuses a launch identity reused to fork another session', async () => {
     const { client, service, directory } = await fixture(completed, {}, new Map([['fork-1', completed]]))
     vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)

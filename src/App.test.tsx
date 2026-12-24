@@ -33788,7 +33788,9 @@ describe('App', () => {
       let finish!: (value: ManagedSession) => void
       let fail!: (error: unknown) => void
       vi.mocked(forkSession).mockImplementationOnce(() => new Promise((resolve, reject) => {
-        finish = resolve
+        // Stamped with when it started, as every response is.
+        const startedAt = currentSessionEventSequence()
+        finish = (value) => resolve(rememberSessionResponse(value, startedAt))
         fail = reject
       }))
       return { finish: (value: ManagedSession) => act(async () => finish(value)), fail: (error: unknown) => act(async () => fail(error)) }
@@ -33904,30 +33906,66 @@ describe('App', () => {
       expect(forkAction).toHaveAccessibleDescription(reason)
     })
 
-    it.each(['before the reply', 'after it'])('says a fork closed elsewhere %s is gone when Open is pressed', async (when) => {
+    it.each(['on Open', 'elsewhere'])('drops a ready strip once its fork is closed, with the focus %s, for good', async (focus) => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
       await startFork('Try a cache')
       const made = child(session, 'Try a cache')
-      const close = () => emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
-      if (when === 'before the reply') {
-        emit({ type: 'session.upserted', session: made })
-        close()
-      }
       await fork.finish(made)
-      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
-      if (when === 'after it') close()
-      await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
+      const focused = focus === 'on Open'
+        ? within(forkStatus()!).getByRole('button', { name: 'Open' })
+        : screen.getByRole('button', { name: 'Session actions' })
+      act(() => focused.focus())
 
-      // The strip doesn't follow the child; Open finds it gone.
-      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
-      act(() => open.focus())
-      fireEvent.click(open)
-      expect(forkStatus()).toBeNull()
+      emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
+      await waitFor(() => expect(forkStatus()).toBeNull())
       expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
-      await waitFor(() => expect(announcement()).toHaveTextContent('That session was closed.'))
+      if (focus === 'on Open') await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+      else {
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+        expect(focused).toHaveFocus()
+      }
+
+      // Reopened, it is listed again, but the strip stays gone.
+      emit({ type: 'session.upserted', session: made })
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      expect(forkStatus()).toBeNull()
+    })
+
+    it('shows and says nothing for a fork closed before its reply arrives', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      emit({ type: 'session.upserted', session: made })
+      emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
+      await fork.finish(made)
+
+      expect(forkStatus()).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+    })
+
+    it('does not say a held-back outcome once its fork is closed', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = await screen.findByRole('dialog', { name: 'Fork session' })
+      const made = child(session, 'Try a cache')
+      await fork.finish(made)
+
+      emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
     })
 
     it('disables Try again, and hides Fork, once the computer can no longer fork', async () => {
@@ -34044,12 +34082,10 @@ describe('App', () => {
       expect(forkStatus()).toHaveTextContent('Second fork is ready.')
       expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
 
-      // A fork removed since it was made isn't opened from its stale copy.
+      // A fork removed since it was made takes its ready strip with it.
       emit({ type: 'session.removed', computerId: computer.id, sessionId: `${sibling.id}-fork` })
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Second fork,/ })).toBeNull())
-      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Open' }))
       expect(forkStatus()).toBeNull()
-      await act(async () => {})
       expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
     })
 
@@ -34129,29 +34165,16 @@ describe('App', () => {
       expect(announcement()).toBeEmptyDOMElement()
     })
 
-    it('moves the focus into the fork it opens, or keeps it in the parent once that fork is gone', async () => {
+    it('moves the focus into the fork it opens', async () => {
       const first = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
       await startFork('Try a cache')
       await first.finish(child(session, 'Try a cache'))
-      let open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
       act(() => open.focus())
       fireEvent.click(open)
       await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
-      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
-
-      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
-      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
-      const second = slowFork()
-      await startFork('Another try')
-      await second.finish({ ...child(session, 'Another try'), id: 'another-fork' })
-      emit({ type: 'session.removed', computerId: computer.id, sessionId: 'another-fork' })
-      await waitFor(() => expect(screen.queryByRole('button', { name: /^Another try,/ })).toBeNull())
-      open = within(forkStatus()!).getByRole('button', { name: 'Open' })
-      act(() => open.focus())
-      fireEvent.click(open)
-      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
       await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
     })
 

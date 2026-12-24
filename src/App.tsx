@@ -12219,24 +12219,42 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Said once no dialog makes the live region inert, checked again as it is
   // said: a dialog that opens meanwhile holds it until that dialog closes,
   // and a computer paired again meanwhile drops it.
-  const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string }[]>([])
+  const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string, child?: string }[]>([])
   const publishForkAnnouncements = useCallback(() => {
     if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
     setCategoryAnnouncement('')
     window.setTimeout(() => {
       if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
-      const current = pendingForkAnnouncements.current.filter(({ computerId, generation }) => samePairing(computerId, generation))
+      // A fork closed meanwhile is no longer ready.
+      const current = pendingForkAnnouncements.current.filter(({ computerId, generation, child }) =>
+        samePairing(computerId, generation) && (!child || sessionsRef.current.some((session) => sessionKey(session) === child)))
       pendingForkAnnouncements.current = []
       if (current.length) setCategoryAnnouncement(current.map(({ message }) => message).join(' '))
     }, 100)
   }, [samePairing])
-  function announceForkOutcome(message: string, computer: ComputerSummary) {
-    pendingForkAnnouncements.current.push({ message, computerId: computer.id, generation: computer.lifecycleGeneration })
+  function announceForkOutcome(message: string, computer: ComputerSummary, child?: ManagedSession) {
+    pendingForkAnnouncements.current.push({
+      message, computerId: computer.id, generation: computer.lifecycleGeneration, child: child && sessionKey(child),
+    })
     publishForkAnnouncements()
   }
   useEffect(() => {
     if (!modalOpen) publishForkAnnouncements()
   }, [modalOpen, publishForkAnnouncements])
+
+  // A ready fork is valid only while it is listed: closed or removed, its
+  // outcome goes for good, so reopening it can't bring the strip back.
+  useEffect(() => {
+    const listed = new Set(sessions.map(sessionKey))
+    const gone = Object.keys(forkOutcomes).filter((key) => {
+      const { child } = forkOutcomes[key]!
+      return child && !listed.has(sessionKey(child))
+    })
+    if (!gone.length) return
+    const focusInStrip = Boolean(document.activeElement?.closest('.fork-status'))
+    setForkOutcomes((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !gone.includes(key))))
+    if (focusInStrip && selectedKey) settleForkFocus(selectedKey)
+  }, [sessions, forkOutcomes, selectedKey])
 
   function dismissForkOutcome(session: ManagedSession) {
     setForkOutcome(forkKey(session))
@@ -12268,11 +12286,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       try {
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
-        // A child closed before its reply arrived isn't listed again.
-        if (!removedSessions.current.has(sessionKey(child))) {
-          sessionsRef.current = upsertSession(sessionsRef.current, child)
-          setSessions((current) => upsertSession(current, child))
-        }
+        sessionsRef.current = upsertSession(sessionsRef.current, child)
+        setSessions((current) => upsertSession(current, child))
+        // Closed before its reply arrived, the list refused it: nothing is ready.
+        if (!sessionsRef.current.some((session) => sessionKey(session) === sessionKey(child))) return
         outcome = { message: `${child.title} is ready.`, child }
         announcement = outcome.message
       } catch (error) {
@@ -12298,7 +12315,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // An answer for a pairing since removed has nowhere to go.
       if (!samePairing(computer.id, computer.lifecycleGeneration)) return
       setForkOutcome(key, outcome)
-      announceForkOutcome(announcement, computer)
+      announceForkOutcome(announcement, computer, outcome.child)
     })()
   }
 
@@ -17442,9 +17459,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                       setForkOutcome(forkKey(selected))
                       const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
                       if (current) selectSession(current)
-                      // Closed since it was made: as Dismiss, and said why.
-                      const computer = computersRef.current.find(({ id }) => id === selected.computerId)
-                      if (!current && computer) announceForkOutcome('That session was closed.', computer)
                       settleForkFocus(current ? childKey : sessionKey(selected), true)
                     }} type="button">Open</button>
                   ) : null}

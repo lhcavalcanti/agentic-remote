@@ -50,8 +50,12 @@ current turn, and does not interrupt the parent.
   choice that was just refused. It and the menu's Fork share one eligibility
   check (computer can fork and is online; parent open, not closing, archived
   or interrupted; no fork running) and give the same reason when disabled.
-  The "ready" strip doesn't follow the child: Open on a child closed
-  elsewhere acts as Dismiss and announces "That session was closed." Any other
+  A ready result is valid only while its child is listed. The success
+  upserts the child in the same update, so from then on "not listed" means
+  closed or removed: the outcome and any held-back announcement are dropped
+  for good, and a reopened child doesn't revive them. A child closed before
+  the reply arrives isn't listed again (`upsertSession` refuses a response
+  older than the close), so nothing is shown or announced. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

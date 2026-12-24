@@ -726,10 +726,12 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   There is no header badge. The child MUST appear as the computer lists it, in
   its parent's category. Completion MUST be announced once, politely, after
   any open dialog closes; nothing else pops up, and the app MUST NOT navigate
-  on its own. **Open** selects the child and moves focus into it. The strip
-  doesn't follow the child's state: if the child is no longer listed when Open
-  is pressed (closed elsewhere), Open MUST act as Dismiss and politely announce
-  "That session was closed."; a reply MUST NOT list a child already closed.
+  on its own. **Open** selects the child and moves focus into it. A ready
+  result is valid only while its child is listed: once the child is closed or
+  removed, its strip and any held-back announcement MUST go for good
+  (reopening the child doesn't bring them back), focus in the strip moving as
+  for Dismiss. A reply for a child already closed MUST NOT list it again (the
+  list refuses responses older than the close) and shows or announces nothing.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not

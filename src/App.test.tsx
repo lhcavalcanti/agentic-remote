@@ -23742,6 +23742,17 @@ describe('App', () => {
       expect(screen.getByLabelText('Reasoning effort')).toHaveValue('low')
     })
 
+    it('restores the session effort on going back to its model', async () => {
+      serveSession({ ...session, runtime })
+      render(<App />)
+      const model = await openRuntime()
+      fireEvent.change(model, { target: { value: 'other-model' } })
+      expect(screen.getByTestId('runtime-consequence')).toBeInTheDocument()
+      fireEvent.change(model, { target: { value: 'fixture-model' } })
+      expect(screen.getByLabelText('Reasoning effort')).toHaveValue('high')
+      expect(screen.queryByTestId('runtime-consequence')).not.toBeInTheDocument()
+    })
+
     it.each([
       { attached: 2, waits: ' It waits until 2 background tasks finish.' },
       { attached: 1, waits: ' It waits until 1 background task finishes.' },
@@ -23766,7 +23777,7 @@ describe('App', () => {
       expect(consequence().textContent).toBe(`High effort needs a restart.${waits}`)
 
       fireEvent.change(screen.getByLabelText('Reasoning effort'), { target: { value: 'xhigh' } })
-      expect(consequence().textContent).toBe(`xhigh effort needs a restart.${waits}`)
+      expect(consequence().textContent).toBe(`Xhigh effort needs a restart.${waits}`)
 
       fireEvent.change(model, { target: { value: 'effortless-model' } })
       expect(consequence().textContent).toBe('Switches without a restart.')
@@ -23844,7 +23855,9 @@ describe('App', () => {
       }, 0)
       render(<App />)
       expect(await screen.findByText('Fixture Model → Fixture Model after this turn')).toBeInTheDocument()
-      await waitFor(() => expect(listBackgroundTasks).toHaveBeenCalled())
+      // The status line counts the detached shell only once the task snapshot is applied.
+      expect(await screen.findByRole('button', { name: '1 background task running' })).toBeInTheDocument()
+      expect(screen.getByText('Fixture Model → Fixture Model after this turn')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
     })
 

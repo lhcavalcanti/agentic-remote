@@ -14,18 +14,23 @@ import { configureRuntime, getRuntimeOptions } from '../api'
 import { DialogFrame } from '../components/DialogFrame'
 import { providerName } from '../session-presentation'
 import {
-  agentModeName,
   contextSizeLabel,
   isRuntimeReasoningEffort,
 } from './runtime-presentation'
 
-/** How the effort reads at the start of a sentence; `xhigh` is kept as the menu shows it. */
-const effortSubject = (effort: RuntimeReasoningEffort) =>
-  effort === 'xhigh' ? effort : effort.charAt(0).toUpperCase() + effort.slice(1)
+/** The session's effort when `model` offers it, else that model's first. */
+function currentEffort(
+  current: SessionRuntimeInfo,
+  model: RuntimeModelOption,
+): RuntimeReasoningEffort | undefined {
+  return isRuntimeReasoningEffort(current.reasoningEffort) &&
+    model.reasoningEfforts.includes(current.reasoningEffort)
+    ? current.reasoningEffort
+    : model.reasoningEfforts[0]
+}
 
 /** What applying does to a terminal session, or nothing when it changes nothing. */
 function terminalConsequence(
-  session: ManagedSession,
   current: SessionRuntimeInfo,
   model: RuntimeModelOption,
   input: ConfigureRuntimeInput,
@@ -39,12 +44,7 @@ function terminalConsequence(
       ? `Switches without a restart. Effort becomes ${effort}, this model's default.`
       : 'Switches without a restart.'
   }
-  const reason = restartReason(current, model, input)
-  const subject = reason.endsWith(' effort') && effort
-    ? `${effortSubject(effort)} effort`
-    : reason.endsWith(' mode') && input.mode
-      ? `${agentModeName(input.mode, session.provider || 'copilot')} mode`
-      : reason || 'This change'
+  const subject = restartReason(current, model, input) || 'This change'
   const waits = attachedBackgroundTasks === 1
     ? ' It waits until 1 background task finishes.'
     : attachedBackgroundTasks > 1
@@ -103,13 +103,7 @@ export function RuntimeDialog({
         if (model) {
           setConfiguration({
             model: model.id,
-            reasoningEffort:
-              isRuntimeReasoningEffort(loaded.current.reasoningEffort) &&
-              model.reasoningEfforts.includes(
-                loaded.current.reasoningEffort,
-              )
-                ? loaded.current.reasoningEffort
-                : model.reasoningEfforts[0],
+            reasoningEffort: currentEffort(loaded.current, model),
             contextTier:
               loaded.current.contextTier === 'long_context' &&
               model.contextTiers.includes('long_context')
@@ -155,7 +149,7 @@ export function RuntimeDialog({
   const explainsConsequence = queuesChange && session.provider !== 'claude' &&
     session.executionMode === 'tmux'
   const consequence = options && configuration && selectedModel && explainsConsequence
-    ? terminalConsequence(session, options.current, selectedModel, configuration, attachedBackgroundTasks)
+    ? terminalConsequence(options.current, selectedModel, configuration, attachedBackgroundTasks)
     : undefined
 
   async function submit(event: FormEvent) {
@@ -204,13 +198,15 @@ export function RuntimeDialog({
                 const model = options?.models.find(
                   (entry) => entry.id === event.target.value,
                 )
-                if (!model) {
+                if (!model || !options) {
                   return
                 }
                 setConfiguration({
                   model: model.id,
-                  reasoningEffort:
-                    model.defaultReasoningEffort ?? model.reasoningEfforts[0],
+                  // Back on the session's model, its own effort; else the new model's default.
+                  reasoningEffort: model.id === options.current.model
+                    ? currentEffort(options.current, model)
+                    : model.defaultReasoningEffort ?? model.reasoningEfforts[0],
                   contextTier: model.contextTiers.includes('long_context')
                     ? configuration.contextTier
                     : 'default',

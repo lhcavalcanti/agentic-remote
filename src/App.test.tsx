@@ -19990,6 +19990,33 @@ describe('App', () => {
       expect(thread()).toBeInTheDocument()
     })
 
+    it.each([
+      ['classic', 'desktop'], ['classic', 'phone'], ['v2', 'desktop'], ['v2', 'phone'],
+    ])('returns focus to the question box after Clear (%s, %s)', async (ui, device) => {
+      if (ui === 'v2') seedHubSettings({ previewFeatures: { uiV2: true } })
+      const originalWidth = window.innerWidth
+      if (device === 'phone') Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+      vi.mocked(listComputers).mockResolvedValue([sideComputer])
+      vi.mocked(askSession).mockResolvedValueOnce({ answer: 'Synthetic answer' })
+      try {
+        render(<App />)
+        await screen.findByText('Hello agent')
+        fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+        // A phone's Enter starts a new line, so both ask with the button.
+        fireEvent.change(screen.getByLabelText('Side question'), { target: { value: 'Synthetic question?' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Ask side question' }))
+        expect(await screen.findByText('Synthetic answer')).toBeInTheDocument()
+        const clear = within(thread()!).getByRole('button', { name: 'Clear' })
+        clear.focus()
+
+        fireEvent.click(clear)
+        expect(clear).not.toBeInTheDocument()
+        await waitFor(() => expect(screen.getByLabelText('Side question')).toHaveFocus())
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      }
+    })
+
     it('keeps asking while another session is open and shows the answer on return', async () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
       vi.mocked(listSessions).mockResolvedValue([session, secondSession])

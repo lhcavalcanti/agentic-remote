@@ -177,7 +177,8 @@ async function responseError(
       response.status,
       payload?.uncertainDelivery,
       submission,
-      definiteStatuses,
+      // A body that can't be read may have stated a doubt.
+      payload ? definiteStatuses : undefined,
     ),
   }
   const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&

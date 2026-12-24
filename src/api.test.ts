@@ -279,6 +279,9 @@ describe('API request headers', () => {
       error: 'Computer pairing changed while creating the session.', uncertainDelivery: true,
     }, { status: 409 })))
     await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    // A body cut short may have said so.
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{"error":"Computer pairing chan', { status: 409 })))
+    await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
     vi.stubGlobal('fetch', vi.fn(async () => new Response('upstream unavailable', { status: 502 })))
     await expect(forkSession('computer', 'session', input)).rejects.toMatchObject({ statusCode: 502, uncertainDelivery: true })
   })

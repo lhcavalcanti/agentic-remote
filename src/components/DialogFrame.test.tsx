@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -77,6 +77,17 @@ describe('DialogFrame', () => {
     await user.click(screen.getByRole('button', { name: 'Tasks' }))
     first.unmount()
     render(<OpenerLosesFocus change="removed" />)
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    expect(document.body).toHaveFocus()
+  })
+
+  it('leaves a workspace that replaces its own before the next frame alone', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<OpenerLosesFocus change="removed" key="first" />)
+    await user.click(screen.getByRole('button', { name: 'Tasks' }))
+    await user.click(screen.getByRole('button', { name: 'Lose the opener' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    rerender(<OpenerLosesFocus change="removed" key="second" />)
     await new Promise((resolve) => setTimeout(resolve, 50))
     expect(document.body).toHaveFocus()
   })

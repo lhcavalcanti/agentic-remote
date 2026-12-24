@@ -11,7 +11,11 @@ export interface SideQuestionEntry {
   question: string
   status: 'pending' | 'answered' | 'failed'
   answer?: string
+  /** Answered from the latest turns only, since the conversation was too long. */
+  contextTrimmed?: boolean
   error?: string
+  /** False when asking the same again cannot succeed, so no Try again is offered. */
+  retryable?: boolean
 }
 
 /**
@@ -108,14 +112,16 @@ export function SideQuestionPanel({
               ) : entry.status === 'failed' ? (
                 <div className="side-question__failure">
                   <p className="form-error" role="alert">{entry.error}</p>
-                  <button
-                    className="secondary-button"
-                    disabled={pending || Boolean(unavailableReason)}
-                    onClick={() => onRetry(entry)}
-                    type="button"
-                  >
-                    Try again
-                  </button>
+                  {entry.retryable !== false ? (
+                    <button
+                      className="secondary-button"
+                      disabled={pending || Boolean(unavailableReason)}
+                      onClick={() => onRetry(entry)}
+                      type="button"
+                    >
+                      Try again
+                    </button>
+                  ) : null}
                 </div>
               ) : (
                 <div className="side-question__answer message__content">
@@ -125,6 +131,11 @@ export function SideQuestionPanel({
                   >
                     {entry.answer || ''}
                   </ReactMarkdown>
+                  {entry.contextTrimmed ? (
+                    <p className="side-question__note">
+                      This conversation is long, so earlier context was left out of this answer.
+                    </p>
+                  ) : null}
                 </div>
               )}
             </li>

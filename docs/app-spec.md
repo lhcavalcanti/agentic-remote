@@ -687,6 +687,22 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   that moment comes back to its session's composer as unconfirmed. An older
   creation response MUST NOT close or reset a newer sheet or re-enable its
   submission.
+- **Fork session…** MUST offer a **Context size** (#1022) with the context
+  sizes the chosen model has, labelled as in Change model by their token
+  limits, or **Standard** and **Long** where the model reports none, and by
+  both, the limit first, where the two it offers read the same limit; a
+  model's limit for a size it lacks MUST NOT count, as it is the model's
+  maximum. It starts at the
+  parent's while its model is kept and at the model's standard size otherwise,
+  and only where the owning computer advertises `supportsForkContextTier`,
+  keeping the field's place while the models load so the dialog does not grow.
+  A size and model kept as the parent's MUST be left for the computer to carry
+  over rather than sent. A size the model lacks MUST be refused, naming it by
+  which size it is and the sizes the model offers as the menu labels them, since its catalog may
+  have changed since the dialog opened, and choosing only a size MUST NOT also choose an effort the
+  parent did not have, nor be refused for a parent effort the model no longer
+  offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
+  does not advertise the capability, asking for that computer to be updated.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 
@@ -2607,7 +2623,12 @@ computer. See [the design](design/speech-to-text-models.md).
   expanded dialog a diagram at 100% fits only the dialog's width, so a long
   one scrolls down with legible labels; as narrow as a phone it takes the
   larger of the width and height fits. Neither fit exceeds its natural size. A
-  sent message holding a diagram takes its bubble's full width. A
+  sent message holding a diagram takes its bubble's full width, and in UI v2
+  its details take a row of their own above the diagram rather than a column
+  beside it. A node's tooltip MUST also describe the node or its link, which
+  is named by its visible label (a class's name, not its stereotype), in the
+  expanded dialog as inline; a tooltip showing when its diagram is replaced
+  or the dialog closes MUST be put away. A
   zoomed diagram MUST stay a crisp SVG that scrolls inside its frame without
   clipping; a sideways swipe over it MUST NOT open the Sessions drawer; the
   frame MUST be reachable by keyboard to scroll it, and the header tools MUST

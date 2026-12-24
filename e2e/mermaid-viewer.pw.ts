@@ -241,6 +241,49 @@ test.describe('Mermaid viewer in a Knowledge document', () => {
       fixture.assertHealthy()
     }
   })
+
+  test('shows and describes a node\'s tooltip in the expanded dialog, and puts it away on close', async ({ page, baseURL }) => {
+    const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, knowledgeMode: 'docked' })
+    await page.route('**/api/knowledge/roots/*/file*', (route) => {
+      const path = new URL(route.request().url()).searchParams.get('path') ?? ''
+      if (path !== KNOWLEDGE_FILE_PATH) return route.fallback()
+      const content = `# Release flow\n\n${fence(`${DIAGRAM}\n  click Review "https://example.com/review" "Open the review notes"`)}\n`
+      return route.fulfill({ json: {
+        name: 'agent-workspace.md', path, kind: 'markdown', mimeType: 'text/markdown', size: content.length, content,
+      } })
+    })
+    try {
+      await page.goto('/')
+      const viewer = page.locator('.workspace-preview__content.markdown-body').getByRole('group', { name: 'Mermaid diagram' })
+      await expect(viewer.locator('.mermaid-diagram svg')).toBeVisible({ timeout: 30_000 })
+      await viewer.getByRole('button', { name: 'Expand diagram' }).click()
+      const dialog = page.getByRole('dialog', { name: 'Mermaid diagram' })
+      const link = dialog.locator('.mermaid-diagram a')
+      await expect(link).toHaveAccessibleDescription('Open the review notes', { timeout: 30_000 })
+      await expect(link.locator('g.node')).toHaveAttribute('role', 'none')
+
+      await dialog.locator('.mermaid-diagram g.node[title]').hover()
+      const tooltip = page.locator('.mermaidTooltip')
+      await expect(tooltip).toHaveText('Open the review notes')
+      await expect(tooltip).toHaveAttribute('aria-hidden', 'true')
+      await expect.poll(() => tooltip.evaluate((element) => Number(getComputedStyle(element).opacity))).toBeGreaterThan(0.5)
+      // Over the dialog, not under it. Hit-testing skips it while it ignores the pointer.
+      expect(await tooltip.evaluate((element) => {
+        const box = element.getBoundingClientRect()
+        element.style.pointerEvents = 'auto'
+        const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+        element.style.pointerEvents = 'none'
+        return element.contains(top)
+      })).toBe(true)
+
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect.poll(() => tooltip.evaluate((element) =>
+        getComputedStyle(element).visibility === 'hidden' || Number(getComputedStyle(element).opacity) === 0)).toBe(true)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
 })
 
 const WIDE = [
@@ -302,9 +345,6 @@ test.describe('Mermaid viewer gestures on a classic phone', () => {
         const canvas = scope.locator('.mermaid-viewer__canvas')
         const zoomIn = scope.getByRole('button', { name: 'Zoom in' })
         for (let step = 0; step < 8; step += 1) await zoomIn.click()
-        // Off the drawing, so scrolling cannot slide a node under the pointer
-        // and run Mermaid's tooltip transition (#1017).
-        await page.mouse.move(1, 1)
         await canvas.evaluate((element) => {
           element.scrollIntoView({ block: 'center' })
           element.scrollLeft = element.scrollWidth
@@ -312,9 +352,7 @@ test.describe('Mermaid viewer gestures on a classic phone', () => {
         const before = await canvas.evaluate((element) => element.scrollLeft)
         expect(before).toBeGreaterThan(220)
         const box = (await canvas.boundingBox())!
-        // In the frame's padding, clear of every node: leaving a flowchart
-        // node runs Mermaid's tooltip transition, which #1017 is about.
-        const y = Math.round(box.y + 8)
+        const y = Math.round(box.y + box.height / 2)
         await swipe(page, { x: box.x + 40, y }, { x: box.x + 260, y })
         await expect.poll(() => canvas.evaluate((element) => element.scrollLeft)).toBeLessThan(before)
         await page.waitForTimeout(300)
@@ -393,8 +431,7 @@ for (const { name, viewport, isMobile, hasTouch } of uiViewports) {
           const scroller = page.locator('[data-test-scroller]')
           const before = await scroller.evaluate((element) => element.scrollTop)
           const box = (await canvas.boundingBox())!
-          // Down the frame's padding, clear of every node (see #1017).
-          const x = box.x + 8
+          const x = box.x + box.width / 2
           const y = box.y + box.height / 2
           if (hasTouch) await swipe(page, { x, y: y - 100 }, { x, y: y + 100 })
           else {
@@ -656,10 +693,53 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           const button = (await viewer.getByRole('button', { name: 'Expand diagram' }).boundingBox())!
           expect((await viewer.locator('.mermaid-viewer__toolbar').boundingBox())!.height).toBeLessThan(button.height * 2)
           expect((await viewer.locator('.mermaid-diagram > svg').boundingBox())!.width).toBeGreaterThan(frame.width / 2)
+          if (uiV2) await expectDiagramRow(bubble)
         } finally {
           fixture.assertHealthy()
         }
       })
     }
+
+    test('gives a pending message\'s diagram the bubble\'s width, UI v2', async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+      const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state, knowledgeMode: 'hidden' })
+      // The terminal takes the message, and Copilot has not logged it yet.
+      await page.route('**/api/computers/*/sessions/*/messages', (route) => route.fulfill({ json: {
+        session: { ...structuredClone(session), status: 'running', activity: 'Thinking', revision: (session.revision ?? 1) + 1 },
+      } }))
+      try {
+        await page.goto('/')
+        await page.getByRole('textbox', { name: 'Message', exact: true }).fill(`Here is the flow:\n\n${fence(DIAGRAM)}`)
+        await page.getByRole('button', { name: 'Send message', exact: true }).click()
+        const bubble = page.locator('.timeline .message--pending')
+        await expect(bubble).toContainText('Pending in terminal')
+        const viewer = bubble.getByRole('group', { name: 'Mermaid diagram' })
+        await expect(viewer.locator('.mermaid-diagram > svg')).toBeVisible({ timeout: 30_000 })
+        await expectDiagramRow(bubble)
+        // The wider details beside it used to squeeze the frame into two rows.
+        const button = (await viewer.getByRole('button', { name: 'Expand diagram' }).boundingBox())!
+        expect((await viewer.locator('.mermaid-viewer__toolbar').boundingBox())!.height).toBeLessThan(button.height * 2)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
+}
+
+/**
+ * In UI v2 a sent message's details sit in a column beside its text; beside a
+ * diagram they take a row of their own above it, and the diagram the bubble's
+ * whole width.
+ */
+async function expectDiagramRow(bubble: Locator) {
+  const inner = await bubble.evaluate((element) => {
+    const style = getComputedStyle(element)
+    return element.clientWidth - Number.parseFloat(style.paddingLeft) - Number.parseFloat(style.paddingRight)
+  })
+  const content = (await bubble.locator('.message__content').boundingBox())!
+  const details = (await bubble.locator('.message__metadata').boundingBox())!
+  expect(content.width).toBeGreaterThanOrEqual(inner - 1)
+  expect(details.y + details.height).toBeLessThanOrEqual(content.y + 1)
 }

@@ -90,7 +90,7 @@ for (const viewport of [
         await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
         expect((await request).postDataJSON()).toEqual({
           title: 'Prototype the search panel', workspace: 'worktree',
-          ...(!viewport.isMobile ? { model: 'alternate-model', reasoningEffort: 'medium' } : {}),
+          ...(!viewport.isMobile ? { model: 'alternate-model', reasoningEffort: 'medium', contextTier: 'default' } : {}),
         })
         await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
         const origin = page.getByRole('link', { name: `Forked from ${parentTitle}`, exact: true })
@@ -147,6 +147,50 @@ for (const viewport of [
           release()
           fixture.assertHealthy()
         }
+      })
+    }
+
+    for (const ui of ['classic', 'v2'] as const) {
+      test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        state.models[0] = {
+          ...state.models[0], contextTiers: ['default', 'long_context'],
+          contextTokenLimits: { default: 128_000, long_context: 1_000_000 },
+        }
+        state.models.push({ ...state.models[0], id: 'alternate-model', name: 'Alternate model', contextTiers: ['default'] })
+        const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        parent.runtime = { ...parent.runtime, contextTier: 'long_context', contextTokenLimit: 1_000_000 }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        try {
+          await page.goto(fixture.url)
+          if (ui === 'v2') await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+          else await expect(page.locator('.app-shell')).not.toHaveAttribute('data-ui', 'v2')
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+          const model = dialog.getByRole('combobox', { name: 'Model' })
+          const size = dialog.getByRole('combobox', { name: 'Context size' })
+          await expect(size).toHaveValue('long_context')
+          await expect(size.getByRole('option')).toHaveText(['128k tokens', '1.0m tokens'])
+          await model.selectOption('alternate-model')
+          await expect(size).toHaveValue('default')
+          await expect(size.getByRole('option')).toHaveText(['128k tokens'])
+          await model.selectOption('fixture-model')
+          await expect(size).toHaveValue('long_context')
+          await size.selectOption('default')
+
+          const request = page.waitForRequest((sent) =>
+            sent.method() === 'POST' && new URL(sent.url()).pathname.endsWith('/fork'))
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          expect((await request).postDataJSON()).toEqual({
+            title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
+          })
+          await expect(dialog).toBeHidden()
+          await expect(page.locator('.conversation-header')).toContainText(`${parentTitle} (fork)`)
+        } finally { fixture.assertHealthy() }
       })
     }
   })

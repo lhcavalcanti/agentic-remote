@@ -10,7 +10,10 @@ current turn, and does not interrupt the parent.
   Copilot sessions on a computer that advertises fork support. An unavailable
   computer cannot accept a fork.
 - Default the name to `<parent> (fork)` and the model and effort to the
-  parent's. Offer **Same folder** and **New worktree**, with one line
+  parent's, and the context size to the parent's while its model is kept or
+  the chosen model's standard size otherwise (#1022), labelled as in Change
+  model and offered only where the computer advertises
+  `supportsForkContextTier`. Offer **Same folder** and **New worktree**, with one line
   explaining that a worktree keeps file edits separate. Choosing a worktree
   does not copy uncommitted changes. The dialog is a phone sheet at narrow
   widths; **Fork** is the primary action. Tools require approval.
@@ -38,8 +41,15 @@ The hub uses the same pairing guard as session creation and returns the child
 on the existing managed-session wire contract. Both HTTP boundaries validate
 the input; there is no destination-computer, arbitrary folder, branch name,
 or permissions field. The owning node accepts a title, workspace selection
-and optional model/effort overrides, and rejects non-Copilot or unavailable
-parents. Old nodes omit the capability and cannot attempt a fork.
+and optional model/effort/context-size overrides, and rejects non-Copilot or
+unavailable parents, and a context size the model does not offer, naming it
+by which size it is and the sizes the model does offer as the menu labels them.
+A size's limit counts only for a size the model offers, since a model reports
+its maximum as the limit of one it lacks. Old nodes
+omit the capability and cannot attempt a fork; the hub refuses a context size
+for a computer that does not advertise `supportsForkContextTier`, so an older
+node is never sent one. A tmux fork starts with `--context`, and an SDK fork
+resumes with the chosen size.
 
 The node uses the isolated runtime and exclusive event boundary already
 used by side questions. If the source starts a turn during the copy, check

@@ -33985,7 +33985,7 @@ describe('App', () => {
       emit({ type: 'session.upserted', session: { ...session, ...change } })
 
       const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
-      await waitFor(() => expect(tryAgain).toBeDisabled())
+      await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'))
       expect(tryAgain).toHaveAccessibleDescription(reason)
       expect(forkStatus()).toHaveTextContent(reason)
       fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
@@ -34069,6 +34069,27 @@ describe('App', () => {
       expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
     })
 
+    it('opens a fork the user has hidden: hiding only takes it out of the list', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made)
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      hubSessionOrder = {
+        ...hubSessionOrder,
+        revision: hubSessionOrder.revision + 1,
+        hidden: [`${made.computerId}:${made.id}`],
+      }
+      emit({ type: 'session.order.updated', order: structuredClone(hubSessionOrder) })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
+
+      fireEvent.click(within(forkStatus()!).getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(document.querySelector('.conversation-header')).toHaveTextContent('Try a cache'))
+      expect(forkStatus()).toBeNull()
+    })
+
     it('says a fork and a category change in separate live regions, so neither replaces the other', async () => {
       hubCategories = { revision: 1, categories: [
         { id: 'lab', name: 'Homelab', collapsed: false, sessions: [`${sibling.computerId}:${sibling.id}`] },
@@ -34141,7 +34162,7 @@ describe('App', () => {
       expect(timeline.scrollTop).toBe(1_500)
 
       emit({ type: 'computer.updated', computer: { ...forkComputer, providers: computer.providers } })
-      await waitFor(() => expect(tryAgain).toBeDisabled())
+      await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'))
       expect(tryAgain).toHaveAccessibleDescription('This computer can’t fork sessions.')
       // Still following: the end stays in view as the reason appears.
       expect(timeline.scrollTop).toBe(1_600)
@@ -34355,19 +34376,24 @@ describe('App', () => {
       await fork.finish(child(session, 'Try a cache'))
     })
 
-    it('holds Try again, saying why, while the parent’s computer is offline', async () => {
+    it('holds Try again, saying why and keeping its focus, while the parent’s computer is offline', async () => {
       const fork = slowFork()
       render(<App />)
       await screen.findByText('Hello agent')
       await startFork('Try a cache')
       await fork.fail(new SubmissionError('This folder is not in a Git repository.', 409))
+      const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
+      act(() => tryAgain.focus())
       emit({ type: 'computer.updated', computer: { ...forkComputer, online: false } })
 
-      const tryAgain = await within(forkStatus()!).findByRole('button', { name: 'Try again' })
-      await waitFor(() => expect(tryAgain).toBeDisabled())
+      await waitFor(() => expect(tryAgain).toHaveAttribute('aria-disabled', 'true'))
       expect(tryAgain).toHaveAccessibleDescription(`${computer.name} is offline.`)
+      expect(tryAgain).toHaveFocus()
+      fireEvent.click(tryAgain)
+      expect(screen.queryByRole('dialog', { name: /Fork/ })).toBeNull()
+      expect(forkStatus()).toHaveTextContent('This folder is not in a Git repository.')
       emit({ type: 'computer.updated', computer: forkComputer })
-      await waitFor(() => expect(tryAgain).toBeEnabled())
+      await waitFor(() => expect(tryAgain).not.toHaveAttribute('aria-disabled'))
       expect(tryAgain).not.toHaveAccessibleDescription()
     })
   })

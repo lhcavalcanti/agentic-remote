@@ -625,7 +625,20 @@ for (const viewport of [
 
           await page.setViewportSize({ width: 1200, height: 400 })
           await expect(statusRow).toBeHidden()
-          await expect(page.getByRole('button', { name: 'Session actions', exact: true })).toBeFocused()
+          const sessionActions = page.getByRole('button', { name: 'Session actions', exact: true })
+          await expect(sessionActions).toBeFocused()
+
+          // Background tasks opened from that button, and closed once the row is hidden.
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await expect(statusRow).toBeVisible()
+          await tasks.click()
+          const dialog = page.getByRole('dialog', { name: /^Background tasks/ })
+          await expect(dialog).toBeVisible()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(sessionActions).toBeFocused()
         } finally { fixture.assertHealthy() }
       })
 

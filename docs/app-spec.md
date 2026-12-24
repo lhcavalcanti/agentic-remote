@@ -739,12 +739,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   the focus, and the strip reads and politely announces "Forked as *Name*. It
   wasn't in the list when you pressed Open.", so Open works once the hub lists
   it. The strip's text describes what happened at that moment and isn't
-  updated when the list changes.
+  updated when the list changes. Decision: Open also opens a fork you have
+  hidden; it only refuses one that is closed, archived or gone.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current
   model, sizes and defaults), and never retries by itself. Both MUST share one
   eligibility check (computer can fork and is online; parent open, not
   closing, archived or interrupted; no fork of it running) and, when disabled,
-  give the same reason. Dismiss
+  give the same reason. Try again is held with `aria-disabled` rather than
+  disabled, so it keeps focus while the reason shows, and a press does nothing. Dismiss
   MUST move focus to the message box, or to Session actions instead on phones,
   where the keyboard would open, and while a question or permission takes the
   composer's place. Its name MUST say what it dismisses ("Dismiss fork
@@ -768,7 +770,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   flow above the message box as one line. While a strip shows in UI v2, Session actions
   MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
   to Session actions before the row is hidden, as the window becomes short or
-  as the strip appears in a short window. As the
+  as the strip appears in a short window. A dialog whose opener can no longer
+  take focus when it closes (hidden, removed or disabled meanwhile, like the
+  row's Tasks button) MUST hand it to Session actions, unless the app has
+  placed it by then. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

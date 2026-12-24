@@ -65,7 +65,9 @@ current turn, and does not interrupt the parent.
   parent, the strip and the focus; the strip reads, and announces, "Forked as
   *Name*. It wasn't in the list when you pressed Open.", and Open works once
   it's listed. The strip's text describes what happened at that moment and
-  isn't updated when the list changes. Any other
+  isn't updated when the list changes. Decision: Open also opens a fork you
+  have hidden; it only refuses one that is closed, archived or gone. Try
+  again, when held, uses `aria-disabled`, so it keeps focus. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change
@@ -91,7 +93,9 @@ current turn, and does not interrupt the parent.
   count, an accepted cost); with the status line off there's no row to take,
   and the strip sits in the flow as one line. While a strip shows in UI v2, Session
   actions lists Background tasks, whose count is in that row, and focus on the
-  row's Tasks button moves to Session actions before the row is hidden. The outcome
+  row's Tasks button moves to Session actions before the row is hidden. A
+  dialog opened from that button and closed after the row hid gives focus to
+  Session actions, as DialogFrame does for any opener that can't take it back. The outcome
   keeps only the child's computer, id and title, for Open. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader

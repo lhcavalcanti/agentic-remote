@@ -476,6 +476,7 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
+import { focusSessionActions } from './session-actions-focus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -554,10 +555,6 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   let node: Element | undefined = root
   for (const step of steps) node = node?.children[step]
   return node
-}
-
-function focusSessionActions() {
-  document.querySelector<HTMLElement>('.conversation-header .session-actions > button')?.focus({ preventScroll: true })
 }
 
 // In a short v2 window the fork strip covers the status row's cell
@@ -17510,9 +17507,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                       onClick={() => openForkedSession(selected, selectedForkOutcome.child!)} type="button">Open</button>
                   ) : null}
                   {selectedForkOutcome.retry ? (
+                    // Held rather than disabled, so focus stays on it while the reason shows.
                     <button aria-describedby={selectedForkBlocked ? 'fork-retry-blocked' : undefined}
-                      className="error-banner__retry" disabled={Boolean(selectedForkBlocked)}
-                      onClick={() => retryFork(selected)} type="button">Try again</button>
+                      aria-disabled={Boolean(selectedForkBlocked) || undefined} className="error-banner__retry"
+                      onClick={() => { if (!selectedForkBlocked) retryFork(selected) }} type="button">Try again</button>
                   ) : null}
                   <button aria-label="Dismiss fork status" onClick={() => dismissForkOutcome(selected)} type="button">
                     <X size={16} />

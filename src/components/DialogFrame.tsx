@@ -4,6 +4,7 @@ import { X } from 'lucide-react'
 import { hubSignInExpired, subscribeHubSignIn } from '../hub-sign-in'
 import { SignInExpiredNotice } from '../SignInExpiredNotice'
 import { usePreviewFeature } from '../preview-features'
+import { focusSessionActions } from '../session-actions-focus'
 import { innermostDialogFrame, isolateDialogBackground, openDialogFrame, subscribeDialogFrames } from './dialog-stack'
 
 // `a[*|href]` also takes an SVG link, such as a Mermaid node's, whose href is
@@ -185,6 +186,16 @@ export function DialogFrame({
       ].at(-1)
       if (!remaining || (opener && remaining.contains(opener))) {
         if (opener?.isConnected) opener.focus()
+        // An opener removed, hidden or disabled meanwhile can't take the focus
+        // back, and it would fall to the page. It goes to the dialog still
+        // open, or after a frame to Session actions, unless the caller has
+        // placed it by then.
+        const lost = () => !document.activeElement || document.activeElement === document.body ||
+          !document.activeElement.isConnected
+        if (lost()) {
+          if (remaining) remaining.focus()
+          else window.requestAnimationFrame(() => { if (lost()) focusSessionActions() })
+        }
       } else if (!remaining.contains(document.activeElement)) {
         remaining.focus()
       }

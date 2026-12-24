@@ -38,7 +38,39 @@ function Workspace({ preview = true, extra = false }: { preview?: boolean; extra
   )
 }
 
+function OpenerLosesFocus({ change }: { change: 'removed' | 'disabled' }) {
+  const [open, setOpen] = useState(false)
+  const [gone, setGone] = useState(false)
+  return (
+    <>
+      <header className="conversation-header">
+        <div className="session-actions"><button type="button">Session actions</button></div>
+      </header>
+      {change === 'removed' && gone ? null : (
+        <button disabled={change === 'disabled' && gone} onClick={() => setOpen(true)} type="button">Tasks</button>
+      )}
+      {open && (
+        <DialogFrame title="Background tasks" onClose={() => setOpen(false)}>
+          <button onClick={() => setGone(true)} type="button">Lose the opener</button>
+        </DialogFrame>
+      )}
+    </>
+  )
+}
+
 describe('DialogFrame', () => {
+  it.each(['removed', 'disabled'] as const)(
+    'hands focus to Session actions when its opener was %s while it was open',
+    async (change) => {
+      const user = userEvent.setup()
+      render(<OpenerLosesFocus change={change} />)
+      await user.click(screen.getByRole('button', { name: 'Tasks' }))
+      await user.click(screen.getByRole('button', { name: 'Lose the opener' }))
+      await user.click(screen.getByRole('button', { name: 'Close' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+    },
+  )
+
   it('keeps Tab inside the dialog past content that is inert', () => {
     // jsdom lays nothing out; every control here is shown.
     const shown = Object.getOwnPropertyDescriptor(HTMLElement.prototype, 'offsetWidth')!

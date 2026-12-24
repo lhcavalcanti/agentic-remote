@@ -1,10 +1,59 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
 
 const parentTitle = 'Plan the knowledge workspace'
+
+/** How far the timeline's end lies below what the reader can see. */
+function belowView(page: Page) {
+  return page.locator('.timeline').evaluate((timeline) =>
+    Math.round(timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight))
+}
+
+/** Whether a tap at the element's centre reaches it rather than something drawn over it. */
+function tappable(target: Locator) {
+  return target.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    const top = document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2)
+    return Boolean(top && element.contains(top))
+  })
+}
+
+/** Waits until a frame has been painted, so a measurement shows what the reader saw. */
+function afterPaint(page: Page) {
+  return page.evaluate(() => new Promise<void>((resolve) =>
+    requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
+}
+
+/** WCAG contrast of an element's text against everything painted behind it. */
+function textContrast(scope: Locator) {
+  return scope.evaluate((element) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 1
+    canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    const luminance = () => {
+      const [r, g, b] = Array.from(context.getImageData(0, 0, 1, 1).data.slice(0, 3)).map((value) => {
+        const channel = value / 255
+        return channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4
+      })
+      return 0.2126 * r + 0.7152 * g + 0.0722 * b
+    }
+    const layers: Element[] = []
+    for (let node: Element | null = element; node; node = node.parentElement) layers.unshift(node)
+    for (const layer of layers) {
+      context.fillStyle = getComputedStyle(layer).backgroundColor
+      context.fillRect(0, 0, 1, 1)
+    }
+    const behind = luminance()
+    context.fillStyle = getComputedStyle(element).color
+    context.fillRect(0, 0, 1, 1)
+    const front = luminance()
+    return (Math.max(behind, front) + 0.05) / (Math.min(behind, front) + 0.05)
+  })
+}
 
 for (const viewport of [
   { name: 'desktop', viewport: { width: 1440, height: 900 }, isMobile: false, hasTouch: false },
@@ -53,96 +102,87 @@ for (const viewport of [
       } finally { fixture.assertHealthy() }
     })
 
-    test('forks from the header, opens the child, and links back to its parent', async ({ page, baseURL }) => {
-      const state = createWorkspaceFixtureState()
-      state.settings.values.previewFeatures = { uiV2: true }
-      state.models.push({ ...state.models[0], id: 'alternate-model', name: 'Alternate model' })
-      const fixture = await setupWorkspaceFixture(page, {
-        baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
-      })
-      try {
-        await page.goto(fixture.url)
-        await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
-        const actions = page.getByRole('button', { name: 'Session actions', exact: true })
-        await actions.click()
-        await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
-        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
-        const name = dialog.getByRole('textbox', { name: 'Name' })
-        await expect(name).toHaveValue(`${parentTitle} (fork)`)
-        await expect(dialog.getByRole('radio', { name: /^Same folder/ })).toBeChecked()
-        await expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveValue('fixture-model')
-        await expect(dialog.getByRole('combobox', { name: 'Effort' })).toHaveValue('medium')
-        await expect(dialog).toContainText('Tools require approval')
-
-        await page.keyboard.press('Escape')
-        await expect(dialog).toBeHidden()
-        await expect(actions).toBeFocused()
-        await actions.click()
-        await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
-        await name.fill('Prototype the search panel')
-        await dialog.getByRole('radio', { name: /^New worktree/ }).check()
-        if (!viewport.isMobile) {
-          await dialog.getByRole('combobox', { name: 'Model' }).selectOption('alternate-model')
-          await dialog.getByRole('combobox', { name: 'Effort' }).selectOption('medium')
-        }
-        const request = page.waitForRequest((request) =>
-          request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/fork'))
-        await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
-        expect((await request).postDataJSON()).toEqual({
-          title: 'Prototype the search panel', workspace: 'worktree',
-          ...(!viewport.isMobile ? { model: 'alternate-model', reasoningEffort: 'medium', contextTier: 'default' } : {}),
-        })
-        await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
-        const origin = page.getByRole('link', { name: `Forked from ${parentTitle}`, exact: true })
-        await expect(origin).toBeVisible()
-        await origin.click()
-        await expect(page.locator('.conversation-header')).toContainText(parentTitle)
-
-        await actions.click()
-        await page.getByRole('group', { name: 'Session actions' })
-          .getByRole('button', { name: 'Close session', exact: true }).click()
-        await expect(page.getByRole('dialog', { name: /^Close “/ })).toContainText('One fork will stay open')
-      } finally { fixture.assertHealthy() }
-    })
-
-    for (const submitFrom of ['Fork', 'Name'] as const) {
-      test(`keeps keyboard focus on ${submitFrom} when the first request is refused`, async ({ page, baseURL }) => {
+    for (const ui of ['classic', 'v2'] as const) {
+      test(`${ui}: forks in the background from the header, then opens the child and links back`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
-        state.settings.values.previewFeatures = { uiV2: true }
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        state.models.push({ ...state.models[0], id: 'alternate-model', name: 'Alternate model' })
         const fixture = await setupWorkspaceFixture(page, {
           baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
         })
         let release = () => {}
-        const pending = new Promise<void>((resolve) => { release = resolve })
-        let requests = 0
+        const held = new Promise<void>((resolve) => { release = resolve })
         await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
-          if (++requests > 1) return route.fallback()
-          await pending
-          await route.fulfill({ status: 409, json: { error: 'The parent folder is busy. Try again.' } })
+          await held
+          await route.fallback()
         })
         try {
           await page.goto(fixture.url)
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          if (ui === 'v2') await expect(page.locator('.app-shell')).toHaveAttribute('data-ui', 'v2')
+          else await expect(page.locator('.app-shell')).not.toHaveAttribute('data-ui', 'v2')
+          const header = page.locator('.conversation-header')
+          const status = page.locator('.fork-status')
+          const actions = page.getByRole('button', { name: 'Session actions', exact: true })
+          await actions.click()
           await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
           const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
           const name = dialog.getByRole('textbox', { name: 'Name' })
-          await name.fill('Prototype the search panel')
-          const fork = dialog.getByRole('button', { name: /^Fork(?:ing…)?$/ })
-          const submitter = submitFrom === 'Name' ? name : fork
-          await submitter.focus()
-          await page.keyboard.press('Enter')
-          await expect(fork).toBeDisabled()
-          if (submitFrom === 'Name') await page.keyboard.type('X')
-          await page.keyboard.press('Enter')
-          release()
+          await expect(name).toHaveValue(`${parentTitle} (fork)`)
+          await expect(dialog.getByRole('radio', { name: /^Same folder/ })).toBeChecked()
+          await expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveValue('fixture-model')
+          await expect(dialog.getByRole('combobox', { name: 'Effort' })).toHaveValue('medium')
+          await expect(dialog.getByRole('combobox', { name: 'Context size' })).toBeVisible()
+          await expect(dialog).toContainText('Tools require approval')
 
-          await expect(dialog.getByRole('alert')).toHaveText('The parent folder is busy. Try again.')
-          await expect(submitter).toBeFocused()
-          await expect(name).toHaveValue('Prototype the search panel')
-          expect(requests).toBe(1)
-          await page.keyboard.press('Enter')
-          await expect(page.locator('.conversation-header')).toContainText('Prototype the search panel')
-          expect(requests).toBe(2)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(actions).toBeFocused()
+          await actions.click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await name.fill('Prototype the search panel')
+          await dialog.getByRole('radio', { name: /^New worktree/ }).check()
+          if (!viewport.isMobile) {
+            await dialog.getByRole('combobox', { name: 'Model' }).selectOption('alternate-model')
+            await dialog.getByRole('combobox', { name: 'Effort' }).selectOption('medium')
+          }
+          const request = page.waitForRequest((request) =>
+            request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/fork'))
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          expect((await request).postDataJSON()).toEqual({
+            title: 'Prototype the search panel', workspace: 'worktree',
+            ...(!viewport.isMobile ? { model: 'alternate-model', reasoningEffort: 'medium', contextTier: 'default' } : {}),
+          })
+
+          // The dialog is gone while the fork runs, and the parent stays open.
+          await expect(dialog).toBeHidden()
+          await expect(actions).toBeFocused()
+          await expect(header).toContainText(parentTitle)
+          await expect(status).toHaveText('Forking this session…')
+          await expect(header.getByText('Forking…', { exact: true })).toHaveCount(0)
+          if (!viewport.isMobile) {
+            await expect(page.getByRole('navigation', { name: 'Sessions', exact: true })
+              .getByRole('button', { name: /^Plan the knowledge workspace,/ })).toHaveAccessibleName(/Forking…/)
+          }
+          await actions.click()
+          await expect(page.getByRole('button', { name: /^Fork session…/ })).toBeDisabled()
+          await expect(page.getByRole('button', { name: /^Fork session…/ })).toHaveAccessibleDescription('A fork of this session is still starting.')
+          await page.keyboard.press('Escape')
+
+          release()
+          await expect(status).toContainText('Forked as Prototype the search panel.')
+          await expect(header).toContainText(parentTitle)
+          await status.getByRole('button', { name: 'Open', exact: true }).click()
+          await expect(status).toBeHidden()
+          await expect(header).toContainText('Prototype the search panel')
+          const origin = page.getByRole('link', { name: `Forked from ${parentTitle}`, exact: true })
+          await expect(origin).toBeVisible()
+          await origin.click()
+          await expect(header).toContainText(parentTitle)
+
+          await actions.click()
+          await page.getByRole('group', { name: 'Session actions' })
+            .getByRole('button', { name: 'Close session', exact: true }).click()
+          await expect(page.getByRole('dialog', { name: /^Close (“|session$)/ })).toContainText('One fork will stay open')
         } finally {
           release()
           fixture.assertHealthy()
@@ -150,7 +190,510 @@ for (const viewport of [
       })
     }
 
+    test('says when a fork is unconfirmed or refused, and Try again reopens the dialog', async ({ page, baseURL }) => {
+      const state = createWorkspaceFixtureState()
+      state.settings.values.previewFeatures = { uiV2: true }
+      const fixture = await setupWorkspaceFixture(page, {
+        baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+      })
+      let requests = 0
+      await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+        if (++requests === 1) return route.abort('connectionreset')
+        if (requests === 2) return route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } })
+        return route.fallback()
+      })
+      try {
+        await page.goto(fixture.url)
+        const actions = page.getByRole('button', { name: 'Session actions', exact: true })
+        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+        const status = page.locator('.fork-status')
+        const fork = async () => {
+          await actions.click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await dialog.getByRole('textbox', { name: 'Name' }).fill('Prototype the search panel')
+          await dialog.getByRole('radio', { name: /^New worktree/ }).check()
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+        }
+
+        await fork()
+        await expect(status).toHaveText('Couldn’t confirm the fork. Check the session list before trying again.')
+        await expect(status.getByRole('button', { name: 'Try again' })).toHaveCount(0)
+        await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+        await expect(status).toBeHidden()
+
+        await fork()
+        await expect(status).toContainText('Couldn’t fork: The parent folder is busy.')
+        if (viewport.hasTouch) {
+          expect((await status.getByRole('button', { name: 'Try again', exact: true }).boundingBox())!.height).toBeGreaterThanOrEqual(40)
+        }
+        await status.getByRole('button', { name: 'Try again', exact: true }).click()
+        // Afresh, as Fork in the menu opens it.
+        await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue(`${parentTitle} (fork)`)
+        await expect(dialog.getByRole('radio', { name: /^Same folder/ })).toBeChecked()
+        await dialog.getByRole('textbox', { name: 'Name' }).fill('Prototype the search panel')
+        await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+        await expect(dialog).toBeHidden()
+        await expect(status).toContainText('Forked as Prototype the search panel.')
+        await expect(page.locator('.conversation-header')).toContainText(parentTitle)
+        expect(requests).toBe(3)
+      } finally { fixture.assertHealthy() }
+    })
+
     for (const ui of ['classic', 'v2'] as const) {
+      test(`${ui}: keeps the transcript where the reader left it as the fork strip comes and goes`, async ({ page, baseURL }) => {
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        const parent = state.sessions.find((session) => session.id === SELECTED_SESSION_ID)!
+        const start = Date.parse(FIXTURE_NOW) - 60 * 60_000
+        parent.messages = Array.from({ length: 30 }, (_, index) => ({
+          id: `long-${index}`,
+          role: index % 2 ? 'assistant' as const : 'user' as const,
+          content: index % 2
+            ? `Checked the plan. ${'Every step is on track and the checks pass. '.repeat(6)}`
+            : `What changed in round ${index / 2 + 1}?`,
+          createdAt: new Date(start + index * 60_000).toISOString(),
+        }))
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, appearance: 'light',
+        })
+        let release = () => {}
+        const held = new Promise<void>((resolve) => { release = resolve })
+        await page.route((url) => url.pathname.endsWith('/fork'), async (route) => {
+          await held
+          await route.fallback()
+        })
+        const timeline = page.locator('.timeline')
+        const status = page.locator('.fork-status')
+        const dialog = page.getByRole('dialog', { name: 'Fork session', exact: true })
+        const fork = async (name: string) => {
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await dialog.getByRole('textbox', { name: 'Name' }).fill(name)
+          await dialog.getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(dialog).toBeHidden()
+        }
+        // The line in the middle of the transcript, and where it is on screen.
+        const markReading = () => timeline.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const line = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2)!
+          ;(window as unknown as { reading: Element }).reading = line
+          return Math.round(line.getBoundingClientRect().top)
+        })
+        const readingTop = () => page.evaluate(() =>
+          Math.round((window as unknown as { reading: Element }).reading.getBoundingClientRect().top))
+        try {
+          await page.goto(fixture.url)
+          await expect(timeline).toContainText('round 15')
+          // The reader goes to the latest message, which the view then follows.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeHidden()
+          await expect.poll(() => belowView(page)).toBeLessThanOrEqual(1)
+
+          // At the latest message, the end stays in view as the strip comes and changes.
+          await fork('Prototype the search panel')
+          await expect(status).toHaveText('Forking this session…')
+          await afterPaint(page)
+          expect(await belowView(page)).toBeLessThanOrEqual(1)
+          expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
+          // Directly above the message box, after the transcript in reading and tab order.
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await expect(page.locator('.composer-area .fork-status')).toBeVisible()
+          expect((await status.boundingBox())!.y + (await status.boundingBox())!.height)
+            .toBeLessThanOrEqual((await message.boundingBox())!.y)
+          expect(await status.evaluate((strip) => {
+            const following = Node.DOCUMENT_POSITION_FOLLOWING
+            const timeline = document.querySelector('.timeline')!
+            const box = document.querySelector('textarea[aria-label="Message"]')!
+            return Boolean(timeline.compareDocumentPosition(strip) & following)
+              && Boolean(strip.compareDocumentPosition(box) & following)
+              && document.querySelectorAll('[tabindex]:not([tabindex="0"]):not([tabindex="-1"])').length === 0
+          })).toBe(true)
+          release()
+          await expect(status).toContainText('Forked as Prototype the search panel.')
+          await afterPaint(page)
+          expect(await belowView(page)).toBeLessThanOrEqual(1)
+          const open = status.getByRole('button', { name: 'Open', exact: true })
+          const dismiss = status.getByRole('button', { name: 'Dismiss fork status', exact: true })
+          expect(await textContrast(status.locator('span').first())).toBeGreaterThanOrEqual(4.5)
+          expect(await textContrast(open)).toBeGreaterThanOrEqual(4.5)
+          if (viewport.hasTouch) {
+            expect((await open.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            const close = (await dismiss.boundingBox())!
+            expect(Math.min(close.width, close.height)).toBeGreaterThanOrEqual(40)
+          }
+
+          // Scrolled up, what the reader is looking at stays put.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight / 3 })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+          const reading = await markReading()
+          await dismiss.click()
+          await expect(status).toBeHidden()
+          await afterPaint(page)
+          expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
+          await fork('Try a cache')
+          await expect(status).toContainText('Forked as Try a cache.')
+          await afterPaint(page)
+          expect(Math.abs(await readingTop() - reading)).toBeLessThanOrEqual(1)
+
+          // Back at the end, a scroll up that lands as the strip goes stays
+          // where the reader took it, though its scroll event comes later.
+          await timeline.evaluate((element) => { element.scrollTop = element.scrollHeight })
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeHidden()
+          await afterPaint(page)
+          const left = await dismiss.evaluate((button) => {
+            const element = document.querySelector('.timeline')!
+            element.scrollTop -= 600
+            ;(button as HTMLButtonElement).click()
+            return element.scrollTop
+          })
+          await expect(status).toBeHidden()
+          await afterPaint(page)
+          expect(Math.abs(await timeline.evaluate((element) => element.scrollTop) - left)).toBeLessThanOrEqual(1)
+          await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
+
+        } finally {
+          release()
+          fixture.assertHealthy()
+        }
+      })
+
+      test(`${ui}: on short screens the strip waits for the keyboard, and in v2 takes the status row’s place`, async ({ page, baseURL }) => {
+        test.skip(!viewport.hasTouch, 'Phone sizes, an on-screen keyboard and short windows')
+        const state = createWorkspaceFixtureState()
+        if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+        const parent = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        parent.status = 'waiting'
+        parent.pendingUserInput = {
+          requestId: 'fork-question', question: 'Which index should I rebuild first?',
+          choices: ['Sources', 'Notes'], allowFreeform: true,
+        }
+        // The app's keyboard focus gap expires by the clock, so the clock has to run.
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, realClock: true,
+        })
+        const reason = 'The parent folder is busy with another checkout. '.repeat(5).trim()
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: reason } }))
+        const status = page.locator('.fork-status')
+        const shell = page.locator('.app-shell')
+        const message = page.getByRole('textbox', { name: 'Message', exact: true })
+        const send = page.getByRole('button', { name: 'Send message', exact: true })
+        const statusRow = page.locator('.conversation > :is(.phone-statusline, .web-statusline)')
+        const timeline = page.locator('.timeline')
+        const box = async (target: Locator) => {
+          const { x, y, width, height } = (await target.boundingBox())!
+          return [x, y, width, height].map(Math.round)
+        }
+        const actionsReachable = async () => {
+          for (const target of [send, ...['Try again', 'Dismiss fork status']
+            .map((name) => status.getByRole('button', { name, exact: true }))]) {
+            await expect(target).toBeInViewport({ ratio: 1 })
+            expect(await tappable(target)).toBe(true)
+          }
+        }
+        const fork = async () => {
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText(reason)
+          await afterPaint(page)
+        }
+        const dismiss = async () => {
+          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+          await expect(status).toHaveCount(0)
+          await afterPaint(page)
+        }
+        // The keyboard opens as the message box takes focus and the viewport shrinks.
+        const keyboard = async (width: number, height: number) => {
+          await message.blur()
+          await page.setViewportSize({ width, height: 844 })
+          await message.focus()
+          await page.setViewportSize({ width, height })
+          await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+        }
+        const closeKeyboard = async (width: number) => {
+          await message.blur()
+          await page.setViewportSize({ width, height: 844 })
+          await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+        }
+        try {
+          await page.goto(fixture.url)
+          await expect(page.locator('.user-input-card')).toBeVisible()
+          await message.fill('Rebuild the sources first')
+
+          // With the keyboard open the strip waits, leaving the message box and Send where they were.
+          const keyboardSizes = [[390, 470], [320, 300]] as const
+          const withoutStrip: number[][][] = []
+          for (const [width, height] of keyboardSizes) {
+            await keyboard(width, height)
+            withoutStrip.push([await box(message), await box(send)])
+          }
+          await closeKeyboard(390)
+          await fork()
+          for (const [index, [width, height]] of keyboardSizes.entries()) {
+            await keyboard(width, height)
+            await expect(status).toBeHidden()
+            expect([await box(message), await box(send)]).toEqual(withoutStrip[index])
+            await closeKeyboard(width)
+            await expect(status).toBeVisible()
+            await expect(status.locator('.fork-status__text')).toHaveText(`Couldn’t fork: ${reason}`)
+          }
+
+          // A narrow phone of normal height puts the actions on their own row under the text.
+          await page.setViewportSize({ width: 320, height: 568 })
+          await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+          await actionsReachable()
+          const text = (await status.locator('.fork-status__text').boundingBox())!
+          const actions = (await status.locator('.fork-status__actions').boundingBox())!
+          expect(actions.y).toBeGreaterThanOrEqual(text.y + text.height - 1)
+          await dismiss()
+
+          // A short window keeps the text to one line beside the actions; in v2 the strip takes
+          // the status row's cell, so nothing else moves, and Session actions offers the tasks.
+          for (const [width, height] of [[844, 390], [1200, 400]] as const) {
+            await page.setViewportSize({ width, height })
+            await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+            const scrollTop = () => timeline.evaluate((element) => Math.round(element.scrollTop))
+            const layout = async () => [await box(timeline), await scrollTop(), await box(message), await box(send)]
+            // Read mid-transcript, away from the end the timeline follows, so only the strip could move it.
+            await timeline.evaluate((element) => {
+              element.scrollTop = Math.floor((element.scrollHeight - element.clientHeight) / 2)
+            })
+            let before = await layout()
+            await expect.poll(async () => {
+              const previous = JSON.stringify(before)
+              await page.waitForTimeout(600)
+              before = await layout()
+              return JSON.stringify(before) === previous
+            }, { timeout: 10_000 }).toBe(true)
+            const row = ui === 'v2' ? await box(statusRow) : undefined
+            if (ui === 'v2') await expect(statusRow).toBeVisible()
+            await fork()
+            await actionsReachable()
+            const strip = status.locator('.fork-status__text')
+            const line = await strip.evaluate((element) => parseFloat(getComputedStyle(element).lineHeight) || 18)
+            const oneLine = (await strip.boundingBox())!
+            expect(oneLine.height).toBeLessThanOrEqual(line * 1.5)
+            await expect(strip).toContainText(reason)
+            if (ui === 'v2') {
+              await expect(statusRow).toBeHidden()
+              const [, stripY, , stripHeight] = await box(status)
+              expect(Math.abs(stripY - row![1])).toBeLessThanOrEqual(1)
+              expect(Math.abs(stripHeight - row![3])).toBeLessThanOrEqual(1)
+              expect(await layout()).toEqual(before)
+              await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+              await expect(page.getByRole('button', { name: 'Background tasks', exact: true })).toBeVisible()
+              await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+            }
+            await dismiss()
+            if (ui === 'v2') {
+              await expect(statusRow).toBeVisible()
+              expect(await layout()).toEqual(before)
+            }
+          }
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: without the tasks count, a short window's strip still stays within the status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || !viewport.hasTouch, 'The v2 status row on a touch screen')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        state.settings.values.statusline = { enabled: true, backgroundTasks: false }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .phone-statusline')
+        const timeline = page.locator('.timeline')
+        const layout = async () => [
+          await timeline.evaluate((element) => Math.round(element.scrollTop)),
+          ...await Promise.all([timeline, page.getByRole('textbox', { name: 'Message', exact: true })].map(async (target) => {
+            const { y, height } = (await target.boundingBox())!
+            return [Math.round(y), Math.round(height)]
+          })),
+        ]
+        try {
+          await page.setViewportSize({ width: 844, height: 390 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await expect(statusRow.locator('.web-statusline__tasks')).toHaveCount(0)
+          const row = (await statusRow.boundingBox())!
+          const before = await layout()
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const strip = (await status.boundingBox())!
+          expect(Math.round(strip.y)).toBeGreaterThanOrEqual(Math.round(row.y))
+          expect(Math.round(strip.y + strip.height)).toBeLessThanOrEqual(Math.round(row.y + row.height))
+          for (const name of ['Try again', 'Dismiss fork status']) {
+            const button = status.getByRole('button', { name, exact: true })
+            expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            expect(await tappable(button)).toBe(true)
+          }
+          expect(await layout()).toEqual(before)
+          await status.getByRole('button', { name: 'Dismiss fork status', exact: true }).click()
+          await expect(status).toHaveCount(0)
+          await afterPaint(page)
+          expect(await layout()).toEqual(before)
+
+          // With the keyboard up the strip is hidden, so the row keeps only its own height.
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          await page.setViewportSize({ width: 844, height: 844 })
+          await message.focus()
+          await page.setViewportSize({ width: 844, height: 390 })
+          await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+          await afterPaint(page)
+          expect(Math.round((await statusRow.boundingBox())!.height)).toBeLessThan(Math.round(row.height))
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'docked', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const fillsRow = async () => {
+          await afterPaint(page)
+          const row = (await page.locator('.conversation > :is(.phone-statusline, .web-statusline)').boundingBox())!
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+        }
+        try {
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow.locator('.web-statusline__tasks')).toBeVisible()
+          const row = (await statusRow.boundingBox())!
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+
+          // Crossing 960 px swaps the row for the phone one and back; the strip follows each.
+          // There the docked panel takes the screen, so it is closed to show the session.
+          await page.setViewportSize({ width: 900, height: 400 })
+          await expect(page.locator('.conversation')).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(page.locator('.conversation')).toBeVisible()
+          await expect(page.locator('.conversation > .phone-statusline')).toHaveCount(1)
+          await fillsRow()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toHaveCount(1)
+          await fillsRow()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: when the window becomes short with a strip showing, focus leaves the status row it hides`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        try {
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await page.goto(fixture.url)
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          const sessionActions = page.getByRole('button', { name: 'Session actions', exact: true })
+          await expect(sessionActions).toBeFocused()
+
+          // Background tasks opened from that button, and closed once the row is hidden.
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await expect(statusRow).toBeVisible()
+          await tasks.click()
+          const dialog = page.getByRole('dialog', { name: /^Background tasks/ })
+          await expect(dialog).toBeVisible()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: in a short phone window, the strip fills each session’s own status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone status row, replaced per session')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .phone-statusline')
+        const fillsRow = async () => {
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const row = (await statusRow.boundingBox())!
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+        }
+        const forkHere = async () => {
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await fillsRow()
+        }
+        const open = async (title: string) => {
+          await page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: 'Sessions', exact: true }).click()
+          await page.getByRole('navigation', { name: 'Sessions', exact: true })
+            .getByRole('button', { name: new RegExp(`^${title},`) }).click()
+          await expect(statusRow).toHaveCount(1)
+        }
+        try {
+          await page.setViewportSize({ width: 844, height: 390 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toHaveCount(1)
+          await forkHere()
+          await open('Draft the weekly summary')
+          await forkHere()
+          // Each session gets its own row element; a taller one must still be filled exactly.
+          await page.addStyleTag({ content: '.conversation > .phone-statusline { min-block-size: 76px !important }' })
+          await fillsRow()
+          await open('Plan the knowledge workspace')
+          await fillsRow()
+        } finally { fixture.assertHealthy() }
+      })
+
       test(`${ui}: offers the parent’s context size and forks with a chosen one`, async ({ page, baseURL }) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
@@ -189,7 +732,7 @@ for (const viewport of [
             title: `${parentTitle} (fork)`, workspace: 'same-folder', contextTier: 'default',
           })
           await expect(dialog).toBeHidden()
-          await expect(page.locator('.conversation-header')).toContainText(`${parentTitle} (fork)`)
+          await expect(page.locator('.fork-status')).toContainText(`Forked as ${parentTitle} (fork).`)
         } finally { fixture.assertHealthy() }
       })
     }

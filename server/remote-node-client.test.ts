@@ -58,6 +58,30 @@ it('forks on the paired node and rejects a child with a different parent', async
   }
 })
 
+it('keeps a node’s bare fork refusal definite, and its stated doubt unclear', async () => {
+  vi.spyOn(globalThis, 'fetch')
+    .mockResolvedValueOnce(Response.json({ error: 'This folder is not in a Git repository.' }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ error: 'The parent changed.' }, { status: 412 }))
+    .mockResolvedValueOnce(Response.json({ error: 'Pairing changed mid-fork.', uncertainDelivery: true }, { status: 409 }))
+    .mockResolvedValueOnce(Response.json({ error: 'Request timed out.' }, { status: 408 }))
+    .mockResolvedValueOnce(Response.json({ error: 'Unexpected server error' }, { status: 500 }))
+  const node = client('http://127.0.0.1:4317')
+  try {
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: 'This folder is not in a Git repository.' })
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 412, uncertainDelivery: false })
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 408, uncertainDelivery: true })
+    await expect(node.forkSession('parent id', { workspace: 'worktree' }))
+      .rejects.toMatchObject({ statusCode: 500, uncertainDelivery: true })
+  } finally {
+    node.stop()
+  }
+})
+
 it('refuses retained deletion on a legacy node without changing ordinary DELETE', async () => {
   const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(Response.json({}, { status: 404 }))
   const node = client('http://127.0.0.1:4317')

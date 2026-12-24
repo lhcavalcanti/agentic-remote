@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "acab027de84b8cc3b3af3c01570e40fd0fd738d1",
+  "built_at_commit": "5db15b550640cb1adb032628252bf019615bc267",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -145864,7 +145864,7 @@
       "relation": "contains",
       "source": "e2e_mermaid_viewer_pw",
       "source_file": "e2e/mermaid-viewer.pw.ts",
-      "source_location": "L911",
+      "source_location": "L914",
       "target": "e2e_mermaid_viewer_pw_expectdiagramrow",
       "weight": 1.0
     },
@@ -145919,7 +145919,7 @@
       "relation": "contains",
       "source": "e2e_mermaid_viewer_pw",
       "source_file": "e2e/mermaid-viewer.pw.ts",
-      "source_location": "L756",
+      "source_location": "L759",
       "target": "e2e_mermaid_viewer_pw_labelsize",
       "weight": 1.0
     },
@@ -593539,7 +593539,7 @@
       "label": "expectDiagramRow()",
       "norm_label": "expectdiagramrow()",
       "source_file": "e2e/mermaid-viewer.pw.ts",
-      "source_location": "L911"
+      "source_location": "L914"
     },
     {
       "_callable": true,
@@ -593598,7 +593598,7 @@
       "label": "labelSize()",
       "norm_label": "labelsize()",
       "source_file": "e2e/mermaid-viewer.pw.ts",
-      "source_location": "L756"
+      "source_location": "L759"
     },
     {
       "_origin": "ast",
@@ -599472,7 +599472,7 @@
       "source_file": "shell/src-tauri/Cargo.toml",
       "source_location": "L1",
       "type": "package",
-      "version": "3.14.1"
+      "version": "3.14.2"
     },
     {
       "_origin": "ast",

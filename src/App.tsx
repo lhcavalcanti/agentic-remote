@@ -9462,7 +9462,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // A request taller than what the timeline shows opens at its start,
         // where it asks, rather than at its last line.
         const request = timeline.querySelector(
-          ':scope > :is(.permission-card, .user-input-card, .plan-approval-card)',
+          ':scope > :is(.permission-card, .user-input-card, .plan-approval-card, .recovery-card)',
         )
         const above = request
           ? request.getBoundingClientRect().top

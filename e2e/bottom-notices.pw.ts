@@ -6,6 +6,7 @@ import {
   PENDING_SESSION_ID,
   SELECTED_SESSION_ID,
   createWorkspaceFixtureState,
+  fixtureComputers,
   setupWorkspaceFixture,
 } from './workspace-fixtures'
 
@@ -942,12 +943,16 @@ for (const ui of ['classic', 'v2'] as const) {
 
     // A request the agent waits on is not a reply to read later: it comes
     // into the pane's sight, at what it asks, even from the message box below.
-    for (const [request, following] of [['question', true], ['question', false], ['permission', true]] as const) {
+    for (const [request, following] of [['question', true], ['question', false], ['permission', true], ['expired request', true]] as const) {
       test(`brings a ${request} into sight from the message box, ${following ? 'following' : 'scrolled back'}, in ${ui}`, async ({ page }, testInfo) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
         const fixture = await setupWorkspaceFixture(page, { baseUrl: testInfo.project.use.baseURL!, knowledgeMode: 'hidden', state })
+        // An expired request asks to recover the conversation instead.
+        const computers = structuredClone(fixtureComputers)
+        for (const provider of computers[0].providers ?? []) provider.supportsContextRecovery = true
+        await page.route('**/api/computers', (route) => route.fulfill({ json: { computers } }))
         await page.goto(fixture.url)
         try {
           const message = page.getByRole('textbox', { name: 'Message', exact: true })
@@ -977,6 +982,7 @@ for (const ui of ['classic', 'v2'] as const) {
                       requestId: 'short-pane-permission',
                       title: asking,
                       kind: 'shell',
+                      ...request === 'expired request' ? { stale: true } : {},
                       options: [
                         { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
                         { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },

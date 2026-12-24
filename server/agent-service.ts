@@ -2898,14 +2898,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let preserved: string | undefined
       let sdk: CopilotSessionLike | undefined
       try {
-        let forkId = await copy(id, sideQuestionBoundary(sourceEvents))
+        // A cut taken from the read is trusted as it is: the copy ends there,
+        // and checking it again would lose a later prompt that proved its
+        // last run over. Only an uncut copy can hold a run that started after
+        // the read, and its own log, which still holds everything, says where
+        // to cut it.
+        const cut = sideQuestionBoundary(sourceEvents)
+        let forkId = await copy(id, cut)
         let events = await inTime(this.sessionEventReader(forkId))
-        const lateBoundary = sideQuestionBoundary(events)
+        const lateBoundary = cut ? undefined : sideQuestionBoundary(events)
         if (lateBoundary) {
           forkId = await copy(forkId, lateBoundary)
           events = await inTime(this.sessionEventReader(forkId))
         }
-        if (!events.length || sideQuestionBoundary(events)) {
+        if (!events.length) {
           throw new SideQuestionError('Copilot could not isolate the completed conversation. No fork was opened.', 409)
         }
         if (options.workspace === 'worktree') {
@@ -3038,14 +3044,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let forked: CopilotSessionLike | undefined
       try {
         let forkId = await forkFrom(id, boundary)
-        // A run can start or finish between reading the history and forking
-        // it. The fork's own copy says what it holds: one no longer clearly
-        // small is asked about as a shortened record instead, and one that
-        // ends in an unfinished run is forked again before it.
-        const copied = await inTime(this.sessionEventReader(forkId))
-        if (!sideQuestionForkable(copied, asked, budgetNow())) return { copied }
-        const late = sideQuestionBoundary(copied)
-        if (late) forkId = await forkFrom(forkId, late)
+        // A fork cut at the boundary ends where the read proved its history
+        // complete and holds no more than the read, which already fit; it is
+        // trusted as it is. Only an uncut copy can hold a run that started
+        // after the read: one no longer clearly small is asked about as a
+        // shortened record instead, and one that ends in an unfinished run is
+        // forked again before it.
+        if (!boundary) {
+          const copied = await inTime(this.sessionEventReader(forkId))
+          if (!sideQuestionForkable(copied, asked, budgetNow())) return { copied }
+          const late = sideQuestionBoundary(copied)
+          if (late) forkId = await forkFrom(forkId, late)
+        }
         const resuming = client.resumeSession(forkId, {
           streaming: false,
           onPermissionRequest: () => ({ kind: 'user-not-available' }),

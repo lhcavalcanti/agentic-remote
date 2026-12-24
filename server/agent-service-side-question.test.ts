@@ -115,6 +115,33 @@ function longHistory(turns: number, output: number): FixtureEvent[] {
   ]).flat()
 }
 
+/**
+ * Two runs that each end on a tool request, proven over only by the idle
+ * prompt after them, then a third run under way. The copy cut before that
+ * third prompt no longer holds the proof that the second run ended.
+ */
+function provenOnlyByLaterPrompts() {
+  const toolTurn = (index: number) => [
+    { id: `u${index}`, type: 'user.message', data: { content: index === 1 ? 'first run' : 'second run', delivery: 'idle' } },
+    { id: `t${index}`, type: 'assistant.turn_start', data: { turnId: `${index}` } },
+    {
+      id: `a${index}`,
+      type: 'assistant.message',
+      data: { content: '', toolRequests: [{ toolCallId: `call${index}`, name: 'synthetic_read', arguments: {} }] },
+    },
+    { id: `e${index}`, type: 'assistant.turn_end', data: { turnId: `${index}` } },
+  ]
+  const copy = [...toolTurn(1), ...toolTurn(2)]
+  return {
+    copy,
+    source: [
+      ...copy,
+      { id: 'u3', type: 'user.message', data: { content: 'third run', delivery: 'idle' } },
+      { id: 't3', type: 'assistant.turn_start', data: { turnId: '3' } },
+    ],
+  }
+}
+
 const services: AgentService[] = []
 const directories: string[] = []
 
@@ -384,6 +411,20 @@ describe('AgentService managed forks', () => {
     expect(child.id).toBe('fork-2')
     expect(client.deleted).toEqual(['fork-1'])
     expect(store.get('fork-1')).toBeUndefined()
+  })
+
+  it('trusts the cut of runs whose ends only later idle prompts prove, without checking the copy again', async () => {
+    const proven = provenOnlyByLaterPrompts()
+    const { client, service, directory } = await fixture(proven.source, {}, new Map([['fork-1', proven.copy]]))
+    vi.spyOn(service, 'validateSessionDirectory').mockResolvedValue(directory)
+
+    const child = await service.forkManagedSession('source', { workspace: 'same-folder' })
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u3', name: 'Source session (fork)' }])
+    expect(child.id).toBe('fork-1')
+    expect(child.messages.filter(({ role }) => role === 'user').map(({ content }) => content))
+      .toEqual(['first run', 'second run'])
+    expect(client.deleted).toEqual([])
   })
 
   it('never deletes or resumes the parent if Copilot returns its identity as the fork', async () => {
@@ -745,6 +786,17 @@ describe('AgentService side questions', () => {
     stopped([])
     await stopping
     expect(resolved).toBe(true)
+  })
+
+  it('asks over the cut of runs whose ends only later idle prompts prove, without checking the copy again', async () => {
+    const proven = provenOnlyByLaterPrompts()
+    const { client, service } = await fixture(proven.source, {}, new Map([['fork-1', proven.copy]]))
+
+    await expect(service.askSession('source', 'Both runs?')).resolves.toEqual({ answer: 'Answer to Both runs?' })
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u3' }])
+    expect(client.resumeSession).toHaveBeenCalledExactlyOnceWith('fork-1', expect.anything())
+    expect(client.deleted).toEqual(['fork-1'])
   })
 
   it('forks again before a turn that started after the history was read', async () => {
@@ -1156,20 +1208,6 @@ describe('AgentService side questions', () => {
     expect(client.deleted[0]).toBe('fork-1')
     expect(client.createSession).toHaveBeenCalledOnce()
     expect(client.asked[0].length).toBeLessThanOrEqual(SIDE_QUESTION_CONTEXT_BUDGET)
-    expect(client.asked[0]).toContain('reply 7')
-  })
-
-  it('keeps the latest completed turn of a running session in the record from a copy cut before its run', async () => {
-    const { client, service, store } = await fixture(
-      [...longHistory(1, 10), { id: 'run', type: 'user.message' }, { id: 'run-start', type: 'assistant.turn_start' }],
-      {},
-      new Map([['fork-1', longHistory(8, 200_000)]]),
-    )
-    await store.update('source', (session) => { session.status = 'running' })
-
-    await expect(service.askSession('source', 'Grew?'))
-      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
-    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'run' }])
     expect(client.asked[0]).toContain('reply 7')
   })
 

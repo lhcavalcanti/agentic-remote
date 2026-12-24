@@ -917,8 +917,10 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   prompt proves nothing. The fork MUST stop before the first run activity
   after the last run end, so the question is not answered as an unfinished
   run; bookkeeping logged after it, such as usage, titles, or a fork's notice,
-  is kept. The same rule is applied to the fork's own copy, which is forked
-  again before a run that started while forking. A long log's read may open
+  is kept. A fork cut there is trusted as it is, since checking the copy
+  again would lose a later prompt that proved its last run over. Only a fork
+  made without a cut is checked once by the same rule, and forked again
+  before a run that started while forking. A long log's read may open
   inside a turn, so its first turn end counts by its own turn only when the
   read holds that turn's start. When the read holds no run end, it starts
   inside a run and Ask is refused with `422`.

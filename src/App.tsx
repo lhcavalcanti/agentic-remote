@@ -12191,20 +12191,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
+  // Whether the computer is still paired as it was when a fork began.
+  const samePairing = useCallback((computerId: string, generation?: string) =>
+    computersRef.current.some((current) => current.id === computerId && current.lifecycleGeneration === generation), [])
+
   // Said once no dialog makes the live region inert, checked again as it is
-  // said: a dialog that opens meanwhile holds it until that dialog closes.
-  const pendingForkAnnouncements = useRef<string[]>([])
+  // said: a dialog that opens meanwhile holds it until that dialog closes,
+  // and a computer paired again meanwhile drops it.
+  const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string }[]>([])
   const publishForkAnnouncements = useCallback(() => {
     if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
     setCategoryAnnouncement('')
     window.setTimeout(() => {
       if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
-      setCategoryAnnouncement(pendingForkAnnouncements.current.join(' '))
+      const current = pendingForkAnnouncements.current.filter(({ computerId, generation }) => samePairing(computerId, generation))
       pendingForkAnnouncements.current = []
+      if (current.length) setCategoryAnnouncement(current.map(({ message }) => message).join(' '))
     }, 100)
-  }, [])
-  function announceForkOutcome(message: string) {
-    pendingForkAnnouncements.current.push(message)
+  }, [samePairing])
+  function announceForkOutcome(message: string, computer: ComputerSummary) {
+    pendingForkAnnouncements.current.push({ message, computerId: computer.id, generation: computer.lifecycleGeneration })
     publishForkAnnouncements()
   }
   useEffect(() => {
@@ -12266,9 +12272,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setForking(key, false)
       }
       // An answer for a pairing since removed has nowhere to go.
-      if (computersRef.current.find(({ id }) => id === computer.id)?.lifecycleGeneration !== computer.lifecycleGeneration) return
+      if (!samePairing(computer.id, computer.lifecycleGeneration)) return
       setForkOutcome(key, outcome)
-      announceForkOutcome(announcement)
+      announceForkOutcome(announcement, computer)
     })()
   }
 

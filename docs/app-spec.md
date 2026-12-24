@@ -719,7 +719,7 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   408) or 501 fork refusal as definite unless the node marks it uncertain. There is one strip
   per parent, kept in this browser's memory only and tied to the current pairing
   of its computer, so a computer removed and paired again shows none of its
-  earlier forks and a late answer for them is dropped; a new fork of that parent
+  earlier forks, and a late answer or held announcement for them is dropped; a new fork of that parent
   replaces it. While the request runs the parent's row MUST read **Forking…**
   unless it needs attention, which wins, and Fork MUST be disabled for that
   parent with the reason; forks of other parents MAY run at the same time.

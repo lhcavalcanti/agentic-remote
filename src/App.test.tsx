@@ -34027,6 +34027,26 @@ describe('App', () => {
       await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
     })
 
+    it('drops an outcome held behind a dialog once its computer is paired again', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      fireEvent.click(await findSessionAction('Fork session…'))
+      await screen.findByRole('dialog', { name: 'Fork session' })
+      await fork.finish(child(session, 'Try a cache'))
+
+      emit({ type: 'computer.removed', computerId: forkComputer.id })
+      emit({ type: 'computer.updated', computer: { ...forkComputer, lifecycleGeneration: 'paired-again' } })
+      const dialog = screen.queryByRole('dialog', { name: 'Fork session' })
+      if (dialog) fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+    })
+
     it('moves the focus into the fork it opens, or keeps it in the parent once that fork is gone', async () => {
       const first = slowFork()
       render(<App />)

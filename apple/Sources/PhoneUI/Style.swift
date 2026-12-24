@@ -54,17 +54,19 @@ struct Graphite {
 
 struct OrbitTile: View {
     var size: CGFloat = 36
+    @Theme private var theme
+
     var body: some View {
         Canvas { context, bounds in
             context.translateBy(x: bounds.width / 2, y: bounds.height / 2)
             context.scaleBy(x: bounds.width / 840, y: -bounds.height / 840)
             context.rotate(by: .radians(.pi / 5.5))
-            let lime = GraphicsContext.Shading.color(Graphite.lime)
-            context.stroke(Path(ellipseIn: CGRect(x: -232, y: -232, width: 464, height: 464)), with: lime, lineWidth: 51)
-            context.stroke(Path(ellipseIn: CGRect(x: -346, y: -96, width: 692, height: 192)), with: lime, lineWidth: 29)
-            context.fill(Path(ellipseIn: CGRect(x: 172, y: 13, width: 116, height: 116)), with: lime)
-            context.fill(Path(ellipseIn: CGRect(x: -42, y: -42, width: 84, height: 84)), with: lime)
+            context.stroke(Path(ellipseIn: CGRect(x: -232, y: -232, width: 464, height: 464)), with: .foreground, lineWidth: 51)
+            context.stroke(Path(ellipseIn: CGRect(x: -346, y: -96, width: 692, height: 192)), with: .foreground, lineWidth: 29)
+            context.fill(Path(ellipseIn: CGRect(x: 172, y: 13, width: 116, height: 116)), with: .foreground)
+            context.fill(Path(ellipseIn: CGRect(x: -42, y: -42, width: 84, height: 84)), with: .foreground)
         }
+        .foregroundStyle(theme.fill)
         .frame(width: size, height: size)
         .background(LinearGradient(colors: [Color(hex: 0x2e404d), Color(hex: 0x0c131b)],
                                    startPoint: .topLeading, endPoint: .bottomTrailing),

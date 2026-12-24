@@ -177,7 +177,6 @@ const slowTests = [
   'src/SessionCategoryDialogs.test.tsx',
   'src/SessionNavigation.test.tsx',
   'src/SessionResources.test.tsx',
-  'src/SessionRetentionSettings.test.tsx',
   'src/api.test.ts',
   'src/features/background-tasks/BackgroundTasksDialog.test.tsx',
   'src/features/prompts/PromptCards.test.tsx',
@@ -223,6 +222,7 @@ const slowTests = [
   'src/rail/ShellNavigation.test.tsx',
   'src/scheduler/ScheduleForm.test.tsx',
   'src/scheduler/SchedulerView.test.tsx',
+  'src/session-setup/ForkSessionDialog.test.tsx',
   'src/settings/AppUpdatesSettings.test.tsx',
   'src/settings/CollapsedCategoriesSetting.test.tsx',
   'src/settings/HealthCard.test.tsx',
@@ -310,6 +310,20 @@ export default defineConfig(({ command, mode }) => {
     },
     plugins: [
       react(),
+      {
+        // Mermaid draws with d3 and needs d3-transition's patch of d3-selection,
+        // applied when d3-transition is imported. It is reached only through
+        // d3's entry, which declares no side effects, so the build dropped the
+        // patch and Mermaid's node hover threw. A transform result is the only
+        // value that outranks the package.json one Vite's resolver gives.
+        name: 'd3-transition-side-effects',
+        apply: 'build',
+        transform(code, id) {
+          return /[\\/]node_modules[\\/]d3[\\/]dist[\\/]d3\.mjs$/.test(id)
+            ? { code, map: null, moduleSideEffects: true }
+            : null
+        },
+      },
       {
         name: 'app-build-identity',
         // The page reads its release from these (src/pwa.ts). A value

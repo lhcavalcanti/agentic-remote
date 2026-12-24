@@ -168,7 +168,7 @@
 
 :root[data-ui="v2"] .dialog:not(.app-settings-dialog) :is(
   .dialog-tab, .folder-picker__list > button, .tmux-session-option,
-  .category-choice, .host-tabs > button, .host-range > button
+  .host-tabs > button, .host-range > button
 ) {
   min-block-size: var(--target-min);
 }

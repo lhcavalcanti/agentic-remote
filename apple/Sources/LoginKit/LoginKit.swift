@@ -1,10 +1,11 @@
 import AgenticKit
+import CryptoKit
 import Foundation
 import Security
 
 package enum LoginIssue: String, LocalizedError {
     case service, invalidCLI, execution, timeout, signedOut, status, login, access, ports, grant, cancelled, connection
-    case browser, prompt, deviceLogin
+    case browser, prompt, deviceLogin, accountChanged
 
     package var offersAccountRetry: Bool { [.access, .status, .login, .deviceLogin, .prompt, .timeout].contains(self) }
 
@@ -15,6 +16,7 @@ package enum LoginIssue: String, LocalizedError {
         case .execution: "macOS couldn’t start Microsoft’s Dev Tunnels CLI."
         case .timeout: "Sign-in timed out. Try again when ready."
         case .signedOut: "Sign in to Microsoft’s Dev Tunnels CLI."
+        case .accountChanged: "The Dev Tunnels account changed. Check your account and choose Connect again."
         case .status: "Microsoft’s CLI didn’t confirm an account for the selected provider."
         case .login: "Sign-in didn’t finish. Check your browser and selected account provider."
         case .browser: "The browser changed or couldn’t open. Choose a browser again."
@@ -34,6 +36,11 @@ package enum LoginMode: String, Sendable {
 }
 
 package enum TunnelLoginFlow {
+    package struct Result: Codable, Sendable {
+        package let token: Data
+        package let account: Data?
+    }
+
     @MainActor package static func connect(chooseAccount: Bool,
                                            request: @MainActor (_ interactive: Bool) async throws -> TunnelGrant) async throws -> TunnelGrant {
         try Task.checkCancellation()
@@ -47,26 +54,41 @@ package enum TunnelLoginFlow {
     }
 
     package static func authorize(_ tunnel: DevTunnel, provider: TunnelProvider, mode: LoginMode,
-                                  run: ([String], TimeInterval) throws -> (Int32, Data)) throws -> Data {
-        guard mode != .standard || provider == .entra else { throw LoginIssue.service }
+                                  expected: Data? = nil,
+                                  run: ([String], TimeInterval) throws -> (Int32, Data)) throws -> Result {
+        guard mode != .standard || provider == .entra, expected == nil || mode == .cached else { throw LoginIssue.service }
         if mode != .cached {
             let (login, _) = try run(["user", "login", mode == .standard ? "--use-browser-auth" : "--use-device-code-auth",
                                       provider == .github ? "--github" : "--entra"], 150)
             guard login == 0 else { throw mode == .device ? LoginIssue.deviceLogin : LoginIssue.login }
         }
-        let (exitCode, data) = try run(["user", "show", "--json"], 12)
-        guard let active = try TunnelProvider.read(data) else {
-            throw mode == .cached ? LoginIssue.signedOut : LoginIssue.status
+        func identity() throws -> Data? {
+            struct Identity: Decodable { let username: String? }
+            let (exitCode, data) = try run(["user", "show", "--json"], 12)
+            guard let active = try TunnelProvider.read(data) else {
+                throw mode == .cached ? LoginIssue.signedOut : LoginIssue.status
+            }
+            guard exitCode == 0 else { throw LoginIssue.status }
+            guard active == provider else { throw expected == nil ? LoginIssue.status : LoginIssue.accountChanged }
+            guard let user = try JSONDecoder().decode(Identity.self, from: data).username,
+                  (1...320).contains(user.utf8.count), !user.contains(where: \.isWhitespace) else {
+                guard expected == nil else { throw LoginIssue.accountChanged }
+                return nil
+            }
+            let scope = "shared-cli-v1|\(provider.rawValue)|\(tunnel.origin.url.absoluteString)|\(user)"
+            let account = Data(SHA256.hash(data: Data(scope.utf8)))
+            guard expected == nil || expected == account else { throw LoginIssue.accountChanged }
+            return account
         }
-        guard exitCode == 0, active == provider else { throw LoginIssue.status }
+        let account = try identity()
         let (showCode, summary) = try run(["show", tunnel.qualifiedID, "--json"], 12)
         guard showCode == 0 else { throw LoginIssue.access }
         try PortCheck.verify(summary, tunnel: tunnel)
-        let (status, current) = try run(["user", "show", "--json"], 12)
-        guard status == 0, try TunnelProvider.read(current) == provider else { throw LoginIssue.status }
+        guard try identity() == account else { throw LoginIssue.accountChanged }
         let (code, output) = try run(["token", tunnel.qualifiedID, "--scopes", "connect", "--json"], 12)
         guard code == 0 else { throw LoginIssue.access }
-        return try PortCheck.connectGrant(output)
+        guard try identity() == account else { throw LoginIssue.accountChanged }
+        return Result(token: try PortCheck.connectGrant(output), account: account)
     }
 }
 
@@ -123,7 +145,7 @@ package enum PortCheck {
 
 @objc(AgenticTunnelLogin)
 package protocol TunnelLoginProtocol {
-    func authorize(_ origin: String, provider: String, mode: String,
+    func authorize(_ origin: String, provider: String, mode: String, expected: Data?,
                    reply: @escaping @Sendable (String, Data?) -> Void)
 }
 

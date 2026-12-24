@@ -232,8 +232,9 @@ test.describe('reordering with a mouse', () => {
       await expect(plan).toHaveClass(/sortable-dragging/)
       await nextFrames(page)
       await page.keyboard.press('ArrowDown')
-      await expect(page.getByRole('status').filter({ hasText: 'was moved over' }))
-        .toContainText(`session:fixture-studio:${PENDING_SESSION_ID}`)
+      // Said by name, never by id.
+      await expect(page.getByRole('status').filter({ hasText: ' is over ' }))
+        .toContainText(`${PLAN} is over ${REVIEW}.`)
       await page.keyboard.press('Space')
       await expect.poll(() => titles(list, 'Studio')).toEqual([REVIEW, PLAN, DRAFT])
       await expect.poll(() => state.sessionOrder.order['fixture-studio'])

@@ -101,6 +101,7 @@ import type {
   ChangeEvent,
   ClipboardEvent as ReactClipboardEvent,
   DragEvent as ReactDragEvent,
+  FocusEvent as ReactFocusEvent,
   FormEvent,
   KeyboardEvent,
   KeyboardEvent as ReactKeyboardEvent,
@@ -141,8 +142,6 @@ import {
   FolderOpen,
   FileText,
   GitFork,
-  History,
-  Layers,
   ListTodo,
   LoaderCircle,
   Maximize2,
@@ -195,7 +194,6 @@ import {
 } from './activity-runs'
 import { SessionOriginBadge } from './SessionOriginBadge'
 import { SessionOriginRunLink } from './SessionOriginRunLink'
-import { SessionRetentionSettings } from './SessionRetentionSettings'
 import { SessionResources } from './SessionResources'
 import {
   isSessionResourceCommandName,
@@ -214,11 +212,11 @@ import { useSessionListSensors } from './session-list-sensors'
 import {
   CategoryNameDialog,
   DeleteCategoryDialog,
-  MoveToCategoryDialog,
 } from './SessionCategoryDialogs'
-import { useSessionCategories } from './use-session-categories'
+import { useSessionCategories, type FailureReport } from './use-session-categories'
 import { useLiveDictation } from './dictation/use-live-dictation'
 import { sessionListCollisions } from './session-list-collisions'
+import { sessionListAnnouncements } from './session-list-announcements'
 import {
   applySessionCategoryChange,
   newSessionCategoryId,
@@ -326,7 +324,6 @@ import {
   checkHubSignIn,
   clearConversation,
   recoverConversation,
-  configureRetention,
   createSession,
   deleteSession,
   closeSession,
@@ -382,6 +379,7 @@ import {
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
+  HubSignInExpiredError,
   hubSignInExpired,
   subscribeHubSignIn,
 } from './hub-sign-in'
@@ -537,6 +535,25 @@ function knowledgeExpansionKey(rootId: string, rootPath: string): string {
     : `${rootId}:${normalized}`
 }
 
+/** The child positions from `root` down to `element`, to find its twin in another copy of the same markup. */
+function childSteps(root: Element, element: Element): number[] {
+  const steps: number[] = []
+  let node = element
+  while (node !== root) {
+    const parent: HTMLElement | null = node.parentElement
+    if (!parent) break
+    steps.unshift(Array.prototype.indexOf.call(parent.children, node))
+    node = parent
+  }
+  return steps
+}
+
+function elementAtSteps(root: Element, steps: readonly number[]): Element | undefined {
+  let node: Element | undefined = root
+  for (const step of steps) node = node?.children[step]
+  return node
+}
+
 function isAudioFile(file: File): boolean {
   return (
     file.type.startsWith('audio/') ||
@@ -652,6 +669,10 @@ type HeldSubmission = { session: ManagedSession; message: HeldMessage }
 const retiredPairingMessage = 'The computer pairing changed. Start a new session to use the current pairing.'
 /** What Enter, Send or Queue asked for while dictating, done once the final words are stored. */
 type DeferredDictationSend = { key: string; action: 'send' | 'queue' | 'save-edit' }
+/** Where a category move made with the keyboard reports a refusal, and what follows its end. */
+type KeyboardMoveSettlement = { report: FailureReport; settled: (committed: boolean) => void }
+/** A category move the hub refused: what it said, and the row and category it left the session in. */
+type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 
 function slashShortcut(value: string): string {
   const parts = value.split(/[-_]/)
@@ -1434,13 +1455,13 @@ function readSelectionFromLocation(): LocationSelection {
   }
 }
 
+function readSavedKnowledgeOpenMode(): VisibleKnowledgePanelMode | undefined {
+  const stored = readStoredOrder<unknown>('agentic-remote:knowledge-open-mode', undefined)
+  return stored === 'docked' || stored === 'expanded' ? stored : undefined
+}
+
 function readVisibleKnowledgeMode(): VisibleKnowledgePanelMode {
-  return readStoredOrder<unknown>(
-    'agentic-remote:knowledge-open-mode',
-    'docked',
-  ) === 'expanded'
-    ? 'expanded'
-    : 'docked'
+  return readSavedKnowledgeOpenMode() ?? 'docked'
 }
 
 function readKnowledgeMode(file?: string): KnowledgePanelMode {
@@ -3037,6 +3058,17 @@ function knowledgeTreeVisible(node: HTMLElement): boolean {
     (!panel || getComputedStyle(panel).display !== 'none')
 }
 
+/**
+ * Whether focus is still where following a link leaves it: on the document
+ * itself, or the reader, panel or page around it, where focus falls when the
+ * link's old document is replaced. Not on anything the user has moved to
+ * since, whether a control such as Preview or a link in the new document.
+ */
+function focusLeftWithReader(content: HTMLElement | null): boolean {
+  const active = document.activeElement
+  return !content || !active || active === content || active.contains(content)
+}
+
 function KnowledgeReader({
   file,
   fragment,
@@ -3110,7 +3142,9 @@ function KnowledgeReader({
   // Opening a file or a section is a navigation. The top is there at once. A
   // section waits for the drawn Preview, through a switch to Source and back,
   // so one further down is never reported missing. A reader who scrolls the
-  // Preview before then keeps their place.
+  // Preview, or moves focus into it, before then keeps their place. A hidden
+  // reader has nothing to scroll, so its navigation waits to be shown. The
+  // section's heading takes focus only if focus is still where the link left it.
   const navigation = useRef<{ handled: boolean; fragment?: string }>({ handled: true })
   // Taken before the browser handles more input, so a reader's first scroll counts.
   useLayoutEffect(() => {
@@ -3118,19 +3152,22 @@ function KnowledgeReader({
   }, [file?.path, fragment])
   useEffect(() => {
     const pending = navigation.current
-    if (pending.handled || (pending.fragment !== undefined && !previewReady)) return undefined
+    if (pending.handled || mode === 'hidden' || (pending.fragment !== undefined && !previewReady)) return undefined
     const frame = requestAnimationFrame(() => {
+      // The reader may have taken their place since this was scheduled.
+      if (pending.handled) return
       pending.handled = true
+      const content = contentRef.current
       if (pending.fragment !== undefined) {
-        if (!scrollToDocumentFragment(contentRef.current, pending.fragment)) {
+        if (!scrollToDocumentFragment(content, pending.fragment, focusLeftWithReader(content))) {
           setLinkError(missingDocumentFragment(pending.fragment))
         }
-      } else if (contentRef.current) {
-        contentRef.current.scrollTop = 0
+      } else if (content) {
+        content.scrollTop = 0
       }
     })
     return () => cancelAnimationFrame(frame)
-  }, [file?.path, fragment, previewReady])
+  }, [file?.path, fragment, mode, previewReady])
   // A section of this document: shown now if it is drawn, else once it is.
   const showSection = (section: string) => {
     navigation.current.handled = true
@@ -3142,6 +3179,13 @@ function KnowledgeReader({
     if (documentReady || !isReaderScroll(event)) return
     navigation.current.handled = true
     // Nor is a remembered offset restored over the reader's own.
+    contentScrollTop.current = 0
+  }
+  // Moving focus into the new document, as to one of its links, takes the
+  // reader's place there too, where it stays in view.
+  const keepFocusedPlace = (event: ReactFocusEvent<HTMLDivElement>) => {
+    if (navigation.current.handled || event.target === event.currentTarget) return
+    navigation.current.handled = true
     contentScrollTop.current = 0
   }
 
@@ -3250,6 +3294,7 @@ function KnowledgeReader({
         onClick={(event) =>
           followMarkdownLink(event, file.path, onOpenFile, setLinkError, showSection)
         }
+        onFocus={keepFocusedPlace}
         onKeyDown={keepReaderPlace}
         onPointerDown={keepReaderPlace}
         onScroll={(event) => {
@@ -4171,11 +4216,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   })
   const [oracleHost, setOracleHost] = useState<HTMLDivElement | null>(null)
   const panelTrigger = useRef<HTMLButtonElement>(null)
+  // Show side panel was pressed, and its selected tab takes the focus once
+  // shown. While Knowledge stands in for an Oracle still loading, this holds
+  // Knowledge's focused tab, which hands the focus to Oracle's when it opens.
+  const panelTabFocusRequest = useRef<boolean | HTMLElement>(false)
+  // Show side panel was pressed while Oracle's availability was still loading.
+  const showPending = useRef(false)
+  // A file being opened in Knowledge while it stands in for Oracle keeps it
+  // in front until the read ends; arriving makes Knowledge the chosen tab.
+  const [standInOpen, setStandInOpen] = useState<{ read: number; arrived: boolean }>()
   // An Oracle notification takes precedence over a remembered reader. While
   // the hub is still loading, don't start a Knowledge restore speculatively.
   const knowledgeMode = v2Desktop && overlayOracleOpen && oracleIndicator.available
     ? 'hidden'
-    : v2Desktop && readerMode === 'hidden' && !closedPanel && oracleIndicator.unavailableReason
+    : v2Desktop && readerMode === 'hidden' && !closedPanel && (oracleIndicator.unavailableReason || standInOpen)
       ? 'docked' : readerMode
   const oracleOpen = v2Desktop
     ? !closedPanel && knowledgeMode === 'hidden' && oracleIndicator.available
@@ -4192,6 +4246,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOpenerRef = useRef<HTMLElement | null>(null)
   const knowledgeEntryRef = useRef<HTMLElement>(undefined)
   const knowledgeFocusRequest = useRef<{ opening: boolean; origin: Element | null }>(undefined)
+  // A file or control focused in the phone drawer's tree as the window widens.
+  const knowledgeTreeFocus = useRef<{ path?: string; steps?: number[] }>(undefined)
   const [locationKnowledgeTarget, setLocationKnowledgeTarget] = useState<
     { key: string; file: string } | undefined
   >(() => {
@@ -4297,6 +4353,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // need ordering of their own so a mode toggle cannot cancel navigation or
   // let an older refresh replace a newer one.
   const knowledgeFileRefreshRequest = useRef(0)
+  // Moving within the tree abandons the file being read without changing the
+  // view, so folder listings and retries already on their way still land.
+  const knowledgeFileRead = useRef(0)
   // A view generation can contain several refreshes of the same branch.
   // Only the latest request owns its payload and loading indicator.
   const knowledgeFolderRequestId = useRef(0)
@@ -4305,8 +4364,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const knowledgeOwnerKey = useRef<string>(undefined)
   // The session whose content the panel is actually showing.
   const knowledgeViewOwnerKey = useRef<string>(undefined)
+  // Knowledge reopens in the layout it is saved to open in, which Knowledge
+  // kept from standing in for Oracle shows without replacing.
   const knowledgeOpenModeRef = useRef<VisibleKnowledgePanelMode>(
-    knowledgeMode === 'hidden' ? readVisibleKnowledgeMode() : knowledgeMode,
+    readSavedKnowledgeOpenMode() ?? (knowledgeMode === 'hidden' ? 'docked' : knowledgeMode),
   )
   // Sessions being cleared. Clear removes a session and creates a replacement,
   // and the removal reaches this client before the replacement id does, so
@@ -4593,7 +4654,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [clearing, setClearing] = useState(false)
   const [recovering, setRecovering] = useState(false)
   const [restarting, setRestarting] = useState(false)
-  const [retentionOpen, setRetentionOpen] = useState(false)
   const [reopening, setReopening] = useState(false)
   const [movingToTmux, setMovingToTmux] = useState(false)
   const [movingSessionFolder, setMovingSessionFolder] = useState(false)
@@ -4611,6 +4671,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const sidebarRef = useRef<HTMLElement>(null)
   const sidebarScrimRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsButtonRef = useRef<HTMLButtonElement>(null)
+  const openSessionsButtonRef = useRef<HTMLButtonElement>(null)
   const phoneSessionsFocusPending = useRef(false)
   const [savedSidebarWidth, setSidebarWidth] = useState(readStoredSidebarWidth)
   const sidebarWidthDefault = v2Desktop ? 300 : SIDEBAR_WIDTH_DEFAULT
@@ -4986,6 +5047,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // files, takes the focus.
             knowledgeFocusRequest.current = { opening: true, origin }
           }
+        } else if (knowledgeMode !== 'hidden') {
+          // The phone drawer's file tree moves into the side panel. The same
+          // file or control there takes the focus: a file by its path, any
+          // other control by its place in the tree's identical markup.
+          const origin = document.activeElement
+          const tree = origin instanceof HTMLElement ? origin.closest('.sidebar .sidebar-knowledge') : null
+          if (origin instanceof HTMLElement && tree) {
+            knowledgeTreeFocus.current = origin.dataset.knowledgePath !== undefined
+              ? { path: origin.dataset.knowledgePath }
+              : { steps: childSteps(tree, origin) }
+          }
         }
       }
       setViewportWidth(window.innerWidth)
@@ -5016,6 +5088,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       document.querySelector<HTMLElement>('.v2-phone-nav [aria-controls="oracle-panel"]')?.focus({ preventScroll: true })
     }
   }, [modalOpen, sessionsCollapsed, settingsOpen, v2Phone])
+  useLayoutEffect(() => {
+    const request = knowledgeTreeFocus.current
+    if (!request || !v2Desktop) return
+    knowledgeTreeFocus.current = undefined
+    if (document.activeElement !== document.body) return
+    const tree = document.querySelector('#knowledge-panel .sidebar-knowledge')
+    if (!tree) return
+    const target = request.path !== undefined
+      ? tree.querySelector(`[data-knowledge-path="${CSS.escape(request.path)}"]`)
+      : elementAtSteps(tree, request.steps ?? [])
+    if (!(target instanceof HTMLElement)) return
+    target.focus({ preventScroll: true })
+    // The side panel's tree is shorter than the drawer: show what has focus.
+    if (document.activeElement === target) target.scrollIntoView?.({ block: 'nearest' })
+  }, [v2Desktop])
   useEffect(() => {
     // A refusal the gateway has stopped making is no longer an error.
     if (!signInExpired) {
@@ -5142,10 +5229,32 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [categoryDialog, setCategoryDialog] = useState<
     | { kind: 'create' }
     | { kind: 'rename' | 'delete'; categoryId: string }
-    | { kind: 'move'; session: ManagedSession }
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
+  // A keyboard move the hub refused, reported in a notice that every layout
+  // shows, the list staying open, until dismissed or a later change commits.
+  const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
+  // A notice already in the corner keeps its place; the refusal goes above it,
+  // measured again whenever one notice takes the other's place.
+  const noticeToastRef = useRef<HTMLDivElement>(null)
+  const noticeToast = updateRegistration && !updateToastDismissed
+    ? 'update'
+    : settingsNotice(settingsProfile) ? 'settings' : undefined
+  const [refusalToastLift, setRefusalToastLift] = useState(0)
+  useLayoutEffect(() => {
+    const notice = refusedCategoryMove && noticeToast ? noticeToastRef.current : null
+    if (!notice) {
+      setRefusalToastLift(0)
+      return
+    }
+    const lift = () => setRefusalToastLift(notice.getBoundingClientRect().height + 8)
+    lift()
+    if (typeof ResizeObserver !== 'function') return
+    const observer = new ResizeObserver(lift)
+    observer.observe(notice)
+    return () => observer.disconnect()
+  }, [noticeToast, refusedCategoryMove])
   const sessionSort: SessionSort = profile.sessionSort ?? 'custom'
   const [sessionQuery, setSessionQuery] = useState(initialSessionNavigation.current.query)
   const [sessionFilter, setSessionFilter] = useState<SessionFilter>(
@@ -5866,6 +5975,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ),
     }))
   }, [backgroundTaskSnapshots, sessionCategories.categories, sessionSort, sessions])
+  // A row the keyboard just moved into a collapsed category stays in sight
+  // there, focused, until the focus or a press goes somewhere else.
+  const [keyboardMovedKey, setKeyboardMovedKeyState] = useState<string>()
+  // The same at once, for a move the hub settles later.
+  const keyboardMovedKeyRef = useRef<string | undefined>(undefined)
+  const setKeyboardMovedKey = useCallback((
+    next: string | undefined | ((current: string | undefined) => string | undefined),
+  ) => {
+    keyboardMovedKeyRef.current = typeof next === 'function' ? next(keyboardMovedKeyRef.current) : next
+    setKeyboardMovedKeyState(keyboardMovedKeyRef.current)
+  }, [])
+  // Set while the app moves the focus after a move, which is not the user going elsewhere.
+  const movingKeyboardFocusRef = useRef(false)
+  useEffect(() => {
+    if (!keyboardMovedKey) return
+    const leave = (event: Event) => {
+      if (movingKeyboardFocusRef.current) return
+      const row = event.target instanceof Element ? event.target.closest('[data-session-row]') : null
+      if (row?.getAttribute('data-session-row') !== keyboardMovedKey) setKeyboardMovedKey(undefined)
+    }
+    // A press on blank space takes the focus to the page without a focusin.
+    document.addEventListener('focusin', leave)
+    document.addEventListener('pointerdown', leave)
+    return () => {
+      document.removeEventListener('focusin', leave)
+      document.removeEventListener('pointerdown', leave)
+    }
+  }, [keyboardMovedKey, setKeyboardMovedKey])
   const revealedReadLaterKey = !selectedKey && readLaterReveal &&
     listedUnreadKeys.has(readLaterReveal.key) && listedHiddenKeys.has(readLaterReveal.key) === readLaterReveal.hidden
     ? readLaterReveal.key : undefined
@@ -5882,6 +6019,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         categories: categorizedSessions,
         selectedKey,
         revealedKey: revealedReadLaterKey,
+        keptKey: keyboardMovedKey,
         collapsedShows: sessionCategories.collapsedShows,
       },
     ),
@@ -5897,6 +6035,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       categorizedSessions,
       selectedKey,
       revealedReadLaterKey,
+      keyboardMovedKey,
       sessionCategories.collapsedShows,
     ],
   )
@@ -7583,12 +7722,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const remembered = knowledgeScrollTops.current[key]
     if (remembered !== undefined) {
+      // A row that has the focus stays in view over the remembered offset,
+      // as when a file focused in the phone drawer moves into the side panel.
+      const keepFocusInView = () => {
+        const active = document.activeElement
+        if (active instanceof HTMLElement && active !== node && node.contains(active)) {
+          active.scrollIntoView?.({ block: 'nearest' })
+        }
+      }
       node.scrollTop = remembered
+      keepFocusInView()
       // The tree grows as folders finish loading, so the offset is applied
       // again once that layout settles.
       requestAnimationFrame(() => {
         if (knowledgeTreeVisible(node)) {
           node.scrollTop = remembered
+          keepFocusInView()
         }
       })
     }
@@ -7715,12 +7864,22 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
   )
   const sessionListSensors = useSessionListSensors()
+  // Spoken while a row is carried through the list: names, never ids.
+  const sessionListAccessibility = useMemo(() => ({
+    announcements: sessionListAnnouncements((id) => {
+      const [kind, ...rest] = id.split(':')
+      const key = rest.join(':')
+      if (kind === 'session') return sessions.find((session) => sessionKey(session) === key)?.title
+      if (kind === 'computer') return computers.find((computer) => computer.id === key)?.name
+      const category = sessionCategories.categories.find((entry) => entry.id === key)
+      return category ? `the ${category.name} category` : undefined
+    }),
+  }), [sessions, computers, sessionCategories.categories])
   const dialogCategory = categoryDialog && 'categoryId' in categoryDialog
     ? sessionCategories.categories.find((category) => category.id === categoryDialog.categoryId)
     : undefined
   // A category deleted on another device takes its open dialog with it.
-  const categoryDialogOpen = categoryDialog?.kind === 'create' || categoryDialog?.kind === 'move' ||
-    Boolean(dialogCategory)
+  const categoryDialogOpen = categoryDialog?.kind === 'create' || Boolean(dialogCategory)
 
   useEffect(() => {
     if (computers.length === 0) {
@@ -10853,7 +11012,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       [settingsOpen, closeAppSettings],
       [statuslineOpen, () => setStatuslineOpen(false)],
       [runtimeOpen, () => setRuntimeOpen(false)],
-      [retentionOpen, () => setRetentionOpen(false)],
       [backgroundTasksOpen, () => setBackgroundTasksOpen(false)],
       [renameOpen, () => setRenameOpen(false)],
       [categoryDialogOpen, () => setCategoryDialog(undefined)],
@@ -10924,6 +11082,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function hideSidePanel(restoreFocus = true) {
+    panelTabFocusRequest.current = false
+    showPending.current = false
     if (knowledgeLoadingRef.current) {
       knowledgeRequest.current += 1
       setKnowledgeLoading(false)
@@ -10935,17 +11095,100 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function selectPanelTab(tab: PanelTab) {
+    // Choosing a tab outright ends Knowledge standing in, while a file it was
+    // reading still arrives in the background.
+    setStandInOpen(undefined)
     setOverlayOracleOpen(false)
     setClosedPanel(undefined)
     setKnowledgeMode(tab === 'knowledge' ? knowledgeOpenModeRef.current : 'hidden')
   }
 
   function showSidePanel() {
-    selectPanelTab(closedPanel === 'knowledge' || !oracleIndicator.available ? 'knowledge' : 'oracle')
-    requestAnimationFrame(() => {
-      document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')?.focus({ preventScroll: true })
-    })
+    // Until the hub says Oracle is unavailable, Oracle's tab is the one to
+    // reopen: the panel opens on it as soon as it loads. A load that failed
+    // is not that answer, so Knowledge only stands in until a retry succeeds.
+    const knowledge = closedPanel === 'knowledge' || Boolean(oracleIndicator.confirmedUnavailable)
+    showPending.current = !knowledge && !oracleIndicator.available
+    selectPanelTab(knowledge ? 'knowledge' : 'oracle')
+    panelTabFocusRequest.current = true
   }
+  // If the hub says Oracle is unavailable, Knowledge becomes the chosen tab,
+  // so it stays open across the phone breakpoint like any tab the user picked.
+  const selectPanelTabRef = useRef(selectPanelTab)
+  selectPanelTabRef.current = selectPanelTab
+  // So does a file opened in Knowledge while it stands in for Oracle, once it
+  // arrives, so Oracle loading later leaves that file in front. Knowledge
+  // stays as shown, without replacing the layout it is saved to open in.
+  useLayoutEffect(() => {
+    if (!standInOpen?.arrived) return
+    setStandInOpen(undefined)
+    if (!v2Desktop || readerMode !== 'hidden' || knowledgeMode === 'hidden') return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+    setOverlayOracleOpen(false)
+    setKnowledgeModeState(knowledgeMode)
+  }, [standInOpen, v2Desktop, readerMode, knowledgeMode])
+  // A file read abandoned before it arrives, as by another folder, a closed
+  // panel or a removed root, leaves Knowledge only standing in.
+  useEffect(() => {
+    if (!knowledgeLoading) setStandInOpen((held) => (held && !held.arrived ? undefined : held))
+  }, [knowledgeLoading])
+  // Whether focus was last in Knowledge's pane, even once what held it is
+  // gone. A click elsewhere that only blurs it means the user has moved on.
+  const focusWasInKnowledge = useRef(false)
+  useEffect(() => {
+    const inKnowledge = (target: EventTarget | null) => target instanceof Node &&
+      Boolean(document.getElementById('pane-knowledge')?.contains(target))
+    const track = (event: FocusEvent) => {
+      focusWasInKnowledge.current = inKnowledge(event.target)
+    }
+    const leave = (event: PointerEvent) => {
+      const target = event.target
+      if (inKnowledge(target) ||
+        (target instanceof Node && document.getElementById('tab-knowledge')?.contains(target))) return
+      focusWasInKnowledge.current = false
+      // Nor does a hand-off to a side-panel tab outlast it, though a click on
+      // Show side panel sets its own afterwards.
+      panelTabFocusRequest.current = false
+    }
+    document.addEventListener('focusin', track)
+    document.addEventListener('pointerdown', leave, true)
+    return () => {
+      document.removeEventListener('focusin', track)
+      document.removeEventListener('pointerdown', leave, true)
+    }
+  }, [])
+  useLayoutEffect(() => {
+    if (!showPending.current) return
+    if (oracleIndicator.available) showPending.current = false
+    else if (oracleIndicator.confirmedUnavailable) {
+      showPending.current = false
+      selectPanelTabRef.current('knowledge')
+    }
+  }, [oracleIndicator.available, oracleIndicator.confirmedUnavailable])
+  useLayoutEffect(() => {
+    // Show side panel asked for the desktop panel, not for the phone's reader.
+    if (v2Desktop) return
+    showPending.current = false
+    panelTabFocusRequest.current = false
+  }, [v2Desktop])
+  useLayoutEffect(() => {
+    const request = panelTabFocusRequest.current
+    const active = document.activeElement
+    // Focus left in Knowledge as it gives way to Oracle, whether or not Show
+    // side panel opened it, goes to Oracle's tab rather than being lost or
+    // staying on Knowledge's unselected tab.
+    const leftInKnowledge = activeTab === 'oracle' && Boolean(active &&
+      (active === document.getElementById('tab-knowledge') ||
+        document.getElementById('pane-knowledge')?.contains(active) ||
+        (active === document.body && focusWasInKnowledge.current)))
+    if (!activeTab || (!request && !leftInKnowledge)) return
+    panelTabFocusRequest.current = false
+    if (active !== document.body && active !== request && !leftInKnowledge) return
+    const tab = document.querySelector<HTMLElement>('#side-panel [aria-selected="true"]')
+    tab?.focus({ preventScroll: true })
+    if (showPending.current && tab) panelTabFocusRequest.current = tab
+  }, [activeTab])
 
   function setOracleOpen(open: boolean) {
     if (!v2Desktop) setOverlayOracleOpen(open)
@@ -11273,19 +11516,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // restore still on its way is abandoned rather than allowed to land on
     // top of that choice.
     cancelKnowledgeRestore()
-    if (expandedKnowledge.includes(path)) {
+    const collapsing = expandedKnowledge.includes(path)
+    // An expanded branch becomes the current folder. Following a collapse
+    // keeps the breadcrumb pointing at something the tree still shows.
+    const folder = !collapsing
+      ? path
+      : knowledgePath === path || knowledgePath.startsWith(`${path}/`)
+        ? knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath
+        : knowledgePath
+    moveKnowledgeFolder(folder)
+    if (collapsing) {
       setExpandedKnowledge((current) => collapseKnowledgeFolder(current, path))
-      // Following the collapse keeps the breadcrumb pointing at something the
-      // tree still shows.
-      if (knowledgePath === path || knowledgePath.startsWith(`${path}/`)) {
-        setKnowledgePath(
-          knowledgePathChain(path).slice(0, -1).pop() || knowledgeRootPath,
-        )
-      }
       return
     }
     setExpandedKnowledge((current) => expandKnowledgeFolder(current, path))
-    setKnowledgePath(path)
     if (!knowledgeFolders[path]?.listing) {
       await loadKnowledgeFolder(rootId, path)
     }
@@ -11348,10 +11592,23 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     knowledgeRestoreStartedKey.current = undefined
   }
 
+  // In the desktop side panel, moving the current folder abandons a file
+  // still being read, as opening a folder does, rather than letting it
+  // arrive over the new one.
+  function moveKnowledgeFolder(folder: string, abandonRead = folder !== knowledgePath) {
+    if (v2Desktop && abandonRead && knowledgeLoadingRef.current) {
+      knowledgeFileRead.current += 1
+      setKnowledgeLoading(false)
+    }
+    setKnowledgePath(folder)
+  }
+
   function collapseKnowledgeTree() {
     cancelKnowledgeRestore()
     setExpandedKnowledge([])
-    setKnowledgePath(knowledgeRootPath)
+    // Collapsing every branch is choosing where to be, as opening a folder
+    // is, so the read is abandoned even when the root was already current.
+    moveKnowledgeFolder(knowledgeRootPath, true)
   }
 
   async function refreshKnowledgeFolder(path = knowledgePath) {
@@ -11445,6 +11702,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const request = fromRestore
       ? knowledgeRequest.current
       : ++knowledgeRequest.current
+    const read = ++knowledgeFileRead.current
+    const current = () => request === knowledgeRequest.current && read === knowledgeFileRead.current
+    const standIn = !fromRestore && v2Desktop && readerMode === 'hidden' && knowledgeMode !== 'hidden'
+    if (standIn) setStandInOpen({ read, arrived: false })
     setKnowledgeLoading(true)
     setError(undefined)
     try {
@@ -11454,7 +11715,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         : await readKnowledgeFile(rootId, path, basePath)
       // Checked before any state write, so a read left over from the previous
       // session cannot land in the one that replaced it.
-      if (request !== knowledgeRequest.current) {
+      if (!current()) {
         return false
       }
       if (!fromRestore) {
@@ -11463,6 +11724,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       setKnowledgeFile(opened)
       setKnowledgeFragment(fragment)
+      if (standIn) setStandInOpen((held) => (held?.read === read ? { ...held, arrived: true } : held))
       // Reading is full-screen on a phone, matching how selecting a session
       // hands the view over to the conversation.
       const origin = document.activeElement
@@ -11472,14 +11734,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       setSidebarOpen(false)
       return true
     } catch (caught) {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setError(caught instanceof Error ? caught.message : String(caught))
       }
       return false
     } finally {
-      if (request === knowledgeRequest.current) {
+      if (current()) {
         setKnowledgeLoading(false)
       }
+      // A file that never arrives leaves Knowledge only standing in.
+      if (standIn) setStandInOpen((held) => (held?.read === read && !held.arrived ? undefined : held))
     }
   }
 
@@ -11575,7 +11839,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setRoots((current) => current.filter((root) => root.id !== rootId))
     sessionKnowledgeRoot.refresh()
     if (rootId === activeRootId) {
+      // As losing the root does, removing it ends a read from it.
       knowledgeRequest.current += 1
+      setKnowledgeLoading(false)
       setActiveRootId(undefined)
       setKnowledgeFolders({})
       setKnowledgeExpansion({ paths: [] })
@@ -15082,9 +15348,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   /** Shows a category change at once and sends it; `done` is announced once the hub commits it. */
-  function changeCategories(change: SessionCategoryChange, failure: string, done: string) {
-    void sessionCategories.change(change, failure).then((committed) => {
-      if (committed) announceCategory(done)
+  function changeCategories(
+    change: SessionCategoryChange,
+    failure: string,
+    done: string,
+    keyboard?: KeyboardMoveSettlement,
+  ) {
+    void sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
+      if (committed) {
+        announceCategory(done)
+        setRefusedCategoryMove(undefined)
+      }
+      keyboard?.settled(committed)
     })
   }
 
@@ -15128,20 +15403,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       `Renamed ${before ?? 'the category'} to ${sessionCategoryName(name)}`,
     )
     return undefined
-  }
-
-  function moveSessionToCategory(session: ManagedSession, categoryId: string | null) {
-    setCategoryDialog(undefined)
-    const key = sessionKey(session)
-    const from = sessionCategoryOf(sessionCategories.categories, key)
-    if ((from?.id ?? null) === categoryId) return
-    const target = sessionCategories.categories.find((category) => category.id === categoryId)
-    if (categoryId !== null && !target) return
-    changeCategories(
-      { type: 'move', sessions: [key], categoryId },
-      target ? `Could not move ${session.title} to ${target.name}` : `Could not take ${session.title} out of ${from?.name}`,
-      target ? `Moved ${session.title} to ${target.name}` : `Moved ${session.title} out of ${from?.name}`,
-    )
   }
 
   /**
@@ -15199,6 +15460,92 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
    * it kept there. Answers whether the drop was about categories at all: an
    * ordinary reorder under a computer is not.
    */
+  /**
+   * A row moved by keyboard between a category and its computer is drawn
+   * anew there, and the focus falls to the page. Give it back to the row's
+   * handle, or to the category's header when the category shows only counts.
+   */
+  function keepKeyboardOnMovedRow(key: string, categoryId?: string) {
+    let frames = 0
+    const check = () => {
+      // Let go as soon as the user goes elsewhere, a press on blank space included.
+      if (keyboardMovedKeyRef.current !== key) return
+      const focused = document.activeElement
+      if (focused && focused !== document.body && focused.isConnected) {
+        if (++frames < 30) requestAnimationFrame(check)
+        return
+      }
+      const handle = document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(key)}"]`)
+      const header = categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(categoryId)}"]`)
+        : null
+      const target = handle ?? header
+      if (!target) return
+      movingKeyboardFocusRef.current = true
+      try {
+        target.focus()
+      } finally {
+        movingKeyboardFocusRef.current = false
+      }
+    }
+    requestAnimationFrame(check)
+  }
+
+  /**
+   * How a move made with the keyboard ends. Refused, it is reported in a notice,
+   * the list staying open, and the row goes back where it was and stays in
+   * sight there with the focus, unless the user has gone elsewhere since.
+   */
+  function keyboardMoveSettlement(key: string, categoryId: string | undefined): KeyboardMoveSettlement {
+    return {
+      // The move's own lapsed sign-in is for its notice to say, now and once
+      // signed in again; the hub's own refusal is said whenever it comes.
+      report: (message, cause) => {
+        if (!(cause instanceof HubSignInExpiredError)) setRefusedCategoryMove({ message, key, categoryId })
+      },
+      settled: (committed) => {
+        if (committed || keyboardMovedKeyRef.current !== key) return
+        // Still with the move, the focus is in its row, or on the header a
+        // counts-only category gave it instead, which it leaves.
+        const focused = document.activeElement
+        if (focused instanceof HTMLElement && focused !== document.body &&
+          !focused.closest(`[data-session-row="${CSS.escape(key)}"]`)) focused.blur()
+        keepKeyboardOnMovedRow(key, categoryId)
+      },
+    }
+  }
+
+  /** Whether an element is on screen to take the focus now. */
+  function onScreen(element: HTMLElement | null): element is HTMLElement {
+    return Boolean(element?.isConnected && element.getClientRects().length && !element.matches(':disabled') &&
+      !element.closest('[inert]') &&
+      !(drawerIsOverlay() && element.closest('.sidebar:not(.sidebar--open)')) &&
+      getComputedStyle(element).visibility === 'visible')
+  }
+
+  /**
+   * Its Dismiss goes with the notice, so the focus goes to the row, its
+   * category, the list's Clear filters when a search or filter hides them, its
+   * chosen filter when something else does, or else what opens the list,
+   * whichever is on screen and takes it.
+   */
+  function dismissCategoryRefusal() {
+    const refused = refusedCategoryMove
+    setRefusedCategoryMove(undefined)
+    if (!refused) return
+    ;[
+      document.querySelector<HTMLElement>(`[data-session-handle="${CSS.escape(refused.key)}"]`),
+      refused.categoryId
+        ? document.querySelector<HTMLElement>(`[data-category-toggle="${CSS.escape(refused.categoryId)}"]`)
+        : null,
+      document.querySelector<HTMLElement>('.session-list__results button'),
+      document.querySelector<HTMLElement>('.session-filters [aria-pressed="true"]'),
+      phoneSessionsButtonRef.current,
+      openSessionsButtonRef.current,
+      document.querySelector<HTMLElement>('.shell-rail__entry[title="Sessions"]'),
+    ].find(onScreen)?.focus()
+  }
+
   function dropSessionInCategory(event: DragEndEvent, dragged: ManagedSession): boolean {
     const overId = String(event.over?.id ?? '')
     const draggedKey = sessionKey(dragged)
@@ -15223,11 +15570,20 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         const over = event.over?.rect
         index = dropped && over && dropped.top + dropped.height / 2 > over.top + over.height / 2 ? at + 1 : at
       }
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      // A pointer moving the row to another category counts it there, as it always has.
+      if (!keyboard && from?.id !== target.id) setKeyboardMovedKey(undefined)
+      const where = from?.id === target.id ? 'within' : 'to'
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: target.id, ...(index === undefined ? {} : { index }) },
-        `Could not move ${dragged.title} to ${target.name}`,
-        from?.id === target.id ? `Moved ${dragged.title} within ${target.name}` : `Moved ${dragged.title} to ${target.name}`,
+        `Could not move ${dragged.title} ${where} ${target.name}`,
+        `Moved ${dragged.title} ${where} ${target.name}`,
+        keyboard ? keyboardMoveSettlement(draggedKey, from?.id) : undefined,
       )
+      if (keyboard) {
+        setKeyboardMovedKey(draggedKey)
+        keepKeyboardOnMovedRow(draggedKey, target.id)
+      }
       return true
     }
     if (!from) return false
@@ -15235,11 +15591,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? overId.slice('computer:'.length)
       : sessions.find((session) => sessionKey(session) === overKey)?.computerId
     if (overComputer === dragged.computerId) {
+      const keyboard = event.activatorEvent instanceof KeyboardEvent
+      setKeyboardMovedKey(keyboard ? draggedKey : undefined)
       changeCategories(
         { type: 'move', sessions: [draggedKey], categoryId: null },
         `Could not take ${dragged.title} out of ${from.name}`,
         `Moved ${dragged.title} out of ${from.name}`,
+        keyboard ? keyboardMoveSettlement(draggedKey, from.id) : undefined,
       )
+      if (keyboard) keepKeyboardOnMovedRow(draggedKey)
     }
     return true
   }
@@ -15905,6 +16265,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
         <div className="sidebar__body" inert={v2Desktop && settingsOpen}>
             <DndContext
+              accessibility={sessionListAccessibility}
               collisionDetection={sessionListCollisions}
               onDragCancel={() => {
                 sortableDragActiveRef.current = false
@@ -15913,8 +16274,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 sortableDragActiveRef.current = false
                 handleDragEnd(event)
               }}
-              onDragStart={() => {
+              onDragStart={({ active }) => {
                 sortableDragActiveRef.current = true
+                // Picked up again, the kept row stays mounted for the whole drag.
+                setKeyboardMovedKey((key) => (key && `session:${key}` === String(active.id) ? key : undefined))
               }}
               sensors={sessionListSensors}
             >
@@ -16359,6 +16722,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Open sessions"
             className="icon-button mobile-menu"
             onClick={() => openSidebar('sessions')}
+            ref={openSessionsButtonRef}
             type="button"
           >
             <Menu size={21} />
@@ -16511,25 +16875,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                   <span>Fork session…</span>
                 </button>
               ) : null}
-              {uiV2 && selectedSupportsBackgroundTasks ? (
-                <button
-                  className="session-action"
-                  onClick={openBackgroundTasks}
-                  type="button"
-                >
+              {/* The status line's task count opens them; while it's hidden, this does. */}
+              {selectedSupportsBackgroundTasks && !(statusline.enabled && statusline.backgroundTasks) ? (
+                <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
-                </button>
-              ) : null}
-              {selectedProviderCapability?.supportsSessionRetention ? (
-                <button
-                  className="session-action"
-                  disabled={!selectedComputerOnline}
-                  onClick={() => setRetentionOpen(true)}
-                  type="button"
-                >
-                  <History size={17} />
-                  <span>{selected.retention?.pinned ? 'Kept for review' : 'Session retention'}</span>
                 </button>
               ) : null}
               <button
@@ -16561,17 +16911,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 <Pencil size={17} />
                 <span>Rename session</span>
               </button>
-              {/* The hub keeps categories, so this works while the computer is offline too. */}
-              {sessionCategories.available ? (
-                <button
-                  className="session-action"
-                  onClick={() => setCategoryDialog({ kind: 'move', session: selected })}
-                  type="button"
-                >
-                  <Layers aria-hidden="true" size={17} />
-                  <span>Move to category…</span>
-                </button>
-              ) : null}
               <button
                 aria-label={
                   selectedNotificationsMuted
@@ -17059,11 +17398,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               focusComposer(selectedKey)
             }}
             sessionActions={selected ? [
-              { label: 'Background tasks', onClick: openBackgroundTasks, disabled: !selectedSupportsBackgroundTasks },
               { label: 'Skills', onClick: () => openSessionResources('skills') },
               { label: 'MCP servers', onClick: () => openSessionResources('mcp') },
-              ...(selectedProviderCapability?.supportsSessionRetention
-                ? [{ label: 'Session retention', onClick: () => setRetentionOpen(true), disabled: !selectedComputerOnline }] : []),
               { label: 'Rename', onClick: () => setRenameOpen(true), disabled: !selectedComputerOnline },
               { label: selectedNotificationsMuted ? 'Unmute notifications' : 'Mute notifications', onClick: () => void toggleSelectedSessionMute(), disabled: mutingSession },
               ...(selected.provider !== 'claude' && selected.executionMode === 'sdk' && selectedProviderCapability?.supportsTmuxMigration
@@ -17360,16 +17696,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           sessions={dialogCategory.sessions.length}
         />
       ) : null}
-      {categoryDialog?.kind === 'move' ? (
-        <MoveToCategoryDialog
-          categories={sessionCategories.categories}
-          current={sessionCategoryOf(sessionCategories.categories, sessionKey(categoryDialog.session))?.id ?? null}
-          onClose={() => setCategoryDialog(undefined)}
-          onCreate={(name) => createSessionCategory(name, [sessionKey(categoryDialog.session)])}
-          onMove={(categoryId) => moveSessionToCategory(categoryDialog.session, categoryId)}
-          sessionTitle={categoryDialog.session.title}
-        />
-      ) : null}
 
       {closeRequestSession ? (
         <CloseSessionDialog
@@ -17421,7 +17747,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={newSessionOpen}
       />
       {forkRequest ? (
-        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession} />
+        <ForkSessionDialog parent={forkRequest.parent} pending={forkPending} onSubmit={submitSessionFork} onClose={closeForkSession}
+          contextSizes={computerProviders(forkRequest.computer).find((provider) => provider.id === 'copilot')
+            ?.supportsForkContextTier === true} />
       ) : null}
       <StatuslineDialog
         onChange={setStatusline}
@@ -17534,25 +17862,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         open={runtimeOpen}
         session={selected}
       />
-      {retentionOpen && selected ? (
-        <DialogFrame eyebrow="Session" title="Session retention" onClose={() => setRetentionOpen(false)}>
-          <SessionRetentionSettings
-            key={selectedKey}
-            disabled={!selectedComputerOnline}
-            value={selected.retention}
-            save={async (input) => {
-              const updated = await configureRetention(selected.computerId, selected.id, input)
-              setSessions((current) => upsertSession(current, updated))
-            }}
-          />
-        </DialogFrame>
-      ) : null}
       {signInExpired && !modalOpen && !(uiV2 && settingsOpen) ? (
         // Everything else would fail the same way, so this stands alone.
         <SignInExpiredNotice placement="floating" />
       ) : null}
       {settingsNotice(settingsProfile) && !(updateRegistration && !updateToastDismissed) ? (
-        <div className="update-toast settings-toast" role="status">
+        <div className="update-toast settings-toast" ref={noticeToastRef} role="status">
           <span>{settingsNotice(settingsProfile)}</span>
           <button
             aria-label="Dismiss settings notice"
@@ -17565,7 +17880,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         </div>
       ) : null}
       {updateRegistration && !updateToastDismissed ? (
-        <div className="update-toast" role="status">
+        <div className="update-toast" ref={noticeToastRef} role="status">
           <span>An Agentic Remote update is ready.</span>
           <button
             className="primary-button"
@@ -17579,6 +17894,24 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             aria-label="Dismiss update"
             className="update-toast__dismiss"
             onClick={() => setUpdateToastDismissed(true)}
+            type="button"
+          >
+            <X size={16} />
+          </button>
+        </div>
+      ) : null}
+      {refusedCategoryMove && !signInExpired ? (
+        // An expired sign-in is the whole story, and its own notice says it.
+        <div
+          className="update-toast category-refusal-toast"
+          role="alert"
+          style={refusalToastLift ? { translate: `0 -${refusalToastLift}px` } : undefined}
+        >
+          <span>{refusedCategoryMove.message}</span>
+          <button
+            aria-label="Dismiss category error"
+            className="update-toast__dismiss"
+            onClick={dismissCategoryRefusal}
             type="button"
           >
             <X size={16} />

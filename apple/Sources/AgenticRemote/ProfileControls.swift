@@ -86,7 +86,7 @@ struct ProfileStrip: View {
         }.frame(height: 38)
             .background(p.page, in: RoundedRectangle(cornerRadius: 10))
             .overlay(RoundedRectangle(cornerRadius: 10).strokeBorder(p.line).allowsHitTesting(false))
-            .disabled(desk.space.busy || desk.session.storageError != nil)
+            .disabled(desk.session.storageError != nil)
             .accessibilityElement(children: .contain).accessibilityLabel("Profiles")
     }
 }
@@ -117,9 +117,9 @@ struct ProfilePicker: View {
             }.padding(compact ? 0 : 8).background(p.raised.opacity(0.85), in: RoundedRectangle(cornerRadius: 11))
                 .contentShape(Rectangle())
         }.buttonStyle(.plain)
-            .disabled(desk.space.busy || desk.session.storageError != nil)
+            .disabled(desk.session.storageError != nil)
             .accessibilityLabel("Profile: \(current.name). Switch profile.")
-            .help(desk.space.busy ? "Wait for the pending request to finish" : "Switch profile · \(current.name)")
+            .help("Switch profile · \(current.name)")
             .popover(isPresented: $expanded, arrowEdge: compact ? .top : .bottom) {
                 VStack(alignment: .leading, spacing: 10) {
                     Text("Switch profile").font(.headline)
@@ -128,7 +128,7 @@ struct ProfilePicker: View {
                             ForEach(desk.session.items) { item in
                                 Button {
                                     expanded = false
-                                    desk.request(.pick(item.id), from: ticket)
+                                    desk.chooseProfile(item.id, from: ticket)
                                 } label: {
                                     HStack {
                                         VStack(alignment: .leading, spacing: 3) {
@@ -150,13 +150,16 @@ struct ProfilePicker: View {
                         Button("Connect · \(current.connectionName)") {
                             expanded = false
                             desk.request(.connect, from: ticket)
-                        }
+                        }.disabled(desk.space.busy)
                     }
-                    if desk.guided || desk.web != nil || desk.space.handoffOrigin != nil || desk.space.address != nil {
+                    if desk.session.reconnecting || desk.session.suspendedLogin || desk.guided ||
+                        desk.web != nil || desk.space.handoffOrigin != nil || desk.space.address != nil {
                         Button("Disconnect") { expanded = false; desk.request(.disconnect, from: ticket) }
+                            .disabled(desk.space.busy)
                     }
                     if !desk.space.isSample {
                         Button("Try Offline Sample") { expanded = false; desk.request(.sample, from: ticket) }
+                            .disabled(desk.space.busy)
                     }
                     Button("Manage profiles", systemImage: "gearshape") {
                         expanded = false
@@ -281,18 +284,21 @@ struct ProfileSettings<Additional: View>: View {
             additional()
             V2Card(title: "Current workspace") {
                 Group {
-                    if desk.signIn?.choices != nil { Text("Dev Tunnel · Choose a browser") }
+                    if desk.session.reconnecting { Text("Reconnecting") }
+                    else if desk.signIn?.choices != nil { Text("Dev Tunnel · Choose a browser") }
                     else if desk.guided { Text(desk.signInTask != nil ? "Dev Tunnel · Connecting" : "Dev Tunnel · Sign in") }
                     else if let web = desk.web { Text("\(web.isLogin ? "Sign In" : "Hub Web") · \(web.origin.url.absoluteString)") }
                     else if space.isSample { Label("Offline sample", systemImage: "shippingbox") }
                     else if let address = space.address {
                         Label("\(space.ready ? "Native" : space.refreshing ? "Connecting" : "Unavailable") · \(address.absoluteString)",
                               systemImage: space.ready ? "checkmark.circle" : "network.slash").foregroundStyle(p.strongText)
-                    } else { Text("Disconnected") }
+                    } else if desk.session.suspendedLogin { Text("Saved sign-in paused") }
+                    else { Text("Disconnected") }
                 }.fixedSize(horizontal: false, vertical: true)
                 HStack {
                     if !space.isSample { Button("Try Sample") { desk.request(.sample, from: ticket) } }
-                    if desk.guided || space.isSample || space.address != nil || space.webURL != nil || desk.web != nil {
+                    if desk.session.reconnecting || desk.session.suspendedLogin || desk.guided || space.isSample ||
+                        space.address != nil || space.webURL != nil || desk.web != nil {
                         Button("Disconnect") { desk.request(.disconnect, from: ticket) }
                             .sampleFrame("profileLast")
                     }

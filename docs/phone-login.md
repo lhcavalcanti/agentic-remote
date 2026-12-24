@@ -39,7 +39,11 @@ changes its ID or origin will need a new configuration and pairing.
   when stdout is empty, so a doctor failure alone does not rule out those builds.
   Require exactly one HTTP,
   HTTPS or auto port matching `PORT`, and empty or deny-only tunnel **and**
-  port ACLs. Never enable anonymous access. Configure the exact HTTPS origin
+  port ACLs. Metadata accepts both `"accessControl": []` (Linux CLI
+  1.0.2214) and `"accessControl": {"entries":[]}`, applying the same deny-only
+  validation to both. Independent tunnel and port `access list` checks still
+  require valid `accessControlEntries`. No new keys or sign-in changes are
+  needed for this format difference. Never enable anonymous access. Configure the exact HTTPS origin
   in `AGENTIC_REMOTE_ALLOWED_ORIGINS` along with `http://localhost` for
   the tunnel's default rewritten Host. Keep any other required origins.
   Neither header authorizes a grant.
@@ -135,20 +139,105 @@ minutes and restarting the hub drops all pending attempts.
 Both directions use authenticated HPKE (P-256, HKDF-SHA256, AES-256-GCM)
 bound to the configured origin, random attempt and protocol step. The
 fixed `agenticremote-login` callback carries only encrypted data. The
-browser cannot use it as a bearer. The decrypted grant stays in app memory
-and is sent only to that tunnel's native API and event stream. **Open web**
+browser cannot use it as a bearer. After the native roster loads, the phone
+stores that approved `connect` grant in a non-synchronizing, passcode-required
+device-only Keychain item. It is bound to the profile, exact origin, device
+public key and trusted issuer key. The app sends it only to that tunnel's
+native API and event stream. **Open web**
 does not perform this exchange. On an old hub, a missing header or an
 expired attempt, close the browser and start a fresh Login after correcting
 the setup. Do not enable request/response header or body tracing.
 
 The hub checks account, tunnel, port, ACLs and executable before and after
 requesting a `connect` grant. It never signs in, changes ACLs or requests
-additional scopes. Microsoft controls the grant’s lifetime.
+additional scopes. Microsoft controls the grant’s lifetime. The grant response
+must contain a well-formed token and no field the hub does not recognize. Its
+optional scope must be `connect` only. Current Dev Tunnel CLIs, such as
+1.0.2214, also report the tunnel (as `tunneldId`) and a port list. When present, these must
+name the configured tunnel and contain no port other than the configured one.
+The `lifeTime` and `expiration` fields are accepted and never logged.
+
+The phone stops reusing a grant at the earlier of a supplied expiry and one
+hour after receipt, on clock rollback before receipt, or on a tunnel refusal.
+An opaque grant has no client-verifiable deadline: the tunnel still decides
+whether it is valid. Relaunch never invokes the issuer. A new grant requires
+the normal browser and confirmation flow.
+
+Each CLI call starts a .NET process, about 1.4 seconds on a WSL hub, so the
+read-only pre-checks begin as soon as the phone's proof verifies and run
+while the Continue page is open. **Continue** then waits for their result,
+re-pins the profile and executable, requests the grant and repeats every
+check in full before answering. The hub runs one CLI call at a time across
+all attempts. A submitted approval goes first: pre-checks for a confirmation
+that was dismissed but has not expired wait between their CLI calls until no
+approval is running. The page allows only its own hash-pinned script: on submit it
+disables the button and shows **Connecting…**, so a second tap cannot cancel
+the first request. Without the script the form still submits once. Keep the
+page open; a closed request never delivers a grant and the approval stays
+spent, so start a fresh Login.
+
+## Tracing a failed approval
+
+The hub logs each approval as `event: "phone-login.approval"` lines with only
+fixed names, durations in milliseconds and a fixed category. It never logs
+URLs, bodies, state, approvals, proofs, nonces, tokens, CLI output, account
+names, tunnel ids or paths.
+
+| `stage` | Fields | Meaning |
+|---|---|---|
+| `received` | | A Continue POST arrived. |
+| `refused` | `reason` | The hub does not hold the submitted approval: `unknown-approval` (already spent, expired or never issued). |
+| `issuer-step` | `attempt`, `step`, `ms`, `outcome` | One issuer step finished. |
+| `issuer-started` | `attempt` | The approval was spent and the grant began. |
+| `connection-closed` | `attempt`, `ms`, `responded` | The request's connection ended before a complete response (browser, relay or network); `ms` counts from `received`. |
+| `failed` | `attempt`, `phase`, `step`, `category` | The first failed step; `phase` is `issuer` or `callback` (step `seal`). |
+| `response` | `attempt`, `status` | The status the hub sent. It does not confirm that the relay or the phone received it. |
+
+`attempt` is a random 16-hex-digit id created with each login attempt. It
+only groups that attempt's lines, so overlapping attempts can be told apart.
+It is not derived from the state, approval, proof or grant and is never sent
+to the browser or the phone. A `received` line never has it, and the
+`connection-closed` and `response` lines have it only once the request was
+matched to an attempt.
+
+Pre-check steps start from the confirm page: `profile`, `cli`, `account`,
+`tunnel`, `acl` and `port-acl`. Continue then runs `issue-profile` (which can
+finish while the pre-checks are still running), `precheck-wait`, `issue-cli`,
+`liveness`, `token`, `recheck-account`, `recheck-tunnel`, `recheck-acl`,
+`recheck-port-acl`, `recheck-cli` and `final-liveness`. A pre-check for an
+attempt that expired stops before its next CLI call with `deadline`. A
+pre-check step's `ms` excludes its wait for the CLI, so an approval's
+`precheck-wait` can be longer than its own pre-check steps.
+`outcome` is `ok` or one category: `timeout`, `exit`, `output`, `mismatch`,
+`deadline`, `closed`, `io` or `internal`. `timeout` means the hub killed a CLI
+call at its time limit. `output` covers CLI output the hub rejects, including
+output over its size limit. `exit` means the CLI exited with an error or was
+ended by a signal the hub did not send.
+
+A `connection-closed` line with `responded: false` followed by `failed` with
+`category: "closed"` (step `liveness` or `final-liveness`) means the request's
+connection ended before the hub answered. It does not say who closed it: the
+browser, the tunnel relay and the network all look the same.
+
+A `response` `403` has one of two causes:
+
+- **Unknown approval.** `received`, `refused` with
+  `reason: "unknown-approval"`, then `response` `403`. The hub does not hold
+  the submitted approval: it was already spent, it expired, or this hub never
+  issued it. The line alone does not show which, nor that a second tap sent
+  it. A `refused` line carries no `attempt`, so it cannot be tied to an
+  earlier `issuer-started` when attempts interleave; only timing and the phone
+  user's account of the attempt suggest a resubmission.
+- **Origin policy.** `received` directly followed by `response` `403`, with no
+  `refused` line: the hub's origin or Host policy refused the request before
+  the phone-login route read it. Check the tunnel origin in the hub's allowed
+  origins.
 
 ## Revoke / roll back
 
 Remove the operator profile to stop new grants, remove the drop-in, then
-reload and restart the hub. Clear the phone’s saved pairing. Existing grants
+reload and restart the hub. Disconnect on the phone to remove the saved grant;
+forget its pairing to also remove its keys. Existing grants
 are not revoked by removing the profile; for immediate containment stop the
 tunnel and follow Microsoft's revocation guidance. A release rollback does
 not remove operator files. To re-enroll, repeat setup with fresh keys.

@@ -3,6 +3,7 @@ import { rm } from 'node:fs/promises'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
+import { contextSizeLabel } from '../shared/context-size.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
@@ -2777,6 +2778,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
         supportsSessionFork: true,
+        supportsForkContextTier: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
       },
@@ -2805,10 +2807,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const model = options.model ?? parent.runtime?.model
     const inherited = model === parent.runtime?.model ? parent.runtime : undefined
     const effort = options.reasoningEffort ?? (isRuntimeReasoningEffort(inherited?.reasoningEffort) ? inherited.reasoningEffort : undefined)
-    const tier = inherited?.contextTier
+    const tier = options.contextTier ?? inherited?.contextTier
     const contextTier = tier === 'default' || tier === 'long_context' ? tier : undefined
-    const selection: Partial<CreationRuntime> = options.model !== undefined || options.reasoningEffort !== undefined
-      ? await this.creationRuntime(model, effort, contextTier) ?? {}
+    const explicit = options.model !== undefined || options.reasoningEffort !== undefined || options.contextTier !== undefined
+    // One catalog read checks everything chosen.
+    const models = explicit && model ? (await this.providerRuntimeOptions('copilot')).models : undefined
+    const offered = models?.find(({ id }) => id === model)
+    if (options.contextTier && offered && !offered.contextTiers.includes(options.contextTier)) {
+      // Named as the menu names sizes, for a catalog that changed after the menu was
+      // shown; the refused size by which it is, as the model's limit for it is its maximum.
+      const sizes = offered.contextTiers.map((offeredTier) => contextSizeLabel(offered, offeredTier))
+      throw new RuntimeConfigurationError(`${offered.name} does not offer the ${
+        contextSizeLabel(offered, options.contextTier).toLowerCase()} context size. Choose ${
+        [...sizes, 'another model'].join(' or ')}.`, 400)
+    }
+    // Choosing only a size leaves an inherited effort the model no longer offers to Copilot;
+    // one that comes with a chosen model or effort is checked.
+    const onlySize = options.model === undefined && options.reasoningEffort === undefined
+    const keptEffort = onlySize && effort && offered && !offered.reasoningEfforts.includes(effort) ? undefined : effort
+    // Only a new model takes the catalog's effort; kept, an unrecorded effort stays Copilot's.
+    const selection: Partial<CreationRuntime> = explicit
+      ? await this.creationRuntime(model, keptEffort, contextTier, { models, defaultEffort: options.model !== undefined }) ?? {}
       : { model, reasoningEffort: effort, contextTier }
     const runtime: SessionRuntimeInfo = { ...selection, allowAllPermissions: false, mode: 'interactive' }
     const cwd = await this.validateSessionDirectory(parent.cwd)
@@ -5156,6 +5175,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     model?: string,
     reasoningEffort?: RuntimeReasoningEffort,
     contextTier?: 'default' | 'long_context',
+    { models, defaultEffort = true }: {
+      /** A catalog the caller already read. */
+      models?: readonly RuntimeModelOption[]
+      /** Whether a missing effort takes the model's first one. */
+      defaultEffort?: boolean
+    } = {},
   ): Promise<CreationRuntime | undefined> {
     const modelId = model?.trim()
     if (!modelId) {
@@ -5167,12 +5192,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       return undefined
     }
-    const options = await this.providerRuntimeOptions('copilot')
-    const selected = options.models.find((candidate) => candidate.id === modelId)
+    const selected = (models ?? (await this.providerRuntimeOptions('copilot')).models)
+      .find((candidate) => candidate.id === modelId)
     if (!selected) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
     }
-    const effort = reasoningEffort || selected.reasoningEfforts[0]
+    const effort = reasoningEffort || (defaultEffort ? selected.reasoningEfforts[0] : undefined)
     const tier = contextTier || 'default'
     if (effort && !selected.reasoningEfforts.includes(effort)) {
       throw new RuntimeConfigurationError(

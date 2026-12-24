@@ -122,6 +122,16 @@ class Connected(Handler):
         self.reply(dict(lastOpened=dict(body, openedAt=session["updatedAt"])))
 
     def do_POST(self):
+        if self.server.navigation and self.path == base + "/s-1/messages":
+            self.common()
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            self.check(body == dict(content="Keep the conversation close while I read our field guide.", enqueue=False),
+                       "wrong recalled message")
+            self.server.writes.append("recall")
+            self.check(self.server.away.wait(8), "no roster read while recalled send pending")
+            if self.server.round_trip:
+                return self.reply({}, 502)
+            return self.reply(dict(uncertainDelivery=False), 409)
         if not self.server.keys:
             return self.refuse()
         self.common()
@@ -174,6 +184,11 @@ class Connected(Handler):
         s.reads.add(path)
         if path == "/api/events":
             return self.reply({}, 404)
+        if s.workspace and path == "/fixture/knowledge/wait":
+            return self.reply({}, 200 if s.opening.wait(5) else 408)
+        if s.workspace and path == "/fixture/knowledge/release":
+            s.release_file.set()
+            return self.reply({})
         if s.workspace and path.startswith("/fixture/settings/"):
             self.check(not self.headers.get("Authorization") and not self.headers.get("Cookie"), "fixture credentials")
             s.settings_phases.append(path.removeprefix("/fixture/settings/"))
@@ -181,6 +196,8 @@ class Connected(Handler):
         self.common()
         if s.navigation:
             if path == "/api/sessions":
+                if "recall" in s.writes:
+                    s.away.set()
                 return self.reply(dict(sessions=navigation_rows, answeredComputerIds=["forge","atlas"],
                                        pairingGenerations={"forge": "gen-1", "atlas": "gen-2"}))
             if path == "/api/session-order":
@@ -343,6 +360,10 @@ class Connected(Handler):
             return self.reply(dict(path=folder, entries=[dict(name=Path(n).name, path=n, kind=k) for n, k in entries]))
         if path == "/api/knowledge/roots/notes/file":
             name = parse_qs(url.query)["path"][0]
+            if s.workspace and name == "handbook/routes.md" and not s.opening.is_set():
+                s.opening.set()
+                self.check(s.release_file.wait(8), "Knowledge request not released")
+                return self.reply(dict(name="routes.md", path=name, kind="markdown", content="Obsolete preview"))
             if s.tables:
                 return self.reply(dict(name=Path(name).name, path=name, kind="markdown",
                     content=stage_table if s.stage else "## Field guide\n\n" + uneven_table("Section") +
@@ -392,7 +413,9 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         s.settings_phases = []
         s.spacing = appearance.startswith("spacing-")
         s.navigation = appearance.startswith("navigation-")
+        s.round_trip = appearance == "navigation-light"
         s.away = threading.Event()
+        s.opening, s.release_file = threading.Event(), threading.Event()
         s.keys = s.workspace or s.follow or appearance in ("keys", "speech", "pointer")
         s.pointer, s.task_reads = appearance == "pointer", None
         s.stage = appearance.startswith("stage-")
@@ -458,7 +481,7 @@ for appearance in sys.argv[1:] or ["dark", "light", "keys"]:
         print(appearance, len(seen), "views;", len(s.reads), "read routes;", len(s.errors), "issues")
         print("\n".join(line for line in lines if line.startswith(("FAIL ", "PASS "))))
         if s.navigation:
-            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4")]
+            expected = [("forge","s-9"), ("atlas","s-5"), ("forge","s-3"), ("forge","s-7"), ("atlas","s-4"), "recall"]
             if s.errors or s.writes != expected or "PASS numbered workspace navigation" not in lines:
                 raise RuntimeError((s.errors, s.writes))
             continue

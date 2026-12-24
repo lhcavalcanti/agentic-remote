@@ -68,8 +68,10 @@ package final class Workspace {
     package private(set) var eventsLive = false
     @ObservationIgnored private var eventRun = UUID()
     @ObservationIgnored private var resumeFocus: (UUID, URL, Key, String?)?
+    @ObservationIgnored package private(set) var awaitingFocus = false
     private var reading = UUID()
-    @ObservationIgnored private var selectionVisit = UUID()
+    @ObservationIgnored private(set) var selectionVisit = UUID()
+    @ObservationIgnored private(set) var readingVisit: UUID? = UUID()
     private struct AcceptedTurn {
         let revision: Int?
         let foregroundTurnId: String?
@@ -95,6 +97,36 @@ package final class Workspace {
     private func updateReadingIntent() {
         readUntil = readerVisible && !chatCovered && explicitlyOpened != nil ? .now + .seconds(15) : nil
     }
+
+    func resetReading() {
+        selectionVisit = UUID()
+        resetReadingIntent()
+    }
+
+    private func resetReadingIntent() {
+        if readingVisit != nil { readingVisit = UUID() }
+        explicitlyOpened = nil
+        pendingOpen = false
+        activeOpens = 0
+        clearingUnread = false
+        readUntil = nil
+    }
+
+    #if os(macOS)
+    package func setProfileVisible(_ visible: Bool) {
+        readingVisit = visible ? UUID() : nil
+        guard !visible else { return }
+        // Parking revokes read intent, not the selected session's resources or send handoff.
+        resetReadingIntent()
+        readerVisible = false
+        oracleVisible = false
+        chatCovered = true
+        conversation.reset()
+        voice?.interrupt()
+        cancelVoice()
+        flushDrafts()
+    }
+    #endif
     func invalidateTasks() {
         tasksUpdated = nil
     }
@@ -126,6 +158,7 @@ package final class Workspace {
     package var address: URL? { hub?.address }
     package var signedIn: Bool { hub?.signedIn == true }
     package var tunnelConnected: Bool { hub?.authenticatedTunnel == true }
+    package var resuming: Bool { hub?.restoring == true && lastRefresh == nil }
     package var oracleTarget: Target { Target(epoch: epoch, key: nil, generation: nil) }
     package var ready: Bool { isSample || (lastRefresh != nil && error == nil && hub?.fresh == true) }
     package var needs: [Session] { data.sessions.filter(\.needsYou) }
@@ -200,6 +233,7 @@ package final class Workspace {
     }
 
     package func disconnect() {
+        awaitingFocus = false
         discardSideThreads()
         voice?.interrupt()
         conversation.reset()
@@ -303,7 +337,8 @@ package final class Workspace {
         hub == nil && pausedDesktopAddress == address && connectionProfile == profile
     }
 
-    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil) {
+    package func beginConnection(client: Hub, archive: DraftArchive? = nil, profile: UUID? = nil,
+                                 restoreFocus: Bool = true) {
         let identity = archive?.profile ?? profile
         // Resume only a paused phone connection to the exact same origin. Its draft
         // targets and delivery checks still belong to the current workspace epoch.
@@ -325,6 +360,7 @@ package final class Workspace {
         }
         hub = client
         connectionProfile = identity
+        awaitingFocus = restoreFocus && client.restoring && client.lease?.hasFocus == true
         self.archive = archive
         do {
             for entry in try archive?.load() ?? [] {
@@ -361,12 +397,18 @@ package final class Workspace {
 
     package func observeEvents(_ observe: (URLRequest) async throws -> Void) async throws {
         guard let client = hub else { throw HubError.stale }
+        let retrying = client.awaitingEventRenewal
         let request = try await eventRequest()
         do { try await observe(request) }
         catch EventUpgradeError.unauthorized {
             guard hub === client, !Task.isCancelled,
                   let rejected = request.value(forHTTPHeaderField: "Authorization")
             else { throw EventUpgradeError.unauthorized }
+            if retrying {
+                // A delayed renewal gets the same single upgrade attempt as an immediate one.
+                client.refuseEvents(for: request)
+                throw EventUpgradeError.unauthorized
+            }
             let renewed = try await client.eventRequest(replacing: rejected)
             guard hub === client, !Task.isCancelled else { throw HubError.stale }
             do { try await observe(renewed) }
@@ -378,6 +420,12 @@ package final class Workspace {
     }
 
     package func followEvents() async {
+        // URLProtocol can intercept HTTP, but not URLSession's WebSocket transport.
+        guard let client = hub, !client.signedIn, client.transport == nil else { return }
+        await followEvents { request in try await client.feed.observe(request, space: self) }
+    }
+
+    package func followEvents(_ observe: (URLRequest) async throws -> Void) async {
         guard let client = hub, !client.signedIn else { return }
         let run = UUID()
         eventRun = run
@@ -391,7 +439,7 @@ package final class Workspace {
             do {
                 try await observeEvents { request in
                     guard eventRun == run, hub === client, !Task.isCancelled else { throw HubError.stale }
-                    try await client.feed.observe(request, space: self)
+                    try await observe(request)
                 }
             }
             catch {
@@ -616,15 +664,19 @@ package final class Workspace {
                 }
                 if let old, old == selection, !stillPresent(old) {
                     returnToList()
-                } else if old == nil && initial && hub.policy == .desktop {
+                } else if old == nil && (awaitingFocus || (initial && hub.policy == .desktop && !hub.restoring)) {
                     let eligible = filtered(.all, "").filter { data.current($0.computerId) && $0.launchStopping != true }
                     let prior = resumeFocus.flatMap { profile, address, key, pairing in
                         profile == connectionProfile && address == hub.address && pairing == data.generation(key.computer) ? key : nil
                     }
                     resumeFocus = nil
-                    let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
-                        eligible.max { $0.updatedAt < $1.updatedAt }
-                    if let first { select(first.key) }
+                    if hub.restoring {
+                        if let key = hub.lease?.selected(eligible, in: data) { select(key) }
+                    } else if hub.policy == .desktop {
+                        let first = eligible.first { $0.key == prior } ?? eligible.first { $0.key == snapshot.lastOpened } ??
+                            eligible.max { $0.updatedAt < $1.updatedAt }
+                        if let first { select(first.key) }
+                    }
                 }
                 let latest = selection?.key.flatMap(data.session)
                 if let latest { reconcileHandoff(latest) }
@@ -699,15 +751,6 @@ package final class Workspace {
         }
     }
 
-    func resetReading() {
-        selectionVisit = UUID()
-        explicitlyOpened = nil
-        pendingOpen = false
-        activeOpens = 0
-        clearingUnread = false
-        readUntil = nil
-    }
-
     private func clearDetail() {
         resetReading()
         endHandoff()
@@ -723,14 +766,19 @@ package final class Workspace {
     }
 
     package func returnToList() {
+        awaitingFocus = false
+        hub?.lease?.select(nil)
         selection = nil
         clearDetail()
     }
 
     private func recordReading(_ target: Target, opening: Bool) async {
-        guard let hub, let key = target.key, selection == target, ready,
+        guard let visit = readingVisit, let hub, let key = target.key, selection == target, ready,
               opening || (!acting && !recordingRead) else { return }
-        let visit = selectionVisit
+        func current() -> Bool {
+            self.hub === hub && visit == readingVisit && selection == target && stillPresent(target)
+        }
+        // A pending automatic clear already owns the unread PUT, not a later explicit open.
         let clear = !clearingUnread && data.unread.contains(key.orderID)
         guard opening || clear else { return }
         if opening {
@@ -739,7 +787,7 @@ package final class Workspace {
         }
         if clear { clearingUnread = true }
         defer {
-            if visit == selectionVisit {
+            if visit == readingVisit {
                 if opening { activeOpens -= 1 }
                 if clear { clearingUnread = false }
             }
@@ -748,21 +796,20 @@ package final class Workspace {
         readUntil = opening && readerVisible && !chatCovered && !clearingUnread ? .now + .seconds(15) : nil
         do {
             if clear {
-                let order = try await hub.changeOrder(key, field: "unread", value: false)
-                guard self.hub === hub, visit == selectionVisit, selection == target else { return }
+                let order = try await hub.changeOrder(key, field: "unread", value: false, canDispatch: current)
+                guard current() else { return }
                 if order.revision >= data.order.revision { data.apply(order) }
             }
-            if opening { try await hub.recordOpen(key) }
+            if opening { try await hub.recordOpen(key, canDispatch: current) }
         } catch {
-            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             if opening { actionError = "The hub couldn’t save the reading position. \(error.localizedDescription)" }
             else { Logger().notice("The hub did not acknowledge an automatic read.") }
         }
-        guard opening, hub.policy == .desktop, self.hub === hub, visit == selectionVisit,
-              selection == target, stillPresent(target), detail?.key == key else { return }
-        do { try await hub.acknowledgeNotifications(target) }
+        guard opening, hub.policy == .desktop, current(), detail?.key == key else { return }
+        do { try await hub.acknowledgeNotifications(target, canDispatch: current) }
         catch {
-            guard self.hub === hub, !reportAccess(error), visit == selectionVisit, selection == target else { return }
+            guard self.hub === hub, !reportAccess(error), visit == readingVisit, selection == target else { return }
             actionError = "The hub couldn’t mark session notifications read. \(error.localizedDescription)"
         }
     }
@@ -798,10 +845,12 @@ package final class Workspace {
 
     package func select(_ key: Key) {
         guard let row = data.session(key) else { return }
+        awaitingFocus = false
         let next = Target(epoch: epoch, key: key, generation: data.generation(key.computer))
         guard selection != next else { return }
         clearDetail()
         selection = next
+        hub?.lease?.select(next)
         #if !os(iOS) || (DEBUG && targetEnvironment(simulator))
         if isSample {
             detail = row
@@ -860,7 +909,8 @@ package final class Workspace {
             detailError = error.localizedDescription
             return
         }
-        // A poll may supersede a slow open. Only the displayed response consumes its intent.
+        // A poll can supersede an open's fetch. Only the response that actually
+        // displays this selection consumes the visit's explicit reading intent.
         if pendingOpen {
             pendingOpen = false
             async let panel: Void = reloadSessionPanel(ifReading: token)
@@ -1054,7 +1104,7 @@ package final class Workspace {
         moveDraft(previous, to: Target(epoch: epoch, key: key, generation: previous.generation))
         if follow && (selection == nil || selection == previous) { select(key); await loadSelection() }
     }
-    package var voiceAvailable: Bool { ready && !conversation.speaking }
+    package var voiceAvailable: Bool { readingVisit != nil && ready && !conversation.speaking }
 
     package func prepareVoice(_ target: Target, selection range: NSRange? = nil) {
         #if os(macOS)

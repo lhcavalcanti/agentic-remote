@@ -162,13 +162,13 @@ it('labels context choices with each selected model capacity and saves supported
   })))
 })
 
-it('uses the runtime Automatic fallback when a model has no advertised token limit', async () => {
+it('names the size as Change model does when a model has no advertised token limit', async () => {
   vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [{ ...model, contextTokenLimits: undefined }] })
   render(<ScheduleForm initial={{ ...definition, target: { ...definition.target, model: model.id } }}
     computers={[computer]} pending={false} onSave={vi.fn()} onCancel={vi.fn()} />)
   fireEvent.click(screen.getByRole('button', { name: 'Target' }))
   await screen.findByRole('option', { name: 'Fictional model' })
-  expect(within(screen.getByRole('combobox', { name: 'Context' })).getByRole('option', { name: 'Automatic' })).toBeTruthy()
+  expect(within(screen.getByRole('combobox', { name: 'Context' })).getByRole('option', { name: 'Standard' })).toBeTruthy()
 })
 
 it.each([undefined, 'default'] as const)('saves provider-default context %s without creating a runtime override', async (context) => {

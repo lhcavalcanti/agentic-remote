@@ -2572,16 +2572,10 @@ test.describe('v2-dialogs modal refinements on touch', () => {
   for (const [name, title] of [
     ['notification-panel', 'Notifications'],
     ['host-monitor', 'Host monitor'],
-    ['v2-dialogs-new-session', 'Move to category'],
   ] as const) {
     test(`${title} gives touch controls a 44px target`, async ({ page, baseURL }) => {
       const fixture = await createUIScenes(baseURL, { uiV2: true }).find((scene) => scene.name === name)!.setup(page)
       try {
-        if (name === 'v2-dialogs-new-session') {
-          await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click()
-          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
-          await page.getByRole('button', { name: /^Move to category/ }).click()
-        }
         const dialog = page.getByRole('dialog', { name: title, exact: true })
         if (name === 'notification-panel') {
           const group = dialog.getByText(/^Session notifications \(/)
@@ -4959,6 +4953,33 @@ for (const viewport of [uiViewports[0], phone]) {
       }
     })
 
+    test('puts a dot only on unread rows', async ({ page, baseURL }) => {
+      const fixture = await openScene(page, baseURL, 'v2-sessions-list')
+      try {
+        const list = page.getByRole('navigation', { name: 'Sessions', exact: true })
+        await expect(list.locator('.session-item--unread')).toHaveCount(1)
+        const rows = await list.locator('.session-item').evaluateAll((items) => items.map((item) => {
+          const shown = (selector: string) => [...item.querySelectorAll(selector)]
+            .filter((dot) => dot.getBoundingClientRect().width > 0).length
+          return {
+            name: item.querySelector('strong')?.textContent ?? '',
+            state: item.querySelector('.session-state')?.className ?? '',
+            unread: item.classList.contains('session-item--unread'),
+            statusDots: shown('.status-dot'),
+            unreadDots: shown('.session-item__unread-dot'),
+          }
+        }))
+        // Idle, working and waiting rows are all read in this scene.
+        expect(new Set(rows.filter((row) => !row.unread).map((row) => row.state)).size).toBeGreaterThanOrEqual(3)
+        for (const row of rows) {
+          expect(row.statusDots, `${row.name} (${row.state})`).toBe(0)
+          expect(row.unreadDots, `${row.name} (${row.state})`).toBe(row.unread ? 1 : 0)
+        }
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
+
     test('aligns title and state above muted metadata and time in a compact row', async ({ page, baseURL }) => {
       const fixture = await openScene(page, baseURL, 'v2-sessions-list')
       try {
@@ -4976,14 +4997,11 @@ for (const viewport of [uiViewports[0], phone]) {
         await expect(row.getByText('Tasks', { exact: true })).toHaveCount(0)
         await expect(row.locator('.session-item__where')).toContainText('Copilot · tmux · ~/workspace-checks')
         const stateBox = (await state.boundingBox())!
-        const dot = state.locator('.status-dot')
-        await expect(dot).toBeVisible()
-        const dotBox = (await dot.boundingBox())!
+        // A read row carries no dot; its state is the label.
+        await expect(state.locator('.status-dot')).toBeHidden()
         const providerBox = (await provider.boundingBox())!
         const timeBox = (await time.boundingBox())!
         const titleBox = (await row.getByText('Check handbook links', { exact: true }).boundingBox())!
-        expect(dotBox.x + dotBox.width).toBeLessThanOrEqual(titleBox.x)
-        expect(Math.abs(dotBox.y + dotBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(stateBox.y + stateBox.height / 2 - titleBox.y - titleBox.height / 2)).toBeLessThanOrEqual(2)
         expect(Math.abs(providerBox.y + providerBox.height / 2 - timeBox.y - timeBox.height / 2)).toBeLessThanOrEqual(2)
         expect(titleBox.y + titleBox.height).toBeLessThanOrEqual(providerBox.y)
@@ -5637,6 +5655,18 @@ for (const name of ['v2-sessions-list', 'v2-sessions-list-light'] as const) {
           await list.getByRole('searchbox', { name: 'Search sessions' }).focus()
           const dot = list.locator('.computer-session-group__state--online .status-dot').first()
           expect(await dot.evaluate(paintedContrast, 'backgroundColor' as const), accent).toBeGreaterThanOrEqual(3)
+        }
+        // A selected session that failed keeps its Error label readable on the selected tint.
+        const selectedIndex = fixture.state.sessions.findIndex((entry) => entry.id === SELECTED_SESSION_ID)
+        const selected = fixture.state.sessions[selectedIndex]!
+        const failedSelected = { ...selected, status: 'error' as const, revision: (selected.revision ?? 0) + 1 }
+        fixture.state.sessions[selectedIndex] = failedSelected
+        fixture.emit({ type: 'session.upserted', session: failedSelected })
+        const selectedError = activeRow.getByText('Error', { exact: true })
+        await expect(selectedError).toBeVisible()
+        for (const accent of accentSettings) {
+          await shell.evaluate((element, value) => element.setAttribute('data-accent-theme', value), accent)
+          expect(await selectedError.evaluate(paintedContrast), `${name} ${accent}: selected Error`).toBeGreaterThanOrEqual(4.5)
         }
         const selectedTint = await activeRow.evaluate((row) => getComputedStyle(row).backgroundColor)
         const actions = activeRow.locator('.session-item__controls')

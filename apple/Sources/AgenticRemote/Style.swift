@@ -61,7 +61,6 @@ struct Palette {
     var blue: Color { Color(rgb: dark ? 0x83b5ff : 0x315ea7) }
     var task: Color { Color(rgb: dark ? 0x6ea8fe : 0x315ea7) }
     var muted: Color { Color(rgb: dark ? 0xa3afbf : 0x596675) }
-    static let lime = Color(rgb: V2Accent.agentic.colors.fill)
 
     func tone(for computer: String) -> Color {
         let tones = [0x55bfa7, 0x9b8afb, 0xe7a45f, 0x62b2e6, 0xe584af, 0xb8c875]
@@ -87,8 +86,10 @@ struct Orbit: View {
 
 struct BrandTile: View {
     var size: CGFloat = 32
+    @Environment(\.v2Scheme) private var scheme
+
     var body: some View {
-        Orbit(size: size * 0.88).foregroundStyle(Palette.lime)
+        Orbit(size: size * 0.88).foregroundStyle(Palette(scheme).accent)
             .frame(width: size, height: size)
             .background(LinearGradient(colors: [Color(rgb: 0x2e404d), Color(rgb: 0x0c131b)],
                                        startPoint: .topLeading, endPoint: .bottomTrailing),

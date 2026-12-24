@@ -14,6 +14,7 @@ import type {
   RuntimeModelOption,
   RuntimeReasoningEffort,
   SessionStatus,
+  SideQuestionAnswer,
   UserInputField,
   UserInputReplyInput,
 } from '../shared/contracts.js'
@@ -82,7 +83,7 @@ export interface ManagerToolHost {
   listClosedSessions(): Promise<ManagedSession[]>
   /** A session as recorded, never opened or resumed, so reading cannot change it. */
   readSession(computerId: string, sessionId: string): Promise<ManagedSession>
-  askSession(computerId: string, sessionId: string, question: string): Promise<string>
+  askSession(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
   createSession(computerId: string, input: CreateSessionInput): Promise<ManagedSession>
   /** The models a provider offers on a computer, from that provider's own discovery. */
   providerModels(computerId: string, provider: AgentProvider): Promise<RuntimeModelOption[]>
@@ -1446,18 +1447,26 @@ export function createManagerTools(
         if ((found.provider ?? 'copilot') !== 'copilot') {
           throw new ToolFailure('Only Copilot sessions answer side questions; use get_session to read this one.')
         }
-        const answer = await host.askSession(found.computerId, found.id, question)
+        const { answer, contextTrimmed } = await host.askSession(found.computerId, found.id, question)
+        const lines = [answer]
+        if (contextTrimmed) {
+          lines.push('', "Note: this session is too long to read whole, so the answer above comes from its latest prompts and replies; earlier messages, tool output and attachments were left out.")
+        }
         // A side question is answered from the session's finished turns, so
         // one it is still working on, or waiting on the user in, is told
-        // apart from the answer rather than missed.
-        if (found.status !== 'running' && found.status !== 'waiting') return answer
-        return [
-          answer,
-          '',
-          'Note: this session is in the middle of a turn, which the answer above cannot see because side questions read only finished turns. Its current state:',
-          describeSession(found),
-          ...pendingRequests(found),
-        ].join('\n')
+        // apart from the answer rather than missed. A trimmed answer quotes
+        // the turn under way, so it is not said to be unseen.
+        if (found.status === 'running' || found.status === 'waiting') {
+          lines.push(
+            '',
+            contextTrimmed
+              ? 'Note: this session is in the middle of a turn. Its current state:'
+              : 'Note: this session is in the middle of a turn, which the answer above cannot see because side questions read only finished turns. Its current state:',
+            describeSession(found),
+            ...pendingRequests(found),
+          )
+        }
+        return lines.join('\n')
       },
     ),
     define(

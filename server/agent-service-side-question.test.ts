@@ -1,4 +1,4 @@
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -87,6 +87,7 @@ const services: AgentService[] = []
 const directories: string[] = []
 
 afterEach(async () => {
+  vi.unstubAllEnvs()
   for (const service of services.splice(0)) await service.stop()
   for (const directory of directories.splice(0)) {
     await rm(directory, { recursive: true, force: true })
@@ -587,6 +588,46 @@ describe('AgentService side questions', () => {
       expect(client.asked).toHaveLength(2)
       expect(client.deleted).toEqual(['fork-1', 'fork-2'])
       vi.mocked(console.warn).mockRestore()
+    })
+
+    it('does not ask again once the service stops or the deadline passes during cleanup', async () => {
+      const stopping = await fixture(long())
+      rejectFirst(stopping.client)
+      stopping.client.deleteWith = async (forkId) => {
+        stopping.client.deleted.push(forkId)
+        ;(stopping.service as unknown as { stopped: boolean }).stopped = true
+      }
+      await expect(stopping.service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(stopping.client.forkRequests).toHaveLength(1)
+      ;(stopping.service as unknown as { stopped: boolean }).stopped = false
+
+      const late = await fixture(long())
+      ;(late.service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 200
+      rejectFirst(late.client)
+      late.client.deleteWith = async (forkId) => {
+        await new Promise((resolve) => setTimeout(resolve, 300))
+        late.client.deleted.push(forkId)
+      }
+      await expect(late.service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(late.client.forkRequests).toHaveLength(1)
+    })
+
+    it('keeps the error when tool output leaves no prompt or reply to record', async () => {
+      const { client, service, directory } = await fixture([
+        { id: 't1', type: 'tool.execution_complete', data: { result: { content: 'o'.repeat(400_000) } } },
+        { id: 'e1', type: 'assistant.turn_end', data: {} },
+      ])
+      // The prompts are in the log, before the window that was read.
+      vi.stubEnv('COPILOT_HOME', directory)
+      await mkdir(path.join(directory, 'session-state', 'source'), { recursive: true })
+      await writeFile(path.join(directory, 'session-state', 'source', 'events.jsonl'), [
+        { id: 's1', type: 'session.start', data: {} },
+        { id: 'u1', type: 'user.message', data: { content: 'Long ago' } },
+      ].map((event) => `${JSON.stringify(event)}\n`).join(''))
+      rejectFirst(client)
+
+      await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
     })
 
     it('does not ask again when forking fails', async () => {

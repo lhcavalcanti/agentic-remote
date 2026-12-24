@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { ComputerSummary, ManagedSession, RuntimeModelOption } from '../shared/contracts.js'
+import type { ComputerSummary, ManagedSession, RuntimeModelOption, SideQuestionAnswer } from '../shared/contracts.js'
 import type { ManagerMessageSource, ManagerSessionBackend } from '../shared/manager.js'
 import type { SessionCategoriesSnapshot, SessionCategory } from '../shared/session-categories.js'
 import type { NewSessionRuntimesSetting } from '../shared/settings-profile.js'
@@ -99,7 +99,7 @@ describe('manager tools', () => {
           id: `${index}`, role: index % 2 ? 'assistant' : 'user', content: `message ${index} ${'x'.repeat(index === 11 ? 3000 : 1)}`, createdAt: 't',
         })),
       })),
-      askSession: vi.fn(async () => 'It fixed the bug and opened PR #12.'),
+      askSession: vi.fn(async (): Promise<SideQuestionAnswer> => ({ answer: 'It fixed the bug and opened PR #12.' })),
       createSession: vi.fn(async () => created),
       providerModels: vi.fn(async (_computerId: string, provider: string) =>
         provider === 'claude' ? claudeModels : copilotModels),
@@ -913,6 +913,22 @@ describe('manager tools', () => {
     // A session between turns is answered as it is.
     expect(await call('ask_session', { sessionId: 'abc12345', question: 'What did you find?' }))
       .toBe('It fixed the bug and opened PR #12.')
+  })
+
+  it('says when the answer came from the latest messages only', async () => {
+    vi.mocked(host.askSession).mockResolvedValue({ answer: 'From the record.', contextTrimmed: true })
+    vi.mocked(host.listSessions).mockResolvedValue([
+      session('abc12345-aaaa'),
+      session('def67890-bbbb', { status: 'running', activity: 'Running sleep 75 && echo slept' }),
+    ])
+    const idle = String(await call('ask_session', { sessionId: 'abc12345', question: 'What did you find?' }))
+    expect(idle).toMatch(/^From the record\.\n\nNote: .*left out/)
+    // The record quotes the turn under way, so it is not said to be unseen.
+    const running = String(await call('ask_session', { sessionId: 'def67890', question: 'Status?' }))
+    expect(running).toContain('left out')
+    expect(running).toContain('in the middle of a turn')
+    expect(running).not.toContain('cannot see')
+    expect(running).toContain('Running sleep 75 && echo slept')
   })
 
   it("starts sessions in Oracle's own folder for that computer, before the user's default", async () => {

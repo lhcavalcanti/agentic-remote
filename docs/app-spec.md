@@ -917,11 +917,14 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   latest prompts and replies in a fork that ends before the first prompt. The
   budget is 300,000 characters, or three quarters of the model's context
   window counted as one token per character, whichever is less. The record
-  leaves out tool output and reasoning, names attachments, keeps the newest
-  messages that fit with the oldest kept cut at its start, and is marked as
-  quoted context that may end mid-work. That answer MUST say that some of the
-  session was left out. A shorter conversation keeps the first error, and a
-  second refusal returns its own. The fallback logs the error's category and
+  holds the prompts and replies the transcript shows, including an accepted
+  task completion's summary but not a subagent's prompts. It leaves out tool
+  output and reasoning, names attachments, keeps the newest messages that fit
+  with the oldest kept cut at its start, and is marked as quoted context that
+  may end mid-work. That answer MUST say, in the UI and to Oracle, that some of
+  the session was left out. A shorter conversation, a record with no prompt or
+  reply, or shutdown or the deadline arriving first keeps the first error, and
+  a second refusal returns its own. The fallback logs the error's category and
   sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded

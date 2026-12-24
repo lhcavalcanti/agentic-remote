@@ -1185,8 +1185,7 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
       listHistory: () => hub.listHistory(),
       listClosedSessions: () => hub.listClosedSessions(),
       readSession: (computerId, sessionId) => hub.readSession(computerId, sessionId),
-      askSession: async (computerId, sessionId, question) =>
-        (await hub.askSession(computerId, sessionId, question)).answer,
+      askSession: (computerId, sessionId, question) => hub.askSession(computerId, sessionId, question),
       createSession: (computerId, input) => hub.createSession(computerId, input),
       providerModels: async (computerId, provider) =>
         (await hub.providerRuntimeOptions(computerId, provider)).models,

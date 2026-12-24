@@ -113,6 +113,34 @@ describe('side question record', () => {
     expect(record).toBe('User: Prompt\n\nAssistant: Reply')
   })
 
+  it('leaves out prompts a subagent sent, named only by their source', () => {
+    const { record } = sideQuestionRecord([
+      user('Prompt'),
+      { type: 'user.message', data: { content: 'Delegated task', source: 'agent-explore' } },
+      reply('Reply'),
+    ], 1_000)
+    expect(record).toBe('User: Prompt\n\nAssistant: Reply')
+  })
+
+  it('keeps an accepted task completion summary as the reply, without its tool output', () => {
+    const start = (summary?: string) => ({
+      type: 'tool.execution_start',
+      data: { toolName: 'task_complete', toolCallId: 't', arguments: summary ? { summary } : {} },
+    })
+    const done = (data: Record<string, unknown>) => ({ type: 'session.task_complete', data })
+    expect(sideQuestionRecord([
+      user('Do it'), reply('', { toolRequests: [{ name: 'task_complete' }] }),
+      start('From the tool'), { type: 'tool.execution_complete', data: { result: { content: 'tool output' } } },
+      done({ summary: 'Done: shipped.' }),
+    ], 1_000).record).toBe('User: Do it\n\nAssistant: Done: shipped.')
+    expect(sideQuestionRecord([user('Do it'), start('From the tool'), done({})], 1_000).record)
+      .toBe('User: Do it\n\nAssistant: From the tool')
+    expect(sideQuestionRecord([user('Do it'), done({ summary: 'Not yet', outcome: 'continue' })], 1_000).record)
+      .toBe('User: Do it')
+    expect(sideQuestionRecord([user('Do it'), done({ summary: 'Failed', success: false })], 1_000).record)
+      .toBe('User: Do it')
+  })
+
   it('names attachments instead of carrying them', () => {
     const { record } = sideQuestionRecord([
       user('See these', [

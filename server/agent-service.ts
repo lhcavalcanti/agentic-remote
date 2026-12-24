@@ -3024,14 +3024,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         return { answer: await askInFork(boundary, sideQuestionPrompt(text, earlier), true) }
       } catch (error) {
-        if (error !== refused) throw error
+        // Cleaning up the first fork can outlast the deadline or meet shutdown.
+        const retrying = () => error === refused && !this.stopped && Date.now() < deadline
+        if (!retrying()) throw error
         const budget = sideQuestionRecordBudget(this.store.get(id)?.runtime?.contextTokenLimit)
         const { record, length } = sideQuestionRecord(events, budget)
-        if (length <= budget) throw error
+        // Tool output can fill the window read, leaving no prompt or reply.
+        if (length <= budget || !record) throw error
         // A fork cannot be empty, so the record's fork keeps what precedes the first prompt.
         const first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)))?.id ??
           events.find(isForegroundPrompt)?.id
-        if (!first) throw error
+        if (!first || !retrying()) throw error
         const category = error instanceof Error
           ? `${error.name}${'code' in error ? ` ${String(error.code)}` : ''}`
           : typeof error

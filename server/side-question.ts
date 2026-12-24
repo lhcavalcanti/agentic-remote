@@ -90,18 +90,39 @@ export function sideQuestionRecordBudget(contextTokenLimit?: number): number {
     : SIDE_QUESTION_RECORD_MAX_LENGTH
 }
 
-function recordedMessage(event: LoggedEvent): string | undefined {
-  if (!foreground(event) || !event.data || typeof event.data !== 'object') return undefined
-  const data = event.data as { content?: unknown; attachments?: unknown }
-  const content = typeof data.content === 'string' ? data.content : ''
-  if (event.type === 'assistant.message') return content ? `Assistant: ${content}` : undefined
-  if (event.type !== 'user.message') return undefined
-  const names = (Array.isArray(data.attachments) ? data.attachments : [])
-    .map((attachment: { displayName?: unknown; path?: unknown; type?: unknown }) =>
-      typeof attachment?.displayName === 'string' && attachment.displayName ||
-      typeof attachment?.path === 'string' && attachment.path.split('/').filter(Boolean).pop() ||
-      (typeof attachment?.type === 'string' ? attachment.type : 'attachment'))
-  return `User: ${content}${names.length ? `\n(Attached: ${names.join(', ')})` : ''}`
+const record = (value: unknown) => (value && typeof value === 'object' ? value : {}) as Record<string, unknown>
+const text = (value: unknown) => (typeof value === 'string' ? value.trim() : '')
+
+/** Prompts and replies as the transcript shows them, and attachments by name. */
+function recordedMessages(events: readonly LoggedEvent[]): string[] {
+  const messages: string[] = []
+  let completionSummary = ''
+  for (const event of events) {
+    if (!foreground(event)) continue
+    const data = record(event.data)
+    if (event.type === 'user.message' && !text(data.source).startsWith('agent-')) {
+      const names = (Array.isArray(data.attachments) ? data.attachments : []).map((item) => {
+        const attachment = record(item)
+        return text(attachment.displayName) || text(attachment.path).split('/').filter(Boolean).pop() ||
+          text(attachment.type) || 'attachment'
+      })
+      messages.push(`User: ${typeof data.content === 'string' ? data.content : ''}` +
+        (names.length ? `\n(Attached: ${names.join(', ')})` : ''))
+    } else if (event.type === 'assistant.message' && text(data.content)) {
+      messages.push(`Assistant: ${data.content as string}`)
+    } else if (event.type === 'tool.execution_start' &&
+      text(data.toolName).toLowerCase().replaceAll('-', '_') === 'task_complete') {
+      completionSummary = text(record(data.arguments).summary)
+    } else if (event.type === 'session.task_complete') {
+      // An accepted completion's summary is the reply the transcript shows.
+      const summary = text(data.summary) || completionSummary
+      if (summary && data.success !== false && data.outcome !== 'continue' && data.outcome !== 'blocked') {
+        messages.push(`Assistant: ${summary}`)
+      }
+      completionSummary = ''
+    }
+  }
+  return messages
 }
 
 /**
@@ -114,7 +135,7 @@ export function sideQuestionRecord(
   events: readonly LoggedEvent[],
   budget: number,
 ): { record: string; length: number } {
-  const messages = events.map(recordedMessage).filter((message) => message !== undefined)
+  const messages = recordedMessages(events)
   const kept: string[] = []
   let room = budget
   for (let index = messages.length - 1; index >= 0; index -= 1) {

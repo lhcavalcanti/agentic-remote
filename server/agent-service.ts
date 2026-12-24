@@ -3358,7 +3358,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.store.list()
           .filter((session) =>
             session.isOpen &&
-            session.queuedPrompts?.length &&
+            (session.queuedPrompts?.length ||
+              (session.pendingRuntime && session.status !== 'running' && session.status !== 'waiting')) &&
             !this.store.recoverySeed(session.id) &&
             this.store.backend(session.id) !== 'terminal' &&
             !this.isTerminalRecoveryPending(session.id) &&
@@ -4373,15 +4374,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Switches the live SDK session's model and mode, restoring its model when
-   * the mode is refused, then records the runtime. Clearing the pending change
-   * happens in that same write.
+   * the mode is refused, then records the runtime.
    */
   private async applySdkRuntime(
     id: string,
     input: ConfigureRuntimeInput,
     mode: AgentMode,
     limits: ModelPromptLimits | undefined,
-    clearPending = false,
   ): Promise<SessionDetail> {
     const session = await this.ensureLoaded(id)
     const previousRuntime = await session.rpc.model.getCurrent()
@@ -4411,15 +4410,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       throw error
     }
-    return this.persistRuntime(id, input, mode, limits, clearPending)
+    return this.persistRuntime(id, input, mode, limits)
   }
 
+  /** Records the applied runtime; the newest request wins, so a pending change goes. */
   private async persistRuntime(
     id: string,
     input: ConfigureRuntimeInput,
     appliedMode: AgentMode | undefined,
     limits: ModelPromptLimits | undefined,
-    clearPending = false,
   ): Promise<SessionDetail> {
     const updated = await this.store.update(id, (session) => {
       session.runtime = {
@@ -4434,7 +4433,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : limits?.default || limits?.maximum,
         contextEstimated: true,
       }
-      if (clearPending) delete session.pendingRuntime
+      delete session.pendingRuntime
     })
     this.publish(updated)
     return this.publicSession(updated)
@@ -4472,7 +4471,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const modelName = (model: string | undefined) =>
       model ? this.runtimeModels.get(model)?.name || model : 'the default model'
     const target = modelName(pending.model)
-    const previous = modelName(stored.runtime?.model)
+    let previous: string | undefined = modelName(stored.runtime?.model)
     await this.refreshRuntimeModels().catch(() => undefined)
     let reason: string | undefined
     if (!this.runtimeModels.has(pending.model)) {
@@ -4481,10 +4480,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         await this.applySdkRuntime(
           id, pending, pending.mode || agentMode(stored.runtime?.mode) || 'interactive',
-          this.modelPromptLimits.get(pending.model), true,
+          this.modelPromptLimits.get(pending.model),
         )
       } catch (error) {
         reason = (error instanceof Error ? error.message : String(error)).replace(/\.+$/, '')
+        // The previous model could not be restored either.
+        if (error instanceof AggregateError) previous = undefined
       }
     }
     if (reason === undefined) return true
@@ -4492,7 +4493,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const updated = await this.store.update(id, (session) => {
       delete session.pendingRuntime
       session.messages.push({
-        id: randomUUID(), role: 'notice', content: `Couldn't switch to ${target}: ${reason}. Still on ${previous}.`, createdAt,
+        id: randomUUID(), role: 'notice', content: `Couldn't switch to ${target}: ${reason}.${previous ? ` Still on ${previous}.` : ''}`,
+        createdAt,
       })
       session.updatedAt = createdAt
     })

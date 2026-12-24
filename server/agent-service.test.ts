@@ -7445,6 +7445,87 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('keeps a direct SDK runtime change made before the drain applies the queued one', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const lifecycle = service['serializeLifecycle'](id, () => held)
+    let direct: Promise<SessionDetail> | undefined
+    try {
+      client.session.resolveSessionIdle()
+      await vi.waitFor(() => expect(service.store.get(id)?.status).toBe('idle'))
+      direct = service.configureRuntime(id, {
+        model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context',
+      })
+    } finally {
+      release()
+      await lifecycle
+    }
+
+    await expect(direct).resolves.not.toHaveProperty('pendingRuntime')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context' },
+    ])
+    expect(service.store.get(id)).not.toHaveProperty('pendingRuntime')
+    expect(service.store.get(id)?.runtime).toMatchObject({ reasoningEffort: 'medium', contextTier: 'long_context' })
+    await service.stop()
+  })
+
+  it('does not claim the old model when a queued SDK runtime change and its rollback both fail', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.configureRuntime(id, {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+    client.session.modeSetError = new Error('Mode refused')
+    const switchTo = client.session.rpc.model.switchTo
+    vi.spyOn(client.session.rpc.model, 'switchTo')
+      .mockImplementationOnce((input) => switchTo(input))
+      .mockRejectedValueOnce(new Error('Restore refused'))
+
+    client.session.resolveSessionIdle()
+
+    await vi.waitFor(() => expect(service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(service.store.get(id)?.messages.at(-1)).toMatchObject({
+      role: 'notice',
+      content: "Couldn't switch to Configurable Model: Runtime configuration failed and the previous model could not be restored.",
+    })
+    await service.stop()
+  })
+
+  it('applies a pending SDK runtime change on an idle session when the hub restarts', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const first = new AgentService(
+      new SessionStore(path.join(directory, 'state')), new FakeCopilotClient(), async () => [], async () => undefined,
+    )
+    await first.start()
+    const created = await first.createSession(directory)
+    await first.store.update(created.id, (session) => {
+      session.runtime = { ...session.runtime, model: 'fixture-default', contextTier: 'default', mode: 'interactive' }
+      session.pendingRuntime = {
+        model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+        requestedAt: new Date().toISOString(),
+      }
+    })
+    await first.stop()
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+    )
+
+    await service.start()
+
+    await vi.waitFor(() => expect(service.store.get(created.id)).not.toHaveProperty('pendingRuntime'))
+    expect(service.store.get(created.id)?.runtime?.model).toBe('fixture-configurable')
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' },
+    ])
+    await service.stop()
+  })
+
   it('wakes the drain for a runtime change stored just after the SDK turn ended', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

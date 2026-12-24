@@ -99,7 +99,9 @@ import type { SessionReadOptions, TranscriptPage, TranscriptPageQuery } from '..
 
 const execFileAsync = promisify(execFile)
 
+/** Records the runtime; the newest request wins, so a pending change goes. */
 function writeRuntime(session: SessionDetail, input: ConfigureRuntimeInput): void {
+  delete session.pendingRuntime
   session.runtime = {
     ...session.runtime,
     model: input.model,
@@ -400,7 +402,7 @@ export class ClaudeAgentService
           .filter(
             (session) =>
               session.status === 'idle' &&
-              session.queuedPrompts?.length,
+              (session.queuedPrompts?.length || session.pendingRuntime),
           )
           .map((session) => this.drainQueue(session.id)),
       ))

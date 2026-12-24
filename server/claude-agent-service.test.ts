@@ -422,6 +422,56 @@ describe('ClaudeAgentService', () => {
       .toEqual(['Keep working', 'Next'])
   })
 
+  it('keeps a direct Claude runtime change made before the drain applies the queued one', async () => {
+    const f = await workingClaudeSession()
+    await f.service.configureRuntime(f.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const lifecycle = f.service['serializeLifecycle'](f.id, () => held)
+    let direct: ReturnType<typeof f.service.configureRuntime> | undefined
+    try {
+      f.release()
+      await vi.waitFor(() => expect(f.service.store.get(f.id)?.status).toBe('idle'))
+      direct = f.service.configureRuntime(f.id, {
+        model: 'provider-model', reasoningEffort: 'low', contextTier: 'default',
+      })
+    } finally {
+      release()
+      await lifecycle
+    }
+
+    await expect(direct).resolves.not.toHaveProperty('pendingRuntime')
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(f.service.store.get(f.id)).not.toHaveProperty('pendingRuntime')
+    expect(f.service.store.get(f.id)?.runtime).toMatchObject({ reasoningEffort: 'low', mode: 'interactive' })
+  })
+
+  it('applies a pending Claude runtime change on an idle session when the hub restarts', async () => {
+    const f = await fixture(async function* () {})
+    const created = await f.service.createSession(f.directory, false, true, 'claude')
+    await f.service.store.update(created.id, (session) => {
+      session.pendingRuntime = {
+        model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+        requestedAt: new Date().toISOString(),
+      }
+    })
+    await f.service.stop()
+    const restarted = new ClaudeAgentService(
+      new SessionStore(path.join(f.directory, 'state')), '/bin/true', f.sdk,
+      async () => ({ loggedIn: true }),
+    )
+    services.add(restarted)
+
+    await restarted.start()
+
+    await vi.waitFor(() => expect(restarted.store.get(created.id)).not.toHaveProperty('pendingRuntime'))
+    expect(restarted.store.get(created.id)?.runtime).toMatchObject({
+      model: 'provider-model', reasoningEffort: 'high', mode: 'plan',
+    })
+  })
+
   it('wakes the queue for a runtime change stored just after Claude went idle', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory, false, true, 'claude')

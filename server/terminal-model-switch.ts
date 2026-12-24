@@ -8,6 +8,8 @@ export interface LoggedModelSwitch {
   reasoningEffort?: string
   /** The window Copilot chose, in tokens, read from its info line. */
   windowTokens?: number
+  /** That window as Copilot wrote it, such as "936K". */
+  windowLabel?: string
   /** False until the info line that follows the change is logged. */
   described: boolean
 }
@@ -40,7 +42,9 @@ export function loggedModelSwitch(
   const effort = record(change.data).reasoningEffort
   return {
     ...(typeof effort === 'string' ? { reasoningEffort: effort } : {}),
-    ...(window ? { windowTokens: Number(window[1]) * (window[2] === 'M' ? 1_000_000 : 1_000) } : {}),
+    ...(window
+      ? { windowTokens: Number(window[1]) * (window[2] === 'M' ? 1_000_000 : 1_000), windowLabel: window[1] + window[2] }
+      : {}),
     described: Boolean(info),
   }
 }

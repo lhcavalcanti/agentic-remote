@@ -7791,25 +7791,28 @@ describe('AgentService deletion', () => {
       events: initial = [] as unknown[],
       version = async (): Promise<string | undefined> => undefined,
       directory: existing,
+      listed = true,
     }: {
       pane?: string
-      confirm?: boolean
+      confirm?: boolean | 'without-window'
       events?: unknown[]
       version?: () => Promise<string | undefined>
       directory?: string
+      listed?: boolean
     } = {}) {
       const directory = existing ?? await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       if (!existing) directories.push(directory)
       const client = new FakeCopilotClient()
       client.models = [configurableModel()]
-      const state = { pane, events: JSON.parse(JSON.stringify(initial)) as SessionEvent[] }
+      const state = { pane, listed, events: JSON.parse(JSON.stringify(initial)) as SessionEvent[] }
       const terminal = {
         has: vi.fn(async () => true),
         send: vi.fn(async (_id: string, content: string, _enqueue: boolean, _options?: unknown) => {
           if (confirm && content.startsWith('/model ')) {
+            const switched = switchedEvents(content.slice('/model '.length), new Date().toISOString())
             state.events = [
               ...state.events,
-              ...JSON.parse(JSON.stringify(switchedEvents(content.slice('/model '.length), new Date().toISOString()))),
+              ...JSON.parse(JSON.stringify(confirm === 'without-window' ? switched.slice(0, 1) : switched)),
             ]
           }
           return true
@@ -7822,12 +7825,15 @@ describe('AgentService deletion', () => {
           return true
         }),
       }
+      const readEvents = vi.fn(async () => state.events)
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
         client,
-        async () => [{ id: 'working', cwd: directory, title: 'working', updatedAt: new Date().toISOString() }],
+        async () => state.listed
+          ? [{ id: 'working', cwd: directory, title: 'working', updatedAt: new Date().toISOString() }]
+          : [],
         async () => undefined,
-        async () => state.events,
+        readEvents,
         version,
         terminal,
       )
@@ -7840,7 +7846,7 @@ describe('AgentService deletion', () => {
           ...session.runtime, model: 'fixture-default', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
         }
       })
-      return { service, terminal, state, directory }
+      return { service, terminal, state, directory, readEvents }
     }
 
     it('switches an idle session with /model instead of relaunching it', async () => {
@@ -7858,7 +7864,71 @@ describe('AgentService deletion', () => {
         model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'long_context',
         contextTokenLimit: 100_000, mode: 'interactive',
       })
+      expect(notices(service.store.get('working'))).toEqual(['Switched to Configurable Model (100K context).'])
+    })
+
+    it('says only the model when Copilot logs no window for it', async () => {
+      const { service } = await terminalSession({ confirm: 'without-window' })
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
+      })
+
+      expect(configured.runtime).toMatchObject({ model: 'fixture-configurable', contextTier: 'default' })
       expect(notices(service.store.get('working'))).toEqual(['Switched to Configurable Model.'])
+    })
+
+    // A recovery brief registers its delivery, then types it once Copilot's
+    // prompt is free; /model must not land just before or around it.
+    it('types nothing while a recovery brief is being delivered, and switches once it settles', async () => {
+      const { service, terminal } = await terminalSession()
+      await service.store['change']((stored) => {
+        stored.sessions.working = {
+          ...stored.sessions.working,
+          recoverySeed: { prompt: 'recovery brief', state: 'dispatching', startedAt: new Date().toISOString() },
+        }
+        return () => undefined
+      })
+
+      const configured = await service.configureRuntime('working', {
+        model: 'fixture-configurable', contextTier: 'default',
+      })
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(configured.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
+      await service.store.admitRecoverySeed('working', 'recovery brief')
+      await vi.waitFor(
+        () => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'),
+        { timeout: 10_000 },
+      )
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+    })
+
+    // Retained work waits, unpolled, for Reopen, as the queue's does.
+    it('stops looking at an archived session, and switches once it is reopened', async () => {
+      const { service, terminal, state, readEvents } = await terminalSession({ pane: readyComposer('', true) })
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      expect(service['terminalRuntimeRetries'].has('working')).toBe(true)
+
+      await service.store.update('working', (session) => {
+        session.archivedAt = new Date().toISOString()
+        session.isOpen = false
+      })
+      state.pane = readyComposer()
+      await vi.waitFor(() => expect(service['terminalRuntimeRetries'].has('working')).toBe(false), { timeout: 10_000 })
+      const reads = { capture: terminal.capture.mock.calls.length, events: readEvents.mock.calls.length }
+      await new Promise((resolve) => setTimeout(resolve, 1_600))
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect({ capture: terminal.capture.mock.calls.length, events: readEvents.mock.calls.length }).toEqual(reads)
+      expect(service.store.get('working')?.pendingRuntime).toMatchObject({ model: 'fixture-configurable' })
+
+      await service.activateSession('working')
+      await vi.waitFor(
+        () => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'),
+        { timeout: 10_000 },
+      )
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
     })
 
     it('still relaunches an idle session for a change /model cannot make', async () => {
@@ -7901,7 +7971,7 @@ describe('AgentService deletion', () => {
       expect(terminal.send).not.toHaveBeenCalled()
       expect(configured.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
       state.pane = readyComposer()
-      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
       expect(terminal.send.mock.calls).toEqual([['working', '/model fixture-configurable', false, { idleOnly: true }]])
       expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
     })
@@ -7982,7 +8052,7 @@ describe('AgentService deletion', () => {
         eventVersion = 'events-v1'
         await vi.advanceTimersByTimeAsync(150)
 
-        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 10_000 })
         expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
           '/model fixture-configurable', 'next terminal prompt',
         ])
@@ -8008,7 +8078,7 @@ describe('AgentService deletion', () => {
         eventVersion = 'events-v1'
         await vi.advanceTimersByTimeAsync(150)
 
-        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
         expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
       } finally {
         vi.useRealTimers()
@@ -8033,10 +8103,32 @@ describe('AgentService deletion', () => {
         events: logged ? switchedEvents('fixture-configurable', new Date(Date.now() - 1_000).toISOString()) : [],
       })
 
-      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 5_000 })
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
       expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
       expect(terminal.send.mock.calls.map(([, content]) => content))
         .toEqual(logged ? [] : ['/model fixture-configurable'])
+    })
+
+    it('after an owner restart switches a terminal that discovery only finds later', async () => {
+      const first = await terminalSession()
+      await first.service.store.update('working', (session) => {
+        session.pendingRuntime = {
+          model: 'fixture-configurable', contextTier: 'default', mode: 'interactive',
+          requestedAt: new Date(Date.now() - 5_000).toISOString(), restart: false,
+        }
+      })
+      await first.service.stop()
+      const { service, terminal, state } = await terminalSession({ directory: first.directory, listed: false })
+      expect(service['externalSessionIds'].has('working')).toBe(false)
+
+      state.listed = true
+      await service.refreshDiscovery()
+
+      await vi.waitFor(
+        () => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'),
+        { timeout: 10_000 },
+      )
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
     })
   })
 

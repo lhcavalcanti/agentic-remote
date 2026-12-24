@@ -4132,6 +4132,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.publish(ready)
         if (ready.queuedPrompts?.length) {
           await this.drainTerminalQueue(id, true)
+        } else if (ready.pendingRuntime) {
+          this.wakeTerminalQueue(id)
         }
         return this.store.readAfterWrites(id)
       } finally {
@@ -4596,7 +4598,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * SDK change: lifecycle work waits for the drain's admission, so the drain
    * tries again once that work is done.
    */
-  private async applyPendingTerminalRuntime(id: string): Promise<boolean> {
+  private async applyPendingTerminalRuntime(id: string, withinAdmission = false): Promise<boolean> {
     const pending = this.store.get(id)?.pendingRuntime
     if (!pending || pending.restart) return true
     const busy = this.lifecycleLocks.get(id)
@@ -4604,17 +4606,34 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       void busy.then(() => this.wakeTerminalQueue(id))
       return false
     }
-    await this.serializeLifecycle(id, () => this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt))
+    await this.serializeLifecycle(id, () =>
+      this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission))
     return true
   }
 
-  private async applyPendingTerminalRuntimeSerialized(id: string, requestedAt: string): Promise<void> {
+  private async applyPendingTerminalRuntimeSerialized(
+    id: string,
+    requestedAt: string,
+    withinAdmission = false,
+  ): Promise<void> {
     const stored = await this.store.readAfterWrites(id)
     const pending = stored.pendingRuntime
     if (!pending || pending.restart || pending.requestedAt !== requestedAt) return
+    if (this.terminalModelSwitchParked(id, stored)) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return
+    }
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
+      this.retryPendingTerminalRuntime(id)
+      return
+    }
     // Copilot may have taken it already, before the owner restarted.
     if (await this.finishLoggedTerminalModelSwitch(id, pending)) return
-    const gate = await this.terminalModelSwitchGate(id, stored)
+    const gate = await this.terminalModelSwitchPane(id)
+    if (gate === 'parked') {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return
+    }
     if (!gate) {
       this.retryPendingTerminalRuntime(id)
       return
@@ -4657,20 +4676,39 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Whether a terminal could take `/model` now, where its queue could send
-   * its next entry: idle with nothing to answer, its prompt empty and ready,
-   * or Copilot only waiting for background shells by both pane and log.
+   * Whether a kept switch waits, unpolled, for Reopen or discovery to wake
+   * it, as retained queued work does.
    */
-  private async terminalModelSwitchGate(
-    id: string,
-    stored: SessionDetail,
-  ): Promise<{ besideShells: boolean } | undefined> {
-    if (stored.status !== 'idle' || stored.interruption || stored.archivedAt || stored.pendingPermission ||
-        stored.pendingUserInput || stored.queuedPrompts?.[0]?.folderTrustRequestId ||
-        this.store.terminalQueueDispatch(id) || this.pendingTerminalPromptDispatches.has(id) ||
-        this.pendingTerminalQueueSettlements.has(id) || this.terminalController.sending?.(id)) return undefined
+  private terminalModelSwitchParked(id: string, stored: SessionDetail | undefined): boolean {
+    return !stored || this.stopped || this.deletingSessions.has(id) || Boolean(stored.launchStopping) ||
+      Boolean(stored.interruption || stored.archivedAt) || !stored.isOpen
+  }
+
+  /**
+   * Whether the queue itself could send now, by state alone: idle with
+   * nothing to answer, and no prompt, recovery brief or delivery in flight.
+   */
+  private terminalModelSwitchFree(id: string, stored: SessionDetail, withinAdmission: boolean): boolean {
+    const head = stored.queuedPrompts?.[0]
+    return stored.status === 'idle' && !stored.pendingPermission && !stored.pendingUserInput &&
+      !head?.folderTrustRequestId && !this.terminalQueueHeadHeld(id, stored, head?.id) &&
+      !this.isTerminalRecoveryPending(id) && !this.pendingTerminalQueueSettlements.has(id) &&
+      !this.terminalController.sending?.(id) &&
+      (this.dispatchingSessions.get(id) || 0) === (withinAdmission ? 1 : 0) &&
+      (!this.startupTerminalQueues.has(id) || (this.hasStartupQueueLifecycle(id, stored) &&
+        this.nativeStartupDiscoveryReady && !this.admissionClosed.has(id)))
+  }
+
+  /**
+   * Whether the pane could take `/model` now, where its queue could send its
+   * next entry: its prompt empty and ready, or Copilot only waiting for
+   * background shells by both pane and log. A terminal that is gone parks.
+   */
+  private async terminalModelSwitchPane(id: string): Promise<{ besideShells: boolean } | 'parked' | undefined> {
     const before = await this.terminalController.capture?.(id)
-    if (!before?.trim()) return undefined
+    if (!before?.trim()) {
+      return await this.terminalController.has(id).catch(() => true) ? undefined : 'parked'
+    }
     if (terminalInputReady(before)) return composerHoldsText(before) ? undefined : { besideShells: false }
     if (!terminalMayBeWaitingForBackgroundShells(before)) return undefined
     const log = await this.readBackgroundShellsEvidence(id)
@@ -4731,7 +4769,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       delete session.pendingRuntime
       session.messages.push({
-        id: randomUUID(), role: 'notice', content: `Switched to ${target?.name || pending.model}.`, createdAt,
+        id: randomUUID(), role: 'notice', createdAt,
+        content: `Switched to ${target?.name || pending.model}${
+          logged.windowLabel ? ` (${logged.windowLabel} context)` : ''}.`,
       })
       session.updatedAt = createdAt
       return true
@@ -4771,15 +4811,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private retryPendingTerminalRuntime(id: string): void {
     const previous = this.terminalRuntimeRetries.get(id)
     if (previous) clearTimeout(previous.timer)
-    if (this.stopped || this.store.get(id)?.status !== 'idle') {
+    const stored = this.store.get(id)
+    if (stored?.status !== 'idle' || this.terminalModelSwitchParked(id, stored)) {
       this.terminalRuntimeRetries.delete(id)
       return
     }
     const delay = previous ? Math.min(previous.delay * 2, TERMINAL_COMPOSER_RETRY_MAX_MS) : 750
     const timer = setTimeout(() => {
       if (this.terminalRuntimeRetries.get(id)?.timer !== timer) return
-      const pending = this.store.get(id)?.pendingRuntime
-      if (pending && !pending.restart) this.wakeTerminalQueue(id)
+      const current = this.store.get(id)
+      const pending = current?.pendingRuntime
+      if (pending && !pending.restart && !this.terminalModelSwitchParked(id, current)) this.wakeTerminalQueue(id)
       else this.terminalRuntimeRetries.delete(id)
     }, delay)
     timer.unref()
@@ -4796,8 +4838,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * After an owner restart, records the in-place switches Copilot logged
    * before it, and has the queue type the others once each terminal is idle.
    */
-  private resumePendingTerminalRuntimes(): void {
-    for (const id of this.externalSessionIds) {
+  private resumePendingTerminalRuntimes(ids: Iterable<string> = this.externalSessionIds): void {
+    for (const id of ids) {
       const pending = this.store.get(id)?.pendingRuntime
       if (!pending || pending.restart) continue
       void this.finishLoggedTerminalModelSwitch(id, pending).then((finished) => {
@@ -10896,6 +10938,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.wakeTerminalQueue(id)
       }
       this.dispatchRediscoveredTerminalQueues()
+      this.resumePendingTerminalRuntimes(rediscoveredTerminalQueues)
     }
     return this.nativeStartupDiscoveryReady
   }
@@ -13172,7 +13215,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.terminalDrainRequested.delete(sessionId)
     this.drainingSessions.add(sessionId)
     try {
-      if (!(await this.applyPendingTerminalRuntime(sessionId))) return
+      if (!(await this.applyPendingTerminalRuntime(sessionId, withinAdmission))) return
       // A command answers in the pane instead of starting a turn, so it adds
       // no completion event and nothing else would drain what is queued behind
       // it. Draining continues here until the queue is empty or a turn begins.
@@ -13218,7 +13261,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         else this.forgetTerminalQueueWait(sessionId)
         return false
       }
-      const terminalDispatch = this.store.terminalQueueDispatch(sessionId)
       const startup = this.startupTerminalQueues.has(sessionId)
       if (!next) {
         this.clearTerminalQueueRetry(sessionId)
@@ -13235,11 +13277,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.holdTerminalQueueForReopen(sessionId, stored, next.id)
         return false
       }
-      if (stored.failedPrompt ||
-          (stored.queueState?.state === 'error' && stored.queueState.promptId === next.id) ||
-          terminalDispatch ||
-          this.store.recoverySeed(sessionId) ||
-          this.pendingTerminalPromptDispatches.has(sessionId)) {
+      if (this.terminalQueueHeadHeld(sessionId, stored, next.id)) {
         this.clearTerminalQueueRetry(sessionId)
         // The acknowledgement's later wake still needs startup owner/composer/claim checks.
         if (!this.awaitingAcceptedStartupRecovery(sessionId, stored)) this.startupTerminalQueues.delete(sessionId)
@@ -13455,6 +13493,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (pane === undefined || !terminalDraftMayBeBesideBackgroundShells(pane)) return false
     const log = await this.readBackgroundShellsEvidence(sessionId)
     return log.turnOver && log.shellsRunning
+  }
+
+  /** Whether a failed, recovering or in-flight delivery holds the queue's head. */
+  private terminalQueueHeadHeld(sessionId: string, stored: SessionDetail, headId: string | undefined): boolean {
+    return Boolean(stored.failedPrompt ||
+      (headId !== undefined && stored.queueState?.state === 'error' && stored.queueState.promptId === headId) ||
+      this.store.terminalQueueDispatch(sessionId) ||
+      this.store.recoverySeed(sessionId) ||
+      this.pendingTerminalPromptDispatches.has(sessionId))
   }
 
   private hasStartupQueueLifecycle(sessionId: string, session: SessionDetail | undefined): boolean {

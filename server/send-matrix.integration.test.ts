@@ -668,7 +668,7 @@ describe('send matrix with the app’s real send options', () => {
     expect(stored).not.toHaveProperty('pendingRuntime')
     expect(stored?.runtime?.model).toBe('synthetic-next')
     expect(stored?.messages.filter(({ role }) => role === 'notice').map(({ content }) => content))
-      .toEqual(['Switched to Synthetic Next.'])
+      .toEqual(['Switched to Synthetic Next (100K context).'])
   }, 30_000)
 
   it('startup-owned passive session-use conflict · Queue waits without claiming, then drains once', async () => {

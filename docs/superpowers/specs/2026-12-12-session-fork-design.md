@@ -47,7 +47,10 @@ current turn, and does not interrupt the parent.
 - A 4xx refusal (other than 408) or a 501 is definite, as the node rolls a
   failed fork back before answering; **Try again** reopens the dialog afresh,
   as Fork in the menu does, since choosing again is safer than resending a
-  choice that was just refused, and is disabled with the reason while the computer is offline. Any other
+  choice that was just refused. It and the menu's Fork share one eligibility
+  check (computer online; parent open, not closing, archived or interrupted;
+  no fork running) and give the same reason when disabled. A child closed
+  before the reply, or while its strip shows, leaves no "ready" strip. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

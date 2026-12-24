@@ -907,15 +907,45 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   change its status, whether the session is SDK- or tmux-backed.
 - The saved history is forked into a temporary session that is deleted
   afterwards. The fork MUST NOT appear in session lists or history, even
-  after a restart, so one that cannot be deleted is retired. While a turn is
-  unfinished, the fork MUST stop before that turn's first prompt, so the
-  question is not answered as that prompt. A prompt that started while forking
-  is caught from the fork's own history and the fork is forked again before it.
+  after a restart, so one that cannot be deleted is retired. What is complete
+  MUST be decided from the log alone, never from the session's status, so a
+  run starting between two reads is not taken for a finished one. A run is
+  over at a turn end unless the turn's last reply asks for tools and neither
+  `session.task_complete` nor an abort is in the turn; an abort, shutdown, or
+  error right after the turn end also ends it, and so does a prompt sent to
+  the idle session (delivery `idle`) before another turn starts. A steering
+  prompt proves nothing. The fork MUST stop before the first run activity
+  after the last run end, so the question is not answered as an unfinished
+  run; bookkeeping logged after it, such as usage, titles, or a fork's notice,
+  is kept. A fork cut there is trusted as it is, since checking the copy
+  again would lose a later prompt that proved its last run over. Only a fork
+  made without a cut is checked once by the same rule, and forked again
+  before a run that started while forking. A long log's read may open
+  inside a turn, so its first turn end counts by its own turn only when the
+  read holds that turn's start. When the read holds no run end, it starts
+  inside a run and Ask is refused with `422`.
+- Only a clearly small history is forked: no attachments or binary tool
+  results, and its replay with the question within half the budget. Any other
+  is asked about in a temporary tool-free session with no history, over a text
+  record of the latest completed turns: oldest dropped first, long tool calls
+  and output shortened, attachments left out, and the answer marked as trimmed.
+  The budget is 786,432 JSON-encoded characters and, when the model's window
+  is known, three quarters of it, estimated at a token per UTF-8 byte except
+  three quarters for an ASCII letter or digit and half for a space.
+- A temporary session or fork created after its question gave up MUST be
+  deleted when it lands, even after cleanup stopped waiting for it. The runtime
+  MUST keep running until that delete finishes, even if the last other question
+  finishes meanwhile.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure
   MUST be shown beside its question with a retry and MUST NOT affect the
-  session.
+  session. A thread whose earlier answers leave no room for the question, or
+  for a latest completed turn that fits a question asked alone, MUST instead
+  be refused with `413`, naming **Clear**, and offer no retry, since a retry
+  or a new question in the thread sends those answers again. A session whose
+  latest completed turn is too large even for a question asked alone MUST be
+  refused with `422` and keep its retry, since a later turn may fit.
 - Side questions MUST dock above the message bar, not open over the
   conversation. While the thread is open the message bar asks aside: it is
   labelled as a side question, shares the thread's dashed outline, offers

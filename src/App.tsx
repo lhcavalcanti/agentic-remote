@@ -12186,14 +12186,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      settle({
-        status: 'answered',
-        answer: await askSession(session.computerId, session.id, question, earlier),
-      })
+      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
+      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
     } catch (caught) {
       settle({
         status: 'failed',
         error: caught instanceof Error ? caught.message : String(caught),
+        // The thread is too long for the model, and asking again sends it
+        // again; a latest turn too large (422) may be followed by one that fits.
+        ...(caught instanceof SubmissionError && caught.statusCode === 413 ? { retryable: false } : {}),
       })
     }
   }
@@ -17300,10 +17301,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <SideQuestionPanel
                 entries={selectedSideThread.entries}
                 markdownComponents={mermaidComponents}
-                onClear={() => updateSideThread(sessionKey(selected), (thread) => ({
-                  ...thread,
-                  entries: [],
-                }))}
+                onClear={() => {
+                  updateSideThread(sessionKey(selected), (thread) => ({
+                    ...thread,
+                    entries: [],
+                  }))
+                  // Clear goes away with the thread, so focus would fall to the page.
+                  window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+                }}
                 onClose={closeSideQuestion}
                 onRetry={(entry) => {
                   updateSideThread(sessionKey(selected), (thread) => ({

@@ -14,6 +14,7 @@ import type {
   RenameSessionInput,
   RuntimeReasoningEffort,
   SendMessageInput,
+  SideQuestionAnswer,
   UserInputReplyInput,
 } from '../shared/contracts.js'
 import type { NewSessionRuntimesSetting, OracleResponseStyle } from '../shared/settings-profile.js'
@@ -83,7 +84,7 @@ export interface ManagerHub {
   listClosedSessions(): Promise<ManagedSession[]>
   /** A session as recorded, never opened or resumed, so reading cannot change it. */
   readSession(computerId: string, sessionId: string): Promise<ManagedSession>
-  askSession(computerId: string, sessionId: string, question: string): Promise<string>
+  askSession(computerId: string, sessionId: string, question: string): Promise<SideQuestionAnswer>
   /** The folder as an absolute path on that computer, or an error saying why it cannot hold sessions. */
   validateSessionDirectory(computerId: string, path: string): Promise<string>
   createSession(computerId: string, input: CreateSessionInput): Promise<ManagedSession>
@@ -1184,7 +1185,8 @@ export class ManagerAgent extends EventEmitter<{ event: [ManagerEvent] }> {
       listHistory: () => hub.listHistory(),
       listClosedSessions: () => hub.listClosedSessions(),
       readSession: (computerId, sessionId) => hub.readSession(computerId, sessionId),
-      askSession: (computerId, sessionId, question) => hub.askSession(computerId, sessionId, question),
+      askSession: async (computerId, sessionId, question) =>
+        (await hub.askSession(computerId, sessionId, question)).answer,
       createSession: (computerId, input) => hub.createSession(computerId, input),
       providerModels: async (computerId, provider) =>
         (await hub.providerRuntimeOptions(computerId, provider)).models,

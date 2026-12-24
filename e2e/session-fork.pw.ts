@@ -567,6 +567,13 @@ for (const viewport of [
           route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
         const status = page.locator('.fork-status')
         const statusRow = page.locator('.conversation > .web-statusline')
+        const fillsRow = async () => {
+          await afterPaint(page)
+          const row = (await page.locator('.conversation > :is(.phone-statusline, .web-statusline)').boundingBox())!
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+        }
         try {
           await page.setViewportSize({ width: 1200, height: 400 })
           await page.goto(fixture.url)
@@ -581,6 +588,62 @@ for (const viewport of [
           const strip = (await status.boundingBox())!
           expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
           expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+
+          // Crossing 960 px swaps the row for the phone one and back; the strip follows each.
+          await page.setViewportSize({ width: 900, height: 400 })
+          await expect(page.locator('.conversation > .phone-statusline')).toHaveCount(1)
+          await fillsRow()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toHaveCount(1)
+          await fillsRow()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: in a short phone window, the strip fills each session’s own status row`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone status row, replaced per session')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .phone-statusline')
+        const fillsRow = async () => {
+          await expect(status).toContainText('The parent folder is busy.')
+          await afterPaint(page)
+          const row = (await statusRow.boundingBox())!
+          const strip = (await status.boundingBox())!
+          expect(Math.abs(strip.y - row.y)).toBeLessThanOrEqual(1)
+          expect(Math.abs(strip.height - row.height)).toBeLessThanOrEqual(1)
+        }
+        const forkHere = async () => {
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await fillsRow()
+        }
+        const open = async (title: string) => {
+          await page.getByRole('navigation', { name: 'Phone navigation' })
+            .getByRole('button', { name: 'Sessions', exact: true }).click()
+          await page.getByRole('navigation', { name: 'Sessions', exact: true })
+            .getByRole('button', { name: new RegExp(`^${title},`) }).click()
+          await expect(statusRow).toHaveCount(1)
+        }
+        try {
+          await page.setViewportSize({ width: 844, height: 390 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toHaveCount(1)
+          await forkHere()
+          await open('Draft the weekly summary')
+          await forkHere()
+          // Each session gets its own row element; a taller one must still be filled exactly.
+          await page.addStyleTag({ content: '.conversation > .phone-statusline { min-block-size: 76px !important }' })
+          await fillsRow()
+          await open('Plan the knowledge workspace')
+          await fillsRow()
         } finally { fixture.assertHealthy() }
       })
 

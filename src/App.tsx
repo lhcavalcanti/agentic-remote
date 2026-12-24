@@ -557,15 +557,31 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
 
 // In a short v2 window the fork strip covers the status row's cell
 // (ui/v2/composer.css). The row is outside the strip's containing block, so
-// its height is copied for the strip to fill the whole cell.
+// its height is copied for the strip to fill the whole cell. The row itself is
+// followed too: crossing 960 px or toggling the status line replaces it.
 function fillStatusRow(strip: HTMLDivElement | null) {
-  const row = strip?.closest('.conversation')
-    ?.querySelector<HTMLElement>(':scope > :is(.phone-statusline, .web-statusline)')
-  if (!strip || !row || typeof ResizeObserver !== 'function') return
-  const observer = new ResizeObserver(() =>
-    strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`))
-  observer.observe(row)
-  return () => observer.disconnect()
+  const conversation = strip?.closest('.conversation')
+  if (!strip || !conversation || typeof ResizeObserver !== 'function'
+    || typeof MutationObserver !== 'function') return
+  let row: Element | null = null
+  const sizes = new ResizeObserver(() => {
+    if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
+  })
+  const followRow = () => {
+    const next = conversation.querySelector(':scope > :is(.phone-statusline, .web-statusline)')
+    if (next === row) return
+    if (row) sizes.unobserve(row)
+    row = next
+    if (row) sizes.observe(row)
+    else strip.style.removeProperty('--fork-status-row-size')
+  }
+  const rows = new MutationObserver(followRow)
+  rows.observe(conversation, { childList: true })
+  followRow()
+  return () => {
+    sizes.disconnect()
+    rows.disconnect()
+  }
 }
 
 function isAudioFile(file: File): boolean {

@@ -3015,7 +3015,9 @@ function mermaidFencedSource(children: ReactNode): string | undefined {
   if (!/\blanguage-mermaid\b/.test(props.className || '')) {
     return undefined
   }
-  return fencedSource(props.children).trimEnd()
+  // Only the newline that ends the fence; trailing spaces and blank lines
+  // are part of what was written and are copied as written.
+  return fencedSource(props.children).replace(/\n$/, '')
 }
 
 function missingDocumentFragment(fragment: string): string {
@@ -12348,7 +12350,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const horizontalScroller =
         target instanceof Element &&
         target.closest(
-          'pre, table, .web-statusline, .queued-prompts__list, .command-menu',
+          'pre, table, .web-statusline, .queued-prompts__list, .command-menu, .mermaid-viewer__canvas, [aria-modal="true"]',
         )
       const ios =
         /iPad|iPhone|iPod/.test(navigator.userAgent) && !installedAsApp()
@@ -15035,7 +15037,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       target instanceof Element &&
       target.closest(
-        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions',
+        '[role="dialog"], .side-panel, .reader-resizer, .composer, .side-thread, .user-input-card, .permission-card, .drag-handle, .knowledge-panel, .sidebar-knowledge, .session-actions, .mermaid-viewer__canvas',
       )
     ) {
       return

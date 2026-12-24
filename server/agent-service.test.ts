@@ -8322,6 +8322,51 @@ describe('AgentService deletion', () => {
         expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
       })
 
+      // A turn that handed its work to a background agent has ended, yet the
+      // session reads running while that agent works.
+      it.each([
+        ['restarts once only an attached background agent works', true],
+        ['refuses while a foreground turn is open', false],
+      ])('Restart now through the hub %s', async (_case, turnOver) => {
+        const at = (offset: number) => new Date(Date.now() - 60_000 + offset).toISOString()
+        const { service, terminal, directory } = await terminalSession({
+          events: [
+            { type: 'assistant.turn_start', id: 'turn', parentId: null, timestamp: at(0), data: {} },
+            {
+              type: 'subagent.started', id: 'agent-start', parentId: 'turn', agentId: 'background-agent', timestamp: at(1_000),
+              data: { toolCallId: 'background-call', agentType: 'explore', description: 'Continuing background work' },
+            },
+            ...(turnOver
+              ? [
+                  { type: 'assistant.turn_end', id: 'turn-end', parentId: 'turn', timestamp: at(2_000), data: {} },
+                  { type: 'session.idle', id: 'idle', parentId: 'turn-end', timestamp: at(3_000), data: {} },
+                ]
+              : []),
+          ],
+        })
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        const { buildApp } = await import('./app.js')
+        const hub = await buildApp({ dataDirectory: path.join(directory, 'hub'), logger: false, role: 'hub', service })
+        try {
+          const response = await hub.app.inject({
+            method: 'POST', url: `/api/computers/${hub.identity.info.id}/sessions/working/runtime/pending/apply`,
+          })
+
+          expect(response.statusCode, response.body).toBe(turnOver ? 200 : 409)
+          if (turnOver) {
+            expect(terminal.configure).toHaveBeenCalledExactlyOnceWith('working', expect.any(String), expect.objectContaining(highEffort))
+            expect(response.json().session).not.toHaveProperty('pendingRuntime')
+            expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
+          } else {
+            expect(terminal.configure).not.toHaveBeenCalled()
+            expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+          }
+        } finally {
+          await hub.app.close()
+        }
+      })
+
       it('refuses to restart now while the agent works, or with no restart waiting', async () => {
         const { service, terminal } = await terminalSession()
         await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })

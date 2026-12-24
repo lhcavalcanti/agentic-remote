@@ -4420,13 +4420,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * What a terminal's event log says is still going: whether a turn is open
-   * and how many attached background tasks a relaunch would stop.
+   * or work handed to background agents goes on, whether Copilot itself is
+   * in a turn or waiting for an answer, and how many attached background
+   * tasks a relaunch would stop.
    */
-  private async readTerminalWork(id: string): Promise<{ turnOpen: boolean; attachedTasks: number }> {
-    const projection = this.eventProjection(id, await this.sessionEventReader(id))
+  private async readTerminalWork(
+    id: string,
+  ): Promise<{ turnOpen: boolean; foregroundOpen: boolean; attachedTasks: number }> {
+    const events = await this.sessionEventReader(id)
+    const projection = this.eventProjection(id, events)
     const status = projection.status()
     return {
       turnOpen: status === 'running' || status === 'waiting',
+      foregroundOpen: status === 'waiting' || foregroundTurnOpen(events, projection.metadataStart),
       attachedTasks: attachedActiveBackgroundTasks(projection.tasks(Infinity)),
     }
   }
@@ -4725,7 +4731,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!pending.restart || !this.externalSessionIds.has(id)) {
         throw new RuntimeConfigurationError('This runtime change does not wait for a restart', 409)
       }
-      if (stored.status !== 'idle') {
+      // A turn that handed its work to background agents has ended though the
+      // session reads running: restarting now stops only that work.
+      const work = stored.status === 'idle' || stored.status === 'running'
+        ? await this.readTerminalWork(id).catch(() => undefined)
+        : undefined
+      const onlyBackgroundWork = work && !work.foregroundOpen && !stored.foregroundTurnActive &&
+        (stored.status === 'idle' || work.attachedTasks > 0)
+      if (!onlyBackgroundWork || !this.terminalModelSwitchFree(id, { ...stored, status: 'idle' }, false)) {
         throw new RuntimeConfigurationError('Wait for the agent to finish before restarting', 409)
       }
       this.assertTerminalQueueSettled(id)

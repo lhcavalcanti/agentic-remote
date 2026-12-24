@@ -726,13 +726,16 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   There is no header badge. The child MUST appear as the computer lists it, in
   its parent's category. Completion MUST be announced once, politely, after
   any open dialog closes; nothing else pops up, and the app MUST NOT navigate
-  on its own. **Open** selects the child and moves focus into it. A ready
-  result is valid only while its child is listed: once the child is closed or
-  removed, its strip and any held-back announcement MUST go for good
-  (reopening the child doesn't bring them back), focus in the strip moving as
-  for Dismiss. A reply for a child already closed, here or elsewhere, MUST NOT
-  list it again and shows or announces nothing; an announcement held behind a
-  dialog is retired when its child closes, even if it is reopened before then.
+  on its own. **Open** selects the child and moves focus into it. The fork's
+  reply MUST NOT add the child to the list; the hub lists it with its own
+  event, under the list's ordering rules. A ready result MUST show, and be
+  announced, only once its child is listed (a reply that comes first shows
+  its strip with the row), so the strip always agrees with the list. Once the
+  listed child is closed or removed, its strip and any held-back announcement
+  MUST go for good (reopening the child doesn't bring them back), focus in the
+  strip moving as for Dismiss; a child that is never listed shows and
+  announces nothing. An announcement held behind a dialog is retired when its
+  child closes, even if it is reopened before then.
   A close and reopen that reach the app together, with nothing drawn between,
   count as no close: the child is open, so its strip and announcement stay.
   **Try again** reopens the dialog afresh, as Fork in the menu does (current

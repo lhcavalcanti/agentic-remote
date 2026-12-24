@@ -677,8 +677,13 @@ type RefusedCategoryMove = { message: string; key: string; categoryId?: string }
 /** How the last fork of a parent ended, said in the parent's conversation. */
 type ForkOutcome = {
   message: string
-  /** A finished fork, for Open. */
+  /** A finished fork, for Open. It shows only while the list has it. */
   child?: ManagedSession
+  /** The list has had the child, so leaving it means it was closed or removed. */
+  listed?: true
+  /** The pairing the fork ran under, for its announcement once the child is listed. */
+  computerId?: string
+  generation?: string
   /** Refused for certain, so Try again reopens the dialog. */
   retry?: true
 }
@@ -6724,7 +6729,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ).find((provider) => provider.id === (selected.provider || 'copilot'))
     : undefined
   const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
-  const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  // A ready fork counts only while its child is listed and not closed here.
+  const forkListed = useCallback((key: string, listed: readonly ManagedSession[] = sessionsRef.current) =>
+    !removedSessions.current.has(key) && listed.some((session) => sessionKey(session) === key), [])
+  const selectedForkCandidate = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  const selectedForkOutcome = selectedForkCandidate &&
+    (!selectedForkCandidate.child || forkListed(sessionKey(selectedForkCandidate.child), sessions))
+    ? selectedForkCandidate : undefined
   const selectedForkBlocked = selected ? forkBlockedReason(selected, {
     supported: (selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork === true,
     online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking,
@@ -12219,9 +12230,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Said once no dialog makes the live region inert, checked again as it is
   // said: a dialog that opens meanwhile holds it until that dialog closes,
   // and a computer paired again meanwhile drops it.
-  // A ready fork counts only while its child is listed and not closed here.
-  const forkListed = useCallback((key: string, listed: readonly ManagedSession[] = sessionsRef.current) =>
-    !removedSessions.current.has(key) && listed.some((session) => sessionKey(session) === key), [])
   const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string, child?: string }[]>([])
   const publishForkAnnouncements = useCallback(() => {
     if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
@@ -12234,28 +12242,42 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (current.length) setCategoryAnnouncement(current.map(({ message }) => message).join(' '))
     }, 100)
   }, [forkListed, samePairing])
-  function announceForkOutcome(message: string, computer: ComputerSummary, child?: ManagedSession) {
-    pendingForkAnnouncements.current.push({
-      message, computerId: computer.id, generation: computer.lifecycleGeneration, child: child && sessionKey(child),
-    })
+  function announceForkOutcome(message: string, computerId: string, generation?: string, child?: ManagedSession) {
+    pendingForkAnnouncements.current.push({ message, computerId, generation, child: child && sessionKey(child) })
     publishForkAnnouncements()
   }
   useEffect(() => {
     if (!modalOpen) publishForkAnnouncements()
   }, [modalOpen, publishForkAnnouncements])
 
-  // A ready fork is valid only while it is listed: closed or removed, its
-  // outcome goes for good, so reopening it can't bring the strip back.
+  // The list alone says whether a fork is ready: the hub lists the child with
+  // its own event, under the list's ordering rules. A ready outcome shows, and
+  // is announced, once the child is listed; once it has been listed and then
+  // isn't, it was closed or removed, and the outcome goes for good, so
+  // reopening the child can't bring the strip back.
   useEffect(() => {
     // Retired now, so a reopen before the announcement is read can't bring it back.
     pendingForkAnnouncements.current = pendingForkAnnouncements.current.filter(({ child }) => !child || forkListed(child, sessions))
-    const gone = Object.keys(forkOutcomes).filter((key) => {
-      const { child } = forkOutcomes[key]!
-      return child && !forkListed(sessionKey(child), sessions)
+    const shown: string[] = []
+    const gone: string[] = []
+    for (const [key, { child, listed }] of Object.entries(forkOutcomes)) {
+      if (!child) continue
+      const present = forkListed(sessionKey(child), sessions)
+      if (present && !listed) shown.push(key)
+      else if (!present && listed) gone.push(key)
+    }
+    if (!shown.length && !gone.length) return
+    const focusInStrip = gone.length > 0 && Boolean(document.activeElement?.closest('.fork-status'))
+    setForkOutcomes((current) => {
+      const next = { ...current }
+      for (const key of gone) delete next[key]
+      for (const key of shown) if (next[key]) next[key] = { ...next[key], listed: true }
+      return next
     })
-    if (!gone.length) return
-    const focusInStrip = Boolean(document.activeElement?.closest('.fork-status'))
-    setForkOutcomes((current) => Object.fromEntries(Object.entries(current).filter(([key]) => !gone.includes(key))))
+    for (const key of shown) {
+      const { message, computerId, generation, child } = forkOutcomes[key]!
+      announceForkOutcome(message, computerId!, generation, child)
+    }
     if (focusInStrip && selectedKey) settleForkFocus(selectedKey)
   }, [sessions, forkOutcomes, selectedKey, forkListed])
 
@@ -12285,18 +12307,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     settleForkFocus(sessionKey(parent))
     void (async () => {
       let outcome: ForkOutcome
-      let announcement: string
+      let announcement: string | undefined
       try {
         const child = await forkSession(computer.id, parent.id, input, computer.lifecycleGeneration)
         if (!isCurrentComputer()) throw new Error('The computer changed during the fork.')
-        // Closed here before its reply arrived, and perhaps before its removal event did.
-        if (removedSessions.current.has(sessionKey(child))) return
-        sessionsRef.current = upsertSession(sessionsRef.current, child)
-        setSessions((current) => upsertSession(current, child))
-        // Closed elsewhere before its reply arrived, the list refused it: nothing is ready.
-        if (!forkListed(sessionKey(child))) return
-        outcome = { message: `${child.title} is ready.`, child }
-        announcement = outcome.message
+        // The reply doesn't list the child; the hub's own event does, and the
+        // outcome shows and is announced only once the list has it.
+        outcome = {
+          message: `${child.title} is ready.`, child,
+          computerId: computer.id, generation: computer.lifecycleGeneration,
+        }
       } catch (error) {
         // The server answers a fork only once it is made or wholly undone, so a
         // refusal is definite; without an answer, it may still be finishing. A
@@ -12320,7 +12340,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // An answer for a pairing since removed has nowhere to go.
       if (!samePairing(computer.id, computer.lifecycleGeneration)) return
       setForkOutcome(key, outcome)
-      announceForkOutcome(announcement, computer, outcome.child)
+      if (announcement) announceForkOutcome(announcement, computer.id, computer.lifecycleGeneration)
     })()
   }
 

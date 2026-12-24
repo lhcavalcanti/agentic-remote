@@ -33793,7 +33793,14 @@ describe('App', () => {
         finish = (value) => resolve(rememberSessionResponse(value, startedAt))
         fail = reject
       }))
-      return { finish: (value: ManagedSession) => act(async () => finish(value)), fail: (error: unknown) => act(async () => fail(error)) }
+      return {
+        // The hub lists the child with its own event; by default it comes just before the reply.
+        finish: (value: ManagedSession, { listed = true } = {}) => act(async () => {
+          if (listed) MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify({ type: 'session.upserted', session: value }) } as MessageEvent)
+          finish(value)
+        }),
+        fail: (error: unknown) => act(async () => fail(error)),
+      }
     }
     function emit(event: unknown) {
       act(() => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent))
@@ -33879,7 +33886,7 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
 
       // A late answer to the old pairing's request lands nowhere.
-      if (when === 'while it runs') await fork.finish(child(session, 'Try a cache'))
+      if (when === 'while it runs') await fork.finish(child(session, 'Try a cache'), { listed: false })
       expect(forkStatus()).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
       expect(screen.getByRole('button', { name: /^Fork session/ })).toBeEnabled()
@@ -33933,6 +33940,73 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
     })
 
+    it('shows and says a fork is ready only once the hub lists it, when the reply comes first', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made, { listed: false })
+
+      expect(forkStatus()).toBeNull()
+      expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+      expect(announcement()).toBeEmptyDOMElement()
+
+      emit({ type: 'session.upserted', session: made })
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      expect(forkStatus()).toHaveTextContent('Try a cache is ready.')
+      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
+    })
+
+    it('shows a fork the hub listed before its reply as ready once the reply lands', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      emit({ type: 'session.upserted', session: made })
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      expect(forkStatus()).toHaveTextContent('Forking this session…')
+
+      await fork.finish(made, { listed: false })
+      expect(forkStatus()).toHaveTextContent('Try a cache is ready.')
+      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready.'))
+    })
+
+    it.each([false, true])('agrees with the list when a fork closed here is listed again before its reply (removal event after %s)', async (removedAfter) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      emit({ type: 'session.upserted', session: made })
+      fireEvent.click(await screen.findByRole('button', { name: /^Try a cache,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      vi.mocked(closeSession).mockResolvedValueOnce({ ...made, isOpen: false, closedAt: '2026-07-22T01:00:00.000Z' })
+      fireEvent.click(await findSessionAction('Close session'))
+      confirmClose()
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
+
+      // A delayed duplicate of the hub's listing, then the reply.
+      emit({ type: 'session.upserted', session: made })
+      if (removedAfter) emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
+      await fork.finish(made, { listed: false })
+      fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 150)) })
+
+      const listed = Boolean(screen.queryByRole('button', { name: /^Try a cache,/ }))
+      expect(listed).toBe(!removedAfter)
+      if (listed) {
+        expect(forkStatus()).toHaveTextContent('Try a cache is ready.')
+        expect(announcement()).toHaveTextContent('Try a cache is ready.')
+      } else {
+        expect(forkStatus()).toBeNull()
+        expect(announcement()).toBeEmptyDOMElement()
+      }
+    })
+
     it('shows and says nothing for a fork closed before its reply arrives', async () => {
       const fork = slowFork()
       render(<App />)
@@ -33941,7 +34015,7 @@ describe('App', () => {
       const made = child(session, 'Try a cache')
       emit({ type: 'session.upserted', session: made })
       emit({ type: 'session.removed', computerId: made.computerId, sessionId: made.id, closed: true })
-      await fork.finish(made)
+      await fork.finish(made, { listed: false })
 
       expect(forkStatus()).toBeNull()
       expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
@@ -33965,7 +34039,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
 
       // The reply lands before the removal event does.
-      await fork.finish(made)
+      await fork.finish(made, { listed: false })
       expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull()
       fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
       await waitFor(() => expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page'))
@@ -33987,7 +34061,7 @@ describe('App', () => {
       await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
       fireEvent.click(await findSessionAction('Close session'))
       // Held behind the Close dialog.
-      await fork.finish(made)
+      await fork.finish(made, { listed: false })
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
         act(() => confirmClose())

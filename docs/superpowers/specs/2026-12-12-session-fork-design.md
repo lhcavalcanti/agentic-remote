@@ -50,14 +50,16 @@ current turn, and does not interrupt the parent.
   choice that was just refused. It and the menu's Fork share one eligibility
   check (computer can fork and is online; parent open, not closing, archived
   or interrupted; no fork running) and give the same reason when disabled.
-  A ready result is valid only while its child is listed. The success
-  upserts the child in the same update, so from then on "not listed" means
-  closed or removed: the outcome and any held-back announcement are dropped
-  for good, and a reopened child doesn't revive them; a held-back
-  announcement is retired at the close itself. A child closed before the
-  reply arrives isn't listed again, so nothing is shown or announced: a close
-  in this browser marks it removed before its event arrives, and
-  `upsertSession` refuses a response older than a close seen as an event. Any other
+  The reply never lists the child: the hub does, with the child's own event,
+  under the list's ordering rules, and a second writer without them could
+  relist a child closed here. A ready result shows, and is announced, only
+  once its child is listed (and not marked removed by a close here), so it
+  always agrees with the list; a reply that comes first shows its strip with
+  the row. The outcome remembers that its child has been listed; from then on
+  "not listed" means closed or removed, and the outcome and any held-back
+  announcement are dropped for good, so a reopened child doesn't revive them;
+  a held-back announcement is retired at the close itself. A child that is
+  never listed shows and announces nothing. Any other
   result, including a lost reply or a 5xx that may be the hub failing to
   reach the node, is unclear; a fork that did finish appears on its own. So is
   a refusal the hub marks `uncertainDelivery`, such as a pairing change

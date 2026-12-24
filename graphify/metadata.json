@@ -1755,8 +1755,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "77c424782543415981494c1df1070c7b528e0efe7f4a77fc3e3e18c5de17e80e",
     "server/agent-service-side-question.test.ts": "0c62cc39728dbc2b7628f62a1b433e3841c720cbc9974083266f6f40cf92e726",
-    "server/agent-service.test.ts": "fc9cd9ba132295c62f782da48f48b8626f2384793b95f91989897b8fc89d747b",
-    "server/agent-service.ts": "a8fc73cac9c56bc47892caa181c02469e55dc4e98f9550d566b093fb27df19df",
+    "server/agent-service.test.ts": "539404029a9b2995f6d0979326016b4bc6656e70606c4a1f5b016b12321480c1",
+    "server/agent-service.ts": "f266f9e8373d84659122f49e4a7c84da20c3fc068170a20a2fc0a1577d968f7c",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1769,8 +1769,8 @@
     "server/background-task-stop.test.ts": "590635785010a0739afc00a129242c08c8e92af2f7555b27e36f67e859d360a3",
     "server/background-task-tracker.test.ts": "50154bcfeb4996dd6a4129fc16c10696da63ff73b439249f28d6aa1864c63137",
     "server/background-task-tracker.ts": "2088a8018b6452f3b3fda96a9bc2eb8bc8b76a89d64f30d72e9bc6f388a2fd77",
-    "server/claude-agent-service.test.ts": "88a200c562c51ce872fe36c7da6d4abb9cfae4ecce022d0be8ee5372c19eefa4",
-    "server/claude-agent-service.ts": "6d308856f6a6267f9540c4fc58422b347ecf893c77382d5f47fb38afce8a8a8b",
+    "server/claude-agent-service.test.ts": "1ff775711bdca619e1d30d0b6e1e5637128c6a5dd3ba4c6328854dd20712b252",
+    "server/claude-agent-service.ts": "3523c6d9c10e3d5a9a02f2be8d96002e3156dbfc6a19c750f8d77d0b2ce04300",
     "server/claude-recovery-admission.test.ts": "3c432d923aaf4f53fe77f626b3e44b7d31b742442758d28cf5e4859cb23568b5",
     "server/cli-canary.test.ts": "2bc909f0e0ef9a2d43c277ab3b9661cd3e6596a229a28362406904e832e8f7bc",
     "server/cli-canary.ts": "1ab306ea62e008f9cff86beec56da20a3cd97d9c635a1bf93872f495c8589aad",
@@ -2995,19 +2995,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "80853cdc44566ca0a1bf08901741a675ad9db633acc1d5663d114021e5736779",
+    "GRAPH_REPORT.md": "1485524340e8f2848cbfbf4cd36bfdf67bb18f366806739036d7835c409f40aa",
     "communities.json": "6d0f1adeac356f780340ab89b3ed974892965a7d37351d93372e4b1285d96f8a",
-    "graph.html": "2f396deb2baafc801dfe1eec6010cabe9f91585b337e42e52b3852295c952ced",
-    "graph.json": "cc2b36eab347da1c9b905d519fa640568ebe99f94f893d42e0b28e906bf0c04e"
+    "graph.html": "9ed9433380f1269cce5b028897428bc14a9e4c711270a24029d7f240ca3f8477",
+    "graph.json": "2f050178d4d4e0fd0e865b1245bb6bc6cdcf47ab38bbad4ee4d563666d83345d"
   },
   "schema_version": 1,
-  "source_commit": "b59169065e9d4c126b1d47e6819bf300b3a2345a",
-  "source_fingerprint": "c42c736244c8d119c964d06630a4f0109fafdc0e7cdb0b81565dbc155e053454",
+  "source_commit": "ddafbfcd833a5aab8463bab7f871f79e92b9b595",
+  "source_fingerprint": "21eaaa98dc603b1e6f3398e58bb74fc40b146417b9ee64ae63be7d89c97457f9",
   "working_tree_changes": [
-    "docs/app-spec.md",
     "server/agent-service.test.ts",
     "server/agent-service.ts",
-    "server/session-store.test.ts",
-    "server/session-store.ts"
+    "server/claude-agent-service.test.ts",
+    "server/claude-agent-service.ts"
   ]
 }

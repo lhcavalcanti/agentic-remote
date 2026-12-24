@@ -14410,6 +14410,24 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it('shows open tabs the hold again when a resend of the failed message fails', async () => {
+      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
+      const upserts: SessionDetail[] = []
+      service.on('event', (event: { type: string; session?: SessionDetail }) => {
+        if (event.type === 'session.upserted' && event.session?.id === sessionId) upserts.push(event.session)
+      })
+      terminal.send.mockRejectedValueOnce(Object.assign(new Error('Synthetic refusal'), { statusCode: 409, uncertainDelivery: false }))
+      try {
+        await expect(service.sendMessage(sessionId, submitted, false, token)).rejects.toBeDefined()
+        const failure = service.store.get(sessionId)!.failedPrompt!
+        expect(failure.failedAt).not.toBe(token)
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: failure.failedAt })
+        expect(upserts.at(-1)?.queueHold).toMatchObject({ acknowledges: failure.failedAt })
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('answers the head\'s own error before the failed message behind it', async () => {
       const { service, sessionId, olderPrompt } = await heldFixture('failed-prompt')
       try {

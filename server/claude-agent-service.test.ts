@@ -250,6 +250,33 @@ describe('ClaudeAgentService', () => {
       .toEqual(['Synthetic failed message', 'Synthetic older message'])
   })
 
+  it('refuses a Clear that waited on Send again for a held queue (#1052)', async () => {
+    const f = await fixture(async function* () {})
+    const { id } = await f.service.createSession(f.directory)
+    await f.service.store.update(id, (session) => {
+      session.status = 'idle'
+      session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: '2026-10-18T00:00:00Z' }]
+      session.queuedCount = 1
+      session.failedPrompt = { content: 'Synthetic failed message', failedAt: 'synthetic-token' }
+    })
+    let write = () => {}
+    const written = new Promise<void>((resolve) => { write = resolve })
+    const release = f.service.store.releaseQueueHold.bind(f.service.store)
+    vi.spyOn(f.service.store, 'releaseQueueHold').mockImplementation(async (...args) => {
+      await written
+      return release(...args)
+    })
+    vi.spyOn(f.service as never as { wakeQueue: (id: string) => void }, 'wakeQueue').mockImplementation(() => {})
+    const sending = f.service.resolveQueueHold(id, 'synthetic-token', 'send')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const clearing = f.service.clearConversation(id)
+    write()
+    await sending
+    await expect(clearing).rejects.toMatchObject({ statusCode: 409 })
+    expect(f.service.store.get(id)?.queuedPrompts?.map((prompt) => prompt.content))
+      .toEqual(['Synthetic failed message', 'Synthetic older message'])
+  })
+
   it('does not archive a session while an admitted send is still in flight', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory)

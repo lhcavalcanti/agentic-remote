@@ -5547,6 +5547,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.claimedFailures.delete(key)
       this.claimedFailures.delete(replacementKey)
       this.recoveryClaims.delete(failedAt)
+      if (claim.accepted) return
+      // The claim hid the held queue's actions from open tabs; show them again.
+      const current = this.store.get(sessionId)
+      try {
+        if (current) this.publish(current)
+      } catch {
+        // The caller reports its own failure; a missed upsert heals on refresh.
+      }
     }
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail

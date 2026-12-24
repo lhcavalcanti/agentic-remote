@@ -3085,17 +3085,223 @@ button {
 /* Sticky inside the transcript's own scroll box, so it stays at the bottom
    right of what is on screen without moving with the conversation. Zero
    height keeps it out of the flow, so it never adds space of its own. */
-.mermaid-diagram {
-  overflow-x: auto;
+/* A Mermaid diagram sits in a framed viewer, as in the native apps: a header
+   with the Preview / Source switch, zoom, copy and expand, the drawing below. */
+.mermaid-viewer {
+  /* Sized by its frame rather than the viewport: a reader docked beside the
+     conversation is as narrow as a phone on the widest screen. */
+  container: mermaid-viewer / inline-size;
   margin: 12px 0;
-  padding: 12px;
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  background: var(--panel-raised);
+  background: var(--navigation);
 }
 
-.mermaid-diagram svg {
-  max-width: 100%;
+.mermaid-viewer__toolbar {
+  display: flex;
+  min-height: 44px;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.mermaid-viewer__label {
+  padding: 0 4px;
+  color: var(--text);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.mermaid-viewer__switch {
+  display: inline-flex;
+  padding: 2px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.mermaid-viewer__switch button {
+  min-height: var(--target-min, 32px);
+  padding: 0 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.mermaid-viewer__switch button:hover {
+  color: var(--text);
+}
+
+/* The fill alone barely differs from the track, in Light especially, so the
+   selected segment also has an edge that does. */
+.mermaid-viewer__switch button[aria-pressed='true'] {
+  background: var(--panel-soft);
+  box-shadow: inset 0 0 0 1px var(--muted-strong);
+  color: var(--text);
+}
+
+.mermaid-viewer__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.mermaid-viewer__tool {
+  display: inline-grid;
+  min-width: var(--target-min, 32px);
+  min-height: var(--target-min, 32px);
+  place-items: center;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--muted-strong);
+  cursor: pointer;
+}
+
+.mermaid-viewer__tool:hover:not(:disabled, [aria-disabled='true']) {
+  border-color: var(--border);
+  background: var(--panel-soft);
+  color: var(--text);
+}
+
+.mermaid-viewer__tool:disabled,
+.mermaid-viewer__tool[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.mermaid-viewer__switch button:focus-visible,
+.mermaid-viewer__tool:focus-visible {
+  outline: 2px solid var(--accent-foreground);
+  outline-offset: 1px;
+}
+
+.mermaid-viewer__zoom-level {
+  min-width: 44px;
+  color: var(--muted-strong);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.mermaid-viewer__copy-status {
+  padding: 0 4px;
+  color: var(--muted-strong);
+  font-size: 12px;
+}
+
+/* Empty, it still announces what is put in it, without taking up the room a
+   phone's row of controls needs. */
+.mermaid-viewer__copy-status:empty {
+  padding: 0;
+}
+
+.mermaid-viewer__compact-toggle {
+  display: none;
+}
+
+/* The phone layout's frame gets the native apps' compact header, in one row:
+   no label, one toggle for Preview and Source, and the zoom level and copy
+   status for screen readers only -- the Copy button's own icon shows how a
+   copy went. So does any frame as narrow, wherever it is. The expanded dialog
+   has the room for the whole header. */
+@media (max-width: 960px) {
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
+    display: none;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__compact-toggle {
+    display: inline-grid;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__zoom-level, .mermaid-viewer__copy-status) {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__label, .mermaid-viewer__switch) {
+    display: none;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) .mermaid-viewer__compact-toggle {
+    display: inline-grid;
+  }
+
+  .mermaid-viewer:not(.mermaid-viewer--expanded) :is(.mermaid-viewer__zoom-level, .mermaid-viewer__copy-status) {
+    position: absolute;
+    width: 1px;
+    min-width: 0;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* Never taller than a little under half the screen, so the conversation
+   around it always has room to be scrolled. Zoomed past the frame, the drawing
+   scrolls (or pans, by touch) inside it. */
+.mermaid-viewer__canvas {
+  --mermaid-frame: min(480px, 45dvh);
+  max-height: var(--mermaid-frame);
+  padding: 16px;
+  overflow: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.mermaid-viewer__canvas:focus-visible {
+  outline: 2px solid var(--accent-foreground);
+  outline-offset: -2px;
+}
+
+/* At 100% the drawing fits the frame, as on macOS: its width, and its height
+   less its padding and room for a sideways scrollbar, so it has no scroller
+   of its own. Never past the size Mermaid drew it at; each step scales that,
+   and the SVG stays vector-sharp at every size. */
+.mermaid-diagram {
+  --mermaid-room: calc(var(--mermaid-frame) - 48px);
+  --mermaid-fit: min(100%, var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  width: calc(var(--mermaid-zoom, 1) * var(--mermaid-fit, 100%));
+  margin-inline: auto;
+}
+
+/* The phone layout, and any frame as narrow, fits only the height, as the
+   native phone app does: a wide diagram keeps text that can be read and is
+   scrolled sideways. */
+@media (max-width: 960px) {
+  .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
+  .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), var(--mermaid-room) * var(--mermaid-aspect));
+  }
+}
+
+/* Only the drawing itself: icons inside it are SVGs sized by their own
+   attributes, and WebKit and Gecko would stretch them to this width too. */
+.mermaid-diagram > svg {
+  display: block;
+  width: 100%;
+  max-width: none !important;
   height: auto;
 }
 
@@ -3113,12 +3319,104 @@ button {
   background: var(--panel-soft) !important;
   box-shadow: var(--shadow-popover);
   color: var(--text);
+  /* Mermaid fades it with script. A CSS transition, even reduced motion's
+     near-zero one, would keep it visible for a frame after it is hidden. */
+  transition: none !important;
 }
 
 /* A diagram that will not parse yet — half-written, or still streaming — is
    shown as what it was written as rather than as an error. */
-.mermaid-source {
-  overflow-x: auto;
+.mermaid-viewer .mermaid-source {
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.mermaid-viewer__note {
+  margin: 0 0 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* A fixed place until the first drawing is done, as the native apps hold. */
+.mermaid-viewer__pending {
+  display: grid;
+  height: min(168px, var(--mermaid-frame) - 32px);
+  margin: 0;
+  place-items: center;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+/* Expanded: the same viewer filling a dialog the size of the viewport. */
+.dialog.mermaid-expanded {
+  display: flex;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.dialog.mermaid-expanded .dialog__header {
+  margin-bottom: 12px;
+}
+
+@media (pointer: coarse) {
+  .dialog.mermaid-expanded .dialog__header > .icon-button {
+    width: max(44px, var(--target-min, 44px));
+    height: max(44px, var(--target-min, 44px));
+  }
+}
+
+.mermaid-viewer--expanded {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+}
+
+.mermaid-viewer--expanded .mermaid-viewer__canvas {
+  --mermaid-frame: 100cqh;
+  display: flex;
+  min-height: 0;
+  max-height: none;
+  flex: 1;
+  flex-direction: column;
+  container-type: size;
+}
+
+/* The dialog's frame is its own height: a size container, measured inside
+   its padding, so only a scrollbar's room is kept back. Centred while it
+   fits; auto margins give way once it overflows, so a zoomed drawing still
+   scrolls from its first edge. Nothing scrolls behind the dialog, so a
+   drawing is fitted only to its width and a long one is scrolled down rather
+   than shrunk until its labels cannot be read. */
+.mermaid-viewer--expanded .mermaid-diagram {
+  --mermaid-room: calc(var(--mermaid-frame) - 16px);
+  --mermaid-fit: min(100%, var(--mermaid-width));
+  flex: none;
+  margin: auto;
+}
+
+/* As narrow as a phone, the larger of the two fits, never past the drawing's
+   own size: a long drawing scrolls down and a wide one across. */
+@media (max-width: 960px) {
+  .mermaid-viewer--expanded .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), max(100%, var(--mermaid-room) * var(--mermaid-aspect)));
+  }
+}
+
+@container mermaid-viewer (max-width: 480px) {
+  .mermaid-viewer--expanded .mermaid-diagram {
+    --mermaid-fit: min(var(--mermaid-width), max(100%, var(--mermaid-room) * var(--mermaid-aspect)));
+  }
 }
 
 /* Over the bottom right of the timeline: Scroll to latest above Oracle's
@@ -4152,6 +4450,12 @@ button {
   border: 1px solid #34372f;
   border-radius: 16px 16px 4px 16px;
   background: var(--panel-raised);
+}
+
+/* A diagram's frame is sized by its container, so it gives a bubble that
+   fits its content no width; the bubble takes its widest instead. */
+.message--user:has(.mermaid-viewer) {
+  width: 100%;
 }
 
 .message__metadata {
@@ -9993,6 +10297,14 @@ button {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+
+  /* Mermaid measures labels as it sizes them; even a near-zero transition
+     would hand it their old size (see MermaidDiagram's measuringContainer). */
+  .mermaid-measure,
+  .mermaid-measure * {
+    transition: none !important;
+    animation: none !important;
   }
 
   .manager-conversation-status__activity {

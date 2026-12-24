@@ -799,7 +799,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   failed or uncertain send, and any typed into the terminal or Copilot's own
   queue that its log has not yet shown as delivered, including a queued one
   already claimed for the terminal or the provider. The confirmation counts
-  each, identical ones separately, from the same set the notice lists, and closing records a notice in the conversation that names
+  each, identical ones separately, from the same set the notice lists (a
+  computer on a release without that count keeps the warning that its queued
+  messages are discarded), and closing records a notice in the conversation that names
   how many there were and quotes each, marked as possibly delivered or not
   sent, so none disappears silently. The notice MUST survive the provider
   history a reopened session loads; Reopen MUST NOT send them again. The owning computer

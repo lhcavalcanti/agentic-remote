@@ -60,10 +60,10 @@ export function CloseSessionDialog({
   onDelete: () => void
   onCancel: () => void
 }) {
-  // Close keeps a copy of each in the conversation and sends none of them.
-  // A computer on an earlier release reports only the parts.
-  const undelivered = session.undeliveredMessages ?? (session.queuedCount || session.queuedPrompts?.length || 0) +
-    (session.failedPrompt ? 1 : 0) + (session.unconfirmedDeliveries || 0)
+  // Close keeps a copy of each in the conversation and sends none of them. A
+  // computer on an earlier release reports no count and discards its queue.
+  const undelivered = session.undeliveredMessages
+  const queued = session.queuedCount || session.queuedPrompts?.length || 0
   const uiV2 = usePreviewFeature('uiV2')
   const primary = recoverable ? (
     // Enter closes, which Reopen undoes; a delete for good never starts focused.
@@ -88,9 +88,13 @@ export function CloseSessionDialog({
         <p className="close-session-dialog__message">
           {!uiV2 ? `Close “${session.title}” on ${session.computerName}? ` : null}You can reopen it from
           Recently closed for {CLOSED_SESSION_RETENTION_DAYS} days.
-          {undelivered > 0
-            ? ` Its ${undelivered} undelivered message${undelivered === 1 ? '' : 's'} won’t be sent; the conversation keeps a copy.`
-            : null}
+          {undelivered !== undefined
+            ? undelivered > 0
+              ? ` Its ${undelivered} undelivered message${undelivered === 1 ? '' : 's'} won’t be sent; the conversation keeps a copy.`
+              : null
+            : queued > 0
+              ? ` Its ${queued} queued message${queued === 1 ? ' is' : 's are'} discarded.`
+              : null}
         </p>
       ) : (
         <p className="close-session-dialog__message">

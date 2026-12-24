@@ -125,7 +125,7 @@ describe('closing a session', () => {
           onCloseSession={vi.fn()}
           onDelete={vi.fn()}
           recoverable
-          session={session('one', { title: 'Release review', queuedCount: 1 })}
+          session={session('one', { title: 'Release review', queuedCount: 1, undeliveredMessages: 1 })}
         />
       </PreviewFeaturesContext.Provider>,
     )
@@ -136,22 +136,20 @@ describe('closing a session', () => {
     expect(within(dialog).getByRole('button', { name: 'Delete permanently' })).toBeEnabled()
   })
 
-  it('counts a failed send and messages not yet confirmed delivered among those it will not send', () => {
+  it('keeps the discard warning for a computer whose close keeps no copy', () => {
     render(
       <CloseSessionDialog
         onCancel={vi.fn()}
         onCloseSession={vi.fn()}
         onDelete={vi.fn()}
         recoverable
-        session={session('one', {
-          title: 'Release review',
-          failedPrompt: { content: 'Synthetic failed send', failedAt: 'failed', uncertain: true },
-          unconfirmedDeliveries: 2,
-        })}
+        // An earlier release reports no undelivered count and records no notice.
+        session={session('one', { title: 'Release review', queuedCount: 2 })}
       />,
     )
-    expect(screen.getByRole('dialog', { name: 'Close session' }))
-      .toHaveTextContent('Its 3 undelivered messages won’t be sent; the conversation keeps a copy.')
+    const dialog = screen.getByRole('dialog', { name: 'Close session' })
+    expect(dialog).toHaveTextContent('Its 2 queued messages are discarded.')
+    expect(dialog).not.toHaveTextContent('keeps a copy')
   })
 
   it('shows the count the close notice will list when the computer reports it', () => {
@@ -179,7 +177,7 @@ describe('closing a session', () => {
         onCloseSession={onCloseSession}
         onDelete={onDelete}
         recoverable
-        session={session('one', { title: 'Release review', queuedCount: 2 })}
+        session={session('one', { title: 'Release review', queuedCount: 2, undeliveredMessages: 2 })}
       />,
     )
     const dialog = screen.getByRole('dialog', { name: 'Close session' })

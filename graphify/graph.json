@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "15dba1dde9aed6c8c5fcc8f8226c54b087555f13",
+  "built_at_commit": "7fa4afed1bb10f37c14667c3dd22da343897d140",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -506783,7 +506783,7 @@
       "relation": "contains",
       "source": "src_recentlyclosed",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L120",
+      "source_location": "L124",
       "target": "src_recentlyclosed_recentlyclosedcard",
       "weight": 1.0
     },
@@ -506794,7 +506794,7 @@
       "relation": "contains",
       "source": "src_recentlyclosed",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L291",
+      "source_location": "L295",
       "target": "src_recentlyclosed_recentlycloseddialog",
       "weight": 1.0
     },
@@ -506922,7 +506922,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_closesessiondialog",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L98",
+      "source_location": "L102",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -506934,7 +506934,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L148",
+      "source_location": "L152",
       "target": "shared_closed_sessions_closedsessionexpiresat",
       "weight": 1.0
     },
@@ -506946,7 +506946,7 @@
       "relation": "contains",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L178",
+      "source_location": "L182",
       "target": "src_recentlyclosed_recentlyclosedcard_act",
       "weight": 1.0
     },
@@ -506958,7 +506958,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L235",
+      "source_location": "L239",
       "target": "src_recentlyclosed_relative",
       "weight": 1.0
     },
@@ -506970,7 +506970,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L223",
+      "source_location": "L227",
       "target": "src_session_presentation_computertone",
       "weight": 1.0
     },
@@ -506982,7 +506982,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L149",
+      "source_location": "L153",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -506994,7 +506994,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlyclosedcard",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L230",
+      "source_location": "L234",
       "target": "src_session_presentation_shortpath",
       "weight": 1.0
     },
@@ -507006,7 +507006,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlycloseddialog",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L318",
+      "source_location": "L322",
       "target": "src_recentlyclosed_subscribewide",
       "weight": 1.0
     },
@@ -507018,7 +507018,7 @@
       "relation": "indirect_call",
       "source": "src_recentlyclosed_recentlycloseddialog",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L326",
+      "source_location": "L330",
       "target": "src_recentlyclosed_widenow",
       "weight": 1.0
     },
@@ -507030,7 +507030,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_recentlycloseddialog",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L368",
+      "source_location": "L372",
       "target": "src_session_presentation_sessionkey",
       "weight": 1.0
     },
@@ -507263,7 +507263,7 @@
       "relation": "contains",
       "source": "src_recentlyclosed_test",
       "source_file": "src/RecentlyClosed.test.tsx",
-      "source_location": "L291",
+      "source_location": "L289",
       "target": "src_recentlyclosed_test_renderlist",
       "weight": 1.0
     },
@@ -507274,7 +507274,7 @@
       "relation": "contains",
       "source": "src_recentlyclosed_test",
       "source_file": "src/RecentlyClosed.test.tsx",
-      "source_location": "L260",
+      "source_location": "L258",
       "target": "src_recentlyclosed_test_row",
       "weight": 1.0
     },
@@ -507332,7 +507332,7 @@
       "relation": "calls",
       "source": "src_recentlyclosed_test_row",
       "source_file": "src/RecentlyClosed.test.tsx",
-      "source_location": "L271",
+      "source_location": "L269",
       "target": "src_recentlyclosed_test_session",
       "weight": 1.0
     },
@@ -717919,7 +717919,7 @@
       "label": "RecentlyClosedCard()",
       "norm_label": "recentlyclosedcard()",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L120"
+      "source_location": "L124"
     },
     {
       "_callable": true,
@@ -717931,7 +717931,7 @@
       "label": "act()",
       "norm_label": "act()",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L178"
+      "source_location": "L182"
     },
     {
       "_callable": true,
@@ -717943,7 +717943,7 @@
       "label": "RecentlyClosedDialog()",
       "norm_label": "recentlycloseddialog()",
       "source_file": "src/RecentlyClosed.tsx",
-      "source_location": "L291"
+      "source_location": "L295"
     },
     {
       "_callable": true,
@@ -718082,7 +718082,7 @@
       "label": "renderList()",
       "norm_label": "renderlist()",
       "source_file": "src/RecentlyClosed.test.tsx",
-      "source_location": "L291"
+      "source_location": "L289"
     },
     {
       "_callable": true,
@@ -718094,7 +718094,7 @@
       "label": "Row()",
       "norm_label": "row()",
       "source_file": "src/RecentlyClosed.test.tsx",
-      "source_location": "L260"
+      "source_location": "L258"
     },
     {
       "_callable": true,

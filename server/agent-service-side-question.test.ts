@@ -520,6 +520,23 @@ describe('AgentService side questions', () => {
     expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
   })
 
+  it('keeps the latest completed turn of a running session in a fork cut before its run', async () => {
+    const completedTurn = [
+      { id: 'u1', type: 'user.message' },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ]
+    const { client, service, store } = await fixture([
+      ...completedTurn,
+      { id: 'u2', type: 'user.message' },
+      { id: 't2', type: 'assistant.turn_start' },
+    ], {}, new Map([['fork-1', completedTurn]]))
+    await store.update('source', (session) => { session.status = 'running' })
+
+    await service.askSession('source', 'Status?')
+
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'u2' }])
+  })
+
   it('leaves out a run that a steering message after an intermediate turn end shows is unfinished', async () => {
     const { client, service } = await fixture([
       { id: 'u1', type: 'user.message', data: { content: 'done', delivery: 'idle' } },
@@ -1047,6 +1064,20 @@ describe('AgentService side questions', () => {
     expect(client.deleted[0]).toBe('fork-1')
     expect(client.createSession).toHaveBeenCalledOnce()
     expect(client.asked[0].length).toBeLessThanOrEqual(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(client.asked[0]).toContain('reply 7')
+  })
+
+  it('keeps the latest completed turn of a running session in the record from a copy cut before its run', async () => {
+    const { client, service, store } = await fixture(
+      [...longHistory(1, 10), { id: 'run', type: 'user.message' }, { id: 'run-start', type: 'assistant.turn_start' }],
+      {},
+      new Map([['fork-1', longHistory(8, 200_000)]]),
+    )
+    await store.update('source', (session) => { session.status = 'running' })
+
+    await expect(service.askSession('source', 'Grew?'))
+      .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
+    expect(client.forkRequests).toEqual([{ sessionId: 'source', toEventId: 'run' }])
     expect(client.asked[0]).toContain('reply 7')
   })
 

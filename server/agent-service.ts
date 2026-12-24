@@ -3021,6 +3021,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return this.askSideQuestionExcerpt(id, events, text, earlier, inTime, state)
     }
     const boundary = sideQuestionBoundary(events, state)
+    // A copy cut before the run ends before it, so the session running says
+    // nothing about the copy's last turn end.
+    const copyState = boundary ? {} : state
     const forked = await this.runSessionCreation(() => this.withSideQuestionClient(inTime, async (
       client,
     ): Promise<{ answer: string } | { copied: SessionEvent[] }> => {
@@ -3042,8 +3045,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // small is asked about as a shortened record instead, and one that
         // ends in an unfinished turn is forked again before it.
         const copied = await inTime(this.sessionEventReader(forkId))
-        if (!sideQuestionForkable(copied, asked, budget, state)) return { copied }
-        const late = sideQuestionBoundary(copied, state)
+        if (!sideQuestionForkable(copied, asked, budget, copyState)) return { copied }
+        const late = sideQuestionBoundary(copied, copyState)
         if (late) forkId = await forkFrom(forkId, late)
         const resuming = client.resumeSession(forkId, {
           streaming: false,
@@ -3071,7 +3074,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }))
     if ('answer' in forked) return { answer: forked.answer }
-    return this.askSideQuestionExcerpt(id, forked.copied, text, earlier, inTime, state)
+    return this.askSideQuestionExcerpt(id, forked.copied, text, earlier, inTime, copyState)
   }
 
   /**

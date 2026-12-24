@@ -9461,7 +9461,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         alignEndInScrollers(timeline)
         // A request taller than what the timeline shows opens at its start,
         // where it asks, rather than at its last line.
-        const request = timeline.querySelector(':scope > .timeline-bottom')?.previousElementSibling
+        const request = timeline.querySelector(
+          ':scope > :is(.permission-card, .user-input-card, .plan-approval-card)',
+        )
         const above = request
           ? request.getBoundingClientRect().top
             - (timeline.getBoundingClientRect().top + timeline.clientTop)

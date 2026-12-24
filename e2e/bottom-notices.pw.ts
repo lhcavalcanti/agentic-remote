@@ -940,10 +940,10 @@ for (const ui of ['classic', 'v2'] as const) {
       }
     })
 
-    // A question the agent waits on is not a reply to read later: it comes
-    // into the pane's sight even from the message box below it.
-    for (const following of [true, false]) {
-      test(`brings a question into sight from the message box, ${following ? 'following' : 'scrolled back'}, in ${ui}`, async ({ page }, testInfo) => {
+    // A request the agent waits on is not a reply to read later: it comes
+    // into the pane's sight, at what it asks, even from the message box below.
+    for (const [request, following] of [['question', true], ['question', false], ['permission', true]] as const) {
+      test(`brings a ${request} into sight from the message box, ${following ? 'following' : 'scrolled back'}, in ${ui}`, async ({ page }, testInfo) => {
         const state = createWorkspaceFixtureState()
         if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
         const session = state.sessions.find((entry) => entry.id === SELECTED_SESSION_ID)!
@@ -964,21 +964,34 @@ for (const ui of ['classic', 'v2'] as const) {
             await expect(page.getByRole('button', { name: 'Scroll to latest' })).toBeVisible()
           }
           await expect.poll(() => state.eventSockets.size).toBeGreaterThan(0)
-          const question = 'Which release should ship first?'
+          const asking = request === 'question' ? 'Which release should ship first?' : 'Run the release script'
           fixture.emit({
             type: 'session.upserted',
             session: {
               ...structuredClone(session),
               status: 'waiting',
-              pendingUserInput: { requestId: 'short-pane-question', question, choices: ['The fix', 'The feature'], allowFreeform: true },
+              ...request === 'question'
+                ? { pendingUserInput: { requestId: 'short-pane-question', question: asking, choices: ['The fix', 'The feature'], allowFreeform: true } }
+                : {
+                    pendingPermission: {
+                      requestId: 'short-pane-permission',
+                      title: asking,
+                      kind: 'shell',
+                      options: [
+                        { optionId: 'allow-once', name: 'Allow once', kind: 'allow_once' },
+                        { optionId: 'allow-always', name: 'Always allow', kind: 'allow_always' },
+                        { optionId: 'reject-once', name: 'Deny', kind: 'reject_once' },
+                      ],
+                    },
+                  },
               revision: (session.revision ?? 1) + 1,
               updatedAt: FIXTURE_NOW,
             },
           })
-          const asked = page.locator('.timeline').getByText(question)
+          const asked = page.locator('.timeline').getByText(asking, { exact: true })
           await expect(asked).toBeVisible()
           await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-          await expectInSight(asked, 'the question')
+          await expectInSight(asked, `the ${request}`)
         } finally {
           fixture.assertHealthy()
         }

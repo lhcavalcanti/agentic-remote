@@ -143,9 +143,20 @@ const OPEN_RUN_EVENTS = new Set([
   'tool.execution_start',
 ])
 
+/** What the log writes when a run ends; nothing else after a turn end says it has. */
+const RUN_ENDING_EVENTS = new Set([
+  'abort',
+  'session.idle',
+  'session.error',
+  'session.shutdown',
+])
+
 /** What the caller knows of the session beyond its log. */
 export interface SideQuestionRunState {
-  /** The session is running, so a last turn end with nothing after it may not end the run. */
+  /**
+   * The session is running, so a run goes on past its last turn end until
+   * the log says it ended.
+   */
   running?: boolean
 }
 
@@ -184,8 +195,11 @@ function boundary(
     event.type === 'user.message' && event.id && foreground(event))
   if (pending < 0) {
     const after = events.slice(lastTurnEnd + 1).filter(foreground)
-    const goesOn = after.some((event) => OPEN_RUN_EVENTS.has(event.type)) ||
-      (running && lastTurnEnd >= 0 && !after.length)
+    // Running, the run goes on past its turn end until the log says it ended.
+    const ended = after.findLastIndex((event) => RUN_ENDING_EVENTS.has(event.type))
+    const goesOn = running && lastTurnEnd >= 0
+      ? ended < 0 || after.slice(ended + 1).some((event) => OPEN_RUN_EVENTS.has(event.type))
+      : after.some((event) => OPEN_RUN_EVENTS.has(event.type))
     if (!goesOn) return { insideRun: false }
   } else if (field(events[pending].data, 'delivery') !== 'steering') {
     return { id: events[pending].id, insideRun: false }

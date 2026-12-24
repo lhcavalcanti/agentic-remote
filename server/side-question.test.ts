@@ -135,13 +135,45 @@ describe('side question boundary', () => {
     ]
     expect(sideQuestionBoundary(history)).toBeUndefined()
     expect(sideQuestionBoundary(history, { running: true })).toBe('u2')
-    // Anything logged after the turn end, as a finished run's checkpoint is,
-    // leaves the decision to what was logged.
-    expect(sideQuestionBoundary([
-      ...history,
-      { id: 'c2', type: 'session.usage_checkpoint' },
-    ], { running: true })).toBeUndefined()
   })
+
+  const runningHistory = [
+    { id: 'u1', type: 'user.message', data: { delivery: 'idle' } },
+    { id: 'e1', type: 'assistant.turn_end' },
+    { id: 'u2', type: 'user.message', data: { delivery: 'idle' } },
+    { id: 'a2', type: 'assistant.message' },
+    { id: 'e2', type: 'assistant.turn_end' },
+  ]
+
+  it.each([
+    'session.usage_checkpoint',
+    'session.usage_record',
+    'session.info',
+    'session.title_changed',
+    'session.model_change',
+    'session.binary_asset',
+    'session.warning',
+    'session.compaction_complete',
+    'system.notification',
+  ])('keeps a running session\'s run unfinished after its turn end and a %s', (type) => {
+    const history = [...runningHistory, { id: 'b', type }]
+    expect(sideQuestionBoundary(history, { running: true })).toBe('u2')
+    expect(sideQuestionExcerpt(history, 10_000, { running: true })?.turns).toBe(1)
+    // Not running, the log decides as before.
+    expect(sideQuestionBoundary(history)).toBeUndefined()
+  })
+
+  it.each(['abort', 'session.idle', 'session.error', 'session.shutdown'])(
+    'counts a running session\'s run as finished once a %s follows its turn end',
+    (type) => {
+      const history = [...runningHistory, { id: 'c', type: 'session.usage_checkpoint' }, { id: 'end', type }]
+      expect(sideQuestionBoundary(history, { running: true })).toBeUndefined()
+      expect(sideQuestionExcerpt(history, 10_000, { running: true })?.turns).toBe(2)
+      // A run that starts again after it is unfinished once more.
+      expect(sideQuestionBoundary([...history, { id: 't3', type: 'assistant.turn_start' }], { running: true }))
+        .toBe('u2')
+    },
+  )
 
   it('keeps a finished run whole, whatever follows its last turn end', () => {
     const finished = [

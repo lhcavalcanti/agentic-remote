@@ -3201,7 +3201,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await withSideQuestionTimeout(landed.disconnect(), this.sideQuestionCleanupMs).catch(() => undefined)
       if (landed.sessionId === reserved) await this.discardSideQuestionFork(client, reserved)
     }
-    const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
+    // The runtime is held until this settles, so it cannot stop under it, even
+    // when the service is stopping.
+    const held = () => this.holdSideQuestionRuntime(client, settle)
+    const cleanup = (this.stopped ? held() : this.runSessionCreation(held)).catch(() => undefined)
     this.sideQuestionCleanups.add(cleanup)
     void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))
   }
@@ -3223,8 +3226,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       sessionId, ...(toEventId ? { toEventId } : {}), ...(name ? { name } : {}),
     })
     const result = await inTime(forking).catch((error: unknown) => {
-      // A fork that lands late stays behind the discovery hold until retired.
-      const settle = () => this.settleLateSideQuestionFork(client, forking, sessionId)
+      // A fork that lands late stays behind the discovery hold until retired,
+      // and keeps the runtime held, even through shutdown, until it settles.
+      const settle = () => this.holdSideQuestionRuntime(
+        client, () => this.settleLateSideQuestionFork(client, forking, sessionId),
+      )
       const cleanup = (this.stopped ? settle() : this.runSessionCreation(settle)).catch(() => undefined)
       this.sideQuestionCleanups.add(cleanup)
       void cleanup.finally(() => this.sideQuestionCleanups.delete(cleanup))

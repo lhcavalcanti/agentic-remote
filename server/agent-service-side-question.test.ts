@@ -760,6 +760,33 @@ describe('AgentService side questions', () => {
     expect(client.deleted).toEqual(['late-fork'])
   })
 
+  it('keeps the runtime through shutdown until the last question\'s late fork lands and is deleted', async () => {
+    const { client, service } = await fixture()
+    ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 30
+    const order: string[] = []
+    client.stop.mockImplementation(async () => { order.push('stop'); return [] })
+    client.deleteWith = async (sessionId) => {
+      if (order.includes('stop')) throw new Error('Runtime stopped')
+      order.push(`delete ${sessionId}`)
+    }
+    let land: ((value: { sessionId: string }) => void) | undefined
+    let stopping: Promise<void> | undefined
+    client.forkWith = () => {
+      stopping = service.stop()
+      return new Promise((resolve) => { land = resolve })
+    }
+    const errors = vi.spyOn(console, 'error').mockImplementation(() => undefined)
+    try {
+      await expect(service.askSession('source', 'Last?')).rejects.toMatchObject({ statusCode: 504 })
+      expect(order).toEqual([])
+      land?.({ sessionId: 'late-fork' })
+      await stopping
+      expect(order).toEqual(['delete late-fork', 'stop'])
+    } finally {
+      errors.mockRestore()
+    }
+  })
+
   it('stops a runtime that never returns a fork', async () => {
     const { client, service } = await fixture()
     const internals = service as unknown as {

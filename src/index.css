@@ -3218,10 +3218,19 @@ button {
   color: var(--text);
 }
 
-.mermaid-viewer__tool:disabled,
-.mermaid-viewer__tool[aria-disabled='true'] {
+.mermaid-viewer__tool:disabled {
   opacity: 0.4;
   cursor: default;
+}
+
+/* A zoom button at its limit keeps focus, so only its icon dims and the focus
+   ring keeps its full contrast. */
+.mermaid-viewer__tool[aria-disabled='true'] {
+  cursor: default;
+}
+
+.mermaid-viewer__tool[aria-disabled='true'] > svg {
+  opacity: 0.4;
 }
 
 .mermaid-viewer__switch button:focus-visible,
@@ -8071,6 +8080,12 @@ button {
   flex: 0 0 auto;
   margin-top: 3px;
   color: var(--muted);
+}
+
+.side-question__note {
+  margin: 6px 0 0;
+  color: var(--muted-strong);
+  font-size: 12px;
 }
 
 .side-question__thinking {

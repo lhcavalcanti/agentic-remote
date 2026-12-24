@@ -12351,10 +12351,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       entries: [...thread.entries, { id, question, status: 'pending' }],
     }))
     try {
-      settle({
-        status: 'answered',
-        answer: await askSession(session.computerId, session.id, question, earlier),
-      })
+      const { answer, contextTrimmed } = await askSession(session.computerId, session.id, question, earlier)
+      settle({ status: 'answered', answer, ...(contextTrimmed ? { contextTrimmed } : {}) })
     } catch (caught) {
       settle({
         status: 'failed',
@@ -17504,10 +17502,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
               <SideQuestionPanel
                 entries={selectedSideThread.entries}
                 markdownComponents={mermaidComponents}
-                onClear={() => updateSideThread(sessionKey(selected), (thread) => ({
-                  ...thread,
-                  entries: [],
-                }))}
+                onClear={() => {
+                  updateSideThread(sessionKey(selected), (thread) => ({
+                    ...thread,
+                    entries: [],
+                  }))
+                  // Clear goes away with the thread, so focus would fall to the page.
+                  window.requestAnimationFrame(() => composerRef.current?.focus({ preventScroll: true }))
+                }}
                 onClose={closeSideQuestion}
                 onRetry={(entry) => {
                   updateSideThread(sessionKey(selected), (thread) => ({

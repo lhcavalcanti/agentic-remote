@@ -19895,7 +19895,7 @@ describe('App', () => {
 
     it('asks from the message bar without prompting the session or losing its draft', async () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
-      let answer: ((value: string) => void) | undefined
+      let answer: ((value: { answer: string }) => void) | undefined
       vi.mocked(askSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
       render(<App />)
       await screen.findByText('Hello agent')
@@ -19919,7 +19919,7 @@ describe('App', () => {
       expect(within(thread()!).getByRole('status')).toHaveTextContent('Thinking…')
       fireEvent.change(bar, { target: { value: 'Typed while waiting' } })
       expect(screen.getByRole('button', { name: 'Ask side question' })).toBeDisabled()
-      await act(async () => answer?.('**Use SQLite.**'))
+      await act(async () => answer?.({ answer: '**Use SQLite.**' }))
       expect(within(thread()!).getByText('Use SQLite.').tagName).toBe('STRONG')
       expect(screen.getByRole('button', { name: 'Ask side question' })).toBeEnabled()
       expect(sendMessage).not.toHaveBeenCalled()
@@ -20036,9 +20036,9 @@ describe('App', () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
       const long = `Two options: SQLite and Postgres.${' More.'.repeat(4_000)}`
       vi.mocked(askSession)
-        .mockResolvedValueOnce(long)
+        .mockResolvedValueOnce({ answer: long })
         .mockRejectedValueOnce(new Error('Model unavailable'))
-        .mockResolvedValueOnce('Postgres needs a server.')
+        .mockResolvedValueOnce({ answer: 'Postgres needs a server.' })
       render(<App />)
       await screen.findByText('Hello agent')
       fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
@@ -20057,13 +20057,42 @@ describe('App', () => {
       expect(thread()).toBeInTheDocument()
     })
 
+    it.each([
+      ['classic', 'desktop'], ['classic', 'phone'], ['v2', 'desktop'], ['v2', 'phone'],
+    ])('returns focus to the question box after Clear (%s, %s)', async (ui, device) => {
+      if (ui === 'v2') seedHubSettings({ previewFeatures: { uiV2: true } })
+      const originalWidth = window.innerWidth
+      if (device === 'phone') Object.defineProperty(window, 'innerWidth', { configurable: true, value: 390 })
+      vi.mocked(listComputers).mockResolvedValue([sideComputer])
+      vi.mocked(askSession).mockResolvedValueOnce({ answer: 'Synthetic answer' })
+      try {
+        render(<App />)
+        await screen.findByText('Hello agent')
+        fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+        // Opening Ask focuses the box on its own; that must be done before Clear is tested.
+        await waitFor(() => expect(screen.getByLabelText('Side question')).toHaveFocus())
+        // A phone's Enter starts a new line, so both ask with the button.
+        fireEvent.change(screen.getByLabelText('Side question'), { target: { value: 'Synthetic question?' } })
+        fireEvent.click(screen.getByRole('button', { name: 'Ask side question' }))
+        expect(await screen.findByText('Synthetic answer')).toBeInTheDocument()
+        const clear = within(thread()!).getByRole('button', { name: 'Clear' })
+        clear.focus()
+
+        fireEvent.click(clear)
+        expect(clear).not.toBeInTheDocument()
+        await waitFor(() => expect(screen.getByLabelText('Side question')).toHaveFocus())
+      } finally {
+        Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+      }
+    })
+
     it('keeps asking while another session is open and shows the answer on return', async () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
       vi.mocked(listSessions).mockResolvedValue([session, secondSession])
       vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
         sessionId === secondSession.id ? secondSession : session,
       )
-      let answer: ((value: string) => void) | undefined
+      let answer: ((value: { answer: string }) => void) | undefined
       vi.mocked(askSession).mockReturnValueOnce(new Promise((resolve) => { answer = resolve }))
       render(<App />)
       await screen.findByText('Hello agent')
@@ -20077,7 +20106,7 @@ describe('App', () => {
       )
       expect(thread()).not.toBeInTheDocument()
       expect(screen.getByLabelText('Message')).toBeInTheDocument()
-      await act(async () => answer?.('Yes, still here.'))
+      await act(async () => answer?.({ answer: 'Yes, still here.' }))
 
       fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
       expect(await screen.findByText('Yes, still here.')).toBeInTheDocument()
@@ -20088,7 +20117,7 @@ describe('App', () => {
       'asks %s from the message bar instead of sending it',
       async (command) => {
         vi.mocked(listComputers).mockResolvedValue([sideComputer])
-        vi.mocked(askSession).mockResolvedValueOnce('`src/App.tsx`')
+        vi.mocked(askSession).mockResolvedValueOnce({ answer: '`src/App.tsx`' })
         render(<App />)
         const textarea = await screen.findByLabelText('Message')
         fireEvent.change(textarea, { target: { value: command } })
@@ -20106,6 +20135,25 @@ describe('App', () => {
       },
     )
 
+    it('says when an answer came from the latest turns only', async () => {
+      vi.mocked(listComputers).mockResolvedValue([sideComputer])
+      vi.mocked(askSession)
+        .mockResolvedValueOnce({ answer: 'From recent turns.', contextTrimmed: true })
+        .mockResolvedValueOnce({ answer: 'From everything.' })
+      render(<App />)
+      await screen.findByText('Hello agent')
+      fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
+      askFromBar('Long ago?')
+      const trimmed = (await within(thread()!).findByText('From recent turns.')).closest('li')!
+      expect(trimmed).toHaveTextContent(
+        'Some of this session was left out of this answer, such as earlier turns, tool output, or attachments.',
+      )
+
+      askFromBar('Recent?')
+      const whole = (await within(thread()!).findByText('From everything.')).closest('li')!
+      expect(whole).not.toHaveTextContent(/left out/i)
+    })
+
     it('opens an empty side question for a bare /ask', async () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
       render(<App />)
@@ -20122,7 +20170,7 @@ describe('App', () => {
 
     it('adds a line on Return on a phone and asks with Ctrl+Enter', async () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
-      vi.mocked(askSession).mockResolvedValueOnce('Done.')
+      vi.mocked(askSession).mockResolvedValueOnce({ answer: 'Done.' })
       const previousWidth = window.innerWidth
       Object.defineProperty(window, 'innerWidth', { configurable: true, value: 420 })
       try {
@@ -20146,7 +20194,7 @@ describe('App', () => {
       vi.mocked(listComputers).mockResolvedValue([sideComputer])
       vi.mocked(askSession)
         .mockRejectedValueOnce(new Error('Model unavailable'))
-        .mockResolvedValueOnce('Fine now.')
+        .mockResolvedValueOnce({ answer: 'Fine now.' })
       render(<App />)
       await screen.findByText('Hello agent')
       fireEvent.click(await screen.findByRole('button', { name: 'Ask a side question' }))
@@ -20229,7 +20277,7 @@ describe('App', () => {
       vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
         sessionId === secondSession.id ? secondSession : session,
       )
-      vi.mocked(askSession).mockResolvedValueOnce('Remembered answer.')
+      vi.mocked(askSession).mockResolvedValueOnce({ answer: 'Remembered answer.' })
       render(<App />)
       const textarea = await screen.findByLabelText('Message')
       fireEvent.change(textarea, { target: { value: '/ask Remember?' } })
@@ -20307,7 +20355,7 @@ describe('App', () => {
       vi.mocked(getSession).mockImplementation(async (_computerId, sessionId) =>
         sessionId === secondSession.id ? secondSession : session,
       )
-      vi.mocked(askSession).mockResolvedValueOnce('Snapshot answer.')
+      vi.mocked(askSession).mockResolvedValueOnce({ answer: 'Snapshot answer.' })
       render(<App />)
       const textarea = await screen.findByLabelText('Message')
       fireEvent.change(textarea, { target: { value: '/ask Snapshot?' } })
@@ -22126,7 +22174,7 @@ describe('App', () => {
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
     vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? remoteSession : session)
-    vi.mocked(askSession).mockResolvedValue('Remote side answer.')
+    vi.mocked(askSession).mockResolvedValue({ answer: 'Remote side answer.' })
     window.history.replaceState({}, '', `/?computer=${remote.id}&session=${remoteSession.id}`)
     render(<App />)
     await screen.findAllByText('Remote side chat')
@@ -22182,7 +22230,7 @@ describe('App', () => {
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
     vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? remoteSession : session)
-    vi.mocked(askSession).mockResolvedValue('Remote side answer.')
+    vi.mocked(askSession).mockResolvedValue({ answer: 'Remote side answer.' })
     window.history.replaceState({}, '', `/?computer=${remote.id}&session=${remoteSession.id}`)
     render(<App />)
     await screen.findAllByText('Remote side chat')
@@ -22222,7 +22270,7 @@ describe('App', () => {
     vi.mocked(listComputers).mockResolvedValue([computer, remote])
     vi.mocked(listSessions).mockResolvedValue([session, remoteSession])
     vi.mocked(getSession).mockImplementation(async (id) => id === remote.id ? remoteSession : session)
-    vi.mocked(askSession).mockResolvedValue('Remote side answer.')
+    vi.mocked(askSession).mockResolvedValue({ answer: 'Remote side answer.' })
     window.history.replaceState({}, '', `/?computer=${remote.id}&session=${remoteSession.id}`)
     render(<App />)
     await screen.findAllByText('Remote side chat')

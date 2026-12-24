@@ -973,6 +973,29 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   unfinished, the fork MUST stop before that turn's first prompt, so the
   question is not answered as that prompt. A prompt that started while forking
   is caught from the fork's own history and the fork is forked again before it.
+- When the model refuses that question (not the deadline, not shutdown) and
+  the conversation holds more than the record budget, the question MUST be
+  asked once more, within the same deadline, over a plain-text record of the
+  latest prompts and replies in a fork that ends before the first prompt. The
+  budget is 300,000 characters, or three quarters of the model's context
+  window counted as one token per character, whichever is less. The record
+  holds the prompts and replies the transcript shows, so an accepted task
+  completion's summary and not a subagent's prompts. It leaves out tool
+  output, reasoning and attachments, keeps the newest messages that fit with
+  the oldest kept cut at its start, and is marked as quoted context that may
+  end mid-work. It stands unaltered between start and end markers carrying a
+  random value made for that question, which quoted text cannot contain, with
+  the question labelled after it. That answer MUST say, in the UI and to Oracle, that some of
+  the session, such as earlier turns, tool output or attachments, was left
+  out. Oracle is told that tool output and attachments were left out and that
+  earlier messages may have been, since tool output alone can make a
+  conversation too long. A shorter conversation, a record with no prompt or
+  reply, a scan of the log's head that fails or finds no prompt, or shutdown
+  or the deadline arriving first keeps the first error. So does any failure of
+  the second try before its question is sent, such as making or resuming its
+  fork running out of time; once sent, the second try returns its own error. The scan
+  stops reading at the deadline or shutdown. The fallback logs the error's
+  category and sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure
@@ -992,7 +1015,8 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   session is selected, and the answer, the open thread, and any follow-up
   being typed MUST be there on return.
 - Follow-ups MUST carry up to six earlier answered questions from the thread,
-  oldest first, as context. **Clear** empties the thread.
+  oldest first, as context. **Clear** empties the thread and returns focus to
+  the question box.
 - One question per session is answered at a time. A follow-up can be typed
   while one is being answered, and **Ask** is available again once the answer
   arrives.

@@ -1,4 +1,6 @@
+import { createReadStream } from 'node:fs'
 import { open, readFile, stat } from 'node:fs/promises'
+import { createInterface } from 'node:readline'
 import type { FileHandle } from 'node:fs/promises'
 import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
@@ -335,6 +337,41 @@ async function readAppendedEvents(
     return events
   } finally {
     await handle.close()
+  }
+}
+
+/**
+ * The first event in a session's log that `matches`, read from the start of
+ * the file, which a long log's retained window may not reach. Aborting
+ * `signal` stops the read and rejects.
+ */
+export async function findFirstSessionEvent(
+  sessionId: string,
+  matches: (event: SessionEvent) => boolean,
+  signal?: AbortSignal,
+): Promise<SessionEvent | undefined> {
+  signal?.throwIfAborted()
+  const stream = createReadStream(eventLogPath(sessionId), { encoding: 'utf8', ...(signal ? { signal } : {}) })
+  const lines = createInterface({ input: stream, crlfDelay: Infinity })
+  try {
+    for await (const line of lines) {
+      signal?.throwIfAborted()
+      let event: SessionEvent
+      try {
+        event = JSON.parse(line) as SessionEvent
+      } catch {
+        continue
+      }
+      if (matches(event)) return event
+    }
+    signal?.throwIfAborted()
+    return undefined
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined
+    throw error
+  } finally {
+    lines.close()
+    stream.destroy()
   }
 }
 

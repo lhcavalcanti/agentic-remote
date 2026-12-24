@@ -33860,7 +33860,7 @@ describe('App', () => {
       if (workspace) fireEvent.click(dialog.getByRole('radio', { name: /New worktree/ }))
       fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
     }
-    const announcement = () => document.querySelector('.session-category-announcement')
+    const announcement = () => document.querySelector('.fork-announcement')
     const forkStatus = () => document.querySelector<HTMLElement>('.fork-status')
 
     beforeEach(() => {
@@ -34043,6 +34043,52 @@ describe('App', () => {
       expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
       expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
       expect(within(forkStatus()!).getByRole('button', { name: 'Dismiss fork status' })).toBeVisible()
+    })
+
+    it('keeps the parent and the strip when Open finds its fork archived but still cached', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      const made = child(session, 'Try a cache')
+      await fork.finish(made)
+      await screen.findByRole('button', { name: /^Try a cache,/ })
+      emit({ type: 'session.upserted', session: {
+        ...made, revision: (made.revision ?? 0) + 1, isOpen: false, archivedAt: '2026-12-24T20:30:00.000Z',
+      } })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^Try a cache,/ })).toBeNull())
+      const open = within(forkStatus()!).getByRole('button', { name: 'Open' })
+      act(() => open.focus())
+
+      fireEvent.click(open)
+      const notListed = 'Forked as Try a cache. It wasn’t in the list when you pressed Open.'
+      await waitFor(() => expect(forkStatus()).toHaveTextContent(notListed))
+      await waitFor(() => expect(announcement()).toHaveTextContent(notListed))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByText('Hello agent')).toBeVisible()
+      expect(within(forkStatus()!).getByRole('button', { name: 'Open' })).toHaveFocus()
+    })
+
+    it('says a fork and a category change in separate live regions, so neither replaces the other', async () => {
+      hubCategories = { revision: 1, categories: [
+        { id: 'lab', name: 'Homelab', collapsed: false, sessions: [`${sibling.computerId}:${sibling.id}`] },
+      ] }
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.finish(child(session, 'Try a cache'))
+      await waitFor(() => expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.'))
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Homelab, 1 session' }))
+      const category = () => document.querySelector('.session-category-announcement')
+      await waitFor(() => expect(category()).toHaveTextContent('Closed Homelab'))
+      expect(announcement()).toHaveTextContent('Forked Project chat as Try a cache.')
+      for (const region of [announcement(), category()]) {
+        expect(region).toHaveAttribute('role', 'status')
+        expect(region).toHaveAttribute('aria-live', 'polite')
+      }
+      expect(announcement()).not.toBe(category())
     })
 
     it('keeps the strip when Open comes before the hub lists the fork, and opens it once listed', async () => {

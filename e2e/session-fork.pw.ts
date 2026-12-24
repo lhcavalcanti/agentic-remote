@@ -599,6 +599,36 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      test(`${ui}: when the window becomes short with a strip showing, focus leaves the status row it hides`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+          route.fulfill({ status: 409, json: { error: 'The parent folder is busy.' } }))
+        const status = page.locator('.fork-status')
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        try {
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await page.goto(fixture.url)
+          await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+          await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+          await page.getByRole('dialog', { name: 'Fork session', exact: true })
+            .getByRole('button', { name: 'Fork', exact: true }).click()
+          await expect(status).toContainText('The parent folder is busy.')
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          await expect(page.getByRole('button', { name: 'Session actions', exact: true })).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
       test(`${ui}: in a short phone window, the strip fills each session’s own status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone status row, replaced per session')
         const state = createWorkspaceFixtureState()

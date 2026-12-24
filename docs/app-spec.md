@@ -731,9 +731,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   re-pairing the computer, never because the list changed. Completion MUST be
   announced once, politely, as "Forked *parent* as *Name*." when the reply
   arrives, held while a dialog is open and dropped only if the computer is
-  paired again; nothing else pops up, and the app MUST NOT navigate on its
-  own. **Open** selects the child and moves focus into it; if the child isn't
-  listed (not yet, or closed since), it keeps the parent open, the strip and
+  paired again, in a polite live region of its own that no other announcement
+  shares; nothing else pops up, and the app MUST NOT navigate on its
+  own. **Open** selects the child and moves focus into it, but only if the
+  session list shows it as an open row, by the list's own test; otherwise
+  (not listed yet, or closed or archived since, even if still cached) it keeps the parent open, the strip and
   the focus, and the strip reads and politely announces "Forked as *Name*. It
   wasn't in the list when you pressed Open.", so Open works once the hub lists
   it. The strip's text describes what happened at that moment and isn't
@@ -764,7 +766,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   8 to 20 px this adds without the tasks count is an accepted cost. With the
   status line turned off there is no row to take, so the strip sits in the
   flow above the message box as one line. While a strip shows in UI v2, Session actions
-  MUST list Background tasks. As the
+  MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
+  to Session actions before the row is hidden, as the window becomes short or
+  as the strip appears in a short window. As the
   strip comes, changes and goes, a reader following the end MUST keep the end
   in view, and a reader scrolled up keeps the same text in the same place.
 

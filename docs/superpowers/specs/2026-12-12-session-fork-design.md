@@ -58,8 +58,10 @@ current turn, and does not interrupt the parent.
   the reply, without waiting for the row, and leaves only by Open, Dismiss, a
   new fork of that parent or re-pairing, never because the list changed, so
   focus can't fall out of it. "Forked *parent* as *Name*." is announced at the
-  reply, held behind a dialog and dropped only for a re-paired computer. Open
-  on a child that isn't listed, whether not yet or closed since, keeps the
+  reply, held behind a dialog and dropped only for a re-paired computer, in its
+  own polite live region. Open on a child the session list doesn't show as
+  open (by the list's own test, `listsAsOpen`), whether not yet listed or
+  closed or archived since, keeps the
   parent, the strip and the focus; the strip reads, and announces, "Forked as
   *Name*. It wasn't in the list when you pressed Open.", and Open works once
   it's listed. The strip's text describes what happened at that moment and
@@ -88,7 +90,8 @@ current turn, and does not interrupt the parent.
   is always at least the strip's height, with or without a strip (8 to 20 px more without the tasks
   count, an accepted cost); with the status line off there's no row to take,
   and the strip sits in the flow as one line. While a strip shows in UI v2, Session
-  actions lists Background tasks, whose count is in that row. The outcome
+  actions lists Background tasks, whose count is in that row, and focus on the
+  row's Tasks button moves to Session actions before the row is hidden. The outcome
   keeps only the child's computer, id and title, for Open. On touch the strip's buttons are 40 px or
   more, and in Light its accent text is mixed towards the ink for 4.5:1.
 - The strip takes its height from the transcript's bottom edge, so a reader

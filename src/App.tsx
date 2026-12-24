@@ -230,6 +230,7 @@ import {
   categoryNewSession,
   forkAncestorOf,
   reorderSessionLaneWithHiddenFollowers,
+  listsAsOpen,
   sessionNavigationView,
   stepVisibleSession,
   type SessionFilter,
@@ -555,6 +556,10 @@ function elementAtSteps(root: Element, steps: readonly number[]): Element | unde
   return node
 }
 
+function focusSessionActions() {
+  document.querySelector<HTMLElement>('.conversation-header .session-actions > button')?.focus({ preventScroll: true })
+}
+
 // In a short v2 window the fork strip covers the status row's cell
 // (ui/v2/composer.css). The row is outside the strip's containing block, so
 // its height is copied for the strip to fill the whole cell. The row itself is
@@ -564,6 +569,15 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   if (!strip || !conversation || typeof ResizeObserver !== 'function'
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
+  // That swap hides the row, so focus in it (its Tasks button) moves to Session
+  // actions first: as the window becomes short, whose change event comes before
+  // the new styles apply, and as the strip appears in a short window.
+  const short = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 420px)') : undefined
+  const keepFocusVisible = () => {
+    const active = document.activeElement
+    if (short?.matches && document.documentElement.dataset.ui === 'v2' &&
+      !strip.closest('.app-shell--keyboard-open') && active && row?.contains(active)) focusSessionActions()
+  }
   const sizes = new ResizeObserver(() => {
     if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
   })
@@ -578,9 +592,12 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
   followRow()
+  keepFocusVisible()
+  short?.addEventListener('change', keepFocusVisible)
   return () => {
     sizes.disconnect()
     rows.disconnect()
+    short?.removeEventListener('change', keepFocusVisible)
   }
 }
 
@@ -5298,6 +5315,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   >()
   // Said to a screen reader once the hub has committed a move or a reorder.
   const [categoryAnnouncement, setCategoryAnnouncement] = useState('')
+  // A fork's outcome has its own live region, so it and a category change can't replace each other.
+  const [forkAnnouncement, setForkAnnouncement] = useState('')
   // A keyboard move the hub refused, reported in a notice that every layout
   // shows, the list staying open, until dismissed or a later change commits.
   const [refusedCategoryMove, setRefusedCategoryMove] = useState<RefusedCategoryMove>()
@@ -6148,8 +6167,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const forkedFrom = selected?.forkedFrom
   const forkComputerId = selected?.computerId
   const forkParent = useMemo(() => forkedFrom && sessions.find((session) =>
-    session.id === forkedFrom.sessionId && session.computerId === forkComputerId && session.isOpen && !session.closedAt
-  ), [forkComputerId, forkedFrom, sessions])
+    session.id === forkedFrom.sessionId && session.computerId === forkComputerId &&
+      listsAsOpen(session, new Set(computers.map(({ id }) => id)))
+  ), [computers, forkComputerId, forkedFrom, sessions])
   // A session still being started, open in its place until it exists.
   const selectedStart = isPendingSessionKey(selectedKey)
     ? pendingSessionCreations.find((pending) => pending.id === selectedKey)
@@ -12237,7 +12257,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // A question or permission card takes the composer's place.
       const waiting = selectedRef.current?.pendingUserInput || selectedRef.current?.pendingPermission
       if (desktopLayout && !waiting && focusComposer(key)) return
-      document.querySelector<HTMLElement>('.conversation-header .session-actions > button')?.focus({ preventScroll: true })
+      focusSessionActions()
     })
   }
 
@@ -12251,12 +12271,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const pendingForkAnnouncements = useRef<{ message: string, computerId: string, generation?: string }[]>([])
   const publishForkAnnouncements = useCallback(() => {
     if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
-    setCategoryAnnouncement('')
+    setForkAnnouncement('')
     window.setTimeout(() => {
       if (innermostDialogFrame() !== undefined || !pendingForkAnnouncements.current.length) return
       const current = pendingForkAnnouncements.current.filter(({ computerId, generation }) => samePairing(computerId, generation))
       pendingForkAnnouncements.current = []
-      if (current.length) setCategoryAnnouncement(current.map(({ message }) => message).join(' '))
+      if (current.length) setForkAnnouncement(current.map(({ message }) => message).join(' '))
     }, 100)
   }, [samePairing])
   function announceForkOutcome(message: string, computerId: string, generation?: string) {
@@ -12273,11 +12293,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   // The strip records the fork, so its child may not be listed yet, or may
-  // have been closed since; the strip records that too, and Open works once
-  // the child is listed.
+  // have been closed or archived since; the strip records that too, and Open
+  // works once the list shows the child as open.
   function openForkedSession(parent: ManagedSession, child: NonNullable<ForkOutcome['child']>) {
     const childKey = sessionKey(child)
-    const current = sessionsRef.current.find((session) => sessionKey(session) === childKey)
+    const listedComputers = new Set(computersRef.current.map(({ id }) => id))
+    const current = sessionsRef.current.find((session) =>
+      sessionKey(session) === childKey && listsAsOpen(session, listedComputers))
     if (!current) {
       const message = `Forked as ${child.title}. It wasn’t in the list when you pressed Open.`
       setForkOutcome(forkKey(parent), { message, child })
@@ -16881,6 +16903,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           Knowledge, so a change from the session's actions is still said. */}
       <div aria-live="polite" className="visually-hidden session-category-announcement" role="status">
         {categoryAnnouncement}
+      </div>
+      <div aria-live="polite" className="visually-hidden fork-announcement" role="status">
+        {forkAnnouncement}
       </div>
 
       {sidebarOpen ? (

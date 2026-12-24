@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `18d353aa9d07b221f071f93569125ac6213557be55578ca5b9adc3b24ed79bfa`
+Snapshot: `ce7134b94897bf33a7bbd31377437c9e9f82005e3cb6f2407ed4eb55c57c6a7c`
 
-Source checkout: `2c6552aedf2e07512c4f5a68b76bcef952f61008`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `1eda4a3dfd51a1207d8686a31b38ba3809fd5930`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -1806,6 +1806,7 @@ _Questions this graph is uniquely positioned to answer:_
 - `docs/superpowers/specs/2026-11-06-oracle-actionable-morning-plan-design.md`
 - `docs/superpowers/specs/2026-11-07-dreamer-periodic-refresh-design.md`
 - `docs/superpowers/specs/2026-12-12-session-fork-design.md`
+- `docs/superpowers/specs/2026-12-24-stable-connections-design.md`
 - `docs/usage.md`
 - `docs/voice.md`
 - `e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png`

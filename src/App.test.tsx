@@ -13306,6 +13306,21 @@ describe('App', () => {
     )
   })
 
+  // A held Enter repeats into whatever has focus next; it must never send.
+  it('sends on a new Enter only, not on a held one', async () => {
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Synthetic held draft' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false)
+    // Shift+Enter still repeats its line breaks.
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true, repeat: true })).toBe(true)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('Synthetic held draft')
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+  })
+
   it('does not send the draft before a pasted attachment finishes uploading', async () => {
     let finishUpload:
       | ((value: { name: string; path: string; size: number }) => void)

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
@@ -174,6 +174,21 @@ describe('a queue on hold (#1052)', () => {
     again.click()
     screen.getByRole('button', { name: 'Skip it' }).click()
     expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
+  })
+
+  // A held Enter repeats into whatever has focus, and the next hold reuses
+  // these buttons: only a new press answers.
+  it('ignores a held key, and answers a new press', () => {
+    const onResolveQueueHold = vi.fn()
+    render(<Composer {...props({ selected: held('unconfirmed'), onResolveQueueHold })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(fireEvent.keyDown(again, { key: 'Enter', repeat: true })).toBe(false)
+    fireEvent.click(again, { detail: 0 })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    fireEvent.keyUp(again, { key: 'Enter' })
+    expect(fireEvent.keyDown(again, { key: 'Enter' })).toBe(true)
+    fireEvent.click(again, { detail: 0 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['send']])
   })
 
   it('announces the hold once, not again as its count changes', async () => {

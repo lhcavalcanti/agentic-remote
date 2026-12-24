@@ -14939,6 +14939,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (event.key === 'Enter' &&
           (event.metaKey || event.ctrlKey || (!event.shiftKey && !phoneEnterCreatesNewline()))) {
         event.preventDefault()
+        if (event.repeat) return
         // A queued message being rewritten is saved back in place, as Enter
         // does without dictation.
         if (editingQueuedPromptId && !event.metaKey && !event.ctrlKey) sendAfterDictation('save-edit')
@@ -15036,9 +15037,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (event.key !== 'Enter') {
       return
     }
+    // A held Enter repeats into whatever has focus next, such as here after
+    // answering a held queue: only a new press sends. Line breaks repeat.
     if (event.metaKey || event.ctrlKey) {
       event.preventDefault()
-      void submitMessage(true)
+      if (!event.repeat) void submitMessage(true)
       return
     }
     if (phoneEnterCreatesNewline()) {
@@ -15048,7 +15051,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (!event.shiftKey) {
       event.preventDefault()
-      void submitMessage()
+      if (!event.repeat) void submitMessage()
     }
   }
 

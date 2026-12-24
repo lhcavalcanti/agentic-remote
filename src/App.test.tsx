@@ -72,6 +72,7 @@ import {
   executeCommand,
   getPushSettings,
   getProviderRuntimeOptions,
+  forkSession,
   getSession,
   readSessionMessages,
   getSessionKnowledgeRoot,
@@ -385,6 +386,7 @@ vi.mock('./api', async (importOriginal) => ({
   configureRuntime: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
+  forkSession: vi.fn(),
   clearConversation: vi.fn(),
   recoverConversation: vi.fn(),
   restartSession: vi.fn(),
@@ -33702,4 +33704,169 @@ describe('App', () => {
     )
     expect(localStorage.getItem('agentic-remote:knowledge-position')).toBeNull()
   })
+
+  describe('background fork', () => {
+    const forkComputer: ComputerSummary = {
+      ...computer,
+      providers: computer.providers?.map((provider) => ({
+        ...provider, supportsSessionFork: provider.id === 'copilot',
+      })),
+    }
+    const sibling: ManagedSession = {
+      ...session, id: 'session-2', title: 'Second chat', updatedAt: '2026-07-21T00:00:00.000Z',
+    }
+    const child = (parent: ManagedSession, title: string): ManagedSession => ({
+      ...parent, id: `${parent.id}-fork`, title, messages: [],
+      forkedFrom: { sessionId: parent.id, title: parent.title, forkedAt: '2026-07-22T00:01:00.000Z' },
+    })
+    function slowFork() {
+      let finish!: (value: ManagedSession) => void
+      let fail!: (error: unknown) => void
+      vi.mocked(forkSession).mockImplementationOnce(() => new Promise((resolve, reject) => {
+        finish = resolve
+        fail = reject
+      }))
+      return { finish: (value: ManagedSession) => act(async () => finish(value)), fail: (error: unknown) => act(async () => fail(error)) }
+    }
+    function emit(event: unknown) {
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({ data: JSON.stringify(event) } as MessageEvent))
+    }
+    async function startFork(name: string, workspace?: 'New worktree') {
+      fireEvent.click(await findSessionAction('Fork session…'))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      fireEvent.change(dialog.getByRole('textbox', { name: 'Name' }), { target: { value: name } })
+      if (workspace) fireEvent.click(dialog.getByRole('radio', { name: /New worktree/ }))
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+    }
+    const announcement = () => document.querySelector('.session-category-announcement')
+    const notices = () => screen.queryByRole('region', { name: 'Fork notices' })
+
+    beforeEach(() => {
+      vi.mocked(listComputers).mockResolvedValue([forkComputer])
+      vi.mocked(listSessions).mockResolvedValue([session, sibling])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === sibling.id ? sibling : session))
+      vi.mocked(getProviderRuntimeOptions).mockResolvedValue({ models: [] })
+    })
+
+    it.each([false, true])('closes the dialog at once and keeps the parent open while it forks (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 } })
+      const fork = slowFork()
+      const { container } = render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      expect(forkSession).toHaveBeenCalledWith(computer.id, session.id, { title: 'Try a cache', workspace: 'same-folder' }, undefined)
+      expect(screen.getByText('Hello agent')).toBeVisible()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+      const parentRow = screen.getByRole('button', { name: /^Project chat,/ })
+      expect(parentRow).toHaveAttribute('aria-current', 'page')
+      expect(parentRow).toHaveAccessibleName(expect.stringContaining('Forking…'))
+      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+      expect(header.getByText('Forking…', { exact: true })).toBeVisible()
+      expect(screen.queryByRole('button', { name: /^Try a cache/ })).toBeNull()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+      const again = screen.getByRole('button', { name: /^Fork session/ })
+      expect(again).toBeDisabled()
+      expect(again).toHaveAccessibleDescription('A fork of this session is still starting.')
+      fireEvent.click(screen.getByRole('button', { name: 'Session actions' }))
+
+      await fork.finish(child(session, 'Try a cache'))
+      const notice = within(notices()!)
+      expect(notice.getByText('Try a cache is ready')).toBeVisible()
+      await waitFor(() => expect(announcement()).toHaveTextContent('Try a cache is ready'))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(header.queryByText('Forking…', { exact: true })).toBeNull()
+      expect(screen.getByRole('button', { name: /^Try a cache,/ })).not.toHaveAttribute('aria-current')
+
+      fireEvent.click(notice.getByRole('button', { name: 'Open' }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Try a cache,/ })).toHaveAttribute('aria-current', 'page'))
+      expect(notices()).toBeNull()
+    })
+
+    it('reports a refused fork with its reason, and Try again reopens the same choices', async () => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache', 'New worktree')
+      await fork.fail(new SubmissionError('This folder is not in a Git repository. Choose Same folder.', 409))
+
+      const notice = within(notices()!)
+      expect(notice.getByText('Couldn’t fork Project chat: This folder is not in a Git repository. Choose Same folder.')).toBeVisible()
+      await waitFor(() => expect(announcement()).toHaveTextContent('Couldn’t fork Project chat'))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(forkSession).toHaveBeenCalledTimes(1)
+
+      // As a pointer or key press would, so the dialog takes this button as its opener.
+      act(() => notice.getByRole('button', { name: 'Try again' }).focus())
+      fireEvent.click(notice.getByRole('button', { name: 'Try again' }))
+      const dialog = within(await screen.findByRole('dialog', { name: 'Fork session' }))
+      expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('Try a cache')
+      expect(dialog.getByRole('radio', { name: /New worktree/ })).toBeChecked()
+      const retry = slowFork()
+      fireEvent.click(dialog.getByRole('button', { name: 'Fork' }))
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Fork session' })).toBeNull())
+      expect(forkSession).toHaveBeenLastCalledWith(computer.id, session.id, { title: 'Try a cache', workspace: 'worktree' }, undefined)
+      expect(notices()).toBeNull()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus())
+      await retry.finish(child(session, 'Try a cache'))
+    })
+
+    it.each([
+      ['a lost reply', new TypeError('Failed to fetch')],
+      ['a gateway error', new SubmissionError('The gateway could not reach Agentic Remote (502).', 502)],
+    ])('says when %s leaves the fork unconfirmed, without offering a retry', async (_label, error) => {
+      const fork = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('Try a cache')
+      await fork.fail(error)
+
+      const notice = within(notices()!)
+      expect(notice.getByText('Couldn’t confirm the fork. Check the session list before trying again.')).toBeVisible()
+      expect(notice.queryByRole('button', { name: 'Try again' })).toBeNull()
+      await waitFor(() => expect(announcement()).toHaveTextContent('Couldn’t confirm the fork.'))
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).not.toHaveAccessibleName(expect.stringContaining('Forking…'))
+      act(() => notice.getByRole('button', { name: /^Dismiss/ }).focus())
+      fireEvent.click(notice.getByRole('button', { name: /^Dismiss/ }))
+      expect(notices()).toBeNull()
+      expect(screen.getByRole('button', { name: 'Session actions' })).toHaveFocus()
+    })
+
+    it('forks two parents at once, while another session is open and after a parent closes', async () => {
+      const first = slowFork()
+      render(<App />)
+      await screen.findByText('Hello agent')
+      await startFork('First fork')
+      fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+      await waitFor(() => expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page'))
+      const second = slowFork()
+      await startFork('Second fork')
+      expect(forkSession).toHaveBeenCalledTimes(2)
+      expect(screen.getByRole('button', { name: /^Project chat,/ })).toHaveAccessibleName(expect.stringContaining('Forking…'))
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAccessibleName(expect.stringContaining('Forking…'))
+
+      await second.finish(child(sibling, 'Second fork'))
+      emit({ type: 'session.removed', computerId: computer.id, sessionId: session.id })
+      await first.finish(child(session, 'First fork'))
+
+      const notice = within(notices()!)
+      expect(notice.getByText('Second fork is ready')).toBeVisible()
+      expect(notice.getByText('First fork is ready')).toBeVisible()
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.getByRole('button', { name: /^First fork,/ })).toBeVisible()
+
+      // A fork removed since it was made isn't opened from its stale copy.
+      emit({ type: 'session.removed', computerId: computer.id, sessionId: `${session.id}-fork` })
+      await waitFor(() => expect(screen.queryByRole('button', { name: /^First fork,/ })).toBeNull())
+      fireEvent.click(within(notices()!).getAllByRole('button', { name: 'Open' })[1])
+      expect(within(notices()!).queryByText('First fork is ready')).toBeNull()
+      await act(async () => {})
+      expect(screen.getByRole('button', { name: /^Second chat,/ })).toHaveAttribute('aria-current', 'page')
+      expect(screen.queryByText('First fork', { selector: '.conversation-header *' })).toBeNull()
+    })
+  })
+
 })

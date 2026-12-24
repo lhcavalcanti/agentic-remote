@@ -6113,6 +6113,41 @@ button {
   }
 }
 
+/* A background fork's outcome: placed as a notice, each one drawn as its own card. */
+.update-toast.fork-notices {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.fork-notice {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background: var(--panel);
+  box-shadow: 0 18px 50px rgba(0, 0, 0, 0.45);
+}
+
+@media (pointer: coarse) {
+  .fork-notice .update-toast__dismiss {
+    width: 40px;
+    height: 40px;
+  }
+}
+
+.conversation-header__forking {
+  margin-left: 8px;
+  vertical-align: middle;
+}
+
 .runtime-dialog__hint {
   margin: 14px 0 0;
 }

@@ -703,6 +703,19 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   parent did not have, nor be refused for a parent effort the model no longer
   offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
   does not advertise the capability, asking for that computer to be updated.
+- Confirming **Fork** (#1022) MUST close the dialog at once and leave the
+  reader where they were, with focus back where Fork was opened, while the
+  same single fork request runs. Until it settles the parent's row and header
+  MUST read **Forking…**, and Fork MUST be disabled for that parent with the
+  reason; forks of other parents MAY run at the same time. No placeholder row,
+  starting view, or held message is shown. The child MUST appear as the
+  computer lists it, in its parent's category, and a polite announcement and
+  notice MUST say "*Name* is ready" with **Open**; the app MUST NOT navigate on
+  its own. A definite refusal MUST give the computer's reason with **Try
+  again**, which reopens the dialog with the same choices and never retries by
+  itself. A lost reply or a server error MUST clear Forking… and say the fork
+  couldn't be confirmed and to check the session list before trying again,
+  since the computer may still finish it.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 

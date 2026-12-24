@@ -86,6 +86,8 @@ type SessionActions = {
   onCloseSession: (session: ManagedSession) => void
   /** `computerId:sessionId` of the sessions whose close is in flight. */
   closingSessions: ReadonlySet<string>
+  /** `computerId:sessionId` of the sessions with a fork in flight from this browser. */
+  forkingSessions?: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions left out of the list. */
   hiddenSessions: ReadonlySet<string>
   /** `computerId:sessionId` of the sessions whose hide or show is being saved. */
@@ -251,6 +253,7 @@ function SortableSessionItem({
   onOpenScheduleRun,
   onCloseSession,
   closingSessions,
+  forkingSessions,
   hiddenSessions,
   hidingSessions,
   onToggleSessionHidden,
@@ -301,10 +304,13 @@ function SortableSessionItem({
   // Hub-owned too, and shared by every browser on it.
   const unread = unreadSessions.has(sessionKey(session))
   const markingUnread = markingUnreadSessions.has(sessionKey(session))
-  const rowPresentation: SessionPresentation = uiV2 && presentation.state === 'tasks'
-    ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
-    : presentation
-  const state = !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
+  // Anything asking for the reader still says so; otherwise the fork is the news.
+  const rowPresentation: SessionPresentation = forkingSessions?.has(sessionKey(session)) && !presentation.needsAttention
+    ? { ...presentation, state: 'running', label: 'Forking…', description: 'Forking…' }
+    : uiV2 && presentation.state === 'tasks'
+      ? { ...presentation, state: 'running', label: 'Working', description: 'Working' }
+      : presentation
+  const state = rowPresentation === presentation && !uiV2 && presentation.state === 'tasks' && runningBackgroundTasks > 0
     ? null
     : <SessionState presentation={rowPresentation} activityTitle={uiV2 ? activity.title : undefined} />
   const badges = !uiV2 && (

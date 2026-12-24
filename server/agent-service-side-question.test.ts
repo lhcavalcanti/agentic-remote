@@ -674,6 +674,17 @@ describe('AgentService side questions', () => {
     expect(client.asked[0]).toContain('reply 1')
   })
 
+  it('refuses with 413 when a long log shows only a run whose prompt it left out', async () => {
+    const { client, service } = await fixture([
+      { id: 'r1', type: 'assistant.message', data: { content: 'unfinished reply' } },
+      { id: 'e1', type: 'assistant.turn_end' },
+    ], {}, new Map(), 'sdk', { partial: true })
+
+    await expect(service.askSession('source', 'Now?')).rejects.toMatchObject({ statusCode: 413 })
+    expect(client.forkRequests).toEqual([])
+    expect(client.createSession).not.toHaveBeenCalled()
+  })
+
   it('asks over the latest turns when a long turn finished before the fork copied it', async () => {
     const { client, service } = await fixture(
       longHistory(1, 10),
@@ -698,7 +709,8 @@ describe('AgentService side questions', () => {
 
     await expect(service.askSession('source', 'Window?'))
       .resolves.toEqual({ answer: expect.stringContaining('Answer to'), contextTrimmed: true })
-    expect(client.asked[0].length).toBeLessThanOrEqual(20_000 * 2)
+    // Byte-level tokenizers never produce more tokens than UTF-8 bytes.
+    expect(Buffer.byteLength(client.asked[0])).toBeLessThanOrEqual(20_000)
     expect(client.asked[0]).toContain('reply 39')
     expect(client.asked[0]).not.toContain('prompt 0\n')
   })

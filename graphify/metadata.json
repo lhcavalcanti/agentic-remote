@@ -1039,9 +1039,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 373,
+  "communities": 361,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45618,
+  "edges": 45617,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1739,9 +1739,9 @@
     "server/activity-spacing.test.ts": "b03df98ba6b03ed89042a63d1cfa61ced6230f09dc435ff74b2280589641d55e",
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
-    "server/agent-service-side-question.test.ts": "06b786d90d6c1f9473c7fd541783dac3f9ad5a68bc961890cac6bab4031ca09b",
+    "server/agent-service-side-question.test.ts": "5eebde1ec3e1ed034ba4f19db718216d76e472d8956d9817d842ab822ad4ed5d",
     "server/agent-service.test.ts": "89819161f6a64ef0fb8e5e0698bd0cf65fec26d42beeb9e57513e94b421c411f",
-    "server/agent-service.ts": "ae514aeca0c30c982fe2a352b3629fd2a831c214e5d56e273680adf5507dec34",
+    "server/agent-service.ts": "134aad19c35b369676079e3796efa1226ea7422cd1121fc3a71232b9e7094e36",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2045,8 +2045,8 @@
     "server/sherpa-module.ts": "c6b88b387cd40d392d9fa86e19c301ee3ac27fa228861d7ab4313416fa71215c",
     "server/sherpa-onnx-node.d.ts": "b47ceabc976c4df6581fc4d29b44e0613d900a89c5a6029325680e813ed4b4e2",
     "server/side-question-sdk.test.ts": "655670475257d5276bcea0ea53ac583c44503d4042cbfc8cc86a022b70982305",
-    "server/side-question.test.ts": "ee57618cf181bc0790101525705958b742b18b456ca0d1686109922fcaf1181b",
-    "server/side-question.ts": "191adf13dd59b4d50a98d9cc718564fdc0ef1784add6fff59c2151678e379d7b",
+    "server/side-question.test.ts": "86291d27cbbd49d65f6ad84f7967cd6d1a94a59deec40a6ffddb5b61d772f1fc",
+    "server/side-question.ts": "571cc9b50d5cb0d0f1f44e7ea20b6d08deb548cbe6440299b2bdb3ecd48ba331",
     "server/skill-builtin-roots.ts": "20de410c91c96707c3217cb7c074dfcccd2c7408a1e58d1c9507baddee432033",
     "server/skill-settings-jsonc.test.ts": "8ebc35c1cbac609903c4efbac2bae494d526281a79330dddb46fe31132adb9ab",
     "server/skill-settings-jsonc.ts": "6ae758ec51f3582b7f6aac4b8b5792803289b89085ba543953697d14a6be9ff8",
@@ -2525,7 +2525,7 @@
     "vite.config.ts": "a4ba33d1df51e15e60f70a53351d3762f970c773ab1f2c9b87f5ec8c3e5f5068"
   },
   "mode": "local-ast-only",
-  "nodes": 15774,
+  "nodes": 15773,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2969,20 +2969,17 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "222f01dbb9b6a24ff44d136596eae212599891eee2749548acaf7f65052ec26c",
-    "communities.json": "67495ce6b115847fb2ff9c245be66e82aa1bc4c0de5bb4a8aca62f07bcbc666d",
-    "graph.html": "e69fbfc7b1c92e1bd7f9e7a1ae363e6c4e04d9e642d362fde329da3835410e58",
-    "graph.json": "bfd1d61d373085b301898d7eae1bd38f6110b60eb27fd56a4fa7c1c02c11a504"
+    "GRAPH_REPORT.md": "0002d31fd449f92a4effba302498c421d0c1b241f713bc690c68168b0ee2a1a2",
+    "communities.json": "805130bdd03b4c0ff39ce5a600e865f336ba51116260ad7850c017ee5cd44340",
+    "graph.html": "5c110c34a1c9aba5c9d21238419fcd6db830c7b1a11a3738e3a8758cfd263493",
+    "graph.json": "9d0794c3d91d759092114d5b4a751d25ce2024cfea35072b8ed8bbce7bc227f4"
   },
   "schema_version": 1,
-  "source_commit": "d940f27e800249511cdb61421029767eb400b65a",
-  "source_fingerprint": "00d625d6ff617c4913fefadf8b60bd6c2e4010faa6c87c0c820280cb015af21d",
+  "source_commit": "e1966e47d2993c5c24c1c5b59639de128037a44c",
+  "source_fingerprint": "e0c3e23393f5911f33d6b08bf486acf26069347c39521d1b78c3d37a2fa4f1fc",
   "working_tree_changes": [
     "server/agent-service-side-question.test.ts",
     "server/agent-service.ts",
-    "server/event-log.test.ts",
-    "server/event-log.ts",
-    "server/side-question-sdk.test.ts",
     "server/side-question.test.ts",
     "server/side-question.ts"
   ]

@@ -43,13 +43,6 @@ export const SIDE_QUESTION_CLEANUP_MS = 10_000
  */
 export const SIDE_QUESTION_CONTEXT_BUDGET = 786_432
 
-/**
- * Fewest characters a token is assumed to hold when fitting a shortened record
- * to the model's window. English prose averages about four; code, escapes and
- * non-Latin text run lower, so this errs towards a shorter record.
- */
-export const SIDE_QUESTION_CHARS_PER_TOKEN = 2
-
 /** Longest tool call or tool output kept whole in a shortened record. */
 export const SIDE_QUESTION_TOOL_TEXT_MAX = 2_000
 
@@ -74,18 +67,22 @@ export function sideQuestionEncodedLength(text: string): number {
 }
 
 /**
- * Most a shortened record and its question may take, in encoded characters:
- * the provider's field budget, or a quarter less than the model's window holds
- * at SIDE_QUESTION_CHARS_PER_TOKEN, whichever is smaller.
+ * Most a shortened record and its question may take: the provider's field
+ * budget in encoded characters, and three quarters of the model's window in
+ * UTF-8 bytes. Byte-level BPE tokenizers never produce more tokens than a
+ * text has bytes, so the byte bound holds whatever the text is.
  */
-export function sideQuestionExcerptBudget(contextTokenLimit?: number): number {
-  if (!contextTokenLimit || !Number.isFinite(contextTokenLimit) || contextTokenLimit <= 0) {
-    return SIDE_QUESTION_CONTEXT_BUDGET
+export interface SideQuestionExcerptBudget {
+  characters: number
+  bytes: number
+}
+
+export function sideQuestionExcerptBudget(contextTokenLimit?: number): SideQuestionExcerptBudget {
+  const windowed = contextTokenLimit && Number.isFinite(contextTokenLimit) && contextTokenLimit > 0
+  return {
+    characters: SIDE_QUESTION_CONTEXT_BUDGET,
+    bytes: windowed ? Math.floor(contextTokenLimit * 0.75) : Number.POSITIVE_INFINITY,
   }
-  return Math.min(
-    SIDE_QUESTION_CONTEXT_BUDGET,
-    Math.floor(contextTokenLimit * 0.75) * SIDE_QUESTION_CHARS_PER_TOKEN,
-  )
 }
 
 function serialized(value: unknown): string {
@@ -243,18 +240,25 @@ function renderTurn(events: readonly HistoryEvent[], withTools: boolean): string
 }
 
 /**
- * The latest completed turns, newest kept first, within `budget` encoded
- * characters. User and assistant text is kept whole; tool calls and output are
- * shortened, or a turn's tools left out entirely, before the turn itself is.
+ * The latest completed turns, newest kept first, within `budget` (encoded
+ * characters, or both bounds of a SideQuestionExcerptBudget). User and
+ * assistant text is kept whole; tool calls and output are shortened, or a
+ * turn's tools left out entirely, before the turn itself is.
+ *
  * A turn is a run started by a prompt, with any steering sent into it; one a
- * compaction landed inside keeps what it did after. Undefined when even the
- * latest turn without its tools is over budget.
+ * compaction landed inside keeps what it did after. A run whose prompt a
+ * partial read left out is kept only once a later prompt shows it finished,
+ * since nothing else logged marks the end of a run. Undefined when even the
+ * latest completed turn without its tools is over budget.
  */
 export function sideQuestionExcerpt(
   events: readonly HistoryEvent[],
-  budget: number,
+  budget: number | SideQuestionExcerptBudget,
 ): SideQuestionExcerpt | undefined {
-  const { summary, events: replay } = replayed(completedSideQuestionHistory(events))
+  const { characters, bytes } = typeof budget === 'number'
+    ? { characters: budget, bytes: Number.POSITIVE_INFINITY }
+    : budget
+  const { summary, events: replay, compacted } = replayed(completedSideQuestionHistory(events))
   const grouped: HistoryEvent[][] = []
   for (const event of replay) {
     if (!foreground(event)) continue
@@ -262,15 +266,23 @@ export function sideQuestionExcerpt(
     if (!current || (event.type === 'user.message' && startsTurn(event))) grouped.push([event])
     else current.push(event)
   }
+  const unfinished = !compacted && grouped.length === 1 &&
+    !(grouped[0][0].type === 'user.message' && startsTurn(grouped[0][0])) &&
+    Boolean(renderTurn(grouped[0], true))
+  if (unfinished) return undefined
   const turns = grouped.filter((turn) => renderTurn(turn, true))
   const separator = '\n\n---\n\n'
   const separatorLength = sideQuestionEncodedLength(separator)
+  const separatorBytes = Buffer.byteLength(separator)
   const kept: string[] = []
   let used = 0
+  let usedBytes = 0
   const cost = (piece: string) => (kept.length ? separatorLength : 0) + sideQuestionEncodedLength(piece)
-  const fits = (piece: string) => used + cost(piece) <= budget
+  const byteCost = (piece: string) => (kept.length ? separatorBytes : 0) + Buffer.byteLength(piece)
+  const fits = (piece: string) => used + cost(piece) <= characters && usedBytes + byteCost(piece) <= bytes
   const keep = (piece: string) => {
     used += cost(piece)
+    usedBytes += byteCost(piece)
     kept.unshift(piece)
   }
   for (let index = turns.length - 1; index >= 0; index -= 1) {

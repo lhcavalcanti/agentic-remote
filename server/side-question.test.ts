@@ -301,11 +301,30 @@ describe('side question excerpt', () => {
     expect(sideQuestionEncodedLength(excerpt.text)).toBeLessThanOrEqual(5_000)
   })
 
-  it('fits the excerpt to the model window as well as the provider field limit', () => {
-    expect(sideQuestionExcerptBudget()).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
-    expect(sideQuestionExcerptBudget(1_000_000)).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
-    expect(sideQuestionExcerptBudget(128_000)).toBeLessThanOrEqual(128_000 * 2)
-    expect(sideQuestionExcerptBudget(128_000)).toBeGreaterThan(128_000)
+  it('fits the excerpt to the model window in bytes, which no tokenizer outnumbers', () => {
+    expect(sideQuestionExcerptBudget()).toEqual({ characters: SIDE_QUESTION_CONTEXT_BUDGET, bytes: Number.POSITIVE_INFINITY })
+    const windowed = sideQuestionExcerptBudget(128_000)
+    expect(windowed.characters).toBe(SIDE_QUESTION_CONTEXT_BUDGET)
+    expect(windowed.bytes).toBeLessThan(128_000)
+    const wide = turn('wide', { prompt: '漢'.repeat(1_000) })
+    expect(sideQuestionExcerpt(wide, { characters: 10_000, bytes: 2_000 })).toBeUndefined()
+    const fitted = sideQuestionExcerpt(
+      Array.from({ length: 10 }, (_, index) => turn(`w${index}`, { prompt: '漢'.repeat(300) })).flat(),
+      { characters: 10_000, bytes: 5_000 },
+    )!
+    expect(fitted.turns).toBeGreaterThan(0)
+    expect(Buffer.byteLength(fitted.text)).toBeLessThanOrEqual(5_000)
+  })
+
+  it('keeps a run whose prompt the read left out only once a later prompt shows it finished', () => {
+    const remains: HistoryEvent[] = [
+      { id: 'r-reply', type: 'assistant.message', data: { content: 'remaining reply' } },
+      { id: 'r-end', type: 'assistant.turn_end' },
+    ]
+    expect(sideQuestionExcerpt(remains, 10_000)).toBeUndefined()
+    const finished = sideQuestionExcerpt([...remains, ...turn('next')], 10_000)!
+    expect(finished.turns).toBe(2)
+    expect(finished.text).toContain('remaining reply')
   })
 
   it('cannot fit when the latest completed turn alone is over budget', () => {

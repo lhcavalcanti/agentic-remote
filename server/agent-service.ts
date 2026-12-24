@@ -3037,11 +3037,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SideQuestionAnswer> {
     // Allowing the most digits an omitted count can have keeps the prompt
     // within budget whatever is left out.
-    const overhead = sideQuestionEncodedLength(sideQuestionExcerptPrompt(
+    const frame = sideQuestionExcerptPrompt(
       { text: '', turns: 0, omittedTurns: Number.MAX_SAFE_INTEGER }, text, earlier,
-    ))
+    )
     const window = this.store.get(id, { window: 1 })?.runtime?.contextTokenLimit
-    const excerpt = sideQuestionExcerpt(events, sideQuestionExcerptBudget(window) - overhead)
+    const budget = sideQuestionExcerptBudget(window)
+    const excerpt = sideQuestionExcerpt(events, {
+      characters: budget.characters - sideQuestionEncodedLength(frame),
+      bytes: budget.bytes - Buffer.byteLength(frame),
+    })
     if (!excerpt) {
       throw new SideQuestionError(
         "This session's latest turn is too large for Ask. Ask in the session itself, or start a new session.",

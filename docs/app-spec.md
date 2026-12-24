@@ -922,10 +922,13 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   output, reasoning and attachments, keeps the newest messages that fit with
   the oldest kept cut at its start, and is marked as quoted context that may
   end mid-work. That answer MUST say, in the UI and to Oracle, that some of
-  the session was left out. A shorter conversation, a record with no prompt or
-  reply, or shutdown or the deadline arriving first keeps the first error, and
-  a second refusal returns its own. The fallback logs the error's category and
-  sizes only.
+  the session, such as earlier turns, tool output or attachments, was left
+  out. Oracle is told that tool output and attachments were left out and that
+  earlier messages may have been, since tool output alone can make a
+  conversation too long. A shorter conversation, a record with no prompt or
+  reply, or shutdown or the deadline arriving first (the log scan included)
+  keeps the first error, and a second refusal returns its own. The fallback
+  logs the error's category and sizes only.
 - Questions are limited to 4,000 characters. One deadline of two minutes covers
   starting the runtime, forking, and answering, and cleanup is bounded
   separately, so neither the request nor shutdown can hang on it. A failure

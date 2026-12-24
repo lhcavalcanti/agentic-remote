@@ -922,7 +922,7 @@ describe('manager tools', () => {
       session('def67890-bbbb', { status: 'running', activity: 'Running sleep 75 && echo slept' }),
     ])
     const idle = String(await call('ask_session', { sessionId: 'abc12345', question: 'What did you find?' }))
-    expect(idle).toMatch(/^From the record\.\n\nNote: .*left out/)
+    expect(idle).toMatch(/^From the record\.\n\nNote: .*earlier messages may have been left out, and tool output and attachments were\./)
     // The record quotes the turn under way, so it is not said to be unseen.
     const running = String(await call('ask_session', { sessionId: 'def67890', question: 'Status?' }))
     expect(running).toContain('left out')

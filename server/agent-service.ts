@@ -3040,7 +3040,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // Tool output can fill the window read, leaving no prompt or reply.
         if (length <= budget || !record) throw error
         // A fork cannot be empty, so the record's fork keeps what precedes the first prompt.
-        const first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)))?.id ??
+        // Running out of time here keeps the refusal, the error that matters.
+        const first = (await inTime(findFirstSessionEvent(id, isForegroundPrompt)).catch(() => undefined))?.id ??
           events.find(isForegroundPrompt)?.id
         if (!first || !retrying()) throw error
         const category = error instanceof Error

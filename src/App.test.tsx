@@ -20109,7 +20109,7 @@ describe('App', () => {
       askFromBar('Long ago?')
       const trimmed = (await within(thread()!).findByText('From recent turns.')).closest('li')!
       expect(trimmed).toHaveTextContent(
-        'Some of this session was left out of this answer, such as earlier turns, long tool output, or attachments.',
+        'Some of this session was left out of this answer, such as earlier turns, tool output, or attachments.',
       )
 
       askFromBar('Recent?')

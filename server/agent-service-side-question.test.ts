@@ -7,6 +7,16 @@ import { AgentService } from './agent-service.js'
 import type { CopilotClientLike, CopilotSessionLike } from './agent-service.js'
 import { SessionStore } from './session-store.js'
 
+const logHead = vi.hoisted(() => ({ hangs: false }))
+vi.mock('./event-log.js', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('./event-log.js')>()
+  return {
+    ...actual,
+    findFirstSessionEvent: (...args: Parameters<typeof actual.findFirstSessionEvent>) =>
+      logHead.hangs ? new Promise<never>(() => {}) : actual.findFirstSessionEvent(...args),
+  }
+})
+
 type ForkRequest = { sessionId: string; toEventId?: string; name?: string }
 type FixtureEvent = { id?: string; type: string; timestamp?: string; data?: unknown }
 
@@ -627,6 +637,19 @@ describe('AgentService side questions', () => {
       rejectFirst(client)
 
       await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      expect(client.asked).toHaveLength(1)
+    })
+
+    it('keeps the refusal when the deadline passes while the log is scanned', async () => {
+      const { client, service } = await fixture(long())
+      ;(service as unknown as { sideQuestionTimeoutMs: number }).sideQuestionTimeoutMs = 200
+      rejectFirst(client)
+      logHead.hangs = true
+      try {
+        await expect(service.askSession('source', 'Why?')).rejects.toThrow('Request body too large')
+      } finally {
+        logHead.hangs = false
+      }
       expect(client.asked).toHaveLength(1)
     })
 

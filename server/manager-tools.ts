@@ -1450,7 +1450,7 @@ export function createManagerTools(
         const { answer, contextTrimmed } = await host.askSession(found.computerId, found.id, question)
         const lines = [answer]
         if (contextTrimmed) {
-          lines.push('', "Note: this session is too long to read whole, so the answer above comes from its latest prompts and replies; earlier messages, tool output and attachments were left out.")
+          lines.push('', "Note: this session is too long to read whole, so the answer above comes from its latest prompts and replies; earlier messages may have been left out, and tool output and attachments were.")
         }
         // A side question is answered from the session's finished turns, so
         // one it is still working on, or waiting on the user in, is told

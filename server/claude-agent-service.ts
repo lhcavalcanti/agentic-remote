@@ -709,11 +709,16 @@ export class ClaudeAgentService
         mode: input.mode || 'interactive',
         requestedAt: new Date().toISOString(),
       }
+      let working = true
       const updated = await this.store.update(id, (stored) => {
         assertSessionNotRetained(stored, 'changing its runtime')
         stored.pendingRuntime = pendingRuntime
+        working = stored.status === 'running' || stored.status === 'waiting'
       })
-      this.drainRequested.add(id)
+      // A turn that ended while the catalog loaded has already drained, so
+      // the change needs a drain of its own.
+      if (working) this.drainRequested.add(id)
+      else this.wakeQueue(id)
       this.publish(updated)
       return this.queuedDispatches.view(updated)
     }

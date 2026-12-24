@@ -351,6 +351,36 @@ describe('ClaudeAgentService', () => {
     await expect(f.service.cancelPendingRuntime(created.id)).resolves.not.toHaveProperty('pendingRuntime')
   })
 
+  it('wakes the queue for a runtime change stored just after Claude went idle', async () => {
+    const f = await fixture(async function* () {})
+    const created = await f.service.createSession(f.directory, false, true, 'claude')
+    await f.service.store.update(created.id, (session) => {
+      session.status = 'running'
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const catalog = f.service.providerRuntimeOptions.bind(f.service)
+    const refresh = vi.spyOn(f.service, 'providerRuntimeOptions').mockImplementation(async (provider) => {
+      await held
+      return catalog(provider)
+    })
+    const wake = vi.spyOn(f.service as unknown as { wakeQueue: (id: string) => void }, 'wakeQueue')
+
+    const configured = f.service.configureRuntime(created.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default',
+    })
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    await f.service.store.updateStatus(created.id, 'idle')
+    await f.service['drainQueue'](created.id)
+    wake.mockClear()
+    release()
+
+    await expect(configured).resolves.toMatchObject({
+      pendingRuntime: { model: 'provider-model', reasoningEffort: 'high' },
+    })
+    expect(wake).toHaveBeenCalledWith(created.id)
+  })
+
   it('refuses to rewrite, discard, reorder or dispatch the queue of an interrupted session', async () => {
     const f = await fixture(async function* () {})
     const created = await f.service.createSession(f.directory)

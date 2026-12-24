@@ -4431,12 +4431,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? { restart: terminalRuntimeChangeKind(stored.runtime, model, configuration) === 'restart' }
         : {}),
     }
+    let working = true
     const updated = await this.store.update(id, (session) => {
       assertSessionNotRetained(session, 'changing its runtime')
       session.pendingRuntime = pendingRuntime
+      working = session.status === 'running' || session.status === 'waiting'
     })
-    if (terminal) this.terminalDrainRequested.add(id)
-    else this.sdkDrainRequested.add(id)
+    // A turn that ended while the models were refreshing has already drained,
+    // so the change needs a drain of its own.
+    if (working && terminal) this.terminalDrainRequested.add(id)
+    else if (working) this.sdkDrainRequested.add(id)
+    else if (terminal) this.wakeTerminalQueue(id)
+    else this.wakeSdkQueue(id)
     this.publish(updated)
     return this.publicSession(updated)
   }

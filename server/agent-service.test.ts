@@ -7304,6 +7304,49 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('wakes the drain for a runtime change stored just after the SDK turn ended', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory)
+    await service.sendMessage(created.id, 'Keep working')
+    expect(service.store.get(created.id)?.status).toBe('running')
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const models = service['refreshRuntimeModels'].bind(service)
+    const refresh = vi.spyOn(service as unknown as { refreshRuntimeModels: () => Promise<void> }, 'refreshRuntimeModels')
+      .mockImplementation(async () => {
+        await held
+        await models()
+      })
+    const wake = vi.spyOn(service as unknown as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+
+    const configured = service.configureRuntime(created.id, {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default',
+    })
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    client.session.resolveSessionIdle()
+    await vi.waitFor(() => expect(service.store.get(created.id)?.status).toBe('idle'))
+    await service['drainSdkQueue'](created.id)
+    await vi.waitFor(() => expect(service['sdkQueueWakeups'].size).toBe(0))
+    wake.mockClear()
+    release()
+
+    await expect(configured).resolves.toMatchObject({
+      pendingRuntime: { model: 'fixture-configurable', reasoningEffort: 'high' },
+    })
+    expect(wake).toHaveBeenCalledWith(created.id)
+    await service.stop()
+  })
+
   it('refuses to keep a runtime change for a retained SDK session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -7371,6 +7414,57 @@ describe('AgentService deletion', () => {
     expect(terminal.configure).not.toHaveBeenCalled()
     expect(service.store.get('working')?.runtime?.model).toBe('fixture-default')
     expect(service['terminalDrainRequested'].has('working')).toBe(true)
+    await service.stop()
+  })
+
+  it('wakes the drain for a runtime change stored just after a terminal went idle', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      configure: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'working', cwd: directory, title: 'working', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    await service.store.update('working', (session) => {
+      session.status = 'running'
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const models = service['refreshRuntimeModels'].bind(service)
+    const refresh = vi.spyOn(service as unknown as { refreshRuntimeModels: () => Promise<void> }, 'refreshRuntimeModels')
+      .mockImplementation(async () => {
+        await held
+        await models()
+      })
+    const wake = vi.spyOn(service as unknown as { wakeTerminalQueue: (id: string) => void }, 'wakeTerminalQueue')
+
+    const configured = service.configureRuntime('working', {
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default',
+    })
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    await service.store.updateStatus('working', 'idle')
+    service['terminalDrainRequested'].delete('working')
+    wake.mockClear()
+    release()
+
+    await expect(configured).resolves.toMatchObject({
+      pendingRuntime: { model: 'fixture-configurable', reasoningEffort: 'high' },
+    })
+    expect(wake).toHaveBeenCalledWith('working')
+    expect(terminal.configure).not.toHaveBeenCalled()
     await service.stop()
   })
 

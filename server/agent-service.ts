@@ -1997,6 +1997,18 @@ function agentMode(value: unknown): AgentMode | undefined {
     : undefined
 }
 
+/**
+ * A runtime change as kept until it applies: with a mode only when it asks
+ * for another one, so a mode the session takes meanwhile, such as a plan
+ * approved during the turn, stays.
+ */
+function changeAskedFor(stored: SessionDetail, configuration: ConfigureRuntimeInput): ConfigureRuntimeInput {
+  if (configuration.mode !== (agentMode(stored.runtime?.mode) || 'interactive')) return configuration
+  const change = { ...configuration }
+  delete change.mode
+  return change
+}
+
 function numberValue(value: unknown): number | undefined {
   return typeof value === 'number' && Number.isFinite(value) ? value : undefined
 }
@@ -4577,7 +4589,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     const terminal = this.externalSessionIds.has(id)
     const pendingRuntime: PendingRuntimeChange = {
-      ...configuration,
+      ...changeAskedFor(stored, configuration),
       requestedAt: new Date().toISOString(),
       ...(terminal
         ? { restart: terminalRuntimeChangeKind(stored.runtime, model, configuration) === 'restart' }
@@ -4625,7 +4637,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const requestedAt = new Date().toISOString()
     const updated = await this.store.update(id, (session) => {
       assertSessionNotRetained(session, 'changing its runtime')
-      session.pendingRuntime = { ...configuration, requestedAt, restart: false }
+      session.pendingRuntime = { ...changeAskedFor(session, configuration), requestedAt, restart: false }
     })
     this.publish(updated)
     // A drain already running sends from the queue's admission; typing here
@@ -4744,7 +4756,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const target = this.runtimeModels.get(pending.model)
     if (!target) return this.failPendingTerminalRuntime(id, stored, pending, 'that model is no longer available')
     try {
-      await this.relaunchTerminalRuntime(id, stored.cwd, pending)
+      await this.relaunchTerminalRuntime(id, stored.cwd, {
+        ...pending,
+        mode: pending.mode || agentMode(stored.runtime?.mode) || 'interactive',
+      })
     } catch (error) {
       const reason = (error instanceof Error ? error.message : String(error)).replace(/\.+$/, '')
       // The previous Copilot could not be started again either.

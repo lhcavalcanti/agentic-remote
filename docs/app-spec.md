@@ -2915,7 +2915,9 @@ computer. See [the design](design/speech-to-text-models.md).
   owning computer (`pendingRuntime`) and applied where the queue drains: after
   the turn ends, before the next queued prompt, never between two autopilot
   steps. A newer change replaces it, **Cancel** drops it, and a direct change on
-  an idle session wins over it. SDK sessions switch through the session RPCs;
+  an idle session wins over it. It keeps a mode only when it changes the mode,
+  so a mode the session takes meanwhile, such as a plan approved during the
+  turn, stays when the change applies. SDK sessions switch through the session RPCs;
   Claude applies it to the next turn.
 - A Copilot terminal (tmux) session MUST switch a model-only change in place by
   typing `/model <id>`, never by restarting. It types it where the queue would

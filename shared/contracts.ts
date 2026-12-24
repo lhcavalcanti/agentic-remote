@@ -416,7 +416,11 @@ export interface ConfigureRuntimeInput {
   mode?: AgentMode
 }
 
-/** A runtime change asked for while the agent worked, applied where its queue drains. */
+/**
+ * A runtime change asked for while the agent worked, applied where its queue
+ * drains. It has a `mode` only when it changes the mode; without one the
+ * session keeps the mode it has then.
+ */
 export interface PendingRuntimeChange extends ConfigureRuntimeInput {
   /** When the owner stored it. */
   requestedAt: string

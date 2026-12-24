@@ -7277,9 +7277,10 @@ describe('AgentService deletion', () => {
       model: 'fixture-configurable', contextTier: 'default', mode: 'plan',
     })
 
+    // A mode the change does not alter is not kept with it.
     expect(queued.pendingRuntime).toEqual({
       model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'long_context',
-      mode: 'interactive', requestedAt: expect.any(String),
+      requestedAt: expect.any(String),
     })
     expect(replaced.pendingRuntime).toEqual({
       model: 'fixture-configurable', contextTier: 'default', mode: 'plan', requestedAt: expect.any(String),
@@ -7698,7 +7699,7 @@ describe('AgentService deletion', () => {
 
     expect(inPlace.pendingRuntime).toEqual({
       model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
-      mode: 'interactive', requestedAt: expect.any(String), restart: false,
+      requestedAt: expect.any(String), restart: false,
     })
     expect(terminal.configure).not.toHaveBeenCalled()
     expect(service.store.get('working')?.runtime?.model).toBe('fixture-default')
@@ -8346,6 +8347,65 @@ describe('AgentService deletion', () => {
         await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
         expect(terminal.configure).not.toHaveBeenCalled()
         expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+      })
+
+      // The dialog sends the mode the session had; a plan approved during the
+      // turn changes it, and the change must not bring the old one back.
+      const planSession = async () => {
+        const session = await terminalSession()
+        await session.service.store.update('working', (stored) => {
+          stored.runtime = { ...stored.runtime!, mode: 'plan' }
+        })
+        await session.service.store.updateStatus('working', 'running')
+        return session
+      }
+      const approvePlan = (service: AgentService) => service.store.update('working', (stored) => {
+        stored.runtime = { ...stored.runtime!, mode: 'autopilot' }
+      })
+
+      it('switches a model-only change in place after the mode changed during the turn', async () => {
+        const { service, terminal } = await planSession()
+        await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default', mode: 'plan' })
+        expect(service.store.get('working')?.pendingRuntime).not.toHaveProperty('mode')
+        await approvePlan(service)
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+        expect(service.store.get('working')?.runtime).toMatchObject({ model: 'fixture-configurable', mode: 'autopilot' })
+      })
+
+      it('relaunches a queued restart with the mode the session has now', async () => {
+        const { service, terminal } = await planSession()
+        await service.configureRuntime('working', { ...highEffort, mode: 'plan' })
+        await approvePlan(service)
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.configure).toHaveBeenCalledExactlyOnceWith(
+          'working', expect.any(String), expect.objectContaining({ ...highEffort, mode: 'autopilot' }),
+        )
+        expect(service.store.get('working')?.runtime).toMatchObject({ reasoningEffort: 'high', mode: 'autopilot' })
+      })
+
+      it('keeps and applies a mode the dialog changed', async () => {
+        const { service, terminal } = await planSession()
+        await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default', mode: 'interactive' })
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ mode: 'interactive', restart: true })
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.configure).toHaveBeenCalledExactlyOnceWith(
+          'working', expect.any(String), expect.objectContaining({ model: 'fixture-configurable', mode: 'interactive' }),
+        )
+        expect(service.store.get('working')?.runtime).toMatchObject({ model: 'fixture-configurable', mode: 'interactive' })
       })
 
       it('restarts when the turn ends with nothing queued', async () => {

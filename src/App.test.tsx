@@ -16628,7 +16628,7 @@ describe('App', () => {
 
       finishReorder('session-navigation', `session:${childKey}`, `computer:${computer.id}`)
       await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenLastCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }))
+        .toHaveBeenLastCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }, expect.any(AbortSignal)))
       expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
       await pending.finish(child)
       expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
@@ -16758,7 +16758,7 @@ describe('App', () => {
       vi.mocked(saveSessionCategoryChange).mockRejectedValueOnce(new SubmissionError('Ideas changed on another device', 409))
       finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
       await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal)))
       await waitFor(() => expect(lab().getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible())
       expect(within(screen.getByRole('region', { name: 'Category Ideas' }))
         .queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull()
@@ -16794,7 +16794,7 @@ describe('App', () => {
       }))
       finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
       await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal)))
 
       await lost.fail('The node did not answer.')
       // Asked again now, the hub's copy would make the move it is waiting on stale.
@@ -16811,7 +16811,10 @@ describe('App', () => {
       expect(forkSession).toHaveBeenCalledTimes(refused ? 2 : 1)
     })
 
-    it('asks again for a fork whose answer was lost only once a move of it answered however late is refused', async () => {
+    it.each([
+      ['asks again for it when the hub has placed it nowhere', false],
+      ['leaves it where the hub kept the move', true],
+    ])('gives up on a move of a fork whose answer was lost after 15 seconds and %s', async (_case, landed) => {
       const parentKey = `${computer.id}:${parent.id}`
       hubCategories = {
         revision: 2,
@@ -16821,7 +16824,7 @@ describe('App', () => {
         ],
       }
       const lost = slowFork()
-      slowFork()
+      if (!landed) slowFork()
       render(<App />)
       await screen.findByLabelText('Message')
       const lab = () => within(screen.getByRole('region', { name: 'Category Homelab' }))
@@ -16832,27 +16835,43 @@ describe('App', () => {
       const child = fork({ launchId: input.launchId })
       const childKey = `${computer.id}:${child.id}`
       emit({ type: 'session.upserted', session: child })
-      let refuse!: (error: Error) => void
-      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise((_resolve, reject) => {
-        refuse = reject
-      }))
-      finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
-      await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }))
-
+      vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
       try {
+        finishReorder('session-navigation', `session:${childKey}`, 'category:ideas')
+        await act(async () => { await vi.advanceTimersByTimeAsync(0) })
+        expect(saveSessionCategoryChange)
+          .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: 'ideas' }, expect.any(AbortSignal))
+        const signal = vi.mocked(saveSessionCategoryChange).mock.calls.at(-1)![2] as AbortSignal
         await lost.fail('The node did not answer.')
-        // However long the hub takes, asking first would make the move stale.
-        await act(async () => { await vi.advanceTimersByTimeAsync(60_000) })
+        // Asked before the hub answers the move, the hub's copy would make it stale.
+        await act(async () => { await vi.advanceTimersByTimeAsync(14_000) })
         expect(forkSession).toHaveBeenCalledOnce()
-        await act(async () => {
-          refuse(new SubmissionError('Ideas changed on another device', 409))
-          await vi.advanceTimersByTimeAsync(0)
-        })
-        expect(forkSession).toHaveBeenCalledTimes(2)
+        if (landed) {
+          hubCategories = {
+            revision: 3,
+            categories: [
+              { id: 'lab', name: 'Homelab', collapsed: false, sessions: [parentKey] },
+              { id: 'ideas', name: 'Ideas', collapsed: false, sessions: [childKey] },
+            ],
+          }
+        }
+        // The hub's categories take a moment to read, as over the network.
+        vi.mocked(fetchSessionCategories).mockImplementation(() => new Promise((resolve) => {
+          setTimeout(() => resolve(structuredClone(hubCategories)), 500)
+        }))
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
+        expect(signal.aborted).toBe(true)
+        await act(async () => { await vi.advanceTimersByTimeAsync(1_000) })
       } finally {
         vi.useRealTimers()
+      }
+      await waitFor(() => expect(forkSession).toHaveBeenCalledTimes(landed ? 1 : 2))
+      if (landed) {
+        expect(within(screen.getByRole('region', { name: 'Category Ideas' }))
+          .getByRole('button', { name: /^Project chat \(fork\),/ })).toBeVisible()
+        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
+        expect(forkSession).toHaveBeenCalledOnce()
       }
     })
 
@@ -16930,7 +16949,7 @@ describe('App', () => {
       vi.mocked(saveSessionCategoryChange).mockReturnValueOnce(new Promise(() => {}))
       finishReorder('session-navigation', `session:${childKey}`, `computer:${computer.id}`)
       await waitFor(() => expect(saveSessionCategoryChange)
-        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }))
+        .toHaveBeenCalledWith(2, { type: 'move', sessions: [childKey], categoryId: null }, expect.any(AbortSignal)))
       await waitFor(() => expect(lab().queryByRole('button', { name: /^Project chat \(fork\),/ })).toBeNull())
 
       // Shown under its computer, what is dropped on it stays there with it.

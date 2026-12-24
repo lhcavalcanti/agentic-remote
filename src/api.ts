@@ -562,10 +562,12 @@ function sessionRefs(keys: readonly string[]) {
 export async function saveSessionCategoryChange(
   revision: number,
   change: SessionCategoryChange,
+  signal?: AbortSignal,
 ): Promise<SessionCategoriesSnapshot> {
   const send = async (path: string, method: string, body?: object) =>
     (await request<{ sessionCategories: SessionCategoriesSnapshot }>(path, {
       method,
+      ...(signal ? { signal } : {}),
       ...(body ? { body: JSON.stringify(body) } : {}),
     })).sessionCategories
   const category = (id: string) => `/api/session-categories/${encodeURIComponent(id)}`

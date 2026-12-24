@@ -15632,7 +15632,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? (change.sessions ?? []).filter((key) => forkCategoryHolds.has(key))
       : []
     if (moving.length) setMovingForks((current) => countMovingForks(current, moving, 1))
-    const settled = sessionCategories.change(change, failure, keyboard?.report).then((committed) => {
+    // Called off when the hub leaves it unanswered, so a fork owed asking again never waits on it for good.
+    const options = { bounded: moving.length > 0 }
+    const settled = sessionCategories.change(change, failure, keyboard?.report, options).then((committed) => {
       if (moving.length) {
         // Accepted, it is where the hub keeps it; refused, it waits by its parent again.
         if (committed) dropForkCategoryHolds((key) => moving.includes(key))
@@ -15654,9 +15656,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           const owed = forkReplaysOwedRef.current.get(key)
           if (!owed) continue
           forkReplaysOwedRef.current.delete(key)
-          // Accepted, it is where the reader put it; refused, the hub has yet to place it.
+          // Accepted, it is where the reader put it. Refused or called off, it
+          // may still have landed: asked again only where the hub placed it nowhere.
           if (committed) releaseForkCategoryHold(key)
-          else void replayListedFork(owed, key)
+          else void sessionCategories.sync().then(() => replayListedFork(owed, key))
         }
       })
     }

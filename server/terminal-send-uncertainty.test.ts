@@ -34,6 +34,10 @@ const quotesCurrent = [
   'It drew [Paste #3 - 12 lines] in place of a long paste, the note said',
   'Synthetic line 12',
 ].join('\n')
+// Over ten lines, quoting the marker Copilot draws for it, and one that
+// quotes a marker with another line count.
+const quotesOwnMarker = [...Array.from({ length: 11 }, (_, index) => `Synthetic line ${index + 1}`), 'It drew [Paste #1 - 12 lines]'].join('\n')
+const quotesOtherMarker = quotesOwnMarker.replace('12 lines]', '9 lines]')
 const drawnWhole = (content: string) => content.split('\n').join('\n┃ ')
 const drawnScrolled = (content: string) => content.includes('\n')
   ? content.split('\n').slice(-3).join('\n┃ ')
@@ -155,6 +159,7 @@ async function submitQueued(
   shown = (content: string) => composer(content),
   ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
   shellEvidence?: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>,
+  before = composer(''),
 ) {
   const controller = new TmuxTerminalSessionController()
   const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
@@ -174,7 +179,7 @@ async function submitQueued(
       return output(args.includes('-a') ? 'ixon' : '')
     }
     if (args[0] === 'capture-pane') {
-      if (!pasted) return output(composer(''))
+      if (!pasted) return output(before)
       readsAfterPaste += 1
       return output(readsAfterPaste <= 2 ? shown(content) : last(content))
     }
@@ -196,7 +201,7 @@ async function submitQueued(
   }))
   const result = await controller.sendWhenIdle('owned', content, { shellEvidence })
     .then((value) => ({ value }), (error: unknown) => ({ error }))
-  return { result, keys, stty, readsAfterPaste }
+  return { result, keys, stty, readsAfterPaste, pasted }
 }
 
 describe('The last reading before a queued message is submitted', () => {
@@ -240,6 +245,14 @@ describe('The last reading before a queued message is submitted', () => {
     const sent = await submitQueued(content, (pasted) => composer(drawnScrolled(pasted)), (pasted) => composer(drawnScrolled(pasted)))
     expect(sent.result).toEqual({ value: true })
     expect(sent.keys).toEqual([['-H', '11']])
+  })
+
+  it('refuses the paste up front, quietly, when a picker\'s hint is below the prompt', async () => {
+    const sent = await submitQueued(text, (content) => composer(content), undefined, undefined, undefined,
+      footer('', ' ↑/↓ to select · enter to confirm'))
+    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue' } })
+    expect(sent.pasted).toBe(false)
+    expect(sent.keys).toEqual([])
   })
 
   it('checks the owner once flow control is off, right before the key', async () => {
@@ -292,6 +305,7 @@ describe('queuedSubmitKey', () => {
     ['a long message quoting the legacy form, scrolled', composer(drawnScrolled(quotesLegacy)), undefined, quotesLegacy, 'queue'],
     ['a long message quoting the current form, whole', composer(drawnWhole(quotesCurrent)), undefined, quotesCurrent, 'queue'],
     ['a long message quoting the current form, scrolled', composer(drawnScrolled(quotesCurrent)), undefined, quotesCurrent, 'queue'],
+    ['the lone marker it quotes, with its line count', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, 'queue'],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
     ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],
@@ -311,6 +325,7 @@ describe('queuedSubmitKey', () => {
     ['the shells row without the log', footer(text, shellsRow), undefined, text, 'queue'],
     // Main's admission takes this pane as idle; Enter needs the pane's own sign.
     ['the log, no footer drawn', unfooted(text), shells, text, 'queue'],
+    ['the log, only a divider below the prompt', composer(text).replace(' / commands', '─'.repeat(40)), shells, text, 'queue'],
     ['the shells row with the turn not over', footer(text, shellsRow), { turnOver: false, shellsRunning: true }, text, 'queue'],
     ['the shells row with no shell in the log', footer(text, shellsRow), { turnOver: true, shellsRunning: false }, text, 'queue'],
     // `/model <id>` is one short line: the prompt holds exactly it, or nothing is pressed.
@@ -325,6 +340,7 @@ describe('queuedSubmitKey', () => {
     ['words beside its placeholder', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined],
     ['a placeholder with another line count', composer('[Paste #1 - 9 lines]'), undefined, lines, undefined],
     ['the legacy placeholder with another line count', composer('[Pasted text #1 +9 lines]'), undefined, legacy, undefined],
+    ['a lone marker it quotes, with another line count', composer('[Paste #1 - 9 lines]'), undefined, quotesOtherMarker, undefined],
     ['a placeholder for a paste never collapsed', composer('[Paste #1 - 1 lines]'), undefined, text, undefined],
     ['a typed `>` where no marker is drawn', composer(`> ${text}`), undefined, text, undefined],
     ['a `>` typed after the marker', marked(`> ${text}`, agentsRow), undefined, text, undefined],
@@ -333,6 +349,8 @@ describe('queuedSubmitKey', () => {
     ['a visibly empty prompt over the clear-input footer', marked('', agentsRow), undefined, text, undefined],
     ['a question open', question, undefined, text, undefined],
     ['a question below the clear-input footer', `${marked(text, agentsRow)}\n${question}`, undefined, text, undefined],
+    ['a clipped picker\'s hint below the prompt', footer(text, ' ↑/↓ to select · enter to confirm'), undefined, text, undefined],
+    ['the prompt quoting a picker\'s hint', composer('↑/↓ to select · enter to confirm'), undefined, '↑/↓ to select · enter to confirm', 'queue'],
     ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],
     ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],
   ] as const)('%s', (_, pane, log, pasted, key) => {
@@ -348,5 +366,10 @@ describe('composerTookPaste with a message quoting a placeholder', () => {
     ['current, scrolled', quotesCurrent, drawnScrolled],
   ])('confirms the %s message', (_, content, drawn) => {
     expect(composerTookPaste(composer(), composer(drawn(content)), content)).toBe(true)
+  })
+
+  it('takes the lone marker it quotes as its collapse only with its line count', () => {
+    expect(composerTookPaste(composer(), composer('[Paste #1 - 12 lines]'), quotesOwnMarker)).toBe(true)
+    expect(composerTookPaste(composer(), composer('[Paste #1 - 9 lines]'), quotesOtherMarker)).toBe(false)
   })
 })

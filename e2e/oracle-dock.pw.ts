@@ -6,6 +6,7 @@ import {
   createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, fixtureKnowledgeFiles, KNOWLEDGE_DOCUMENT_TITLE,
   KNOWLEDGE_FILE_PATH, setupWorkspaceFixture,
 } from './workspace-fixtures'
+import { settledLayout } from './settled-layout'
 
 // Several windows tall, so only the transcript's own scroll can hold it.
 function longConversation(): ManagerSnapshot {
@@ -649,6 +650,7 @@ test.describe('desktop v2 side panel', () => {
         await page.setViewportSize({ width, height: 900 })
         await expect(panel).toBeVisible()
         await expect(sessions).toBeVisible({ visible: width !== 961 })
+        await settledLayout(page)
         const bounds = (await chat.boundingBox())!
         expect(bounds.width).toBeGreaterThanOrEqual(360)
         expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(bounds.x + bounds.width)
@@ -788,6 +790,7 @@ test.describe('desktop v2 side panel', () => {
       await page.getByRole('textbox', { name: 'Message Oracle' }).focus()
       await page.setViewportSize({ width: 960, height: 700 })
       await expect(page.getByRole('dialog', { name: 'Oracle' })).toBeVisible()
+      await settledLayout(page)
       expect(await reply.evaluate((item) => item.getBoundingClientRect().height)).toBeLessThan(tall * 0.8)
       await expect.poll(() => firstVisibleMessage(transcript)).toBe('dock-1')
     } finally { fixture.assertHealthy() }
@@ -1668,6 +1671,7 @@ test.describe('desktop v2 side panel', () => {
       await page.setViewportSize({ width: 961, height: 650 })
       await page.getByRole('button', { name: 'Expand knowledge panel' }).click()
       await expect(source).toHaveAttribute('aria-pressed', 'true')
+      await settledLayout(page)
       expect((await page.locator('.knowledge-panel__reader').boundingBox())!.width).toBeGreaterThanOrEqual(340)
     } finally { fixture.assertHealthy() }
   })

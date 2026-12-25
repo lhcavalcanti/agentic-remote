@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { settledBox, settledLayout } from './settled-layout'
 import { uiContextOptions, uiViewports } from './ui-scenes'
 import {
   FIXTURE_NOW,
@@ -128,6 +129,7 @@ for (const { name, viewport, isMobile, hasTouch } of [uiViewports[0], uiViewport
           for (let step = 0; step < 7; step += 1) await page.keyboard.press('Enter')
           await expect(level).toHaveText('300%')
           await expect(zoomIn).toBeDisabled()
+          await settledLayout(page)
           const zoomed = await canvas.evaluate((element) => ({
             scrollWidth: element.scrollWidth,
             clientWidth: element.clientWidth,
@@ -494,6 +496,8 @@ test.describe('Mermaid viewer gestures on a classic phone', () => {
         const canvas = scope.locator('.mermaid-viewer__canvas')
         const zoomIn = scope.getByRole('button', { name: 'Zoom in' })
         for (let step = 0; step < 8; step += 1) await zoomIn.click()
+        await expect(scope.getByRole('status', { name: 'Zoom level' })).toHaveText('300%')
+        await settledLayout(page)
         await canvas.evaluate((element) => {
           element.scrollIntoView({ block: 'center' })
           element.scrollLeft = element.scrollWidth
@@ -743,10 +747,12 @@ test.describe('Mermaid viewer canvas on desktop', () => {
       const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
       const svg = viewer.locator('.mermaid-diagram > svg')
       await expect(svg).toBeVisible({ timeout: 30_000 })
-      const before = (await svg.boundingBox())!
+      // Boxing it gives it its fitted size, which is a resize of its own.
+      await expect(svg).toHaveAttribute('viewBox', /./)
+      const before = await settledBox(svg)
       for (let step = 0; step < 4; step += 1) await viewer.getByRole('button', { name: 'Zoom in' }).click()
       await expect(viewer.getByRole('status', { name: 'Zoom level' })).toHaveText('200%')
-      const after = (await svg.boundingBox())!
+      const after = await settledBox(svg)
       expect(after.width).toBeCloseTo(before.width * 2, 0)
       expect(after.height).toBeCloseTo(before.height * 2, 0)
     } finally {

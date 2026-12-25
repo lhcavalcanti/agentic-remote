@@ -1598,13 +1598,14 @@ export class TmuxTerminalSessionController
             '-t',
             owner.target,
           ])
-        } finally {
-          // A failed paste leaves the answer in tmux; -d only deletes on success.
+        } catch (error) {
+          // A failed paste leaves the answer in tmux; -d deletes it on success.
           await execTmux([
             'delete-buffer',
             '-b',
             buffer,
           ], { timeout: 2_000, socket }).catch(() => undefined)
+          throw error
         }
       } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
           verified.focusedRow !== row || verified.editable) {

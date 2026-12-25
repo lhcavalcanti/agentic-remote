@@ -2093,11 +2093,11 @@
     "server/terminal-form-deadline.test.ts": "2ef8d5286ab14d915ceab5507b63d79d9f7c2e48a41675dbd96582e3b1e69789",
     "server/terminal-form-viewport.test.ts": "da5626030960f492c51168957fd0d514af8039f306ee72b36802c7e37022d7e6",
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
-    "server/terminal-question.test.ts": "cd8ab76a337052293409492f59f461248c514e39c2854901f19a2798eb35e2a2",
+    "server/terminal-question.test.ts": "2e1fd09a653a45db751f828517c9dd6b69c88ef879e7fc5896b46cc74a7b220f",
     "server/terminal-queue-delivery.test.ts": "fc45db8cfc844669d8b567c22c8f3da63f7ab00ad8f305be1fcdc70f0259fa23",
     "server/terminal-send-uncertainty.test.ts": "b2a05b9855ef4224da83366a9332843a04094503aa4f9ab2307a126ed6ce6c09",
     "server/terminal-session.test.ts": "83bdf78c3058534f50d7312465bc713272bb13682d2dee8481ec72723c72f0d0",
-    "server/terminal-session.ts": "a8f574ae5e625d85ca71c99681f0858d8fab3c6ed97b2e483f8241096f3213ad",
+    "server/terminal-session.ts": "f2c0aae89b2fbef0d96ebf8fb127d1a0734b477b4328136dc06bd1caee926b80",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2993,18 +2993,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "077b3393df3b84a801273b594616196c4ae19e9564807933711f1fb7a4b1f508",
+    "GRAPH_REPORT.md": "4a0f9f34e2ed35116d198d6be70ec92a3b6312cda9b500f3bffdf9068bd1d256",
     "communities.json": "d3d8883f4642e29bee7f9441722967ebafab4223f630b303d24a05d3bf5a738f",
-    "graph.html": "29ac8fd040127cd5ca9a0183fb7d4e61332bf8296189ea3a9d8eb05f2d46bb16",
-    "graph.json": "f2b6e1bc18f9a236a0c83c64a34b35bfebd501b68d27bab5234e51023be1b388"
+    "graph.html": "56730f797c1bc9a1a606980234dda99938ab9ce9c2546c30eb6fcb1b64b203b0",
+    "graph.json": "8bc5c621dddc3cd1fe3a9e855eb3976655d55be2ffd84673d0835d80f0af0ff4"
   },
   "schema_version": 1,
-  "source_commit": "a24ca018761df809502fe13590010df45c479e2a",
-  "source_fingerprint": "5e2bf19577d0e51f34374e9d5a08abb09c66f205f3e523da11c222cd1a22acfd",
+  "source_commit": "724f2d212bde154c077f5d743d3394353720b289",
+  "source_fingerprint": "4e376ae45c9ff3b81e889077f43af84a55c0f900db86c911d98649bc0343fe24",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/terminal-question.test.ts",
+    "server/terminal-session.ts"
   ]
 }

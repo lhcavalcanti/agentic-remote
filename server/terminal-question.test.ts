@@ -108,6 +108,8 @@ describe('legacy terminal questions', () => {
     expect(terminal.keys).toEqual(keys)
     expect(terminal.pastes).toBe(wasFreeform ? 1 : 0)
     expect(terminal.loaded).toEqual(wasFreeform ? [answer] : [])
+    // paste-buffer -d already deleted it, so nothing delays Enter.
+    expect(terminal.deleted).toEqual([])
   })
 
   it('refuses a free-text answer tmux will not load with a fixed error, typing nothing', async () => {

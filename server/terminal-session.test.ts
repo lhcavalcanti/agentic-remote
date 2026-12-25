@@ -2234,6 +2234,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2285,6 +2286,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2346,6 +2348,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2400,6 +2403,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),

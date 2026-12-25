@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 368,
+  "communities": 375,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45922,
+  "edges": 45921,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2096,7 +2096,7 @@
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "fc45db8cfc844669d8b567c22c8f3da63f7ab00ad8f305be1fcdc70f0259fa23",
     "server/terminal-send-uncertainty.test.ts": "f261c0bbff35184eec65a47f18ea3e123286e8b53f85b2b620f8b475de040f91",
-    "server/terminal-session.test.ts": "49a8e92855ac7e47dfd87c1c19b67b9dd6b3f0f6a2b7425cac4f942bed1b57b7",
+    "server/terminal-session.test.ts": "cf1f3f1b357c0174d2ccb7b26cf15a54ab7bb22f581aa2958eac84eccb2e200b",
     "server/terminal-session.ts": "e8a5b65d0f87d0cff99b85e46801b985cb23a7d82d084edb0a96481f70db73e5",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "b82a5329307a08ca3cdab03f6931904843bc6b42e819ea14d2b623fa3be9dd69",
@@ -2110,7 +2110,7 @@
     "server/tmux-socket-routing.ts": "c08a2185ae4dd53c549c28ab7fe5800426cff446ddfa99c54cbef3e55b50dd6f",
     "server/tmux-test-helpers.integration.test.ts": "c2bb283282aee66997c19a82f8e5d96d2a7714e6fa991e3373edfbada183361c",
     "server/tmux-test-helpers.test.ts": "ba5fe30b76211ca42c002740552cc79efa73a627cdc0d1269f132af1ed532cf7",
-    "server/tmux-test-helpers.ts": "0472053d3bb3e880d2b835d94d564df9ab12775e87bc5846a45fdf71ecea3cc0",
+    "server/tmux-test-helpers.ts": "fb261f49c566704fbdd9d440b78056447742fd6a08ac0a28f7b9415375d14527",
     "server/transcript-test-helpers.ts": "4ce718e633ba153c02b01cf80c3674fb1e3bbc1dec793829669a248910f1cb75",
     "server/transcript-window-query.ts": "48d1c3060920f58dc4edaf9799d78bcabd4fbba613ed2ed8d854dd25cec90e8b",
     "server/transcription-app.test.ts": "b42779769b617cdea5d0242e06a3a729a80b3771d042f880be1b163fcb82bcda",
@@ -2993,13 +2993,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "eadea82cb49bd2d00ee8168f590207634a60e3017fa40cef75d5a62d74d0aa74",
-    "communities.json": "a35d7f23cb183be764a239a74a48e8d99f23ce9ffa42d500148022fe351df078",
-    "graph.html": "4bee76219b6c31f67dd59c18a17f33f8ce3d0540015f9576ecfa9d233e93a1ba",
-    "graph.json": "760a514c4293f321121c9d0979a1e2163b24de7be13cf6aab8f27110fafc90dc"
+    "GRAPH_REPORT.md": "e2e7b325aaf44209aede829828154e29f2bf6c1843133b87af40720202b163bb",
+    "communities.json": "eefeffb3f5851710b18e5760e2bf6604707c2557853a0f33461c0026a6b29853",
+    "graph.html": "c51fbc77bb96b4124753d618c5e21f4f730eb2c5904999a3be4ec97908b7b5d0",
+    "graph.json": "6d1bce77a751e8e1b1572ccc4152b3851143b19216e290d9cee1afaf9ef49451"
   },
   "schema_version": 1,
-  "source_commit": "37c383dad0b7012b0a72dd80adc2a5266c9affad",
-  "source_fingerprint": "8e64f644af1173f72ad688a8038fa43ba1895ba92b86334a2369383b2e2019b4",
-  "working_tree_changes": []
+  "source_commit": "0d9a903b922784a2a0b0da52a28a30038e16436d",
+  "source_fingerprint": "3561194abac5e5cda6eff2192fa952e9d3e7a9282e191696feea65f0c9411806",
+  "working_tree_changes": [
+    "server/terminal-session.test.ts",
+    "server/tmux-test-helpers.ts"
+  ]
 }

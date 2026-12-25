@@ -2346,6 +2346,17 @@ describe('SessionStore held queue (#1052)', () => {
     await store.close()
   })
 
+  it('marks a spent recovery token as spent when a Claude session refuses it', async () => {
+    const store = await held({ failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1' } })
+    const prompt = (id: string) => ({ id, content: 'Synthetic retry', createdAt: at })
+    await expect(store.claimRecoveryPrompt('held', prompt('a'), 'token-0', () => true))
+      .rejects.toMatchObject({ statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false })
+    await store.claimRecoveryPrompt('held', prompt('b'), 'token-1', () => true)
+    await expect(store.claimRecoveryPrompt('held', prompt('c'), 'token-1', () => true))
+      .rejects.toMatchObject({ statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false })
+    await store.close()
+  })
+
   it('reports held for an identified send only when that send queued its message', async () => {
     const store = await held({ failedPrompt: { content: 'Synthetic earlier message', failedAt: 'token-1' } })
     const send = () => sendReportingHold(() => store.acceptIdentifiedPrompt('held', 'delivery-held', 'Synthetic message', true))

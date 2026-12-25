@@ -5,7 +5,7 @@ import type {
   SessionExecutionMode,
   SessionInterruptionCause,
 } from '../shared/contracts'
-import { queueHoldReason } from './queue-hold'
+import { queueHoldQuote, queueHoldReason } from './queue-hold'
 
 export function sessionKey(
   session: Pick<ManagedSession, 'computerId' | 'id'>,
@@ -155,7 +155,7 @@ export function sessionPresentation(
         ? 'Interrupted'
         : stateLabels[online ? state : 'offline'],
     description: online && held && session.queueHold && (state === 'error' || state === 'unconfirmed')
-      ? queueHoldReason(session.queueHold)
+      ? queueHoldReason(session.queueHold, queueHoldQuote(session))
       : online
       ? session.restartRecovery?.message || session.queueState?.message || stateLabels[state]
       : `Computer offline. Last known state: ${stateLabels[state].toLowerCase()}.`,

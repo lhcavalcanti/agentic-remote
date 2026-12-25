@@ -1,12 +1,85 @@
-import type { QueueHold } from '../shared/contracts'
+import type { ManagedSession, QueueHold } from '../shared/contracts'
 
-/** What a held queue (#1052) waits for, in the words the row and the composer share. */
-export function queueHoldReason(hold: QueueHold): string {
+type HeldSession = Pick<ManagedSession, 'queueHold'> & Partial<Pick<ManagedSession, 'failedPrompt' | 'queuedPrompts'>>
+
+/** The message a hold (#1052) waits behind: the failure it names, or the failed head. */
+export function heldMessageText(session: HeldSession): string | undefined {
+  const hold = session.queueHold
+  if (!hold) return undefined
+  if (session.failedPrompt?.failedAt === hold.acknowledges) return session.failedPrompt.content
+  const head = session.queuedPrompts?.[0]
+  return head && hold.acknowledges.startsWith(`${head.id}@`) ? head.content : undefined
+}
+
+const quoteLength = 30
+const wordSlack = 10
+const attachmentLine = /^Attached file: `[^`\n]*`[ \t]*$/gm
+const pasteLabel = /\[Paste #\d+ - \d+ lines\]/g
+// A character that continues the one before it: a joiner, a variation
+// selector, a skin-tone modifier, a tag or a combining mark.
+const continues = /^[\u200d\u{1f3fb}-\u{1f3ff}\u{e0020}-\u{e007f}\p{M}]$/u
+const regionalIndicator = /^[\u{1f1e6}-\u{1f1ff}]$/u
+
+// Where to cut so that no character is split from what it is drawn with: an
+// emoji sequence, an accent or a flag goes whole or not at all.
+function cutAt(characters: string[], limit: number): number {
+  let at = limit
+  while (at > 0 && (continues.test(characters[at]!) || characters[at - 1] === '\u200d')) at -= 1
+  if (at > 0 && regionalIndicator.test(characters[at]!) && regionalIndicator.test(characters[at - 1]!)) {
+    let run = 0
+    while (at - 1 - run >= 0 && regionalIndicator.test(characters[at - 1 - run]!)) run += 1
+    if (run % 2 === 1) at -= 1
+  }
+  return at
+}
+
+/**
+ * The start of the held message, as the line names it: the words the user
+ * wrote (not an upload's line or a collapsed paste's label), whitespace
+ * collapsed, cut at about 30 characters without halving one, at the end of a
+ * word when one ends close by.
+ */
+export function queueHoldQuote(session: HeldSession): string | undefined {
+  const content = heldMessageText(session)
+  if (content === undefined) return undefined
+  const words = content.replace(attachmentLine, ' ').replace(pasteLabel, ' ').replace(/\s+/g, ' ').trim()
+  if (!words) return undefined
+  const characters = Array.from(words)
+  if (characters.length <= quoteLength) return words
+  let at = cutAt(characters, quoteLength)
+  // End on a word when one ends close to the cut; a long word or a URL is
+  // cut where it is.
+  if (characters[at] !== ' ') {
+    const space = characters.lastIndexOf(' ', at - 1)
+    if (space > 0 && at - space <= wordSlack) at = space
+  }
+  const cut = characters.slice(0, at).join('')
+  return `${cut.trimEnd()}…`
+}
+
+/**
+ * What a held queue (#1052) waits for, in the words the row and the composer
+ * share, as the text before the quoted message, the quote and the text after
+ * it. Without a quote it is "your earlier message".
+ */
+export function queueHoldReasonParts(hold: QueueHold, quote?: string): { before: string, quote?: string, after: string } {
   const fate = hold.reason === 'unconfirmed' ? 'may not have arrived' : 'wasn’t sent'
   // Only a failed first message can have nothing behind it.
-  if (hold.count < 1) return hold.reason === 'unconfirmed' ? `Your earlier message ${fate}.` : `Your queued message ${fate}.`
+  if (hold.count < 1) {
+    const subject = hold.reason === 'unconfirmed' ? 'Your' : 'Your queued'
+    return quote
+      ? { before: `${subject} message “`, quote, after: `” ${fate}.` }
+      : { before: `${hold.reason === 'unconfirmed' ? 'Your earlier' : 'Your queued'} message ${fate}.`, after: '' }
+  }
   const waiting = hold.count === 1 ? '1 message is' : `${hold.count} messages are`
-  return `${waiting} waiting behind your earlier message, which ${fate}.`
+  return quote
+    ? { before: `${waiting} waiting behind “`, quote, after: `”, which ${fate}.` }
+    : { before: `${waiting} waiting behind your earlier message, which ${fate}.`, after: '' }
+}
+
+export function queueHoldReason(hold: QueueHold, quote?: string): string {
+  const parts = queueHoldReasonParts(hold, quote)
+  return `${parts.before}${parts.quote ?? ''}${parts.after}`
 }
 
 /**

@@ -275,7 +275,7 @@ describe('session navigation', () => {
       failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
     }]]])
     render(navigation(listed))
-    const row = screen.getByRole('button', { name: /Review the release.*Queue held.*2 messages are waiting behind your earlier message, which may not have arrived/ })
+    const row = screen.getByRole('button', { name: /Review the release.*Queue held.*2 messages are waiting behind “Synthetic”, which may not have arrived/ })
     expect(within(row).getByTitle(/2 messages are waiting behind/)).toHaveTextContent(/^Queue held/)
   })
 

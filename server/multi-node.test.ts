@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
+import { SubmissionError } from '../shared/submission-error.js'
 import type { ForkSessionInput } from '../shared/session-fork.js'
 import type {
   ActivityDetail,
@@ -2641,6 +2642,44 @@ describe('multi-node hub', () => {
       expect(older.statusCode).toBe(409)
     } finally {
       await app.close()
+    }
+  })
+
+  it('tells the browser a spent recovery token was refused, on the hub and through a node (#1052)', async () => {
+    const localService = new FakeSessionService(session('local-session', 'Local'))
+    const remoteService = new FakeSessionService(session('remote-session', 'Remote'))
+    const hub = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-spent-hub'), logger: false, role: 'hub', service: localService,
+    })
+    const remote = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-spent-node'), logger: false, role: 'node', service: remoteService,
+    })
+    const spent = () => new SubmissionError(
+      'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+      409, undefined, { code: 'recovery-decision-spent', uncertainDelivery: false },
+    )
+    try {
+      await remote.app.listen({ host: '127.0.0.1', port: 0 })
+      const address = remote.app.server.address()
+      if (!address || typeof address === 'string') throw new Error('Node has no TCP address')
+      expect((await hub.app.inject({
+        method: 'POST', url: '/api/computers',
+        payload: { baseUrl: `http://127.0.0.1:${address.port}`, token: remote.identity.token, name: 'spent-node' },
+      })).statusCode).toBe(201)
+      vi.spyOn(localService, 'sendMessage').mockRejectedValueOnce(spent())
+      vi.spyOn(remoteService, 'sendMessage').mockRejectedValueOnce(spent())
+      for (const [computerId, sessionId] of [
+        [hub.identity.info.id, 'local-session'], [remote.identity.info.id, 'remote-session'],
+      ]) {
+        const refused = await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/sessions/${sessionId}/messages`,
+          payload: { content: 'Synthetic retry', acknowledgesFailure: 'synthetic-token' },
+        })
+        expect(refused.statusCode, refused.body).toBe(409)
+        expect(refused.json()).toMatchObject({ code: 'recovery-decision-spent', uncertainDelivery: false })
+      }
+    } finally {
+      await Promise.all([hub.app.close(), remote.app.close()])
     }
   })
 

@@ -1415,6 +1415,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     if (!response.ok) {
       const payload = (await response.json().catch(() => null)) as
         | {
+            code?: unknown
             error?: string
             submission?: unknown
             terminalDraftConflict?: boolean
@@ -1430,6 +1431,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         payload?.terminalDraftConflict,
         // A body that can't be read may have stated a doubt.
         payload ? definiteStatuses : undefined,
+        payload?.code,
       )
     }
     if (markOnline) {

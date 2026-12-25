@@ -5421,6 +5421,11 @@ button {
   background: color-mix(in srgb, var(--warning) 9%, transparent);
 }
 
+/* A quoted URL or long word breaks rather than widening the line. */
+.queue-hold__quote {
+  overflow-wrap: anywhere;
+}
+
 .queue-hold__actions {
   display: flex;
   flex-wrap: wrap;

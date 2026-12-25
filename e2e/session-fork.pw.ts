@@ -568,7 +568,8 @@ for (const viewport of [
           Object.assign(held, {
             status: 'idle',
             activity: undefined,
-            failedPrompt: { content: 'Synthetic held message', failedAt: 'synthetic-hold', uncertain: true },
+            // The longest quote: an unbroken URL, cut at about 30 characters.
+            failedPrompt: { content: 'https://synthetic.example.invalid/a/long/unbroken/path', failedAt: 'synthetic-hold', uncertain: true },
             queueHold: { reason: 'unconfirmed', count: 2, acknowledges: 'synthetic-hold' },
             queuedPrompts: [
               { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
@@ -599,11 +600,14 @@ for (const viewport of [
               expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
             }
             expect(await tappable(page.getByRole('button', { name: 'Send message', exact: true }).first())).toBe(true)
+            // The quote wraps inside the line; it never widens it.
+            expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
           }
           try {
             await page.setViewportSize({ width, height })
             await page.goto(fixture.url)
             await expect(line).toBeVisible()
+            await expect(line.locator('bdi')).toHaveText('https://synthetic.example.inva…')
             await inReach()
             await page.getByRole('button', { name: 'Session actions', exact: true }).click()
             await page.getByRole('button', { name: 'Fork session…', exact: true }).click()

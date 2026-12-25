@@ -820,7 +820,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Recover MUST seed the fresh provider before queued work with a deterministic,
   bounded, text-only brief containing earliest goal and newest context. The
   brief MUST report included message count and truncation and MUST exclude
-  activities, opaque provider IDs, permissions, and tool state.
+  activities, opaque provider IDs, permissions, and tool state. Each message
+  takes at most 1,600 characters and 3,000 UTF-8 bytes, cut on a character
+  boundary, and all of them at most 8,000 characters and 18,000 bytes, so the
+  opening messages leave room for the newest turns and the whole seed fits
+  the terminal's 20 KB paste limit in any script.
 - After replacement commits, Recover MUST return the replacement ID with
   pending context-rebuild activity without waiting for the provider seed turn.
   The hub MUST carry Knowledge and notification metadata to that replacement
@@ -2099,6 +2103,47 @@ Questions and permissions are the highest-priority UI state.
 - Losing a paste acknowledgement MUST report uncertain delivery rather than
   authorize an automatic retry. Readiness MUST be checked again after owner
   validation and before the paste.
+- Text typed into a terminal (a message, a free-text answer or a form field)
+  MUST reach tmux on stdin (`load-buffer -`), never as a command argument:
+  tmux refuses a command over about 16 KiB, and its error repeats the command
+  line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
+  a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
+  error reaches the log, the error or the queue state. A form loads every
+  field's text before it moves or clears anything, so a refusal leaves the
+  form and its existing input untouched and stays a `422`, not a request to
+  wait. A stale answer's fallback keeps that `422` or a `413` as it is.
+- A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
+  tab as four spaces, as Copilot does. The text is counted as sent, so an
+  `Attached file:` line the composer added is included. Copilot CLI 1.0.129
+  keeps a paste up to that size in its prompt as `[Paste #N - L lines]` and
+  submits it exactly; a larger one it saves to a file in its session and
+  shows only a reference, which cannot be confirmed as this message. A longer
+  message is refused with `413`, `uncertainDelivery: false` and "This message
+  is too long for the terminal (limit 20 KB). Attach it as a file instead."
+  before anything is typed. Only the text that is stored and typed counts, so
+  surrounding whitespace that is trimmed away does not. Sending, slash
+  commands, queueing, editing a queued message and Send now with a rewrite are
+  all refused up front, so a direct send keeps its draft and nothing oversized
+  waits in the queue. A queued message or an edit is checked inside the queue
+  lock, right before it is written, so a move to tmux that began meanwhile
+  counts. A refused Send now changes nothing: the rewrite, with a command
+  written out in full, is checked before the queue item is claimed. This Send
+  now does not wake the queue itself, whether the check or tmux refused it
+  (`413` or `422`, `uncertainDelivery: false`); the original keeps its place
+  and goes in its turn. A command rewrite, in a Send now or an edit, whose
+  catalog lookup fails is refused with `409`,
+  `uncertainDelivery: false` and "This session's commands could not be
+  checked, so nothing was changed. Try again."; "This session has no /name"
+  is only for a catalog that answered. A free-text or form answer that would
+  be typed after its question is dismissed is checked before the dismissal,
+  so its card stays, even while the session's tmux owner is briefly not
+  found. These checks only advise for a session the hub does not yet know is
+  in a terminal; the check when the text is typed is the rule. One queued by
+  an older version, or accepted before the hub knew the session was in a
+  terminal, is held with the same reason when its
+  turn comes, and removing it or an edit lets the rest go on. An attached text
+  file has no such limit: Copilot reads it with its tools. Other messages are
+  limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.
@@ -2278,7 +2323,9 @@ settles during a discovery pass MUST NOT be interrupted by it.
 An explicit recovery token MUST match the current failed prompt. For Claude,
 accepting a token-bearing retry MUST atomically retain one canonical FIFO entry
 and consume that recovery, including retries requested while idle. Replayed or stale tokens
-MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
+MUST NOT dispatch or enqueue another copy, or clear a newer recovery; their 409
+carries `code: "recovery-decision-spent"` and `uncertainDelivery: false`, on
+the hub and through a node, since nothing was sent. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 
@@ -2296,8 +2343,13 @@ cut off by a restart leaves the hold answerable. When the session is otherwise i
 nothing needs an answer, the row's status reads "Queue held" with the reason in
 its tooltip and accessible name; a question, permission, waiting or running
 state wins; a running turn reads Working, not Error. The composer says how many
-messages wait behind the held one (a failed head is not counted among them) and
-why, and offers "Send again" and "Skip it", at least 40
+messages wait behind the held one (a failed head is not counted among them),
+names it by quoting its start (whitespace collapsed; an upload's line or a
+collapsed paste's label skipped for the words the user wrote; cut at about 30
+characters, never inside an emoji or accent, and at a word's end when one ends
+within the last 10 (a long word or URL is cut where it is); isolated with `<bdi>` and wrapping
+rather than widening the line; "your earlier message" when nothing is left),
+says why, and offers "Send again" and "Skip it", at least 40
 px tall (44 px on phones) and wrapping at 320 px. One visible sentence, which
 describes both buttons, says what each does: for an unconfirmed message
 "Sending it again may deliver it twice. Skipping it keeps its text in the
@@ -2306,9 +2358,15 @@ the conversation." The line sits above the composer's scrolling context, so a fo
 strip or the queue cannot push it out of sight; it waits while the on-screen
 keyboard is open, and in a short v2 window it takes the status row's place,
 with a fork strip back in the context below it, and Session actions then
-lists Background tasks. While it shows the same unconfirmed failure, the red
-"may still be in the terminal" banner is not raised as well, and one this tab
-already raised for it goes. While an
+lists Background tasks. While a session has a hold on a failed message, that
+message MUST be only in the line: it is never restored into the message box,
+and the box gives up that failure's token, what was remembered of it, and its
+text while that still equals the held message (pastes expanded, ends trimmed),
+with its attachment rows; any other text stays as an ordinary draft without the
+token. When the hold goes and the failure stays (its waiting messages were
+removed), the failure is restored to the box as without a hold. The red "may
+still be in the terminal" banner is not raised for a held failure, and one this
+tab already raised for it goes. While an
 answer is pending both stay focusable but refuse it, and a held Enter or Space
 (a repeat) does not answer again; a held Tab still moves on. Each hold, keyed
 by its session and token, MUST get buttons of its own, and an answer belongs to
@@ -2325,12 +2383,18 @@ Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
-receipt marked stopped, with a notice. Text this tab restored from that
-failure is then spent: the held message's own text, left untouched, goes;
-an edit, or a retry's text that never reached the hub, stays as a new message
-without the failure's token. An answer and a send for the same session never
-overlap: answering waits for a send that is out, and while the answer is out
-that session's Send is disabled, Enter does nothing and the draft stays. Either one clears a failed status, then
+receipt marked stopped, with a notice. Send again on an SDK session first
+checks a held command against the session's commands; one it does not have is
+refused with 409 and the hold stays, so Skip it still works. A tab that never
+saw the hold (another window, offline) may still hold the spent token: the
+hub's refusal of it carries that code, and the message box then keeps the text
+as an ordinary draft, says "That message was already handled. Check the
+conversation; pressing Send now sends this text as a new message.", and the
+next Send carries no token. A send while an answer is out carries no token
+and joins the queue, since the hold is gone before the messages behind it
+drain; other sessions send as usual. A
+refused answer is shown only over the session it was for. Either answer clears
+a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with

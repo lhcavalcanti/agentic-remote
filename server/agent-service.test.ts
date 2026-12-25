@@ -11092,9 +11092,14 @@ describe('AgentService deletion', () => {
     // A second window was still showing the same recovered text. Reaching the
     // check after the marker had gone, it found nothing to reserve and sent
     // the prompt a second time.
+    // Spent, and said so in a form the browser reads without the words: it
+    // keeps the text as a new message instead of the token (#1052).
     await expect(
       service.sendMessage(created.id, 'the one that failed', true, failedAt),
-    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+    ).rejects.toMatchObject({
+      statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+      message: expect.stringContaining('already been used'),
+    })
   })
 
   it.each([
@@ -11138,7 +11143,10 @@ describe('AgentService deletion', () => {
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({
+          statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+          message: expect.stringContaining('already been used'),
+        })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()
@@ -11225,6 +11233,67 @@ describe('AgentService deletion', () => {
     expect(reordered.queuedPrompts?.[1].content).toBe('first, edited')
     expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.id))
       .toEqual(['third', 'first', 'second'])
+  })
+
+  it.each(['edit', 'enqueue'] as const)('counts an %s against the paste limit inside the queue lock, where a move to tmux shows', async (write) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    await service.store.updateStatus(created.id, 'running')
+    const internals = service as unknown as {
+      serializeQueue<T>(id: string, task: () => Promise<T>): Promise<T>
+      movingSdkToTerminal: Set<string>
+    }
+    let release!: () => void
+    const held = internals.serializeQueue(created.id, () => new Promise<void>((resolve) => { release = resolve }))
+    const oversized = 'o'.repeat(20_481)
+    const pending = (write === 'edit'
+      ? service.updateQueuedPrompt(created.id, 'first', oversized)
+      : service.sendMessage(created.id, oversized, true)
+    ).catch((error: unknown) => error)
+    // The move to tmux starts while the write waits for the queue.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    internals.movingSdkToTerminal.add(created.id)
+    release()
+    await held
+    expect(await pending).toMatchObject({ statusCode: 413, uncertainDelivery: false })
+    internals.movingSdkToTerminal.delete(created.id)
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
+  })
+
+  it('refuses a command edit whose catalog cannot be read, and one the catalog does not have', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    const listCommands = vi.spyOn(service, 'listCommands')
+    listCommands.mockRejectedValueOnce(new Error('session.commands.list failed'))
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      uncertainDelivery: false,
+      message: "This session's commands could not be checked, so nothing was changed. Try again.",
+    })
+    listCommands.mockResolvedValueOnce([])
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'This session has no /model',
+    })
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
   })
 
   it('decides what a rewritten prompt is from what it now says', async () => {
@@ -13111,6 +13180,324 @@ describe('AgentService deletion', () => {
     }
   })
 
+  async function externalTerminalService() {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => true),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [],
+      async () => 'events-v1',
+      terminal,
+    )
+    const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
+      .map((call) => (call as unknown[])[1])
+    return { service, sessionId, typed }
+  }
+
+  it('counts a command as it is typed, with one space after its name', async () => {
+    const { service, sessionId, typed } = await externalTerminalService()
+    // A tab counts as four spaces, so only the text as written is over the limit.
+    const argument = 'o'.repeat(20_480 - '/plan '.length)
+    const written = `/plan\t${argument}`
+    try {
+      await service.start()
+
+      await service.executeCommand(sessionId, written, false)
+      expect(typed()).toEqual([`/plan ${argument}`])
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('refuses a terminal message over the paste limit before it can be queued', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => {
+        throw Object.assign(new Error('The terminal owner disappeared.'), {
+          statusCode: 409,
+          uncertainDelivery: false,
+        })
+      }),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [{
+        type: 'session.idle',
+        id: 'idle',
+        parentId: null,
+        timestamp: new Date().toISOString(),
+        data: {},
+        ephemeral: true,
+      }],
+      async () => 'events-v1',
+      terminal,
+    )
+    const refusal = {
+      statusCode: 413,
+      uncertainDelivery: false,
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+    }
+    // Copilot counts each tab as four spaces: 20,000 bytes with 200 tabs is 20,600.
+    const tabbed = `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`
+    const oversized = 'o'.repeat(20_481)
+    try {
+      await service.start()
+      const queued = await service.sendMessage(sessionId, 'keep this queued', true)
+      const promptId = queued.queuedPrompts?.[0]?.id
+      expect(promptId).toBeDefined()
+      terminal.send.mockClear()
+      terminal.sendWhenIdle.mockClear()
+
+      await expect(service.sendMessage(sessionId, oversized, true)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, tabbed, false)).rejects.toMatchObject(refusal)
+      await expect(service.sendMessage(sessionId, oversized, true, undefined, false, randomUUID())).rejects.toMatchObject(refusal)
+      await expect(service.updateQueuedPrompt(sessionId, promptId!, tabbed)).rejects.toMatchObject(refusal)
+      // A refused rewrite must not wake the queue, which could send the original instead.
+      const wake = vi.spyOn(service as unknown as { wakeTerminalQueue(id: string): void }, 'wakeTerminalQueue')
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, oversized)).rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
+      // A shortcut is written out in full before it is typed: /yolo is
+      // 20,478 bytes here, and /allow-all makes it 20,483.
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toMatchObject(refusal)
+      expect(wake).not.toHaveBeenCalled()
+      // A command catalog that cannot answer refuses the rewrite before the
+      // claim; it is not typed unchecked.
+      const normalize = vi.spyOn(
+        service as unknown as { normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string> },
+        'normalizeQueuedContent',
+      )
+      const expanded = `/allow-all ${'\u20ac'.repeat(6_824)}`
+      normalize.mockRejectedValueOnce(new Error('The command list is not available.'))
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
+        .rejects.toThrow('The command list is not available.')
+      expect(wake).not.toHaveBeenCalled()
+      // A rewrite the terminal refuses is restored and answered as refused.
+      terminal.send.mockRejectedValueOnce(Object.assign(
+        new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+        { statusCode: 422, uncertainDelivery: false },
+      ))
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, 'rewritten for Send now'))
+        .rejects.toMatchObject({ statusCode: 422, uncertainDelivery: false })
+      expect(wake).not.toHaveBeenCalled()
+      expect(terminal.send).toHaveBeenCalledTimes(1)
+      terminal.send.mockClear()
+      wake.mockRestore()
+
+      const session = service.getSession(sessionId)
+      expect(session?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['keep this queued'])
+      expect(session?.promptReceipts ?? []).toEqual([])
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(JSON.stringify(session)).not.toContain('ooooooooo')
+
+      // 7,000 three-byte characters: 21,000 bytes in a command under the 10,000-character cap.
+      await expect(service.executeCommand(sessionId, `/model ${'\u20ac'.repeat(7_000)}`, true))
+        .rejects.toMatchObject(refusal)
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toHaveLength(1)
+
+      // Only what is stored and typed counts, not surrounding whitespace.
+      const sendNow = await service.dispatchQueuedPrompt(sessionId, promptId!, `/model${' '.repeat(21_000)}`)
+        .catch((error: unknown) => error)
+      expect(sendNow).not.toMatchObject({ statusCode: 413 })
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/model'])
+      const padded = await service.sendMessage(sessionId, `padded${' '.repeat(21_000)}`, true, undefined, false, randomUUID())
+      expect(padded.queuedPrompts?.at(-1)?.content).toBe('padded')
+
+      // Checked as /allow-all; a later lookup must not change what is typed.
+      terminal.send.mockClear()
+      const draining = (service as unknown as { drainingSessions: Set<string> }).drainingSessions
+      await vi.waitFor(() => expect(draining.has(sessionId)).toBe(false), { timeout: 10_000 })
+      normalize.mockResolvedValueOnce('/allow-all').mockResolvedValueOnce(expanded)
+      await expect(service.dispatchQueuedPrompt(sessionId, padded.queuedPrompts!.at(-1)!.id, '/yolo'))
+        .resolves.toMatchObject({ outcome: 'sent' })
+      expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual(['/allow-all'])
+      normalize.mockRestore()
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it.each([
+    ['too long', 'a retry'],
+    ['catalog error', 'a retry'],
+    ['refused by tmux', 'a retry'],
+    ['too long', 'a new message'],
+    ['catalog error', 'a new message'],
+    ['refused by tmux', 'a new message'],
+  ] as const)(
+    'changes nothing when a Send now is refused (%s), and %s meanwhile still sends the original in its turn',
+    async (refusal, meanwhileWake) => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const sessionId = client.session.sessionId
+      client.nextSessionList = Promise.resolve([{
+        sessionId,
+        startTime: new Date(),
+        modifiedTime: new Date(),
+        summary: 'External session',
+        isRemote: false,
+        context: { workingDirectory: directory },
+      }])
+      const terminal = {
+        has: vi.fn(async () => true),
+        send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        sendWhenIdle: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+        cancel: vi.fn(async () => true),
+      }
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')),
+        client,
+        async () => [{
+          id: sessionId,
+          cwd: directory,
+          title: 'Active Copilot session',
+          updatedAt: new Date().toISOString(),
+        }],
+        async () => undefined,
+        async () => [{
+          type: 'session.idle',
+          id: 'idle',
+          parentId: null,
+          timestamp: new Date().toISOString(),
+          data: {},
+          ephemeral: true,
+        }],
+        async () => 'events-v1',
+        terminal,
+      )
+      const internals = service as unknown as {
+        drainingSessions: Set<string>
+        terminalDrainRequested: Set<string>
+        retryTerminalQueueClaim(id: string, failed?: boolean, composer?: boolean): boolean
+        normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string>
+      }
+      // While Send now holds the queue, an armed composer retry fires, or a
+      // new message arrives and is accepted once the queue is free. Either is
+      // an ordinary wake.
+      let accepted: Promise<unknown> | undefined
+      const meanwhile = async () => {
+        if (meanwhileWake === 'a new message') {
+          accepted = service.sendMessage(sessionId, 'accepted meanwhile', true)
+          return
+        }
+        await vi.waitFor(() => expect(internals.terminalDrainRequested.has(sessionId)).toBe(true), { timeout: 5_000 })
+      }
+      try {
+        await service.start()
+        // Queued while a drain holds the session, the head waits, idle and
+        // unrefused, for the next wake.
+        internals.drainingSessions.add(sessionId)
+        const queued = await service.sendMessage(sessionId, 'keep this queued', true)
+        internals.drainingSessions.delete(sessionId)
+        internals.terminalDrainRequested.delete(sessionId)
+        const promptId = queued.queuedPrompts![0]!.id
+        expect(service.getSession(sessionId)?.queueState).toBeUndefined()
+
+        let rewrite = 'rewritten for Send now'
+        let status: Record<string, unknown>
+        if (refusal === 'refused by tmux') {
+          terminal.send.mockImplementationOnce(async () => {
+            await meanwhile()
+            throw Object.assign(
+              new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+              { statusCode: 422, uncertainDelivery: false },
+            )
+          })
+          status = { statusCode: 422, uncertainDelivery: false }
+        } else {
+          const normalize = internals.normalizeQueuedContent.bind(service)
+          vi.spyOn(internals, 'normalizeQueuedContent').mockImplementationOnce(async (id, content, command) => {
+            await meanwhile()
+            return normalize(id, content, command)
+          })
+          if (refusal === 'catalog error') {
+            // A failed lookup, not "This session has no /yolo".
+            vi.spyOn(service, 'listCommands').mockRejectedValueOnce(new Error('session.commands.list failed'))
+          }
+          // Written out as /allow-all, this is 20,483 bytes.
+          rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
+          status = refusal === 'too long'
+            ? { statusCode: 413, uncertainDelivery: false }
+            : { statusCode: 409, uncertainDelivery: false, message: "This session's commands could not be checked, so nothing was changed. Try again." }
+        }
+        if (meanwhileWake === 'a retry') {
+          expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)
+        }
+        await expect(service.dispatchQueuedPrompt(sessionId, promptId, rewrite)).rejects.toMatchObject(status)
+        expect(service.getSession(sessionId)?.queuedPrompts?.[0]).toMatchObject({ id: promptId, content: 'keep this queued' })
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        await accepted
+
+        // That wake sends the original, once, and a message accepted
+        // meanwhile waits behind it for the original's turn to end.
+        await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalled(), { timeout: 10_000 })
+        await service.refreshTranscripts()
+        expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1])).toEqual(['keep this queued'])
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        const after = service.getSession(sessionId)
+        expect(after?.queuedPrompts?.map((prompt) => prompt.content))
+          .toEqual(meanwhileWake === 'a new message' ? ['accepted meanwhile'] : [])
+        expect(after?.queueState).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    },
+  )
+
   it('keeps a non-retryable terminal queue failure visible on the session', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -14372,6 +14759,56 @@ describe('AgentService deletion', () => {
         await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted]))
         client.session.resolveSessionIdle()
         await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted, 'Synthetic older message']))
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('keeps the hold when Send again would queue a command this SDK session does not have', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-command-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await store.update(created.id, (session) => {
+          session.status = 'idle'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: '/src/synthetic.ts throws on load', failedAt: token, command: true }
+        })
+        await expect(service.resolveQueueHold(created.id, token, 'send')).rejects.toMatchObject({ statusCode: 409 })
+        expect(service.getSession(created.id)?.queueHold).toMatchObject({ acknowledges: token, count: 1 })
+        expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['Synthetic older message'])
+        await service.resolveQueueHold(created.id, token, 'skip')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Synthetic older message']))
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('keeps an SDK session running when its hold is answered during a turn', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-running-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await service.sendMessage(created.id, 'Synthetic running turn')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Synthetic running turn']))
+        await store.update(created.id, (session) => {
+          session.status = 'error'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: submitted, failedAt: token }
+        })
+        const released = await service.resolveQueueHold(created.id, token, 'skip')
+        expect(released.status).toBe('running')
+        expect(service.getSession(created.id)?.status).toBe('running')
       } finally {
         await service.stop()
       }
@@ -15888,6 +16325,109 @@ describe('AgentService deletion', () => {
     expect(content).toContain('confirmTransfer: true')
     expect(content).not.toContain('{"confirmTransfer"')
     await service.stop()
+  })
+
+  it.each([
+    {
+      name: 'form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      // 7,000 three-byte characters fit the form's 20,000-character field limit.
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
+    },
+    {
+      name: 'native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
+    },
+    // Still a tmux session while its owner is briefly not found.
+    {
+      name: 'native question with its tmux owner briefly absent,',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
+      ownerAbsent: true,
+    },
+    {
+      name: 'form with its tmux owner briefly absent,',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
+      ownerAbsent: true,
+    },
+    // Trailing tabs count 24,000 bytes untrimmed, but delivery trims them away.
+    {
+      name: 'tab-padded form',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: `short${'\t'.repeat(6_000)}` } },
+      fits: true,
+    },
+    {
+      name: 'tab-padded native question',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: `short${'\t'.repeat(6_000)}`, wasFreeform: true },
+      fits: true,
+    },
+  ] as { name: string, args: unknown, input: { answer: string, wasFreeform: boolean, values?: Record<string, string> }, fits: boolean, ownerAbsent?: boolean }[])('counts a $name fallback answer as typed before dismissing its question', async ({ args, input, fits, ownerAbsent }) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const events = [{
+      type: 'tool.execution_start',
+      id: 'ask-start',
+      parentId: null,
+      timestamp: '2026-09-01T04:30:21.270Z',
+      data: { toolCallId: 'ask-call', toolName: 'ask_user', arguments: args },
+    }] as unknown as SessionEvent[]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      pendingPermission: vi.fn(async () => undefined),
+      pendingUserInput: vi.fn(async () => undefined),
+      replyUserInput: vi.fn(async () => true),
+      dismissUserInput: vi.fn(async () => true),
+      fillUserInputForm: vi.fn(async () => false),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: client.session.sessionId,
+        cwd: directory,
+        title: 'Answer the question',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => events,
+      async () => 'oversized-fallback-v1',
+      terminal,
+    )
+    try {
+      await service.start()
+      const sessionId = client.session.sessionId
+      if (ownerAbsent) terminal.has.mockResolvedValue(false)
+      if (fits) {
+        const reply = service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input)
+          .catch((error: unknown) => error)
+        await vi.waitFor(() => expect(terminal.dismissUserInput).toHaveBeenCalled(), { timeout: 10_000 })
+        expect(await Promise.race([reply, Promise.resolve('pending')])).not.toMatchObject({ statusCode: 413 })
+        return
+      }
+      await expect(service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input))
+        .rejects.toMatchObject({
+          statusCode: 413,
+          uncertainDelivery: false,
+          message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+        })
+      expect(terminal.dismissUserInput).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.store.get(sessionId)?.pendingUserInput?.requestId)
+        .toBe('persisted-user-input:ask-call')
+    } finally {
+      await service.stop()
+    }
   })
 
   it.each([false, true])('keeps recovery ownership of a confirmed form dismissal when its answer cannot follow (confirmed late: %s)', async (late) => {

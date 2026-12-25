@@ -557,6 +557,7 @@ function latestUnconfirmedNotice(messages: readonly ChatMessage[], now: number):
 }
 const STILL_SWITCHING = 'Copilot is still switching the model. Try again in a moment.'
 
+const QUEUE_REOPEN_MESSAGE = 'Reopen the session to resume queued delivery.'
 const TERMINAL_QUEUE_OVERLAY_MESSAGE =
   'Close the full-screen view in the terminal to deliver queued messages.'
 const TERMINAL_QUEUE_UNREADABLE_MESSAGE =
@@ -4478,15 +4479,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * What a terminal's event log says is still going: whether a turn is open
-   * or work handed to background agents goes on, whether Copilot itself is
-   * in a turn or waiting for an answer, and how many attached background
-   * tasks a relaunch would stop.
+   * or work handed to background agents goes on, and how many attached
+   * background tasks a relaunch would stop.
    */
   private async readTerminalWork(
     id: string,
   ): Promise<{
     turnOpen: boolean
-    foregroundOpen: boolean
     attachedTasks: number
     events: readonly SessionEvent[]
     /** When the read began, which is what a typed switch's deadline is held to. */
@@ -4498,7 +4497,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const status = projection.status()
     return {
       turnOpen: status === 'running' || status === 'waiting',
-      foregroundOpen: status === 'waiting' || foregroundTurnOpen(events, projection.metadataStart),
       attachedTasks: attachedActiveBackgroundTasks(projection.tasks(Infinity)),
       events,
       readStartedAt,

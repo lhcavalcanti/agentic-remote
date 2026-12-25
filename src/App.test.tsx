@@ -6948,6 +6948,37 @@ describe('App', () => {
     await waitFor(() => expect(box()).toHaveValue('Synthetic held text'))
   })
 
+  // A hold on a failed head with a separate failure as well: no failure goes
+  // into the box while any hold shows, or it was sent again as a copy without
+  // its token. Once the hold goes, it comes back as it always has.
+  it('keeps a separate failure out of the box while a failed head is held', async () => {
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 70,
+      messages: [],
+      failedPrompt: { content: 'Synthetic separate failure', failedAt: 'resend:synthetic', uncertain: false },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic failed head', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue('')
+    current = { ...current, revision: 71, queuedCount: 0, queuedPrompts: [], queueState: undefined, queueHold: undefined }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await waitFor(() => expect(box()).toHaveValue('Synthetic separate failure'))
+  })
+
   // A Send while the answer is out carries no token and joins the queue: the
   // hold is gone at the hub before its waiting messages drain.
   it('queues a new message sent while a hold is answered', async () => {

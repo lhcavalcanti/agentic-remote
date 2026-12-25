@@ -408,6 +408,23 @@ describe('provider queued delivery', () => {
     expect(store.get('session')?.queuedPrompts?.map((entry) => entry.id)).not.toContain('middle')
   })
 
+  // #1069: a command sent to join the queue waits behind an unconfirmed Send
+  // now like a message does, rather than being refused.
+  it('queues a command behind an unconfirmed Send now', async () => {
+    const { service, sdk, store } = await copilotFixture()
+    sdk.send.mockRejectedValueOnce(new Error('Connection reset after submission'))
+    expect(await service.dispatchQueuedPrompt('session', 'middle', 'rewritten'))
+      .toMatchObject({ outcome: 'uncertain' })
+    const queued = await service.executeCommand('session', '/plan later', true)
+    expect(queued.queuedPrompts?.map((entry) => entry.content)).toEqual([
+      ...originalQueue.map((entry) => entry.content), '/plan later',
+    ])
+    expect(queued.queuedPrompts?.at(-1)?.command).toBe(true)
+    expect(sdk.rpc.commands.enqueue).not.toHaveBeenCalled()
+    expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+    expect(store.get('session')?.queuedDispatch).toBeDefined()
+  })
+
   it('does not call an accepted command refused when its generated prompt cannot be prepared', async () => {
     const { service, sdk, store } = await copilotFixture()
     sdk.rpc.commands.invoke.mockImplementationOnce(async () => {

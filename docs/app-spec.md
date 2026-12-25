@@ -703,6 +703,83 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   parent did not have, nor be refused for a parent effort the model no longer
   offers, which is then left to Copilot. The hub MUST refuse a context size for a computer that
   does not advertise the capability, asking for that computer to be updated.
+- Confirming **Fork** (#1022) MUST close the dialog at once and leave the
+  reader where they were, with focus back where Fork was opened, while the
+  same single fork request runs. No placeholder row, starting view, or held
+  message is shown. The parent's conversation MUST show one status strip in
+  normal flow directly above the message box, in the composer's stack, so it
+  covers nothing and comes after the transcript in tab order:
+  "Forking this session…" while the request runs; "Forked as *Name*." with
+  **Open** and **Dismiss** on success; "Couldn't fork: *reason*." with
+  **Try again** and **Dismiss** on a definite refusal; and "Couldn't confirm
+  the fork. Check the session list before trying again." with **Dismiss**
+  when the result is unclear (a lost reply, a server error, or a refusal the
+  hub marks as uncertain, which keeps its reason), since the computer may
+  still finish it. The hub MUST forward a paired node's 4xx (other than
+  408) or 501 fork refusal as definite unless the node marks it uncertain. An
+  expired sign-in, which the gateway refuses before the hub sees the fork, is a
+  definite refusal; its announcement names the failed fork and gives the
+  reason unless the sign-in notice does. A lost reply, an aborted request or an unreadable reply
+  is unclear. There is one strip
+  per parent, kept in this browser's memory only and tied to the current pairing
+  of its computer, so a computer removed and paired again shows none of its
+  earlier forks, and a late answer or held announcement for them is dropped; a new fork of that parent
+  replaces it. While the request runs the parent's row MUST read **Forking…**
+  unless it needs attention, which wins, and Fork MUST be disabled for that
+  parent with the reason; forks of other parents MAY run at the same time.
+  There is no header badge. The child MUST appear as the computer lists it, in
+  its parent's category; the fork's reply MUST NOT add it to the list, since
+  the hub lists it with its own event. **The strip is a record of the fork,
+  not of the child's state:** it replaces "Forking this session…" when the
+  reply arrives and leaves only by Open, Dismiss, a new fork of that parent or
+  re-pairing the computer, never because the list changed. Completion MUST be
+  announced once, politely, as "Forked *parent* as *Name*." when the reply
+  arrives, held while a dialog is open and dropped only if the computer is
+  paired again, in a polite live region of its own that no other announcement
+  shares; nothing else pops up, and the app MUST NOT navigate on its
+  own. **Open** selects the child and moves focus into it, but only if the
+  session list shows it as an open row, by the list's own test; otherwise
+  (not listed yet, or closed or archived since, even if still cached) it keeps the parent open, the strip and
+  the focus, and the strip reads and politely announces "Forked as *Name*. It
+  wasn't in the list when you pressed Open.", so Open works once the hub lists
+  it. The strip's text describes what happened at that moment and isn't
+  updated when the list changes. Decision: Open also opens a fork you have
+  hidden; it only refuses one that is closed, archived or gone.
+  **Try again** reopens the dialog afresh, as Fork in the menu does (current
+  model, sizes and defaults), and never retries by itself. Both MUST share one
+  eligibility check (computer can fork and is online; parent open, not
+  closing, archived or interrupted; no fork of it running) and, when disabled,
+  give the same reason. Try again is held with `aria-disabled` rather than
+  disabled, so it keeps focus while the reason shows, and a press does nothing. Dismiss
+  MUST move focus to the message box, or to Session actions instead on phones,
+  where the keyboard would open, and while a question or permission takes the
+  composer's place. Its name MUST say what it dismisses ("Dismiss fork
+  status"). With a coarse pointer the strip's buttons MUST be at least 40 px
+  tall, and its text MUST keep 4.5:1 contrast in every appearance. When the
+  composer is 480 px or narrower its buttons MUST take their own row under the
+  text; in a viewport 420 px high or less the text MUST show one line beside
+  the buttons, still read in full by screen readers. While the on-screen
+  keyboard is open the strip is not shown, by decision: it waits and comes
+  back unchanged when the keyboard closes, and its announcement is still made
+  when the fork ends. By decision, in UI v2 at 420 px high or less without the
+  keyboard, the strip takes the status row's place: the row keeps its cell,
+  hidden, and the strip covers it at the row's height, so no other height and
+  no scroll position changes. A row taller than that minimum, wrapped beside a
+  docked panel or with the tasks count on, is filled entirely, with the strip's
+  content centered in it. There, with the keyboard closed, the row is
+  always at least the strip's height (40 px with a mouse, 52 px on touch),
+  with or without a strip; the
+  8 to 20 px this adds without the tasks count is an accepted cost. With the
+  status line turned off there is no row to take, so the strip sits in the
+  flow above the message box as one line. While a strip shows in UI v2, Session actions
+  MUST list Background tasks. Focus in the row, on its Tasks button, MUST move
+  to Session actions before the row is hidden, as the window becomes short or
+  as the strip appears in a short window. A dialog whose opener can no longer
+  take focus when it closes (hidden, removed or disabled meanwhile, like the
+  row's Tasks button) MUST hand it to Session actions, unless the app has
+  placed it by then. As the
+  strip comes, changes and goes, a reader following the end MUST keep the end
+  in view, and a reader scrolled up keeps the same text in the same place.
 
 ### 3.3 Rename, restart, recover, clear, and delete
 
@@ -3066,8 +3143,9 @@ people sharing a hub share its profile. See
 - V2 Sessions rows show one written primary status. Background-only work
   reads **Working**; the Tasks action is in the session status line rather
   than the row. The status line's task count and **View background tasks**
-  (`Alt+T`) open them; Session actions lists **Background tasks** only while the
-  status line or its task count is turned off. Row management actions overlay on hover or focus, or open
+  (`Alt+T`) open them; Session actions lists **Background tasks** while the
+  status line or its task count is turned off, and while a fork strip shows
+  (a short screen hides the status row for it). Row management actions overlay on hover or focus, or open
   from a disclosure on touch. A contrasting inset edge marks the open row
   instead of the outside selection marker. Hidden rows retain their hollow
   marker and accessible name but do not repeat the **Hidden** tag.

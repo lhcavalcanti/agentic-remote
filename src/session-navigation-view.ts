@@ -206,6 +206,11 @@ const noUnreadSessions: ReadonlySet<string> = new Set()
 const noCategories: CategorizedSessions = { categories: [] }
 const expanded = { collapsed: false, more: 0, countsOnly: false, hidesSelected: false } as const
 
+/** Whether the session list shows `session` as an open row: its computer is listed and it isn't closed. */
+export function listsAsOpen(session: ManagedSession, computers: { has(id: string): boolean }): boolean {
+  return computers.has(session.computerId) && session.isOpen !== false
+}
+
 export function sessionNavigationView(
   computers: readonly ComputerSummary[],
   sessionsByComputer: ReadonlyMap<string, ManagedSession[]>,
@@ -244,7 +249,7 @@ export function sessionNavigationView(
   const categories = categorized.categories.flatMap(({ category, sessions }) => {
     const states = sessions.flatMap((session) => {
       const computer = online.get(session.computerId)
-      if (!computer || session.isOpen === false || inCategory.has(sessionKey(session))) return []
+      if (!computer || !listsAsOpen(session, online) || inCategory.has(sessionKey(session))) return []
       inCategory.add(sessionKey(session))
       return [{ ...classify(session, computer), computer }]
     })
@@ -286,7 +291,7 @@ export function sessionNavigationView(
     }]
   })
   const groups = computers.map((computer) => {
-    const open = (sessionsByComputer.get(computer.id) || []).filter((session) => session.isOpen !== false)
+    const open = (sessionsByComputer.get(computer.id) || []).filter((session) => listsAsOpen(session, online))
     const states = open.map((session) => classify(session, computer))
     const classified = states.filter(listed)
     counts.hidden += states.filter((entry) => entry.hidden).length

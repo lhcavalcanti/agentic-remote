@@ -37,7 +37,7 @@ afterEach(() => {
 
 function show(options: { contextSizes?: boolean; session?: ManagedSession } = {}) {
   const onSubmit = vi.fn()
-  render(<ForkSessionDialog parent={options.session ?? parent} contextSizes={options.contextSizes ?? true} pending={false}
+  render(<ForkSessionDialog parent={options.session ?? parent} contextSizes={options.contextSizes ?? true}
     onSubmit={onSubmit} onClose={vi.fn()} />)
   return { dialog: within(screen.getByRole('dialog', { name: 'Fork session' })), onSubmit }
 }

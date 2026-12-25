@@ -58,6 +58,8 @@ export type ComposerProps = {
   missingAcceptanceOwners: string[]
   askingAside: boolean
   sideQuestionPanel: ReactNode
+  /** A status of the session's own, such as a fork, shown above the message box. */
+  notice?: ReactNode
   sideQuestionHasEntries: boolean
   sideQuestionDraft?: string
   sideQuestionPending: boolean

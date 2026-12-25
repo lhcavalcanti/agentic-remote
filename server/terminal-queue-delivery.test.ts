@@ -351,6 +351,14 @@ draw(screens.start)
     expect(await copilot.received()).toEqual({ pastes: [], submits: 0 })
   }, 15_000)
 
+  // `/model <id>` switches in place, so it goes in beside the shells too.
+  it('submits a /model beside background shells with Enter', async () => {
+    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', opened: 'overlay' }, 'shells')
+    await expect(copilot.send('/model gpt-6.2-sol')).resolves.toBe(true)
+    await copilot.drained()
+    expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 1 })
+  }, 15_000)
+
   it('does not press Enter when a question opens while the event log is read after the paste', async () => {
     const copilot = await startCopilot({ start: 'shells', pasted: 'typing', opened: 'question' }, 'shells')
     await expect(copilot.send('Keep this queued work', copilot.questionOpensDuring(2))).rejects.toMatchObject({

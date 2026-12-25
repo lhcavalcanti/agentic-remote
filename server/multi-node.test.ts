@@ -388,6 +388,8 @@ class FakeSessionService extends EventEmitter implements SessionService {
     }
   }
 
+  readonly runtimeInputs: ConfigureRuntimeInput[] = []
+
   async configureRuntime(
     id: string,
     input: ConfigureRuntimeInput,
@@ -396,6 +398,7 @@ class FakeSessionService extends EventEmitter implements SessionService {
     if (!session) {
       throw new Error('Session not found')
     }
+    this.runtimeInputs.push(structuredClone(input))
     session.runtime = {
       model: input.model,
       reasoningEffort: input.reasoningEffort,
@@ -3266,8 +3269,11 @@ describe('multi-node hub', () => {
           reasoningEffort: 'high',
           contextTier: 'long_context',
           mode: 'autopilot',
+          baseModel: 'remote-model',
         },
       })
+      // The model the dialog's settings were based on reaches the node.
+      expect(remoteService.runtimeInputs.at(-1)).toMatchObject({ baseModel: 'remote-model' })
       expect(configuredRuntime.json().session).toMatchObject({
         computerName: 'worker-node',
         runtime: {

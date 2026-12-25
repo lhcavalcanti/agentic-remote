@@ -2089,6 +2089,10 @@ export class SessionStore {
       if (backend === 'terminal') {
         session.sdkRestartRecovery = undefined
         session.sdkAcceptedReply = undefined
+        // The SDK's live count ends here; a terminal's size is its log's estimate.
+        if (session.runtime) {
+          session.runtime = { ...session.runtime, contextTokens: undefined, contextEstimated: true }
+        }
       }
       session.managedOpen = true
       session.isOpen = true

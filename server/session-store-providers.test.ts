@@ -1245,12 +1245,24 @@ describe('Provider queue persistence boundaries', () => {
       await store.remove('session')
       let liveId = ''
       let replacementId = ''
-      const { service, client, terminal } = copilot(store, undefined, async () =>
+      let originalId = ''
+      // Only the original has a log so far; its conversation comes from it.
+      const log = [{
+        type: 'user.message', id: 'history', parentId: null, timestamp: '2026-09-05T00:00:00.000Z',
+        data: { content: 'Keep the original conversation' },
+      }, {
+        type: 'assistant.turn_start', id: 'turn', parentId: 'history', timestamp: '2026-09-05T00:00:00.100Z',
+        data: { turnId: '0' },
+      }, {
+        type: 'assistant.turn_end', id: 'end', parentId: 'turn', timestamp: '2026-09-05T00:00:00.200Z',
+        data: { turnId: '0' },
+      }] as unknown as SessionEvent[]
+      const { service, client, terminal } = copilot(store, log, async () =>
         liveId ? [{
           id: liveId, cwd: directory, title: 'Terminal history',
           updatedAt: '2026-09-05T00:00:00.000Z',
         }] : [],
-      )
+      async (id) => id === originalId ? 'events-v1' : undefined)
       const controller = Object.assign(terminal, {
         create: vi.fn(async (id: string) => {
           liveId = id
@@ -1274,13 +1286,12 @@ describe('Provider queue persistence boundaries', () => {
       })
       terminal.has.mockImplementation(async (id) => id === liveId)
       const created = await service.createSession(directory, true, false)
-      await store.update(created.id, (session) => {
-        session.title = 'Terminal history'
-        session.messages = [{
-          id: 'history', role: 'user', content: 'Keep the original conversation',
-          createdAt: session.updatedAt,
-        }]
-      })
+      originalId = created.id
+      await store.update(created.id, (session) => { session.title = 'Terminal history' })
+      await service.refreshTranscripts()
+      expect(store.get(created.id)?.messages).toEqual([
+        expect.objectContaining({ role: 'user', content: 'Keep the original conversation' }),
+      ])
       client.deleteSession = vi.fn(async () => {})
       const providerDirectory = path.join(directory, 'copilot', 'session-state', created.id)
       await mkdir(providerDirectory, { recursive: true })

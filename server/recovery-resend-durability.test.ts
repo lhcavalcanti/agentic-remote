@@ -63,6 +63,7 @@ async function fixture(kind: SendKind = 'message') {
   const original = kind === 'message' ? 'Recovered prompt' : '/usage original'
   const submitted = kind === 'message' ? 'Edited recovered prompt' : '/usage edited'
   let eventVersion: string | undefined
+  let events: SessionEvent[] = []
   const pastes: string[] = []
   const terminal = {
     has: vi.fn(async () => true),
@@ -116,7 +117,7 @@ async function fixture(kind: SendKind = 'message') {
       client,
       async () => [{ id: sessionId, cwd: directory, title: 'Recovery', updatedAt: originalToken }],
       async () => undefined,
-      async () => [],
+      async () => events,
       async () => eventVersion,
       terminal,
       async () => undefined,
@@ -155,6 +156,17 @@ async function fixture(kind: SendKind = 'message') {
     refuseAcknowledgements: (refused = true) => { acknowledgementsRefused = refused },
     acknowledgementAttempts: () => acknowledgementAttempts,
     withEvents: () => { eventVersion = 'native-events' },
+    // The log has the pasted text and its finished turn.
+    logTurn: (content: string) => {
+      const at = (offset: number) => new Date(Date.now() + offset).toISOString()
+      events = [
+        { type: 'user.message', id: 'echo', parentId: null, timestamp: at(0), data: { content } },
+        { type: 'assistant.turn_start', id: 'turn', parentId: 'echo', timestamp: at(1), data: { turnId: '0' } },
+        { type: 'assistant.message', id: 'answer', parentId: 'turn', timestamp: at(2), data: { messageId: 'answer', content: 'Done' } },
+        { type: 'assistant.turn_end', id: 'end', parentId: 'answer', timestamp: at(3), data: { turnId: '0' } },
+      ] as unknown as SessionEvent[]
+      eventVersion = 'native-events-logged'
+    },
     persisted: async () => JSON.parse(await readFile(statePath, 'utf8')),
   }
 }
@@ -1699,9 +1711,9 @@ describe('Review 5125727881 runtime boundaries', () => {
       return service.forkManagedSession(sessionId, { workspace: 'same-folder' })
     },
     renameSession: async ({ service }) => service.renameSession(sessionId, 'Projected title'),
-    configureRuntime: async ({ service, terminal }) => {
+    configureRuntime: async ({ service, terminal, logTurn, submitted }) => {
       service['refreshRuntimeModels'] = async () => {}
-      service['reconcileRuntimeStatus'] = async (session) => ({ ...session, status: 'idle' })
+      logTurn(submitted)
       service['runtimeModels'].set('fixture', {
         id: 'fixture', name: 'Fixture', reasoningEfforts: [], contextTiers: ['default'],
       })

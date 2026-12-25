@@ -570,6 +570,7 @@ export function createUIScenes(
         appearance: name.endsWith('-light') ? 'light' : 'graphite',
         selectedSessionId: v2Permission ? PERMISSION_SESSION_ID : undefined,
         state,
+        modelSwitchCommand: name === 'runtime-dialog' || name === 'composer-session-setup',
         directoryListings: manySessionFolders ? {
           '/home/demo': Array.from({ length: 30 }, (_, index) =>
             `/home/demo/project-${String(index + 1).padStart(2, '0')}`),

@@ -13084,10 +13084,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
-    // While this session's answer to a hold is out (#1052), everything sent
-    // from here joins the queue and answers no failure: the hold is gone at
-    // the hub before the messages behind it drain.
-    const answering = queueHoldAnswering.current === targetKey
+    // While this session's queue is held or its answer is out (#1052),
+    // everything sent from here joins the queue and answers no failure: the
+    // messages behind the hold go first, and an answered hold is gone at the
+    // hub before they drain.
+    const joinsQueue = Boolean(target.queueHold) || queueHoldAnswering.current === targetKey
     const heldPairingIsCurrent = () => !held || (
       held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
     )
@@ -13100,7 +13101,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // and the status that follows it -- queued, sent to the terminal, the
     // reply arriving -- all happened somewhere off screen.
     if (!held || viewing) followLatest()
-    const submittedRecoveryToken = held || answering
+    const submittedRecoveryToken = held || joinsQueue
       ? undefined
       : restoredFailures.current.get(targetKey) ??
         restoredDraftStamps.current[targetKey]
@@ -13131,7 +13132,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? []
       : attachmentsInContent(targetKey, displayContent)
     if (!held && editingQueuedPromptId) {
-      if (enqueue || answering || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
+      if (enqueue || joinsQueue || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
         await saveQueuedPromptEdit()
       } else {
         await sendQueuedPromptEdit()
@@ -13267,7 +13268,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const shouldEnqueue =
       enqueue ||
-      answering ||
+      joinsQueue ||
       (target.status === 'running' &&
         isCommand &&
         !command?.allowDuringAgentExecution)

@@ -5386,7 +5386,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     this.assertRecoveryClaimAvailable(sessionId, acknowledgedFailure)
-    this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
+    this.assertRecoveryAttemptAvailable(
+      sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, false)),
+    )
     if (
       !releaseTerminalImmediate &&
       !answerDelivery &&
@@ -5571,12 +5573,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  // Whether an enqueued send lands in this hub's queue behind prompts already
+  // waiting there, rather than being sent: only then is it held with them.
+  // An empty queue, a status the terminal path does not queue in, or an SDK
+  // command (the runtime's own queue takes it) would send it.
+  private async enqueueJoinsWaitingQueue(sessionId: string, command: boolean): Promise<boolean> {
+    const session = this.store.get(sessionId)
+    if (!session?.queuedPrompts?.length) return false
+    if (command && !(await this.terminalController.has(sessionId))) return false
+    return (
+      session.status === 'idle' ||
+      session.status === 'running' ||
+      session.status === 'waiting' ||
+      this.drainingSessions.has(sessionId)
+    )
+  }
+
+  // Guards sending other work. A send that joins the queue already waiting
+  // behind the unresolved attempt's failure sends nothing past it, and the
+  // failure stays as it is.
   private assertRecoveryAttemptAvailable(
     sessionId: string,
     acknowledged?: string,
+    joinsWaitingQueue = false,
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
+    if (joinsWaitingQueue) return
     throw new SubmissionError(
       'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
       409,
@@ -7472,7 +7495,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     ) {
       this.assertRecoveryClaimAvailable(sessionId, acknowledgedFailure)
-      this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
+      this.assertRecoveryAttemptAvailable(
+        sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, true)),
+      )
       return this.serializeTerminalImmediate(sessionId, (releaseOrder) =>
         this.executeAdmittedCommand(
           sessionId,
@@ -7495,7 +7520,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
-    this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
+    this.assertRecoveryAttemptAvailable(
+      sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, true)),
+    )
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure, true)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate

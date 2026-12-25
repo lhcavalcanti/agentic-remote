@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
-import { SessionStore } from './session-store.js'
+import { SessionStore, type RecoveryResend } from './session-store.js'
 import { buildApp } from './app.js'
 import type { RemovedQueuedPrompt, SessionDetail } from '../shared/contracts.js'
 import type { SessionService } from './session-service.js'
@@ -541,6 +541,55 @@ describe('Durable recovery resend ownership', () => {
     await context.send(context.service, decision)
     expect(context.pastes).toEqual([context.submitted])
   })
+
+  // #1052: a send that joins the queue already waiting behind the attempt's
+  // failure sends nothing past it. With nothing waiting it would be sent, so
+  // it is refused as before; so is an SDK command, which the runtime queues.
+  it.each([
+    ['terminal', 'message', true],
+    ['terminal', 'command', true],
+    ['sdk', 'message', true],
+    ['sdk', 'command', false],
+  ] as const)(
+    'queues a tokenless %s %s behind a recovery attempt without a receipt only when it joins a waiting queue',
+    async (backend, kind, joins) => {
+      const context = backend === 'sdk' ? await sdkFixture() : await fixture()
+      await context.service.store.update(sessionId, (session) => {
+        Object.assign(session, {
+          recoveryResend: { failedAt: originalToken, content: context.original, accepted: false } satisfies RecoveryResend,
+        })
+      })
+      const before = context.service.getSession(sessionId)!
+      const text = kind === 'message' ? 'Synthetic later message' : '/usage later'
+      const send = (enqueue: boolean) => kind === 'message'
+        ? context.service.sendMessage(sessionId, text, enqueue)
+        : context.service.executeCommand(sessionId, text, enqueue)
+      const unchanged = () => {
+        expect(context.service.getSession(sessionId)?.failedPrompt).toEqual(before.failedPrompt)
+        expect(context.service.store.recoveryResend(sessionId))
+          .toEqual({ failedAt: originalToken, content: context.original, accepted: false })
+        expect(context.pastes).toEqual([])
+      }
+
+      await expect(send(true)).rejects.toMatchObject({ statusCode: 409 })
+      expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+      unchanged()
+
+      await context.service.store.enqueuePrompt(sessionId, {
+        id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+      })
+      await expect(send(false)).rejects.toMatchObject({ statusCode: 409 })
+      if (joins) await send(true)
+      else await expect(send(true)).rejects.toMatchObject({ statusCode: 409 })
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      unchanged()
+      expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content))
+        .toEqual(joins ? ['Synthetic earlier message', text] : ['Synthetic earlier message'])
+      expect(context.service.getSession(sessionId)?.queueHold)
+        .toMatchObject({ count: joins ? 2 : 1, acknowledges: originalToken })
+      if (backend === 'sdk') expect((context as Awaited<ReturnType<typeof sdkFixture>>).calls).toEqual([])
+    },
+  )
 
   it('does not treat an explicitly empty recovery token as an independent message', async () => {
     const context = await fixture()

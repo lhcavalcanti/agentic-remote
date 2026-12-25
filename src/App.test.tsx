@@ -6979,6 +6979,42 @@ describe('App', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  // While the queue is held, Send joins it: an idle session would otherwise
+  // refuse a direct send past the waiting prompts.
+  it.each([
+    ['message', 'Synthetic other text'],
+    ['command', '/model synthetic-model'],
+  ] as const)('queues a %s sent while the queue is held', async (kind, text) => {
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(sendMessage).mockImplementation(async () => ({ ...current, revision: 91 }))
+    vi.mocked(executeCommand).mockImplementation(async () => ({ ...current, revision: 91 }))
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await screen.findByRole('button', { name: 'Send again' })
+    fireEvent.change(box(), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    const api = kind === 'message' ? sendMessage : executeCommand
+    await waitFor(() => expect(api).toHaveBeenCalledOnce())
+    const [, , sent] = vi.mocked(api).mock.calls[0]!
+    expect(sent).toMatchObject(kind === 'message' ? { content: text, enqueue: true } : { command: text, enqueue: true })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(resolveQueueHold).not.toHaveBeenCalled()
+  })
+
   it('leaves another session\'s Send unchanged while a hold is answered', async () => {
     const token = 'synthetic-token'
     const held: ManagedSession = {

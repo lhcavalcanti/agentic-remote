@@ -9878,10 +9878,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // expanded and ends trimmed, goes with them: the line names it, and sending
   // it would be a second copy. Anything else stays as an ordinary draft, with
   // no token and with any warning it carries.
-  function releaseHeldRecovery(key: string, held: string, clearText: boolean) {
+  function releaseHeldRecovery(key: string, held: { content: string, failedAt: string }, clearText: boolean) {
     const existing = composerDraftsRef.current[key]
     const draft = existing ? durableComposerDraft(key, existing) : undefined
-    if (clearText && draft?.text && expandComposerPastes(draft.text, draft.pastes).trim() === held.trim()) {
+    // Only this failure's copy: not a queued rewrite, and restored for this
+    // failure or marked as possibly delivered. Equal words otherwise are the
+    // user's own.
+    const failureCopy = Boolean(draft) && !draft?.queuedEdit && (
+      restoredDraftStamps.current[key] === held.failedAt ||
+      failedSubmissionBindings.current[key] === held.failedAt ||
+      Boolean(draft?.deliveryUncertain)
+    )
+    if (clearText && failureCopy && draft?.text &&
+        expandComposerPastes(draft.text, draft.pastes).trim() === held.content.trim()) {
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
@@ -9924,7 +9933,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (failed?.content && session.queueHold?.acknowledges === failed.failedAt) {
         const firstPass = releasedHolds.current.get(key) !== failed.failedAt
         if (firstPass) releasedHolds.current.set(key, failed.failedAt)
-        releaseHeldRecovery(key, failed.content, firstPass)
+        releaseHeldRecovery(key, { content: failed.content, failedAt: failed.failedAt }, firstPass)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&
@@ -13075,6 +13084,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
+    // While this session's answer to a hold is out (#1052), everything sent
+    // from here joins the queue and answers no failure: the hold is gone at
+    // the hub before the messages behind it drain.
+    const answering = queueHoldAnswering.current === targetKey
     const heldPairingIsCurrent = () => !held || (
       held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
     )
@@ -13087,7 +13100,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // and the status that follows it -- queued, sent to the terminal, the
     // reply arriving -- all happened somewhere off screen.
     if (!held || viewing) followLatest()
-    const submittedRecoveryToken = held
+    const submittedRecoveryToken = held || answering
       ? undefined
       : restoredFailures.current.get(targetKey) ??
         restoredDraftStamps.current[targetKey]
@@ -13118,7 +13131,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? []
       : attachmentsInContent(targetKey, displayContent)
     if (!held && editingQueuedPromptId) {
-      if (enqueue || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
+      if (enqueue || answering || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
         await saveQueuedPromptEdit()
       } else {
         await sendQueuedPromptEdit()
@@ -13254,7 +13267,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const shouldEnqueue =
       enqueue ||
-      (!held && !appLocalCommand && queueHoldAnswering.current === targetKey) ||
+      answering ||
       (target.status === 'running' &&
         isCommand &&
         !command?.allowDuringAgentExecution)

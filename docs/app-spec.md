@@ -2392,7 +2392,8 @@ as an ordinary draft, says "That message was already handled. Check the
 conversation; pressing Send now sends this text as a new message.", and the
 next Send carries no token. A send while an answer is out carries no token
 and joins the queue, since the hold is gone before the messages behind it
-drain; other sessions send as usual. A
+drain: a held message tried again is queued too, and Send now on a queued
+rewrite saves it in place; other sessions send as usual. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When

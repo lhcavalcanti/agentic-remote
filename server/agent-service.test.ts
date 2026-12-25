@@ -12429,6 +12429,24 @@ describe('AgentService deletion', () => {
       expect(queueStates).not.toContain('waiting')
     })
 
+    // Copilot's /model switches in place and leaves background work running,
+    // so a queued model change goes in beside the shells, as a prompt does.
+    it('types a queued /model with one model in as soon as the turn ends', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+
+      await endTurn()
+
+      expect(terminal.send.mock.calls).toEqual([[
+        sessionId, command, false,
+        { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog: expect.any(Function) } },
+      ]])
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
     it('types in a prompt already waiting for the composer once only the shells are left', async () => {
       const { service, terminal, current, sessionId, queueStates, endTurn, retry } = await queuedBehindTurn(
         pane(noPrompt), (service, sessionId) => service.sendMessage(sessionId, prompt, true),
@@ -12471,6 +12489,8 @@ describe('AgentService deletion', () => {
       ['no shell still running', { shell: false }, pane(shellsWaits[0]), prompt],
       ['a row naming other work', {}, pane(work), prompt],
       ['a command at the head', {}, pane(shellsWaits[0]), '/usage'],
+      ['/model without a model, which opens its picker', {}, pane(shellsWaits[0]), '/model'],
+      ['/model with more than a model', {}, pane(shellsWaits[0]), '/model gpt-6.2-sol high'],
       [
         'a prompt holding unsent text',
         {},

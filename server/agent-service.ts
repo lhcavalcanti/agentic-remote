@@ -77,7 +77,7 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
-import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
+import { isAppOnlyQueuedCommand, isModelSwitchCommand } from '../shared/queued-commands.js'
 import {
   acceptanceReceipt,
   explicitlyRefused,
@@ -12984,10 +12984,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // row is cut to fit, often to a few letters or its spinner, and cannot
       // tell that wait from other work: the event log decides, finding the
       // turn over, a shell running and no background agent, and the pane only
-      // has to agree. A prompt already waiting for the composer goes in too.
-      // The pane, which costs less to read than the log, is asked first.
+      // has to agree. A prompt already waiting for the composer goes in too,
+      // and so does `/model <id>`, which leaves background work running; any
+      // other command waits for the shells to end. The pane, which costs less
+      // to read than the log, is asked first.
       let besideBackgroundShells = false
-      if (!midTurnSteer && !next.command && stored.status === 'idle' &&
+      if (!midTurnSteer && (!next.command || isModelSwitchCommand(next.content)) && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
         const log = await this.readBackgroundShellsEvidence(sessionId)

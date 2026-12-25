@@ -3478,7 +3478,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               const handedAt = Date.now()
               try {
                 sent = this.terminalController.sendWhenIdle
-                  ? await this.terminalController.sendWhenIdle(sessionId, seed.prompt)
+                  ? await this.terminalController.sendWhenIdle(sessionId, seed.prompt, {
+                    shellEvidence: () => this.readBackgroundShellsEvidence(sessionId),
+                  })
                   : await this.terminalController.send(sessionId, seed.prompt, false)
               } catch (error) {
                 if (deliveryUncertaintyFromError(error) === true) {
@@ -6144,7 +6146,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
-      ? { idleOnly: true }
+      ? { idleOnly: true, shellEvidence: () => this.readBackgroundShellsEvidence(sessionId) }
       : steer
         ? {
             allowDuringAgentExecution: true,
@@ -13089,12 +13091,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             // Typed in as a steer is, but only while the pane and the event
             // log still agree under the send lock, before the paste and again
             // before Enter: a turn or background agent begun since is refused.
+            // A /model needs only the turn over by the log; its key choice
+            // (queuedSubmitKey) runs it after a turn begun since.
             ? await this.terminalController.send(sessionId, next.content, false, {
                 allowDuringAgentExecution: true,
                 backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId, modelSwitch) },
               })
             : this.terminalController.sendWhenIdle
-              ? await this.terminalController.sendWhenIdle(sessionId, next.content)
+              ? await this.terminalController.sendWhenIdle(sessionId, next.content, {
+                shellEvidence: () => this.readBackgroundShellsEvidence(sessionId),
+              })
               : await this.terminalController.send(sessionId, next.content, false)
         if (!sent) {
           throw new Error('External terminal is no longer available')

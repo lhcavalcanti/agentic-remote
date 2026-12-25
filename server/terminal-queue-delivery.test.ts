@@ -85,23 +85,10 @@ describe('Idle-only native queue delivery', () => {
     ['a wait for background agents', 'before paste', 'send backgroundShellsOnly'],
   ] as const)('does not steer %s that starts %s via %s', async (busy, timing, via) => {
     const copilot = await startCopilot(busy, timing)
-    const sending = copilot.send(via)
-    await expect(sending).rejects.toMatchObject({
-      statusCode: 409,
-      ...(timing === 'after paste'
-        ? { uncertainDelivery: true }
-        : {
-            uncertainDelivery: false,
-            reasonCode: 'terminal-not-ready.queue',
-          }),
+    await expect(copilot.send(via)).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
     })
-    expect(await copilot.received()).toEqual({
-      pastes: timing === 'after paste' ? ['Keep this queued work'] : [],
-      submits: 0,
-    })
-    if (timing === 'after paste') {
-      expect(await copilot.capture()).toContain('Keep this queued work')
-    }
+    expect(await copilot.received()).toEqual({ pastes: [], submits: 0 })
   }, 15_000)
 
   // Ctrl+Q submits at an idle prompt and, once a turn has started, waits in
@@ -194,7 +181,6 @@ draw('', ${timing === 'before paste'})
           ? { idleOnly: true }
           : { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog } }),
       received: async () => JSON.parse(await readFile(receipt, 'utf8')),
-      capture: () => controller.capture(id),
     }
   }
 })

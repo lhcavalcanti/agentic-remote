@@ -42,6 +42,9 @@ import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
+// An idle-only send hands the controller the event log to choose its key from.
+const idleShellEvidence = { shellEvidence: expect.any(Function) }
+
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
   readonly connection = {}
@@ -10908,7 +10911,7 @@ describe('AgentService deletion', () => {
           session.activity = undefined
         })
         await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
-          sessionId, 'Older queued prompt',
+          sessionId, 'Older queued prompt', idleShellEvidence,
         ), { timeout: 5_000 })
         await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([
           { content: 'Steer when you can', steer: true },
@@ -10946,7 +10949,7 @@ describe('AgentService deletion', () => {
         // The turn's end in the event log would wake the queue.
         ;(service as unknown as { wakeTerminalQueue: (id: string) => void }).wakeTerminalQueue(sessionId)
         await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
-          sessionId, 'Older queued prompt',
+          sessionId, 'Older queued prompt', idleShellEvidence,
         ), { timeout: 5_000 })
         await vi.waitFor(() => {
           expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
@@ -12318,7 +12321,7 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', idleShellEvidence],
       ])
       expect(claim).toHaveBeenCalledOnce()
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12333,8 +12336,8 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', idleShellEvidence],
+        [sessionId, 'first queued prompt', idleShellEvidence],
       ])
       expect(claim).toHaveBeenCalledTimes(2)
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12356,9 +12359,9 @@ describe('AgentService deletion', () => {
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
 
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'second queued prompt'],
+        [sessionId, 'first queued prompt', idleShellEvidence],
+        [sessionId, 'first queued prompt', idleShellEvidence],
+        [sessionId, 'second queued prompt', idleShellEvidence],
       ])
       expect(service.getSession(sessionId)).toMatchObject({
         status: 'running',
@@ -12917,7 +12920,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(3_200)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
       expect(published.filter(Boolean)).toEqual([])
     })
@@ -12938,7 +12941,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
       expect(shown()).toBeUndefined()
     })
 
@@ -12970,7 +12973,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
       expect(shown()).toBeUndefined()
     })
 
@@ -13053,7 +13056,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(5_000)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
     })
 
     it('delivers as soon as the log says a later turn has ended', async () => {
@@ -13068,7 +13071,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await endTurn()
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
     })
 
     it('still asks for Reopen once the session is interrupted', async () => {
@@ -13118,7 +13121,7 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(750)
       await Promise.all([...service['terminalQueueWakeups'].values()])
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
     })
   })
 

@@ -132,6 +132,7 @@ describe('The last reading before a queued message is submitted', () => {
     last: (content: string) => string,
     shown = (content: string) => composer(content),
     ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
+    shellEvidence?: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>,
   ) {
     const controller = new TmuxTerminalSessionController()
     const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
@@ -171,7 +172,7 @@ describe('The last reading before a queued message is submitted', () => {
       }
       throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
     }))
-    const result = await controller.sendWhenIdle('owned', content)
+    const result = await controller.sendWhenIdle('owned', content, { shellEvidence })
       .then((value) => ({ value }), (error: unknown) => ({ error }))
     return { result, keys, stty, readsAfterPaste }
   }
@@ -204,12 +205,23 @@ describe('The last reading before a queued message is submitted', () => {
     ['the prompt holds words after the paste', text, (content: string) => composer(`${content} and my own words`), undefined],
     ['the prompt holds words before the paste', text, (content: string) => composer(`My own words ${content}`), undefined],
     ['the prompt holds words beside its placeholder', lines, () => composer(`${placeholder} and my own words`), () => composer(placeholder)],
+    // This composer draws no prompt marker, so a leading `>` is somebody's.
+    ['a quote marker was typed before the paste', text, (content: string) => composer(`> ${content}`), undefined],
+    ['the prompt is visibly empty', text, () => composer(''), undefined],
     ['a question has opened', text, () => question, undefined],
     ['no prompt is drawn', text, () => ' ◉ Working ctrl+c interrupt\n', undefined],
   ])('presses nothing when %s', async (_, content, last, shown) => {
     const sent = await submitQueued(content, last, shown)
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
     expect(sent.keys).toEqual([])
+    expect(sent.stty).toEqual([])
+  })
+
+  it('presses Enter when the log and the pane show only background shells running', async () => {
+    const sent = await submitQueued(text, (content) => footer(content, ' ● Waiting for background shells ctrl+c interrupt'),
+      undefined, undefined, async () => ({ turnOver: true, shellsRunning: true }))
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.keys).toEqual([['Enter']])
     expect(sent.stty).toEqual([])
   })
 

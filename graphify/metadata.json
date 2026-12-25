@@ -2295,8 +2295,8 @@
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
-    "src/composer/Composer.test.tsx": "82ef2a59434e7bda9f816a1b185dc8454c5731ed5f1051171e94a82df8d01ccf",
-    "src/composer/Composer.tsx": "99ffb7ec386eb002cb578d3bb72c9c6724c8ae82f4a573149b658a1d36ecc61b",
+    "src/composer/Composer.test.tsx": "303a977f5c9aa0b8b82b5c8c750fb9f33614bbb116caa3015cd4a5e3a97bdfd8",
+    "src/composer/Composer.tsx": "9a7a1a8a659f7c87af5f98ae57c10e8add7c17de61b25bfeb581b3b47377535b",
     "src/composer/ComposerActions.test.tsx": "24ccae527d2231fb8d771af6a76e9ee5a1dc1a2d2239dea4cf8129d6cb004cbb",
     "src/composer/ComposerActions.tsx": "77d4410a34ee6ea4b80ec7aacd9d86f0d950d69dcd7469a6d1f4f6d60e65667f",
     "src/composer/ContextRing.tsx": "c732bba8225410dd60b6eb61a60b539ccbe130e539682c218e6f114b8ccc53b4",
@@ -3001,20 +3001,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "43e31f977b0927c0bff1eb02de7167f25c5fcb6fcf43b48e7d5986ea37884e16",
+    "GRAPH_REPORT.md": "0f48e4aabaab9ac290cefe84a35e780ec16c822ea14bcec682155c0db9584aa1",
     "communities.json": "6e045f6eb4ce692737ea3cf08adb999c5d74b23670d15dfc4e713705f74cf3eb",
-    "graph.html": "e50cf3a0ab5d4728121807043ba065bf7d7eec749729b7c2b697bb8df088bc6e",
-    "graph.json": "55cb8cd82659798c45b24864a075fa70fe0dcd4dd40718dc343bdb2908062c83"
+    "graph.html": "3a74176e9c731b4da2af28edd6fee268e6663ed4b1e838c5f1df6aac6d707bf8",
+    "graph.json": "60b40302177ea1832dfdcfa45b628a6e3178e91cfc76346cdb16b4f1bd1a18f3"
   },
   "schema_version": 1,
-  "source_commit": "cb4d853fce62ddbd53513ee2a64550c480a2cb59",
-  "source_fingerprint": "81a2228f7f83817f886740637e81faf69e808b2925e5f21bb8b6c3b8ca01d5fd",
+  "source_commit": "f4b04abbf1e02d364c59652f93fdc31b3eaede62",
+  "source_fingerprint": "480fbed7dcfdac08d905ff4d089f08acd57e2178827a37eb14644551c4d8a772",
   "working_tree_changes": [
-    "src/App.test.tsx",
-    "src/App.tsx",
     "src/composer/Composer.test.tsx",
-    "src/composer/Composer.tsx",
-    "src/composer/QueueHoldLine.tsx",
-    "src/composer/types.ts"
+    "src/composer/Composer.tsx"
   ]
 }

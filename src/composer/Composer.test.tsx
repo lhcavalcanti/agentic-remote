@@ -348,6 +348,23 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold).not.toHaveBeenCalled()
   })
 
+  // A lifted touch that never clicked is forgotten when a fresh press starts
+  // on the line, so it cannot block that press's click without a pointer id.
+  it('forgets a lifted press when a fresh one starts on the line', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 1 })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    const skip = screen.getByRole('button', { name: 'Skip it' })
+    fireEvent.pointerUp(skip, { pointerId: 1 })
+    fireEvent.pointerDown(skip, { pointerId: 2 })
+    fireEvent.pointerUp(skip, { pointerId: 2 })
+    fireEvent.click(skip, { detail: 1 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
+  })
+
   it('forgets a press the browser cancelled', () => {
     const onResolveQueueHold = vi.fn()
     const first = held('failed')

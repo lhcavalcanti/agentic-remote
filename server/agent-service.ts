@@ -200,6 +200,7 @@ import {
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
   assertTerminalMessageFits,
+  isTakenBack,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
   type TerminalApprovalRequest,
@@ -471,6 +472,10 @@ function lifecycleRefusal(
 }
 
 /** Terminal input refused before typing anything for want of a composer. */
+// How many times in a row a queued message is taken back out of Copilot's
+// prompt, a turn starting under it each time, before it is held (#1052).
+const TERMINAL_TAKE_BACK_LIMIT = 3
+
 function isTerminalNotReadyRefusal(error: unknown): boolean {
   const reason = error && typeof error === 'object'
     ? Reflect.get(error, 'reasonCode')
@@ -2487,6 +2492,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /** Marker clearances still outstanding after an accepted send. */
   private readonly pendingAcknowledgements = new Map<string, Promise<void>>()
   private readonly pendingTerminalQueueSettlements = new Map<string, PendingTerminalQueueSettlement>()
+  /**
+   * The queue head Copilot's turns took the prompt from, and how many times in
+   * a row (#1052). In memory: a restart starts the count again.
+   */
+  private readonly terminalTakeBacks = new Map<string, { promptId: string; count: number }>()
   private readonly pendingTerminalQueueClaims = new Map<string, { retryAt: number; retryDelay: number }>()
   private readonly terminalQueueRetryTimers = new Map<string, NodeJS.Timeout>()
   /** What the reader is shown of a waiting terminal queue head. */
@@ -8573,6 +8583,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.drainingSessions.delete(sessionId)
     this.queueOperations.delete(sessionId)
     this.pendingTerminalQueueSettlements.delete(sessionId)
+    this.terminalTakeBacks.delete(sessionId)
     this.clearTerminalQueueRetry(sessionId)
     this.forgetTerminalQueueWait(sessionId)
     this.startupTerminalQueues.delete(sessionId)
@@ -13058,6 +13069,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (!sent) {
           throw new Error('External terminal is no longer available')
         }
+        this.terminalTakeBacks.delete(sessionId)
         this.awaitTranscriptEcho(sessionId, handedAt)
         // Use the confirmed handoff, not FIFO acceptance or a pre-readiness timestamp.
         const confirmedAt = new Date().toISOString()
@@ -13069,6 +13081,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)
         failureReason = error instanceof Error ? error.message : String(error)
+        // Text taken back out of the prompt waits its turn again, quietly,
+        // until Copilot has started working under it three times in a row.
+        const previous = this.terminalTakeBacks.get(sessionId)
+        const takenBack = quiet && isTakenBack(error)
+          ? (previous?.promptId === next.id ? previous.count : 0) + 1
+          : 0
+        if (takenBack >= TERMINAL_TAKE_BACK_LIMIT) {
+          quiet = false
+          failureReason = `Copilot started working each time this message was about to be submitted, so it was taken back ${takenBack} times.`
+          this.terminalTakeBacks.delete(sessionId)
+        } else if (takenBack > 0) {
+          this.terminalTakeBacks.set(sessionId, { promptId: next.id, count: takenBack })
+        } else {
+          this.terminalTakeBacks.delete(sessionId)
+        }
         outcome = {
           kind: 'failed',
           uncertain,

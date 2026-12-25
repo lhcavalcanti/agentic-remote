@@ -1904,6 +1904,23 @@ Questions and permissions are the highest-priority UI state.
   be reported as a failure solely because the first wait expired: a loaded
   Copilot gets about 30 seconds to show the paste the same way twice before
   Enter, and after that the send is uncertain, with nothing cleared or retyped.
+- A send that may only go in while Copilot is idle, or beside background
+  shells by the event log (the queue's delivery, a form answer, a replacement
+  beside shells), keeps its key, Enter or Ctrl+Q. If Copilot is not ready for
+  it once the paste is confirmed, the key MUST be withheld and the prompt
+  looked at again about every 250 ms for up to 10 seconds; the key is pressed
+  as soon as the prompt is ready and still holds exactly the paste. A turn
+  that starts under the message MUST NOT receive it as a steer or in Copilot's
+  own queue: when the watch ends with a turn still running, a prompt that was
+  empty before the paste and still holds only it is emptied a line at a time
+  with keys bound to the same tmux owner, and the send is refused as never
+  sent. A queued message taken back waits at the head of the queue, unshown,
+  and is held with the reason after three take-backs in a row; the count is
+  kept in memory. A prompt that changed, stayed covered by a dialog, or could
+  not be seen emptied is left as it is and the send is uncertain. Residual
+  risk: a key typed at the terminal between the last reading and the clear is
+  cleared with the message, and an edit that only changes whitespace is not
+  noticed. Logs give the reason and timings only, never text.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

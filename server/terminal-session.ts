@@ -500,6 +500,13 @@ const REPLACEMENT_COMPOSER_TIMEOUT_MS = 30_000
 const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 // Polling slows down, and a confirmation is logged as slow, after this long.
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
+// How long a key withheld after a confirmed paste is looked at again for its
+// moment, and how often (#1052). A row redrawn as a shell ends, or a short
+// turn, passes within it; longer work has the text taken back.
+const SUBMIT_WATCH_MS = 10_000
+const SUBMIT_WATCH_POLL_MS = 250
+// How long each step of a take-back waits for the prompt to settle.
+const TAKE_BACK_STEP_MS = 1_000
 // Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
 // only a reference to it, which cannot be confirmed as this message (#1073).
 // It counts UTF-8 bytes after turning each tab into four spaces.
@@ -608,6 +615,7 @@ export class TmuxTerminalSessionController
   private readonly replacementComposerTimeoutMs =
     REPLACEMENT_COMPOSER_TIMEOUT_MS
   private readonly pasteConfirmationTimeoutMs = PASTE_CONFIRMATION_TIMEOUT_MS
+  private readonly submitWatchMs = SUBMIT_WATCH_MS
   private readonly startupTimeoutMs = TERMINAL_STARTUP_TIMEOUT_MS
   private readonly settledOwnerAgeMs = SETTLED_OWNER_AGE_MS
   /** When Stop last sent each session Ctrl+C. */
@@ -2915,6 +2923,7 @@ export class TmuxTerminalSessionController
     onSubmitted?: TerminalSendOptions['onSubmitted'],
   ): Promise<boolean> {
       const target = owner.target
+      const pastedAt = Date.now()
       const paste = await waitForComposerPaste(
         target,
         paneBeforePaste,
@@ -2984,18 +2993,15 @@ export class TmuxTerminalSessionController
         }
       }
       try {
-        if (backgroundShellsOnly) {
-          // Enter goes to whatever has the keyboard, so only a live prompt
-          // with nothing open over it, captured once the event log has been
-          // read, is pressed.
-          if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-            throw new Error('The terminal changed before queued submission')
-          }
-        } else if (idleOnly) {
-          const current = await capturePane(target)
-          if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
-            throw new Error('The terminal changed before queued submission')
-          }
+        if (backgroundShellsOnly || idleOnly) {
+          await this.awaitKeyMoment(sessionId, owner, {
+            key: enqueue ? 'Ctrl+Q' : 'Enter',
+            content,
+            pastedAt,
+            composer: paste.composer,
+            paneBeforePaste,
+            backgroundShellsOnly,
+          })
         }
         // The paste may have been awaited for many seconds, and the event
         // log read since: Enter goes only to the owner the paste was typed in.
@@ -3013,6 +3019,174 @@ export class TmuxTerminalSessionController
       }
       onSubmitted?.(paste.working)
       return true
+  }
+
+  /**
+   * Waits, after a confirmed paste, for the moment its key may be pressed
+   * (#1052): Copilot idle, or beside shells only by the event log. A turn
+   * can start, or a busy row be redrawn, between the paste and the key; a
+   * key pressed then would steer that turn or put the message in Copilot's
+   * own queue. The prompt is looked at again for up to submitWatchMs, and
+   * returns when the key may be pressed. A message still under a turn when
+   * the watch ends is taken back out of the prompt and refused as never
+   * sent; a prompt that changed, stayed covered, or can't be emptied with
+   * certainty is left as it is and reported as uncertain. Logged by reason
+   * and timing alone, never with what the prompt holds.
+   */
+  private async awaitKeyMoment(
+    sessionId: string,
+    owner: TerminalOwner,
+    watch: {
+      key: 'Enter' | 'Ctrl+Q'
+      content: string
+      pastedAt: number
+      composer?: string
+      paneBeforePaste: string
+      backgroundShellsOnly?: TerminalSendOptions['backgroundShellsOnly']
+    },
+  ): Promise<void> {
+    const { key, composer: confirmed, backgroundShellsOnly } = watch
+    const target = owner.target
+    let withheldAt: number | undefined
+    let reason: 'turn-running' | 'prompt-covered' = 'turn-running'
+    const outcome = (verb: string) => {
+      if (withheldAt === undefined) return
+      console.warn(
+        `A withheld ${key} in session ${sessionId} was ${verb} (${reason}) after ${Date.now() - withheldAt} ms`,
+      )
+    }
+    for (;;) {
+      // Beside shells, a pane captured after the event log was read.
+      const right = backgroundShellsOnly
+        ? await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly)
+        : undefined
+      const pane = right ?? await capturePane(target)
+      const text = composerText(pane)
+      const covered = text === undefined ||
+        isTerminalOverlay(pane) ||
+        Boolean(parseTerminalPermission(pane)) ||
+        hasTerminalQuestionFrame(pane) ||
+        Boolean(parseTerminalFormPrompt(pane))
+      if (
+        confirmed !== undefined && text !== undefined &&
+        compactComposer(text) !== compactComposer(confirmed)
+      ) {
+        // Somebody else's writing is in the prompt now: neither pressed
+        // nor cleared.
+        outcome('left')
+        throw new Error('The terminal changed before queued submission')
+      }
+      const keyRight = backgroundShellsOnly
+        ? right !== undefined
+        : !isTerminalOverlay(pane) && !isTerminalAgentWorking(pane)
+      if (keyRight && (confirmed === undefined || !covered)) {
+        outcome('pressed')
+        return
+      }
+      reason = covered ? 'prompt-covered' : 'turn-running'
+      const now = Date.now()
+      if (withheldAt === undefined) {
+        withheldAt = now
+        console.warn(
+          `Copilot was not ready for the key after a paste in session ${sessionId}: withheld ${key} (${reason}), ${now - watch.pastedAt} ms after the paste`,
+        )
+      }
+      if (now - withheldAt >= this.submitWatchMs) break
+      await new Promise((resolve) => setTimeout(resolve, SUBMIT_WATCH_POLL_MS))
+    }
+    if (
+      reason !== 'turn-running' ||
+      confirmed === undefined ||
+      composerHoldsText(watch.paneBeforePaste)
+    ) {
+      outcome('left')
+      throw new Error('The terminal changed before queued submission')
+    }
+    try {
+      await this.takeBack(sessionId, owner, confirmed, watch.content.split('\n').length)
+    } catch (error) {
+      outcome(isTakenBack(error) ? 'taken back' : 'left')
+      throw error
+    }
+  }
+
+  /**
+   * Empties a prompt that holds only this send's paste, one logical line at
+   * a time (Ctrl+E, Ctrl+U, then Backspace to join the line above), each key
+   * guarded on the owner and each result read until it settles. Stops,
+   * uncertain, at the first reading that isn't the paste or a part of it.
+   */
+  private async takeBack(
+    sessionId: string,
+    owner: TerminalOwner,
+    confirmed: string,
+    lines: number,
+  ): Promise<never> {
+    const target = owner.target
+    const unconfirmed = () => new Error('The message could not be taken back out of the prompt')
+    const ours = compactComposer(confirmed)
+    const read = async (): Promise<'empty' | 'part' | undefined> => {
+      // A turn may be running: the prompt only has to be free to type in.
+      const pane = await capturePane(target, 2_000)
+      const text = composerText(pane)
+      if (text === undefined || !terminalInputReady(pane, true)) return undefined
+      if (!composerHoldsText(pane)) return 'empty'
+      return ours.startsWith(compactComposer(text)) ? 'part' : undefined
+    }
+    // Reads until two readings 50 ms apart agree, for up to a second.
+    const settle = async (): Promise<'empty' | 'part' | undefined> => {
+      let previous: 'empty' | 'part' | undefined | null = null
+      const deadline = Date.now() + TAKE_BACK_STEP_MS
+      do {
+        await new Promise((resolve) => setTimeout(resolve, 50))
+        const reading = await read()
+        if (reading === undefined) return undefined
+        if (reading === previous) return reading
+        previous = reading
+      } while (Date.now() < deadline)
+      return previous ?? undefined
+    }
+    if ((await read()) !== 'part' || !(await this.sameOwner(sessionId, owner))) {
+      throw unconfirmed()
+    }
+    const condition = [
+      `#{==:#{pane_id},${tmuxTargetId(target)}}`,
+      `#{==:#{pane_pid},${owner.rootPid}}`,
+    ].reduce((left, right) => `#{&&:${left},${right}}`)
+    const press = async (keys: string) => {
+      if (!(await this.sameOwner(sessionId, owner))) throw unconfirmed()
+      const sent = await execTmux([
+        'if-shell', '-F', '-t', target, condition,
+        `send-keys -t ${tmuxTargetId(target)} ${keys} ; display-message -p sent`,
+        'display-message -p changed',
+      ], { timeout: 2_000 })
+      if (sent.stdout.trim() !== 'sent') throw unconfirmed()
+    }
+    const takenBack = async () => {
+      if (!(await this.sameOwner(sessionId, owner))) return unconfirmed()
+      return queuedDeliveryRefusal(Object.assign(new Error(
+        'Copilot started working before the message could be submitted, so it was taken back out of the prompt. Nothing was sent.',
+      ), { takenBack: true }))
+    }
+    // A line at a time, never more rounds than the message has lines; a
+    // collapsed paste goes in the first.
+    for (let round = 0; round < lines; round += 1) {
+      for (const keys of ['C-e', 'C-u', 'BSpace']) {
+        await press(keys)
+        const reading = await settle()
+        if (reading === undefined) throw unconfirmed()
+        if (reading === 'empty') throw await takenBack()
+      }
+    }
+    // A slow redraw of the last key.
+    const deadline = Date.now() + TAKE_BACK_STEP_MS
+    while (Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const reading = await read()
+      if (reading === undefined) break
+      if (reading === 'empty') throw await takenBack()
+    }
+    throw unconfirmed()
   }
 
   private async ownerSettled(pid: number): Promise<boolean> {
@@ -6448,6 +6622,16 @@ function composerText(pane: string): string | undefined {
     : text
 }
 
+/** A refusal whose message was taken back out of the prompt (#1052). */
+export function isTakenBack(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && Reflect.get(error, 'takenBack') === true)
+}
+
+/** A prompt's text without whitespace or its leading marker, for comparing a part of a paste with the whole. */
+function compactComposer(text: string): string {
+  return text.replace(/^\s*[>\u276f]/u, '').replace(/\s+/gu, '')
+}
+
 export function composerHoldsText(pane: string): boolean {
   const text = composerText(pane)
   if (text === undefined) {
@@ -6630,7 +6814,14 @@ async function waitForComposerPaste(
   pasted: string,
   timeoutMs: number,
   observeWorking: boolean,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
+): Promise<{
+  confirmed: boolean
+  elapsedMs: number
+  composerReadable: boolean
+  working?: boolean
+  /** The prompt's contents as confirmed, when it could be read. */
+  composer?: string
+}> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
@@ -6644,7 +6835,9 @@ async function waitForComposerPaste(
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
+        return {
+          confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working, composer: drawn,
+        }
       }
       previousMatch = rendered
     } else {

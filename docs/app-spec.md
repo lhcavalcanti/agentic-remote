@@ -1934,11 +1934,13 @@ Questions and permissions are the highest-priority UI state.
   the session takes the status its log shows, and the queue goes on when the
   session is idle.
 - It never expires while the log shows the root's turn running or waiting on
-  a card; a Ctrl+Q one also waits for background shells and agents, and for
+  a card; a Ctrl+Q one also waits for background agents and attached shells
+  (as Copilot does, never for a detached shell), and for
   any the pane still shows when their start has left the hub's view of the
   log (a pane that can't be read, or shows no live prompt, keeps waiting). Its
-  start timeout counts from the last time the hub saw it held, and starts
-  again after a hub restart; then it gets the uncertain notice. A background agent still running when the hub's view of
+  start timeout counts from the last time the hub saw it held, or from the
+  first look at the pane after the pane showed it held, and starts again
+  after a hub restart; then it gets the uncertain notice. A background agent still running when the hub's view of
   the log moves on stays running, for this and in the session's task list,
   until its own completion or idling is logged or the process ends; after a
   hub restart the pane is the fallback. Clock steps move none of these waits.
@@ -1959,8 +1961,9 @@ Questions and permissions are the highest-priority UI state.
   the log and the pane are read again, briefly, before the send is refused.
   The prompt may show the paste's end scrolled into view, or a placeholder for
   it, drawn as its confirmation drew it. A message is compared, on the screen
-  and in the log, as Copilot draws it: colour codes as colours, a broken
-  character as the replacement character. What it doesn't promise: a change of
+  and in the log, as Copilot draws it: escape codes as what they draw,
+  control characters as nothing, a broken character as the replacement
+  character. What it doesn't promise: a change of
   spaces or line breaks alone in the prompt isn't seen, because the prompt
   wraps its text. Copilot's offer to clear the prompt (`ctrl+c clear input`)
   is a footer over text, and a selection hint below the prompt means

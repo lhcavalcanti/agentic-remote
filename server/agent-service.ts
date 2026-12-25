@@ -202,7 +202,8 @@ import {
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
   assertTerminalMessageFits,
-  asDrawn,
+  drawnText,
+  stripAnsi,
   type BackgroundShellsEvidence,
   type SubmitKey,
   type TerminalFormStep,
@@ -1222,8 +1223,6 @@ export class SessionEventProjection {
   private lastEndIndex = -1
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
-  // The place of the first such message logged at each time.
-  private readonly messageIndexById = new Map<string, number>()
   // Where the event a queue delivery is placed after was found, searched once
   // through what was taken in, as events are only appended.
   private keyPlace?: { id: string; searched: number; index?: number }
@@ -1325,7 +1324,6 @@ export class SessionEventProjection {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
           const data = recordValue(event.data)
-          if (event.id) this.messageIndexById.set(event.id, index)
           this.keyMarks.push({
             index, kind: 'message', id: event.id, shown: shown !== '',
             text: deliveredTextDigest(event.data.content),
@@ -1433,7 +1431,7 @@ export class SessionEventProjection {
 
   /** The place in the log of the user message with the event ID `id`, if it is still there. */
   messageLoggedAs(id: string): number | undefined {
-    return this.messageIndexById.get(id)
+    return this.keyMarks.find((mark) => mark.kind === 'message' && mark.id === id)?.index
   }
 
   /**
@@ -1445,11 +1443,9 @@ export class SessionEventProjection {
   }
 }
 
-/** A message's text as Copilot logs it: CRLF as LF, each tab as four spaces, ends trimmed. */
+/** A digest of a message's text as the prompt's last reading compares it: Copilot logs a message as it drew it. */
 function deliveredTextDigest(content: string): string {
-  // Copilot logs a message as it drew it.
-  const text = asDrawn(content).replace(/\r\n?/g, '\n').replaceAll('\t', '    ').trim()
-  return createHash('sha256').update(text).digest('base64')
+  return createHash('sha256').update(drawnText(content)).digest('base64')
 }
 
 /**
@@ -1480,7 +1476,7 @@ function deliveryOutcome(
   handoff: TerminalHandoff,
   events: readonly SessionEvent[],
 ): { kind: 'started' | 'dropped'; index: number; id?: string; ended?: boolean } | undefined {
-  if (handoff.keyAt === undefined) return undefined
+  if (handoff.submitKey === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
   const place = handoff.keyAfter === undefined ? undefined : projection.placeOf(handoff.keyAfter, events)
   if (place === undefined) {
@@ -1518,7 +1514,7 @@ function handoffStarted(
   handoff: TerminalHandoff,
   events: readonly SessionEvent[],
 ): boolean {
-  return handoff.keyAt === undefined
+  return handoff.submitKey === undefined
     ? projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))
     : handoff.startedEventId !== undefined || deliveryOutcome(projection, handoff, events)?.kind === 'started'
 }
@@ -1950,26 +1946,6 @@ function commandShortcut(value: string): string {
     .join('')
     .toLowerCase()
     : ''
-}
-
-const terminalEscape = String.fromCharCode(27)
-const terminalBell = String.fromCharCode(7)
-// Tried in order at each escape: CSI (colours, cursor moves); OSC (titles,
-// hyperlinks) ended by BEL or ST; DCS, SOS, PM and APC strings ended by ST;
-// any other escape with its final byte; and a stray escape or bell.
-const ansiSequence = new RegExp(
-  [
-    `${terminalEscape}\\[[0-?]*[ -/]*[@-~]`,
-    `${terminalEscape}\\][^${terminalBell}${terminalEscape}]*(?:${terminalBell}|${terminalEscape}\\\\)`,
-    `${terminalEscape}[PX^_][^${terminalEscape}]*${terminalEscape}\\\\`,
-    `${terminalEscape}[ -/]*[0-~]`,
-    `[${terminalEscape}${terminalBell}]`,
-  ].join('|'),
-  'g',
-)
-
-function stripAnsi(value: string): string {
-  return value.replace(ansiSequence, '')
 }
 
 const foregroundLifecycleEvents = new Set<SessionEvent['type']>([
@@ -2994,9 +2970,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // time, it was first read. Kept in memory only: a restart waits again.
   private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
   // By session: since when, in monotonic time, nothing was seen holding its
-  // handoff, and whether the last pass saw something hold it. In memory only:
-  // a restart starts the start timeout again.
-  private readonly terminalHandoffQuiet = new Map<string, { id: string; since: number; held: boolean }>()
+  // handoff, and whether the last pass saw the log, or the last look the
+  // pane, hold it. In memory only: a restart starts the start timeout again.
+  private readonly terminalHandoffQuiet = new Map<string, { id: string; since: number; held: boolean; paneHeld: boolean }>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -11176,7 +11152,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
     const tracked = handoff && handoff.dispatchedAt === queueDispatchAt ? handoff : undefined
     // A queue delivery's dispatch ends only in settleTerminalHandoff.
-    const completion = queueDispatchAt && tracked?.keyAt === undefined && (projection
+    const completion = queueDispatchAt && tracked?.submitKey === undefined && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
       : foregroundCompletedSince(metadata, dispatchTime))
     const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
@@ -11267,7 +11243,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Whether the log shows Copilot holding a queue delivery: behind a turn that
-   * runs or waits on a card, or for a Ctrl+Q one behind background work too.
+   * runs or waits on a card, or for a Ctrl+Q one behind background agents and
+   * attached shells too.
    * Only the root's own turn holds an Enter one: the status also reads
    * running while background agents work.
    */
@@ -11276,13 +11253,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
   ): boolean {
-    if (handoff.keyAt === undefined) return false
+    if (handoff.submitKey === undefined) return false
     const status = projection.status()
     if (handoff.submitKey !== 'queue') {
       return status === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)
     }
     if (status === 'running' || status === 'waiting') return true
-    const work = backgroundShellsEvidence(projection.tasks(Infinity), 'idle')
+    // Copilot waits for an attached shell, never for a detached one.
+    const work = backgroundShellsEvidence(projection.tasks(Infinity).filter((task) => task.attachmentMode !== 'detached'), 'idle')
     return !work.turnOver || work.shellsRunning
   }
 
@@ -11334,7 +11312,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return detail
     }
     if (handoffStarted(projection, handoff, events)) {
-      if (handoff.keyAt === undefined && !afterRestart) {
+      if (handoff.submitKey === undefined && !afterRestart) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
         return settled()
       }
@@ -11395,13 +11373,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (outcome?.kind !== 'dropped') {
       // It expires once nothing was seen holding it for a start timeout of
       // monotonic time: from the first look, from the last pass that saw the
-      // log or the pane hold it, or from the first pass that saw the log's
-      // hold gone. An unchanged log is read again when that is due.
+      // log or the pane hold it, or from the first pass or look that saw
+      // that hold gone. An unchanged log is read again when that is due.
       const now = performance.now()
-      const quiet = this.terminalHandoffQuiet.get(sessionId)
+      const same = this.terminalHandoffQuiet.get(sessionId)
+      const quiet = same?.id === handoff.id ? same : undefined
       const held = this.terminalHandoffHeld(handoff, projection, events)
-      const since = quiet?.id !== handoff.id || held || quiet.held ? now : quiet.since
-      this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since, held })
+      const since = !quiet || held || quiet.held ? now : quiet.since
+      this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since, held, paneHeld: !held && quiet?.paneHeld === true })
       if (now < since + TERMINAL_HANDOFF_START_TIMEOUT_MS) {
         this.terminalHandoffRechecks.set(sessionId, since + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
@@ -11414,12 +11393,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const recheck = this.terminalHandoffRechecks.get(sessionId)
       if (recheck !== undefined && performance.now() < recheck) return
       const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
-      if (pane !== undefined && terminalHoldsQueuedText(pane)) {
-        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false })
-      }
+      const paneHeld = pane !== undefined && terminalHoldsQueuedText(pane)
       // Only a pane read with a live prompt and no held work expires it: one
-      // that can't be read, or a blank repaint, says nothing.
-      if (pane === undefined || terminalHoldsQueuedText(pane) || !terminalInputReady(pane, true)) {
+      // that can't be read, or a blank repaint, says nothing. The first such
+      // look after one that saw work held only starts the timeout again.
+      const restarted = this.terminalHandoffQuiet.get(sessionId)?.paneHeld === true
+      if (paneHeld || (pane !== undefined && restarted && terminalInputReady(pane, true))) {
+        this.terminalHandoffQuiet.set(sessionId, { id: handoff.id, since: performance.now(), held: false, paneHeld })
+      }
+      if (pane === undefined || paneHeld || restarted || !terminalInputReady(pane, true)) {
         this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
       }
@@ -11453,7 +11435,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private async settleOwnerlessHandoff(sessionId: string): Promise<void> {
     const handoff = this.store.terminalHandoff(sessionId)
-    if (handoff?.keyAt === undefined) return
+    if (handoff?.submitKey === undefined) return
     if (await this.terminalController.has(sessionId).catch(() => true)) return
     const observed = this.store.observeTranscript(sessionId)
     let events: SessionEvent[]
@@ -13527,24 +13509,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let failureReason: string | undefined
       let failureMessage: string | undefined
       let quiet = false
-      let keyAt: string | undefined
       let submitKey: SubmitKey | undefined
       let keyAfter: string | undefined
       // Only the queue's own messages choose their key from the last reading.
       const delivery = next.command ? undefined : {
-        queueDelivery: { shellEvidence: () => this.readBackgroundShellsEvidence(sessionId) },
-        onSubmitted: (_working: boolean | undefined, at: number, key: SubmitKey) => {
-          keyAt = new Date(at).toISOString()
+        // The last reading before the key reads the log too: every event
+        // logged after its last one came after that reading. Unset when the
+        // log can't be read.
+        queueDelivery: {
+          shellEvidence: () => this.readBackgroundShellsEvidence(sessionId, (events) => {
+            keyAfter = events === undefined ? undefined : events.length === 0 ? '' : events.at(-1)?.id || undefined
+          }),
+        },
+        onSubmitted: (_working: boolean | undefined, _at: number, key: SubmitKey) => {
           submitKey = key
         },
       }
       try {
-        // Read right before anything is typed: every event logged after its
-        // last one came after this read. Unset when it can't be read.
-        if (delivery) {
-          keyAfter = await this.sessionEventReader(sessionId)
-            .then((events) => events.length === 0 ? '' : events.at(-1)?.id || undefined, () => undefined)
-        }
         const handedAt = Date.now()
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
@@ -13571,7 +13552,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         outcome = next.command
           ? { kind: 'feedback', command: next.content, before, handedAt: confirmedAt }
           // A steer joins the turn already running rather than starting one.
-          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(keyAt ? { keyAt, submitKey, ...(keyAfter !== undefined ? { keyAfter } : {}) } : {}) }
+          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(submitKey ? { submitKey, ...(keyAfter !== undefined ? { keyAfter } : {}) } : {}) }
       } catch (error) {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)
@@ -13611,9 +13592,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /** What a session's event log says of the work its finished turn left. */
-  private async readBackgroundShellsEvidence(sessionId: string): Promise<BackgroundShellsEvidence> {
+  private async readBackgroundShellsEvidence(
+    sessionId: string,
+    onRead?: (events: SessionEvent[] | undefined) => void,
+  ): Promise<BackgroundShellsEvidence> {
+    let events: SessionEvent[]
     try {
-      const events = await this.sessionEventReader(sessionId)
+      events = await this.sessionEventReader(sessionId)
+    } catch {
+      onRead?.(undefined)
+      return { turnOver: false, shellsRunning: false }
+    }
+    onRead?.(events)
+    try {
       if (this.externalSessionIds.has(sessionId)) {
         const projection = this.eventProjection(sessionId, events)
         return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())

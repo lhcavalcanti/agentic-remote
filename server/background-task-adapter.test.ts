@@ -1358,6 +1358,33 @@ describe('background task adapter', () => {
     })
   })
 
+  it('keeps no second task under the agent ID once an event names its tool call too', () => {
+    // A log read from the middle of an agent's work sees the agent by its ID
+    // first, here running a command; its end names the tool call that
+    // started it as well.
+    const events = JSON.parse(`[
+      {
+        "type": "tool.execution_start",
+        "id": "agent-tool",
+        "parentId": null,
+        "agentId": "agent-1",
+        "timestamp": "2026-09-02T08:00:10.000Z",
+        "data": { "toolCallId": "agent-shell", "toolName": "bash", "arguments": { "command": "pnpm test", "mode": "sync" } }
+      },
+      {
+        "type": "subagent.completed",
+        "id": "agent-done",
+        "parentId": null,
+        "timestamp": "2026-09-02T08:00:20.000Z",
+        "data": { "toolCallId": "task-call", "agentId": "agent-1" }
+      }
+    ]`) as SessionEvent[]
+
+    const tasks = backgroundTasksFromEvents(events, { assumeBackground: true })
+
+    expect(tasks.filter((task) => task.status === 'running')).toEqual([])
+    expect(tasks.find((task) => task.id === 'agent-1')).toBeUndefined()
+  })
 
   it('ends an idle multi-turn agent and works it again only while a message wakes it', () => {
     const events = [

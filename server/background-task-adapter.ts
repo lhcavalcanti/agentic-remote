@@ -1913,6 +1913,8 @@ export function createBackgroundTaskProjector(
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
         if (eventAgentId) {
           aliases.set(eventAgentId, id)
+          // Work seen before by the agent's ID alone is this task's.
+          if (toolCallId && eventAgentId !== id) tasks.delete(eventAgentId)
         }
         if (toolCallId) {
           aliases.set(toolCallId, id)

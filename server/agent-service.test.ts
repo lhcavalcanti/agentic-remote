@@ -12676,6 +12676,8 @@ describe('AgentService deletion', () => {
         afterKey: undefined as (() => Promise<void>) | undefined,
         // Runs after the service last read the log and before the key.
         beforeKey: undefined as (() => void) | undefined,
+        // Runs while the send waits for the terminal to be ready.
+        beforeReady: undefined as (() => void) | undefined,
         // When set, the log's version cannot be read.
         versionUnread: false,
         // Whether the terminal's owner is still listed, and found.
@@ -12690,13 +12692,19 @@ describe('AgentService deletion', () => {
         sendWhenIdle: vi.fn(async (
           _id: string,
           _content: string,
-          options?: { onSubmitted?: (working: boolean | undefined, keyAt: number, key: 'Enter' | 'queue') => void },
+          options?: {
+            queueDelivery?: { shellEvidence: () => Promise<unknown> }
+            onSubmitted?: (working: boolean | undefined, keyAt: number, key: 'Enter' | 'queue') => void
+          },
         ) => {
+          current.beforeReady?.()
           if (!terminalInputReady(current.pane)) {
             throw Object.assign(new Error('The terminal is not ready for this input.'), {
               statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
             })
           }
+          // The last reading: the log, then the pane, then the key.
+          await options?.queueDelivery?.shellEvidence()
           current.beforeKey?.()
           if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.keyAt, current.key)
           await current.afterKey?.()
@@ -13025,7 +13033,7 @@ describe('AgentService deletion', () => {
         expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
         // Placed after the last event logged before it was typed.
         expect(harness.service.store.terminalHandoff(harness.sessionId))
-          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString(), keyAfter: 'session.idle-2' })
+          .toMatchObject({ content: prompt, submitKey: 'queue', keyAfter: 'session.idle-2' })
         harness.log('user.message', { content: turnMessage }, keyAt - startedBeforeKey)
         harness.log('assistant.turn_start', {}, keyAt - startedBeforeKey + 1)
         await harness.service.refreshTranscripts()
@@ -13062,6 +13070,15 @@ describe('AgentService deletion', () => {
       it.each([
         ['its colour codes as colours', 'Queued \u001b[1;31mwhile\u001b[0m busy', 'Queued while busy'],
         ['a lone surrogate as the replacement character', 'Queued \ud800 busy', 'Queued \ufffd busy'],
+        ['an erase-line code as nothing', 'Queued \u001b[Kwhile busy', 'Queued while busy'],
+        ['a hyperlink code as its text', 'Queued \u001b]8;;https://example.invalid/\u001b\\while\u001b]8;;\u001b\\ busy', 'Queued while busy'],
+        ['a line separator as a line break', 'Queued\u2028while busy', 'Queued\nwhile busy'],
+        ['a next-line control as a space', 'Queued\u0085while busy', 'Queued while busy'],
+        ['a vertical tab as a space', 'Queued\vwhile busy', 'Queued while busy'],
+        ['a form feed as a space', 'Queued\fwhile busy', 'Queued while busy'],
+        ['a NUL as nothing', 'Queued wh\0ile busy', 'Queued while busy'],
+        ['a bell as nothing', 'Queued wh\u0007ile busy', 'Queued while busy'],
+        ['CRLF line ends as line breaks', 'Queued\r\nwhile\r\nbusy', 'Queued\nwhile\nbusy'],
       ])('overrules a stop by its own message, logged with %s', async (_case, content, logged) => {
         const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready, true, content)
         current.keyAt = Date.now() - 5_000
@@ -13295,6 +13312,28 @@ describe('AgentService deletion', () => {
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is placed after a resume logged while the send waited for the terminal to be ready, and started by its message', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        current.keyAt = Date.now() - 5_000
+        let resumed: string | undefined
+        // A terminal still starting logs its resume before the send can type.
+        current.beforeReady = () => {
+          resumed ??= log('session.resume', {}, Date.now())
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, keyAfter: resumed })
+
+        log('user.message', { content: prompt }, Date.now() + 1_000)
+        log('assistant.turn_start', {}, Date.now() + 1_001)
+        log('assistant.turn_end', {}, Date.now() + 5_000)
+        log('session.idle', {}, Date.now() + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
       })
 
       it('is dropped by a stop the clock dated an hour before its key', async () => {
@@ -13546,6 +13585,31 @@ describe('AgentService deletion', () => {
         await wait(55_000)
         expect(notices(service, sessionId)).toEqual([])
         await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('is not held by a detached shell, as Copilot does not wait for one', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        log('tool.execution_start', {
+          toolCallId: 'server-call', toolName: 'bash', arguments: { command: 'pnpm dev' },
+        }, Date.now() - 30_000)
+        log('tool.execution_complete', {
+          toolCallId: 'server-call', success: true,
+          toolTelemetry: { properties: { executionMode: 'async', detached: 'true' } },
+          result: { content: '<command started in detached background with shellId: server-2>' },
+        }, Date.now() - 29_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'queue' })
+        expect((await service.listBackgroundTasks(sessionId)).tasks)
+          .toContainEqual(expect.objectContaining({ id: 'server-2', attachmentMode: 'detached', status: 'running' }))
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([
           expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
         ])
@@ -14026,7 +14090,7 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') })])
       })
 
-      it('expires a start timeout after the pane last showed work holding it', async () => {
+      it('expires a start timeout after the first pane look that no longer shows work holding it', async () => {
         const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
 
         log('assistant.turn_end', {}, keyAt + 500)
@@ -14035,8 +14099,12 @@ describe('AgentService deletion', () => {
         await wait(65_000)
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
 
-        // The work ends; the pane was last seen holding it about 5 s ago.
+        // The work ends; the pane was last seen holding it about 5 s ago. The
+        // next look, a start timeout after that one, sees it idle: from then.
         current.pane = composer
+        await wait(60_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
         await wait(50_000)
         expect(notices(service, sessionId)).toEqual([])
         await wait(10_000)

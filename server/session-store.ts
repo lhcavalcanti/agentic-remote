@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; keyAfter?: string; submitKey?: 'Enter' | 'queue' }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAfter?: string; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -190,15 +190,13 @@ export interface TerminalHandoff {
   handedAt: string
   workingAtSubmit?: boolean
   precedingDispatchAt?: string
-  /** When a queue delivery's key was pressed: set only for one whose key was. */
-  keyAt?: string
   /**
    * The ID of the last event in the log read right before a queue delivery
    * was typed, '' for an empty log: only what is logged after it bears on the
    * delivery. Unset when that log could not be read.
    */
   keyAfter?: string
-  /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
+  /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter; set only for one whose key was pressed. */
   submitKey?: 'Enter' | 'queue'
   /**
    * The log event ID of the message that confirmed a queue delivery, kept once
@@ -478,7 +476,7 @@ const terminalHandoffNoticePrefix = 'terminal-handoff:'
  * the delivery keeps its handoff and dispatch, and the steer sets neither.
  */
 function steerBehindDelivery(session: StoredSession, handoff?: TerminalHandoff): boolean {
-  return session.terminalHandoff?.keyAt !== undefined && handoff?.workingAtSubmit === true
+  return session.terminalHandoff?.submitKey !== undefined && handoff?.workingAtSubmit === true
 }
 
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
@@ -3043,7 +3041,6 @@ export class SessionStore {
         if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
-          ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
           ...(outcome.keyAfter !== undefined ? { keyAfter: outcome.keyAfter } : {}),
           ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })

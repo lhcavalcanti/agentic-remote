@@ -379,6 +379,16 @@ describe('queuedSubmitKey', () => {
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
     ['a lone surrogate, drawn as the replacement character', composer('Synthetic \ufffd check'), undefined, 'Synthetic \ud800 check', 'queue'],
     ['colour codes, drawn as their colours', composer('Synthetic red check'), undefined, 'Synthetic \u001b[31mred\u001b[0m check', 'queue'],
+    // One text for the prompt and the log: escape sequences as what they do, controls and separators not drawn.
+    ['an erase-line code, drawn as nothing', composer('Synthetic clear check'), undefined, 'Synthetic \u001b[Kclear check', 'queue'],
+    ['a hyperlink code, drawn as its text', composer('See docs now'), undefined, 'See \u001b]8;;https://example.invalid/\u001b\\docs\u001b]8;;\u001b\\ now', 'queue'],
+    ['a line separator, drawn as a break', composer('Synthetic first\n┃ second check'), undefined, 'Synthetic first\u2028second check', 'queue'],
+    ['a next-line control, drawn as a space', composer('Synthetic next check'), undefined, 'Synthetic\u0085next check', 'queue'],
+    ['a vertical tab, drawn as a space', composer('Synthetic tab check'), undefined, 'Synthetic\vtab check', 'queue'],
+    ['a form feed, drawn as a space', composer('Synthetic page check'), undefined, 'Synthetic\fpage check', 'queue'],
+    ['a NUL, drawn as nothing', composer('Syntheticnull check'), undefined, 'Synthetic\0null check', 'queue'],
+    ['a bell, drawn as nothing', composer('Syntheticbell check'), undefined, 'Synthetic\u0007bell check', 'queue'],
+    ['CRLF line ends, drawn as breaks', composer('Synthetic first\n┃ second check'), undefined, 'Synthetic first\r\nsecond check', 'queue'],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
     ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],

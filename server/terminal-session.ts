@@ -6783,7 +6783,7 @@ export function composerContradictsPaste(
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
-  const ownVisible = visible(own)
+  const ownVisible = drawnText(pasted)
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn)
   if (drawnVisible === ownVisible) return false
@@ -6801,14 +6801,42 @@ function visible(value: string): string {
   return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
 }
 
+const terminalEscape = String.fromCharCode(27)
+const terminalBell = String.fromCharCode(7)
+// Tried in order at each escape: CSI (colours, cursor moves); OSC (titles,
+// hyperlinks) ended by BEL or ST; DCS, SOS, PM and APC strings ended by ST;
+// any other escape with its final byte; and a stray escape or bell.
+const ansiSequence = new RegExp(
+  [
+    `${terminalEscape}\\[[0-?]*[ -/]*[@-~]`,
+    `${terminalEscape}\\][^${terminalBell}${terminalEscape}]*(?:${terminalBell}|${terminalEscape}\\\\)`,
+    `${terminalEscape}[PX^_][^${terminalEscape}]*${terminalEscape}\\\\`,
+    `${terminalEscape}[ -/]*[0-~]`,
+    `[${terminalEscape}${terminalBell}]`,
+  ].join('|'),
+  'g',
+)
+
+/** Text without terminal escape sequences: what a terminal draws of it. */
+export function stripAnsi(value: string): string {
+  return value.replace(ansiSequence, '')
+}
+
 /**
- * A message as Copilot draws it: a lone surrogate reaches it as the
- * replacement character (`String.prototype.toWellFormed`, which the ES2023
- * library this builds against does not declare), and colour codes as colours.
+ * A message as Copilot draws it: escape sequences as what they do, and a lone
+ * surrogate as the replacement character (`String.prototype.toWellFormed`,
+ * which the ES2023 library this builds against does not declare).
  */
-export function asDrawn(value: string): string {
-  // eslint-disable-next-line no-control-regex -- an escape sequence is what it removes
-  return value.replace(/\p{Cs}/gu, '\ufffd').replace(/\u001b\[[0-9;:]*m/gu, '')
+function asDrawn(value: string): string {
+  return stripAnsi(value).replace(/\p{Cs}/gu, '\ufffd')
+}
+
+/**
+ * The one text a message is compared by, in the prompt's last reading and in
+ * the log: what every drawing of it keeps.
+ */
+export function drawnText(value: string): string {
+  return visible(asDrawn(value))
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

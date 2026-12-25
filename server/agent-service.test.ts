@@ -6643,6 +6643,37 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('wakes the tmux queue for a runtime change the idle SDK session still keeps', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        session.pendingRuntime = { model: 'fixture-default', contextTier: 'default', requestedAt: new Date().toISOString() }
+      })
+      const wake = vi.spyOn(service as unknown as { wakeTerminalQueue: (id: string) => void }, 'wakeTerminalQueue')
+
+      await service.moveToTerminal(created.id)
+
+      expect(wake).toHaveBeenCalledWith(created.id)
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('uses the SDK permission revocation recorded during disconnect when launching tmux', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -7376,6 +7407,65 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  it('sends no queued SDK prompt while a change asked for as the turn ended is still checked', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.sendMessage(id, 'Next', true)
+    const switchTo = client.session.rpc.model.switchTo
+    const sentAtSwitch: string[][] = []
+    vi.spyOn(client.session.rpc.model, 'switchTo').mockImplementation(async (input) => {
+      sentAtSwitch.push([...client.session.sentPrompts])
+      return switchTo(input)
+    })
+    let release!: () => void
+    const held = new Promise<void>((resolve) => { release = resolve })
+    const models = service['refreshRuntimeModels'].bind(service)
+    const refresh = vi.spyOn(service as unknown as { refreshRuntimeModels: () => Promise<void> }, 'refreshRuntimeModels')
+      .mockImplementationOnce(async () => {
+        await held
+        await models()
+      })
+
+    const configured = service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    client.session.resolveSessionIdle()
+    await vi.waitFor(() => expect(
+      client.session.sentPrompts.length > 1 || service.store.get(id)?.status === 'idle',
+    ).toBe(true))
+    await service['drainSdkQueue'](id)
+    expect(client.session.sentPrompts).toEqual(['Keep working'])
+    release()
+    await configured
+
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Keep working', 'Next']))
+    expect(sentAtSwitch).toEqual([['Keep working']])
+    client.session.resolveSessionIdle()
+    await service.stop()
+  })
+
+  it('keeps a queued SDK runtime change until the background agent the turn left ends', async () => {
+    const { client, service, id } = await workingSdkSession()
+    await service.configureRuntime(id, { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    const review: CopilotTaskInfo = {
+      type: 'agent', id: 'review', status: 'running', executionMode: 'background', startedAt: new Date().toISOString(),
+    }
+    client.session.backgroundTasks.push(review)
+    await service.listBackgroundTasks(id)
+
+    client.session.resolveSessionIdle()
+    await vi.waitFor(() => expect(service.store.get(id)?.status).toBe('idle'))
+    await service['drainSdkQueue'](id)
+
+    expect(client.session.runtimeSwitches).toEqual([])
+    expect(service.store.get(id)?.pendingRuntime).toMatchObject({ model: 'fixture-configurable' })
+    review.status = 'completed'
+    await service.listBackgroundTasks(id)
+    await vi.waitFor(() => expect(service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(client.session.runtimeSwitches).toEqual([
+      { modelId: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' },
+    ])
+    await service.stop()
+  })
+
   it('posts a notice and still sends the queue when a queued SDK runtime change fails', async () => {
     const { client, service, id } = await workingSdkSession()
     vi.spyOn(client.session.rpc.model, 'switchTo').mockRejectedValueOnce(new Error('Model switch refused.'))
@@ -8038,10 +8128,11 @@ describe('AgentService deletion', () => {
 
       await service['drainTerminalQueue']('working')
 
-      expect(terminal.dismissModelSwitchDialog).toHaveBeenCalledOnce()
-      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
+      // The wait for the switch, outside the drain, finds the dialog and wakes the queue.
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
         '/model fixture-configurable', 'next terminal prompt',
-      ])
+      ]), { timeout: 10_000 })
+      expect(terminal.dismissModelSwitchDialog).toHaveBeenCalledOnce()
       const stored = service.store.get('working')
       expect(stored).not.toHaveProperty('pendingRuntime')
       expect(stored?.runtime?.model).toBe('fixture-default')
@@ -8194,6 +8285,72 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it('holds no other session\'s transcript sync while Copilot confirms a switch, which its logged event then does', async () => {
+      let eventVersion = 'events-v0'
+      const { service, terminal, state } = await terminalSession({ confirm: false, version: async () => eventVersion })
+      service['terminalModelSwitchConfirmMs'] = 60_000
+      await service.store.updateStatus('working', 'running')
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      await service.sendMessage('working', 'next terminal prompt', true)
+      await service['syncTranscriptFor']('working')
+      state.events = JSON.parse(JSON.stringify([{
+        type: 'session.idle', id: 'idle-event', parentId: null, timestamp: new Date().toISOString(), data: {},
+      }])) as SessionEvent[]
+      eventVersion = 'events-v1'
+      // Every transcript slot but one is taken, so the two syncs share it.
+      service['transcriptSyncActive'] = 3
+      const sync = (id: string, run: (id: string) => Promise<void>) => service['runTranscriptSyncs']([id], run)
+
+      void sync('working', (id) => service['syncSessionTranscript'](id))
+      const other = await Promise.race([
+        sync('other', async () => {}).then(() => 'synced'),
+        new Promise((resolve) => setTimeout(() => resolve('held'), 2_000)),
+      ])
+
+      expect(other).toBe('synced')
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map(([, content]) => content))
+        .toEqual(['/model fixture-configurable']), { timeout: 10_000 })
+      expect(service.store.get('working')?.pendingRuntime).toMatchObject({ model: 'fixture-configurable' })
+      state.events = [
+        ...state.events,
+        ...JSON.parse(JSON.stringify(switchedEvents('fixture-configurable', new Date().toISOString()))),
+      ]
+      eventVersion = 'events-v2'
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map(([, content]) => content))
+        .toEqual(['/model fixture-configurable', 'next terminal prompt']), { timeout: 10_000 })
+      expect(service.store.get('working')).not.toHaveProperty('pendingRuntime')
+      expect(service.store.get('working')?.runtime?.model).toBe('fixture-configurable')
+      service['transcriptSyncActive'] = 0
+      await service.stop()
+    })
+
+    it('sends no queued prompt while a change asked for as the turn ended is still checked', async () => {
+      const { service, terminal } = await terminalSession({ version: async () => 'events-v0' })
+      await service.store.updateStatus('working', 'running')
+      await service.sendMessage('working', 'next terminal prompt', true)
+      let release!: () => void
+      const held = new Promise<void>((resolve) => { release = resolve })
+      const models = service['refreshRuntimeModels'].bind(service)
+      const refresh = vi.spyOn(service as unknown as { refreshRuntimeModels: () => Promise<void> }, 'refreshRuntimeModels')
+        .mockImplementationOnce(async () => {
+          await held
+          await models()
+        })
+
+      const configured = service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+      await service.store.updateStatus('working', 'idle')
+      await service['drainTerminalQueue']('working')
+      expect(terminal.send).not.toHaveBeenCalled()
+      release()
+      await configured
+
+      await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 10_000 })
+      expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual([
+        '/model fixture-configurable', 'next terminal prompt',
+      ])
+    })
+
     it('switches when the turn ends with nothing queued', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
       let eventVersion = 'events-v0'
@@ -8261,6 +8418,60 @@ describe('AgentService deletion', () => {
         { timeout: 10_000 },
       )
       expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+    })
+
+    it('keeps a switch for the next owner when this one stops while Copilot confirms it', async () => {
+      const { service, terminal } = await terminalSession({ confirm: false })
+      service['terminalModelSwitchConfirmMs'] = 10_000
+
+      const configured = service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledOnce())
+      await service.stop()
+      await configured.catch(() => undefined)
+
+      expect(service.store.get('working')?.pendingRuntime).toMatchObject({ model: 'fixture-configurable', restart: false })
+      expect(notices(service.store.get('working'))).toEqual([])
+    })
+
+    it('after an owner restart answers the compact dialog the last one left open', async () => {
+      const first = await terminalSession()
+      await first.service.store.update('working', (session) => {
+        session.pendingRuntime = {
+          model: 'fixture-configurable', contextTier: 'default', mode: 'interactive',
+          requestedAt: new Date(Date.now() - 5_000).toISOString(), restart: false,
+        }
+      })
+      await first.service.stop()
+
+      const { service, terminal } = await terminalSession({ directory: first.directory, pane: compactDialog })
+
+      await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+      expect(terminal.dismissModelSwitchDialog).toHaveBeenCalledWith('working')
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(notices(service.store.get('working'))).toEqual([
+        "Couldn't switch to Configurable Model: the conversation (~170k tokens) is over its 136k limit. Still on fixture-default.",
+      ])
+    })
+
+    it('keeps the window Copilot chose when the log is read again', async () => {
+      let eventVersion = 'events-v0'
+      const { service } = await terminalSession({
+        events: [{
+          type: 'session.start', id: 'start', parentId: null, timestamp: new Date(Date.now() - 60_000).toISOString(),
+          data: { sessionId: 'working', selectedModel: 'fixture-default', reasoningEffort: 'medium', contextTier: 'default' },
+        }],
+        version: async () => eventVersion,
+      })
+      await service['syncTranscriptFor']('working')
+
+      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
+      expect(service.store.get('working')?.runtime).toMatchObject({ contextTier: 'long_context', contextTokenLimit: 100_000 })
+      eventVersion = 'events-v1'
+      await service['syncTranscriptFor']('working')
+
+      expect(service.store.get('working')?.runtime).toMatchObject({
+        model: 'fixture-configurable', contextTier: 'long_context', contextTokenLimit: 100_000,
+      })
     })
 
     // Higher effort needs Copilot relaunched, which would stop the background
@@ -8475,6 +8686,139 @@ describe('AgentService deletion', () => {
         expect(client.listModelsCalls).toBe(reads)
         expect(terminal.configure).not.toHaveBeenCalled()
         expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      // The catalog read awaits, so what it relaunches on is read again after it.
+      const turnDuringCatalogRead = (
+        { client, state }: Awaited<ReturnType<typeof terminalSession>>,
+      ) => {
+        const list = client.rpc.models.list
+        client.rpc.models.list = vi.fn(async () => {
+          state.events = [...state.events, clone({
+            type: 'assistant.turn_start', id: 'new-turn', parentId: null, timestamp: new Date().toISOString(), data: {},
+          })] as SessionEvent[]
+          return list()
+        })
+      }
+
+      it('relaunches nothing for a turn that starts during the catalog read', async () => {
+        const session = await terminalSession()
+        const { service, terminal } = session
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        await service.store.updateStatus('working', 'idle')
+        turnDuringCatalogRead(session)
+
+        await service['drainTerminalQueue']('working')
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      it('refuses Restart now for a turn that starts during the catalog read', async () => {
+        const session = await terminalSession({ events: backgroundShell('0', false) })
+        const { service, terminal } = session
+        await service.configureRuntime('working', highEffort)
+        turnDuringCatalogRead(session)
+
+        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
+      })
+
+      it('keeps an idle restart when the log cannot say what background work runs', async () => {
+        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
+        vi.spyOn(service as unknown as { readTerminalWork: () => Promise<unknown> }, 'readTerminalWork')
+          .mockRejectedValue(new Error('Event log unreadable'))
+
+        const configured = await service.configureRuntime('working', highEffort)
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(configured.pendingRuntime).toMatchObject({ reasoningEffort: 'high', restart: true })
+      })
+
+      it('tries a held restart again when the log could not be read', async () => {
+        const { service, terminal } = await terminalSession()
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        await service.store.updateStatus('working', 'idle')
+        vi.spyOn(service as unknown as { readTerminalWork: () => Promise<unknown> }, 'readTerminalWork')
+          .mockRejectedValueOnce(new Error('Event log unreadable'))
+
+        await service['drainTerminalQueue']('working')
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        await vi.waitFor(() => expect(terminal.configure).toHaveBeenCalledOnce(), { timeout: 10_000 })
+        expect(service.store.get('working')?.runtime).toMatchObject({ reasoningEffort: 'high' })
+      })
+
+      it('keeps a draft typed into the pane, relaunching once the prompt is empty', async () => {
+        const { service, terminal, state } = await terminalSession({ pane: readyComposer('half a thought') })
+        await service.store.updateStatus('working', 'running')
+        await service.configureRuntime('working', highEffort)
+        await service.store.updateStatus('working', 'idle')
+
+        await service['drainTerminalQueue']('working')
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        expect(service['terminalRuntimeRetries'].has('working')).toBe(true)
+        state.pane = readyComposer()
+        await vi.waitFor(() => expect(terminal.configure).toHaveBeenCalledOnce(), { timeout: 10_000 })
+      })
+
+      // The default the catalog had when the change was kept may have moved.
+      it.each([
+        ['types /model when the new default makes a restart unneeded', 'high', true, ['/model fixture-configurable'], 0],
+        ['relaunches when the new default makes /model the wrong effort', 'medium', false, [], 1],
+      ] as const)('%s', async (_case, effort, restart, typed, relaunches) => {
+        const { service, terminal, client } = await terminalSession()
+        await service['refreshRuntimeModels']()
+        await service.store.update('working', (session) => {
+          session.pendingRuntime = {
+            model: 'fixture-configurable', reasoningEffort: effort, contextTier: 'default',
+            requestedAt: new Date().toISOString(), restart,
+          }
+        })
+        client.models = [{ ...configurableModel(), defaultReasoningEffort: 'high' } as ModelInfo]
+
+        await service['drainTerminalQueue']('working')
+
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(typed)
+        expect(terminal.configure).toHaveBeenCalledTimes(relaunches)
+      })
+
+      it('refuses Restart now for a change the pane has made a model switch, and types it', async () => {
+        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
+        await service['refreshRuntimeModels']()
+        await service.store.update('working', (session) => {
+          session.runtime = { ...session.runtime!, mode: 'plan' }
+          session.pendingRuntime = {
+            model: 'fixture-configurable', contextTier: 'default', mode: 'plan',
+            requestedAt: new Date().toISOString(), restart: true,
+          }
+        })
+
+        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
+
+        expect(terminal.configure).not.toHaveBeenCalled()
+        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
+        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
+      })
+
+      it('drops on Restart now a change Copilot already runs with, relaunching nothing', async () => {
+        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
+        await service['refreshRuntimeModels']()
+        await service.store.update('working', (session) => {
+          session.runtime = { ...session.runtime!, ...highEffort }
+          session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString(), restart: true }
+        })
+
+        const answered = await service.applyPendingRuntimeNow('working')
+
+        expect(answered).not.toHaveProperty('pendingRuntime')
+        expect(terminal.configure).not.toHaveBeenCalled()
       })
 
       it('looks again only when the attached background work changes in number', async () => {

@@ -2995,7 +2995,10 @@ computer. See [the design](design/speech-to-text-models.md).
   an idle session wins over it. It keeps a mode only when it changes the mode,
   so a mode the session takes meanwhile, such as a plan approved during the
   turn, stays when the change applies. SDK sessions switch through the session RPCs;
-  Claude applies it to the next turn.
+  Claude applies it to the next turn. A change asked for as the turn ends
+  MUST hold the queue until it is kept or refused, so no queued prompt runs
+  ahead of it on the old settings. An SDK change, like a queued prompt, waits
+  while background agents still run.
 - A Copilot terminal (tmux) session MUST switch a model-only change in place by
   typing `/model <id>`, never by restarting. It types it where the queue would
   send its next entry: once the prompt is empty and ready, or while Copilot only
@@ -3005,7 +3008,12 @@ computer. See [the design](design/speech-to-text-models.md).
   default. The switch
   counts only once Copilot logs `session.model_change` (source `model_command`)
   for that model; the session then records the effort and context window
-  Copilot chose, and the notice names that window.
+  Copilot chose, and the notice names that window. The transcript sync confirms
+  it as it takes the log in; waiting for that, up to 10 seconds, MUST NOT hold a
+  transcript sync slot that other sessions need. When Copilot asks instead
+  whether to compact before switching, the owner answers Keep current model and
+  the change fails; an owner restart answers such a dialog the last owner left
+  open. An answered dialog left in the scrollback is not a live one.
 - Other terminal changes (effort, context size, mode) MUST restart the Copilot
   pane with the same session ID and the new flags. #1075 tracks making effort
   and context switch in place through Copilot's picker. Whether a change
@@ -3016,6 +3024,12 @@ computer. See [the design](design/speech-to-text-models.md).
   end; **Restart now** restarts at once and stops them, and MUST be accepted
   while only attached background work runs (a foreground turn still refuses
   it). Detached background shells neither delay nor count toward it.
+  Right before relaunching, after the catalog read, the owner MUST check again
+  that no turn is open, no attached task runs (a log that cannot be read keeps
+  the change and tries again), the prompt is empty and ready, and the change
+  still needs a restart. **Restart now** makes the same check: it refuses a
+  change that now switches in place, which the queue then types, and drops one
+  Copilot already runs with.
 - While a change is held (the prompt is not ready, attached background work
   delays a restart, or a turn is open), queued prompts MUST keep sending on the
   current settings; the change applies at the next point where the queue would
@@ -3055,14 +3069,17 @@ computer. See [the design](design/speech-to-text-models.md).
 - While the agent works, a provider advertising `supportsQueuedRuntimeChange`
   MUST let Model and context queue the change (**Apply after this turn**);
   other providers keep Apply disabled until idle. Picking another model MUST
-  preselect that model's default effort. For a Copilot terminal session the
+  preselect that model's default effort; a model that advertises none leaves
+  the effort unset, shown as "This model's own default", which a terminal
+  switches in place. For a Copilot terminal session the
   dialog MUST say, as a polite live line, whether applying switches in place or
   needs a restart, and how many attached background tasks a restart waits for.
 - The composer MUST summarize a queued runtime change above the queue
   (`<Old> → <New> after this turn`) with **Cancel**. A terminal restart waiting
-  on attached background tasks reads `after the background work ends` and
-  offers **Restart now**, which first confirms how many attached tasks it
-  stops. Detached background shells are never counted.
+  on attached background tasks reads `after the background work ends` and,
+  once the foreground turn has ended, offers **Restart now**, which first
+  confirms how many attached tasks it stops. Detached background shells are
+  never counted.
 - Shared mode labels MUST NOT imply identical provider semantics. Provider
   differences MUST be documented in `docs/provider-compatibility.md`.
 - A session MUST remain owned by exactly one provider. Agentic Remote MUST NOT

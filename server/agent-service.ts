@@ -4,10 +4,12 @@ import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../shared/session-fork.js'
 import { contextSizeLabel } from '../shared/context-size.js'
-import { terminalRuntimeChangeKind } from '../shared/runtime-change.js'
+import { terminalRuntimeChangeKind, type RuntimeChangeKind } from '../shared/runtime-change.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
+  compactDialogModel,
   compactDialogReason,
+  contextWindowTokens,
   isCompactBeforeSwitchDialog,
   largestContextWindow,
   loggedModelSwitch,
@@ -423,6 +425,14 @@ export interface CopilotClientLike extends CopilotResourceClient {
 type ExternalCommandCatalog = Awaited<
   ReturnType<CopilotSessionLike['rpc']['commands']['list']>
 >['commands']
+
+interface TerminalModelSwitchWait {
+  pending: PendingRuntimeChange
+  /** The switch was seen logged before the line naming its window. */
+  described: boolean
+  done: Promise<void>
+  settle: () => void
+}
 
 interface ModelPromptLimits {
   default?: number
@@ -2171,6 +2181,14 @@ function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataSt
   return tracker.runtime()
 }
 
+/** The tier whose window is nearest the one Copilot named for a switch. */
+function tierForWindow(limits: ModelPromptLimits, tokens: number): SessionRuntimeInfo['contextTier'] {
+  const standard = limits.default || limits.maximum
+  const long = limits.long ? limits.long : undefined
+  if (long && (!standard || Math.abs(long - tokens) < Math.abs(standard - tokens))) return 'long_context'
+  return standard ? 'default' : undefined
+}
+
 export function createRuntimeTracker(): RuntimeTracker {
   // Which fields the log set, and the last value it gave each. An event that
   // gives nothing keeps what came before it, the stored runtime included.
@@ -2192,6 +2210,8 @@ export function createRuntimeTracker(): RuntimeTracker {
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
+  // The window Copilot named for a `/model` switch that logged no tier.
+  let switchWindow: { changeId: string; tokens?: number } | undefined
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2215,10 +2235,21 @@ export function createRuntimeTracker(): RuntimeTracker {
             ) || last.model
           last.reasoningEffort =
             stringValue(data.reasoningEffort) || last.reasoningEffort
-          last.contextTier = stringValue(data.contextTier) || last.contextTier
+          // A switch that logs no tier leaves the earlier model's behind.
+          last.contextTier = stringValue(data.contextTier) ||
+            (event.type === 'session.model_change' ? undefined : last.contextTier)
+          switchWindow = event.type === 'session.model_change' && !last.contextTier
+            ? { changeId: event.id }
+            : undefined
           set.model = true
           set.reasoningEffort = true
           set.contextTier = true
+        } else if (
+          event.type === 'session.info' &&
+          data.infoType === 'model' &&
+          switchWindow?.changeId === event.parentId
+        ) {
+          switchWindow.tokens = contextWindowTokens(stringValue(data.message))
         } else if (event.type === 'session.mode_changed') {
           last.mode = stringValue(data.newMode) || last.mode
           set.mode = true
@@ -2247,6 +2278,7 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const windowTokens = switchWindow?.tokens
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
@@ -2255,7 +2287,10 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.reasoningEffort = logged.reasoningEffort || runtime.reasoningEffort
         }
         if (fields.contextTier) {
-          runtime.contextTier = logged.contextTier || runtime.contextTier
+          const switched = runtime.model ? modelLimits.get(runtime.model) : undefined
+          runtime.contextTier = logged.contextTier ||
+            (windowTokens && switched ? tierForWindow(switched, windowTokens) : undefined) ||
+            runtime.contextTier
         }
         if (fields.mode) runtime.mode = logged.mode || runtime.mode
         if (fields.allowAllPermissions) {
@@ -2507,6 +2542,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private terminalModelSwitchConfirmMs = TERMINAL_MODEL_SWITCH_CONFIRM_MS
   /** Looks again for Copilot's prompt to type a kept `/model` switch into. */
   private readonly terminalRuntimeRetries = new Map<string, { timer: NodeJS.Timeout; delay: number }>()
+  /**
+   * Sessions whose runtime change, asked for while the agent works, is still
+   * being checked against the catalog: their queue waits for it to be kept.
+   */
+  private readonly runtimeChangeRequests = new Set<string>()
+  // A `/model` typed for a kept change, until Copilot logs it or the wait ends.
+  private readonly terminalModelSwitchWaits = new Map<string, TerminalModelSwitchWait>()
   /** Set when the service is shutting down, so retries stop with it. */
   private stopped = false
   private startupRecoveryPending = false
@@ -4363,7 +4405,23 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!queued) {
       this.assertTerminalQueueSettled(id)
       this.queuedDispatches.assertAvailable(id)
+      return this.configureCheckedRuntime(id, input, stored, queued)
     }
+    // The turn can end while the catalog is read; its queue waits for the change.
+    this.runtimeChangeRequests.add(id)
+    try {
+      return await this.configureCheckedRuntime(id, input, stored, queued)
+    } finally {
+      this.runtimeChangeRequests.delete(id)
+    }
+  }
+
+  private async configureCheckedRuntime(
+    id: string,
+    input: ConfigureRuntimeInput,
+    stored: SessionDetail,
+    queued: boolean,
+  ): Promise<SessionDetail> {
     try {
       await this.refreshRuntimeModels()
     } catch (error) {
@@ -4405,9 +4463,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.externalSessionIds.has(id)) {
       if (terminalKind === 'in-place') return this.switchTerminalModelNow(id, configuration)
       // A relaunch would stop the background work Copilot still runs, so the
-      // change waits for it to end, as one asked for during a turn does.
+      // change waits for it to end, as one asked for during a turn does; a log
+      // that cannot be read says nothing of that work, so it waits too.
       const work = await this.readTerminalWork(id).catch(() => undefined)
-      if (work?.attachedTasks) return this.storePendingRuntime(id, stored, model, configuration)
+      if (!work || work.attachedTasks) return this.storePendingRuntime(id, stored, model, configuration)
       return this.publicSession(await this.relaunchTerminalRuntime(id, stored.cwd, configuration))
     }
     return this.publicSession(await this.applySdkRuntime(id, input, mode, limits))
@@ -4524,7 +4583,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private async applyPendingSdkRuntime(id: string): Promise<boolean> {
     const pending = this.store.get(id)?.pendingRuntime
-    if (!pending) return true
+    if (!pending && !this.runtimeChangeRequests.has(id)) return true
     const busy = this.lifecycleLocks.get(id)
     if (busy) {
       // Unconditionally: the drain returned without reserving anything, and
@@ -4532,19 +4591,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       void busy.then(() => this.wakeSdkQueue(id))
       return false
     }
+    if (!pending) return true
     return this.serializeLifecycle(id, () => this.applyPendingSdkRuntimeSerialized(id, pending.requestedAt))
   }
 
   private async applyPendingSdkRuntimeSerialized(id: string, requestedAt: string): Promise<boolean> {
-    const stored = await this.store.readAfterWrites(id)
-    const pending = stored.pendingRuntime
-    if (!pending) return true
-    if (pending.requestedAt !== requestedAt || this.activePrompts.has(id) ||
-        (stored.status !== 'idle' && stored.status !== 'error')) {
-      // Replaced, or a turn started meanwhile: the next drain decides.
-      this.sdkDrainRequested.add(id)
-      return false
+    // Replaced, or a turn started meanwhile, before or while the catalog was
+    // read: that turn runs on the old settings and the next drain decides.
+    const current = async () => {
+      const stored = await this.store.readAfterWrites(id)
+      const pending = stored.pendingRuntime
+      if (pending && (pending.requestedAt !== requestedAt || this.activePrompts.has(id) ||
+          (stored.status !== 'idle' && stored.status !== 'error'))) {
+        this.sdkDrainRequested.add(id)
+        return false
+      }
+      return { stored, pending }
     }
+    const before = await current()
+    if (!before || !before.pending) return Boolean(before)
+    const { stored, pending } = before
     const modelName = (model: string | undefined) =>
       model ? this.runtimeModels.get(model)?.name || model : 'the default model'
     const target = modelName(pending.model)
@@ -4552,6 +4618,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Unread, the catalog says nothing about the model: the change waits for
     // the next drain, and the queue goes on meanwhile.
     if (!(await this.runtimeCatalogRead())) return true
+    const after = await current()
+    if (!after || !after.pending) return Boolean(after)
     let reason: string | undefined
     if (!this.runtimeModels.has(pending.model)) {
       reason = 'that model is no longer available'
@@ -4649,7 +4717,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return this.publicSession(updated)
     }
     // configureRuntime already holds the lifecycle lock.
-    await this.applyPendingTerminalRuntimeSerialized(id, requestedAt)
+    await this.applyPendingTerminalRuntimeLocked(id, requestedAt, false)
+    // Answered once Copilot confirms the switch, or the wait for it ends.
+    await this.terminalModelSwitchWaits.get(id)?.done
     return this.publicSession(await this.store.readAfterWrites(id))
   }
 
@@ -4661,21 +4731,40 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * tries again once that work is done.
    */
   private async applyPendingTerminalRuntime(id: string, withinAdmission = false): Promise<boolean> {
+    // The queue waits for a typed switch to be confirmed, which wakes it.
+    if (this.terminalModelSwitchWaits.has(id)) return false
     const pending = this.store.get(id)?.pendingRuntime
-    if (!pending) return true
+    if (!pending && !this.runtimeChangeRequests.has(id)) return true
     const busy = this.lifecycleLocks.get(id)
     if (busy) {
       void busy.then(() => this.wakeTerminalQueue(id))
       return false
     }
-    await this.serializeLifecycle(id, async () => {
-      const restart = await this.classifyPendingTerminalRuntime(id, pending.requestedAt)
+    if (!pending) return true
+    await this.serializeLifecycle(
+      id,
+      () => this.applyPendingTerminalRuntimeLocked(id, pending.requestedAt, withinAdmission),
+    )
+    return !this.terminalModelSwitchWaits.has(id)
+  }
+
+  /**
+   * Applies a kept change the way it needs, deciding that way again when
+   * the catalog each way reads right before acting says the other.
+   */
+  private async applyPendingTerminalRuntimeLocked(
+    id: string,
+    requestedAt: string,
+    withinAdmission: boolean,
+  ): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const restart = await this.classifyPendingTerminalRuntime(id, requestedAt)
       if (restart === undefined) return
-      return restart
-        ? this.applyPendingTerminalRestartSerialized(id, pending.requestedAt, withinAdmission)
-        : this.applyPendingTerminalRuntimeSerialized(id, pending.requestedAt, withinAdmission)
-    })
-    return true
+      const step = restart
+        ? await this.applyPendingTerminalRestartSerialized(id, requestedAt, withinAdmission)
+        : await this.applyPendingTerminalRuntimeSerialized(id, requestedAt, withinAdmission)
+      if (step !== 'reclassified') return
+    }
   }
 
   /**
@@ -4689,18 +4778,50 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const stored = await this.store.readAfterWrites(id)
     const pending = stored.pendingRuntime
     if (!pending || pending.requestedAt !== requestedAt) return undefined
-    const target = this.runtimeModels.get(pending.model)
-    if (!target) return Boolean(pending.restart)
-    const restart = terminalRuntimeChangeKind(stored.runtime, target, pending) === 'restart'
+    const restart = this.pendingTerminalRuntimeKind(stored, pending) === 'restart'
     if (restart === pending.restart) return restart
+    return await this.setPendingTerminalRestart(id, requestedAt, restart) ? restart : undefined
+  }
+
+  /** How a kept change applies, by the catalog last read, else as it was stored. */
+  private pendingTerminalRuntimeKind(stored: SessionDetail, pending: PendingRuntimeChange): RuntimeChangeKind {
+    const target = this.runtimeModels.get(pending.model)
+    if (!target) return pending.restart ? 'restart' : 'in-place'
+    return terminalRuntimeChangeKind(stored.runtime, target, pending)
+  }
+
+  private async setPendingTerminalRestart(id: string, requestedAt: string, restart: boolean): Promise<boolean> {
     const updated = await this.store.updateIf(id, (session) => {
       if (session.pendingRuntime?.requestedAt !== requestedAt) return false
       session.pendingRuntime.restart = restart
       return true
     })
-    if (!updated) return undefined
-    this.publish(updated)
-    return restart
+    if (updated) this.publish(updated)
+    return Boolean(updated)
+  }
+
+  /**
+   * The kept change, read again where it would apply, while it is still the
+   * one asked for and the queue itself could send now. Otherwise it waits:
+   * parked, or tried again shortly.
+   */
+  private async pendingTerminalRuntimeAt(
+    id: string,
+    requestedAt: string,
+    withinAdmission: boolean,
+  ): Promise<{ stored: SessionDetail; pending: PendingRuntimeChange } | undefined> {
+    const stored = await this.store.readAfterWrites(id)
+    const pending = stored.pendingRuntime
+    if (!pending || pending.requestedAt !== requestedAt) return undefined
+    if (this.terminalModelSwitchParked(id, stored)) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return undefined
+    }
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
+      this.retryPendingTerminalRuntime(id)
+      return undefined
+    }
+    return { stored, pending }
   }
 
   /**
@@ -4713,38 +4834,65 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     requestedAt: string,
     withinAdmission: boolean,
-  ): Promise<void> {
-    const stored = await this.store.readAfterWrites(id)
-    const pending = stored.pendingRuntime
-    if (!pending?.restart || pending.requestedAt !== requestedAt) return
-    if (this.terminalModelSwitchParked(id, stored)) {
-      this.clearPendingTerminalRuntimeRetry(id)
-      return
-    }
-    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
-      this.retryPendingTerminalRuntime(id)
-      return
-    }
-    // The stored status can lag the log, which may already show a new turn.
-    const work = await this.readTerminalWork(id).catch(() => undefined)
-    if (!work || work.turnOpen || work.attachedTasks) {
-      this.clearPendingTerminalRuntimeRetry(id)
-      return
-    }
+  ): Promise<'reclassified' | undefined> {
+    const before = await this.pendingTerminalRestartReady(id, requestedAt, withinAdmission)
+    if (before !== 'ready') return before
     // Read only now, right before relaunching. The retry is kept until the
     // read succeeds, so an outage backs off.
     if (!(await this.runtimeCatalogRead())) {
       this.retryPendingTerminalRuntime(id)
-      return
+      return undefined
     }
+    // The read awaited: a turn, a draft, or a newer change may have come.
+    const after = await this.pendingTerminalRestartReady(id, requestedAt, withinAdmission)
+    if (after !== 'ready') return after
     this.clearPendingTerminalRuntimeRetry(id)
-    const target = this.runtimeModels.get(pending.model)
+    const stored = await this.store.readAfterWrites(id)
+    if (stored.pendingRuntime?.requestedAt !== requestedAt) return undefined
+    await this.restartForPendingTerminalRuntime(id, stored, stored.pendingRuntime)
+  }
+
+  /**
+   * Whether a kept restart may relaunch Copilot now, read live: still the
+   * change asked for and still one `/model` cannot make, no turn open or
+   * attached background task in the log, and the pane's prompt empty, as a
+   * relaunch would lose a draft or a picker. A change Copilot already runs
+   * with is dropped.
+   */
+  private async pendingTerminalRestartReady(
+    id: string,
+    requestedAt: string,
+    withinAdmission: boolean,
+  ): Promise<'ready' | 'reclassified' | undefined> {
+    const current = await this.pendingTerminalRuntimeAt(id, requestedAt, withinAdmission)
+    if (!current) return undefined
+    const kind = this.pendingTerminalRuntimeKind(current.stored, current.pending)
     // A relaunch made before an owner restart left Copilot running the change.
-    if (target && terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
+    if (kind === 'none') {
       await this.dropPendingRuntime(id)
-      return
+      return undefined
     }
-    await this.restartForPendingTerminalRuntime(id, stored, pending)
+    if (kind === 'in-place') return 'reclassified'
+    // The stored status can lag the log, which may already show a new turn.
+    const work = await this.readTerminalWork(id).catch(() => undefined)
+    if (!work) {
+      this.retryPendingTerminalRuntime(id)
+      return undefined
+    }
+    if (work.turnOpen || work.attachedTasks) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return undefined
+    }
+    const pane = await this.terminalModelSwitchPane(id)
+    if (pane === 'parked') {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return undefined
+    }
+    if (!pane || 'dialog' in pane) {
+      this.retryPendingTerminalRuntime(id)
+      return undefined
+    }
+    return 'ready'
   }
 
   /** Relaunches Copilot with a kept change, saying how that went. */
@@ -4779,80 +4927,112 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   async applyPendingRuntimeNow(id: string): Promise<SessionDetail> {
     return this.serializeLifecycle(id, async () => {
-      let stored = await this.store.readAfterWrites(id)
       this.assertNotRetained(id, 'changing its runtime')
-      stored = await this.reconcileRuntimeStatus(stored)
-      const pending = stored.pendingRuntime
-      if (!pending) throw new RuntimeConfigurationError('No runtime change is waiting', 409)
-      if (!pending.restart || !this.externalSessionIds.has(id)) {
-        throw new RuntimeConfigurationError('This runtime change does not wait for a restart', 409)
+      const before = await this.pendingRestartNow(id)
+      if (before) {
+        this.assertTerminalQueueSettled(id)
+        this.queuedDispatches.assertAvailable(id)
+        this.clearPendingTerminalRuntimeRetry(id)
+        if (!(await this.runtimeCatalogRead())) {
+          throw new RuntimeConfigurationError('Runtime models are temporarily unavailable. Try again.', 503)
+        }
+        // The read awaited: a turn or a newer change may have come meanwhile.
+        const after = await this.pendingRestartNow(id, before.pendingRuntime?.requestedAt)
+        if (after?.pendingRuntime) await this.restartForPendingTerminalRuntime(id, after, after.pendingRuntime)
       }
-      // A turn that handed its work to background agents has ended though the
-      // session reads running: restarting now stops only that work.
-      const work = stored.status === 'idle' || stored.status === 'running'
-        ? await this.readTerminalWork(id).catch(() => undefined)
-        : undefined
-      const onlyBackgroundWork = work && !work.foregroundOpen && !stored.foregroundTurnActive &&
-        (stored.status === 'idle' || work.attachedTasks > 0)
-      if (!onlyBackgroundWork || !this.terminalModelSwitchFree(id, { ...stored, status: 'idle' }, false)) {
-        throw new RuntimeConfigurationError('Wait for the agent to finish before restarting', 409)
-      }
-      this.assertTerminalQueueSettled(id)
-      this.queuedDispatches.assertAvailable(id)
-      this.clearPendingTerminalRuntimeRetry(id)
-      if (!(await this.runtimeCatalogRead())) {
-        throw new RuntimeConfigurationError('Runtime models are temporarily unavailable. Try again.', 503)
-      }
-      await this.restartForPendingTerminalRuntime(id, stored, pending)
       return this.publicSession(await this.store.readAfterWrites(id))
     })
+  }
+
+  /**
+   * The session whose kept restart Restart now may make, read live: refused
+   * while a foreground turn is open or when the change no longer needs a
+   * restart, which the queue then switches in place; dropped, answering
+   * nothing, when Copilot already runs with it.
+   */
+  private async pendingRestartNow(id: string, requestedAt?: string): Promise<SessionDetail | undefined> {
+    const stored = await this.reconcileRuntimeStatus(await this.store.readAfterWrites(id))
+    const pending = stored.pendingRuntime
+    if (!pending) throw new RuntimeConfigurationError('No runtime change is waiting', 409)
+    if (requestedAt !== undefined && pending.requestedAt !== requestedAt) {
+      throw new RuntimeConfigurationError('The waiting runtime change was replaced. Try again.', 409)
+    }
+    const notRestart = () => new RuntimeConfigurationError('This runtime change does not wait for a restart', 409)
+    if (!this.externalSessionIds.has(id)) throw notRestart()
+    const kind = this.pendingTerminalRuntimeKind(stored, pending)
+    if (kind === 'none') {
+      await this.dropPendingRuntime(id)
+      return undefined
+    }
+    if (kind === 'in-place') {
+      if (pending.restart) await this.setPendingTerminalRestart(id, pending.requestedAt, false)
+      this.wakeTerminalQueue(id)
+      throw notRestart()
+    }
+    // A turn that handed its work to background agents has ended though the
+    // session reads running: restarting now stops only that work.
+    const work = stored.status === 'idle' || stored.status === 'running'
+      ? await this.readTerminalWork(id).catch(() => undefined)
+      : undefined
+    const onlyBackgroundWork = work && !work.foregroundOpen && !stored.foregroundTurnActive &&
+      (stored.status === 'idle' || work.attachedTasks > 0)
+    if (!onlyBackgroundWork || !this.terminalModelSwitchFree(id, { ...stored, status: 'idle' }, false)) {
+      throw new RuntimeConfigurationError('Wait for the agent to finish before restarting', 409)
+    }
+    return stored
   }
 
   private async applyPendingTerminalRuntimeSerialized(
     id: string,
     requestedAt: string,
     withinAdmission = false,
-  ): Promise<void> {
-    const stored = await this.store.readAfterWrites(id)
-    const pending = stored.pendingRuntime
-    if (!pending || pending.restart || pending.requestedAt !== requestedAt) return
-    if (this.terminalModelSwitchParked(id, stored)) {
-      this.clearPendingTerminalRuntimeRetry(id)
-      return
-    }
-    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
-      this.retryPendingTerminalRuntime(id)
-      return
-    }
+  ): Promise<'reclassified' | undefined> {
+    const before = await this.pendingTerminalRuntimeAt(id, requestedAt, withinAdmission)
+    if (!before || before.pending.restart) return undefined
     // Copilot may have taken it already, before the owner restarted.
-    if (await this.finishLoggedTerminalModelSwitch(id, pending)) return
+    if (await this.finishLoggedTerminalModelSwitch(id, before.pending)) return undefined
     const gate = await this.terminalModelSwitchPane(id)
     if (gate === 'parked') {
       this.clearPendingTerminalRuntimeRetry(id)
-      return
+      return undefined
     }
-    if (!gate) {
+    // The dialog `/model` opened for this change, left showing by an owner
+    // that stopped while Copilot asked, answers it.
+    if (gate && 'dialog' in gate && compactDialogModel(gate.dialog) === before.pending.model) {
+      await this.terminalController.dismissModelSwitchDialog?.(id)
+      await this.failPendingTerminalRuntime(id, before.stored, before.pending, compactDialogReason(gate.dialog))
+      return undefined
+    }
+    if (!gate || 'dialog' in gate) {
       this.retryPendingTerminalRuntime(id)
-      return
+      return undefined
     }
-    const fail = (reason: string) => this.failPendingTerminalRuntime(id, stored, pending, reason)
     // The retry is kept until the read succeeds, so an outage backs off.
     if (!(await this.runtimeCatalogRead())) {
       this.retryPendingTerminalRuntime(id)
-      return
+      return undefined
     }
+    // The read awaited: a turn or a newer change may have come meanwhile.
+    const after = await this.pendingTerminalRuntimeAt(id, requestedAt, withinAdmission)
+    if (!after || after.pending.restart) return undefined
+    const { stored, pending } = after
+    const fail = (reason: string) => this.failPendingTerminalRuntime(id, stored, pending, reason)
     this.clearPendingTerminalRuntimeRetry(id)
     const target = this.runtimeModels.get(pending.model)
-    if (!target) return fail('that model is no longer available')
+    if (!target) return fail('that model is no longer available').then(() => undefined)
+    const kind = terminalRuntimeChangeKind(stored.runtime, target, pending)
     // Copilot already runs with everything the change asks for.
-    if (terminalRuntimeChangeKind(stored.runtime, target, pending) === 'none') {
+    if (kind === 'none') {
       await this.dropPendingRuntime(id)
-      return
+      return undefined
     }
+    // The catalog read now can make /model the wrong effort after all.
+    if (kind === 'restart') return 'reclassified'
     const used = stored.runtime?.contextTokens
     const largest = largestContextWindow(target)
     if (used && largest && used > largest) {
-      return fail(`the conversation (~${thousands(used)} tokens) is over its ${thousands(largest)} limit`)
+      await fail(`the conversation (~${thousands(used)} tokens) is over its ${thousands(largest)} limit`)
+      return undefined
     }
     let sent: boolean
     try {
@@ -4866,19 +5046,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // Refused with nothing typed: the pane changed since it was read.
       if (!isUncertainDelivery(error)) {
         this.retryPendingTerminalRuntime(id)
-        return
+        return undefined
       }
       sent = true
     }
     // The terminal is gone; its next owner applies the change.
-    if (!sent) return
-    if (await this.awaitTerminalModelSwitch(id, pending)) return
-    const pane = await this.terminalController.capture?.(id)
-    if (pane && isCompactBeforeSwitchDialog(pane)) {
-      await this.terminalController.dismissModelSwitchDialog?.(id)
-      return fail(compactDialogReason(pane))
-    }
-    return fail('Copilot didn\'t confirm the change')
+    if (!sent) return undefined
+    this.awaitTerminalModelSwitch(id, stored, pending)
+    return undefined
   }
 
   /**
@@ -4910,11 +5085,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * next entry: its prompt empty and ready, or Copilot only waiting for
    * background shells by both pane and log. A terminal that is gone parks.
    */
-  private async terminalModelSwitchPane(id: string): Promise<{ besideShells: boolean } | 'parked' | undefined> {
+  private async terminalModelSwitchPane(
+    id: string,
+  ): Promise<{ besideShells: boolean } | { dialog: string } | 'parked' | undefined> {
     const before = await this.terminalController.capture?.(id)
     if (!before?.trim()) {
       return await this.terminalController.has(id).catch(() => true) ? undefined : 'parked'
     }
+    if (isCompactBeforeSwitchDialog(before)) return { dialog: before }
     if (terminalInputReady(before)) return composerHoldsText(before) ? undefined : { besideShells: false }
     if (!terminalMayBeWaitingForBackgroundShells(before)) return undefined
     const log = await this.readBackgroundShellsEvidence(id)
@@ -4922,30 +5100,67 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Waits a few seconds for Copilot to log the switch, then records it. A
-   * compact dialog in its place ends the wait at once.
+   * Waits a few seconds, outside any transcript slot, for Copilot to log a
+   * typed switch, which the transcript sync confirms as it takes the log in;
+   * this only nudges that sync. A compact dialog in its place, or no switch
+   * logged in time, fails the change. Either way the queue is woken.
    */
-  private async awaitTerminalModelSwitch(id: string, pending: PendingRuntimeChange): Promise<boolean> {
-    let changed = false
-    for (let waited = 0; !this.stopped; waited += TERMINAL_MODEL_SWITCH_POLL_MS) {
-      const logged = loggedModelSwitch(
-        await this.sessionEventReader(id).catch(() => []), pending.model, pending.requestedAt,
-      )
-      const timedOut = waited >= this.terminalModelSwitchConfirmMs
-      // The line naming the window follows the change within moments.
-      if (logged && (logged.described || changed || timedOut)) {
-        await this.finishTerminalModelSwitch(id, pending, logged)
-        return true
-      }
-      if (timedOut) return false
-      changed = Boolean(logged)
-      if (!logged) {
-        const pane = await this.terminalController.capture?.(id).catch(() => undefined)
-        if (pane && isCompactBeforeSwitchDialog(pane)) return false
-      }
-      await new Promise((resolve) => setTimeout(resolve, TERMINAL_MODEL_SWITCH_POLL_MS))
+  private awaitTerminalModelSwitch(id: string, stored: SessionDetail, pending: PendingRuntimeChange): void {
+    let settle!: () => void
+    const done = new Promise<void>((resolve) => { settle = resolve })
+    const wait: TerminalModelSwitchWait = { pending, described: false, done, settle: () => settle() }
+    this.terminalModelSwitchWaits.set(id, wait)
+    const deadline = Date.now() + this.terminalModelSwitchConfirmMs
+    const fail = (reason: string) => this.failPendingTerminalRuntime(id, stored, pending, reason)
+    const dialogShown = async () => {
+      const pane = await this.terminalController.capture?.(id).catch(() => undefined)
+      if (!pane || !isCompactBeforeSwitchDialog(pane)) return false
+      // Logged after all: the dialog is someone else's.
+      if (await this.finishLoggedTerminalModelSwitch(id, pending)) return true
+      await this.terminalController.dismissModelSwitchDialog?.(id)
+      await fail(compactDialogReason(pane))
+      return true
     }
-    return false
+    const watch = async () => {
+      while (this.terminalModelSwitchWaits.get(id) === wait) {
+        // Stopping leaves the change for the next owner to finish.
+        if (this.stopped) return
+        if (await dialogShown()) return
+        if (Date.now() >= deadline) {
+          if (!(await this.finishLoggedTerminalModelSwitch(id, pending))) await fail('Copilot didn\'t confirm the change')
+          return
+        }
+        if (!this.transcriptSessionSyncs.has(id)) {
+          void this.runTranscriptSyncs([id], (sessionId) => this.syncSessionTranscript(sessionId))
+        }
+        await new Promise((resolve) => setTimeout(resolve, TERMINAL_MODEL_SWITCH_POLL_MS))
+      }
+    }
+    void watch().catch((error: unknown) => this.publishError(id, error)).finally(() => {
+      if (this.terminalModelSwitchWaits.get(id) === wait) this.terminalModelSwitchWaits.delete(id)
+      wait.settle()
+      this.wakeTerminalQueue(id)
+    })
+  }
+
+  /**
+   * Records a typed switch once the log taken in shows Copilot made it, with
+   * the line naming its window, which follows within moments.
+   */
+  private async confirmTerminalModelSwitch(id: string, events: readonly SessionEvent[]): Promise<void> {
+    const wait = this.terminalModelSwitchWaits.get(id)
+    if (!wait) return
+    const logged = loggedModelSwitch(events, wait.pending.model, wait.pending.requestedAt)
+    if (!logged) return
+    if (!logged.described && !wait.described) {
+      wait.described = true
+      return
+    }
+    // Kept until recorded, so the queue does not apply the change again.
+    await this.finishTerminalModelSwitch(id, wait.pending, logged)
+    if (this.terminalModelSwitchWaits.get(id) === wait) this.terminalModelSwitchWaits.delete(id)
+    wait.settle()
+    this.wakeTerminalQueue(id)
   }
 
   private async finishLoggedTerminalModelSwitch(id: string, pending: PendingRuntimeChange): Promise<boolean> {
@@ -5421,7 +5636,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return await this.completeMoveToTerminal(id, this.terminalController.create)
     } finally {
       this.movingSdkToTerminal.delete(id)
-      if (this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length))) {
+      // A kept runtime change waits on the queue as a queued prompt does.
+      if (this.store.inspect(id, (session) => Boolean(session.queuedPrompts?.length || session.pendingRuntime))) {
         if (this.externalSessionIds.has(id)) {
           this.sdkDrainRequested.delete(id)
           this.wakeTerminalQueue(id)
@@ -11416,6 +11632,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     takeIn: { endedAt?: number },
   ): Promise<void> {
     const events = await this.sessionEventReader(sessionId)
+    await this.confirmTerminalModelSwitch(sessionId, events)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
       event.type === 'user.message' && Date.parse(event.timestamp) >= handedAt)) {
@@ -11566,8 +11783,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // The turn holding the queue just ended: its head goes in now, not
         // when its wait for Copilot's prompt was next due to look.
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
-        // Only a runtime switch waits: it can take seconds to confirm, longer
-        // than this take-in should hold its host-wide slot.
+        // Only a runtime switch waits. Its drain types `/model` and stops;
+        // the confirmation wakes the queue again, outside this slot.
         if (firstQueuedAt === undefined) this.wakeTerminalQueue(sessionId)
         else await this.drainTerminalQueue(sessionId)
       }
@@ -12131,7 +12348,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.sdkOwnerGenerations.get(sessionId) === ownerGeneration &&
       this.backgroundTaskGenerations.get(sessionId) === generation &&
       this.store.inspect(sessionId, (session) => Boolean(
-        session.queuedPrompts?.length ||
+        session.queuedPrompts?.length || session.pendingRuntime ||
         (session.queuedDispatch?.state === 'dispatching' &&
           this.queuedDispatches.isActive(sessionId, session.queuedDispatch.attemptId)),
       ))
@@ -12431,7 +12648,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
       : tasks
     const heldRestart = this.externalSessionIds.has(sessionId) &&
-      Boolean(this.store.get(sessionId)?.pendingRuntime?.restart)
+      this.store.inspect(sessionId, (session) => Boolean(session.pendingRuntime?.restart))
     const attachedBefore = heldRestart
       ? attachedActiveBackgroundTasks(this.backgroundTaskTracker.get(sessionId).tasks)
       : 0
@@ -13227,7 +13444,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.store.recoverySeed(sessionId) ||
             this.activePrompts.has(sessionId) ||
             (current.status !== 'idle' && current.status !== 'error')) return
-        if (current.pendingRuntime && !(await this.applyPendingSdkRuntime(sessionId))) return
+        // A change applies where the queue would send, so it waits for the
+        // background agents a queued prompt waits for.
+        const runtimeChange = Boolean(current.pendingRuntime) || this.runtimeChangeRequests.has(sessionId)
+        if ((current.queuedPrompts?.length || current.pendingRuntime) && backgroundBlocksDelivery()) return
+        if (runtimeChange && !(await this.applyPendingSdkRuntime(sessionId))) return
         if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
           if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {

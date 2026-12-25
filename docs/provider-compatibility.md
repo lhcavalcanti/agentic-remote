@@ -85,9 +85,14 @@ history is not transferred between providers.
   context window after `/model` is Copilot's choice. Effort, context-size and
   mode changes restart the pane, waiting for attached background tasks unless
   **Restart now** is used (#1075 tracks doing effort and context in place).
-  **Restart now** works while only attached background work runs. Whether a
-  tmux change switches in place or restarts is decided when it applies, so a
-  change carried over from an SDK session takes the path its settings need.
+  **Restart now** works while only attached background work runs, once the
+  foreground turn has ended. Whether a
+  tmux change switches in place or restarts is decided when it applies, and
+  checked again after the catalog read right before relaunching, so a
+  change carried over from an SDK session takes the path its settings need
+  and a turn that starts meanwhile is never stopped. An SDK change waits for
+  running background agents, as queued prompts do. A model that advertises no
+  default effort leaves the effort to the provider.
   While a change is held (prompt not ready, attached background work before a
   restart, an open turn), queued prompts keep running on the current settings
   and the change applies at the next point where the queue would send. A

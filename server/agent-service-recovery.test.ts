@@ -1378,7 +1378,8 @@ describe('Terminal handoff start deadline', () => {
       expect((await f.persisted()).sessions.pending.failedPrompt).toEqual(recovery?.failedPrompt)
 
       const restarted = await f.service.restartSession('pending')
-      expect(f.restart).toHaveBeenCalledWith('pending', f.directory)
+      // The kept runtime goes with it.
+      expect(f.restart).toHaveBeenCalledWith('pending', f.directory, expect.anything())
       expect(restarted).toMatchObject({
         isOpen: true, status: 'idle', failedPrompt: recovery?.failedPrompt,
         queuedPrompts: mode === 'queued and stopped' ? [expect.objectContaining({ content: 'Later queued work' })] : [],

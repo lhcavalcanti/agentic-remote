@@ -3058,16 +3058,19 @@ computer. See [the design](design/speech-to-text-models.md).
   was queued after it was asked for, also while it waited for the session.
   Right before it relaunches, each of Restart, Clear and a runtime change
   reads a terminal's log version, then checks that the session is still idle
-  and nothing is being handed over, and that the log is the version it took
-  in; otherwise it refuses (409, "The session had new activity meanwhile, so
-  nothing was changed. Try again.") and changes nothing; a version that can't
-  be read is the 503 above. A runtime change also refuses that way when the
+  and nothing is being handed over (Restart also waits for a recovery seed
+  being delivered), and that the log is the version it took in; otherwise
+  it refuses (409, "The session had new activity meanwhile, so nothing was
+  changed. Try again.") and changes nothing; a version that can't be read is
+  the 503 above. A runtime change also refuses that way when the
   log took in another model than the one the session had when it was asked
-  for, so it can't undo a `/model`. Without a log only a
-  session with no conversation yet passes, so it can be set up before its
-  first message. Once the dialog's options are loaded, only their
-  conversation size counts; without one the size is unknown. Reading the settings doesn't mark a session idle while a
-  queued message is being delivered.
+  for (noted before the catalog loads), so it can't undo a `/model`. Without
+  a log only a session with no conversation yet passes, so it can be set up
+  before its first message, or one whose delivery never got a log (a pending
+  handoff or a failed message), which Restart recovers without resending.
+  Once the dialog's options are loaded, only their conversation size counts;
+  without one the size is unknown. Reading the settings doesn't mark a session
+  idle while a queued message is being delivered.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3097,7 +3100,8 @@ computer. See [the design](design/speech-to-text-models.md).
   none given) is what `/model` gives: `long_context` where the loaded
   catalog offers that tier, otherwise `default` (with no catalog the tier
   stays, and once the catalog loads only the runtime is folded again from
-  the log, leaving the transcript and its order alone); on any other model change (managed settings, startup) and on a
+  the log, leaving the transcript and its order alone; a log that can't be
+  read then is the 503 above for Restart, Clear and a runtime change); on any other model change (managed settings, startup) and on a
   start or resume it keeps the tier. A model change, and a start or resume
   that names its model, gives its effort as it is: left out or `null`, the
   model has none. A message's model never replaces `auto`. A runtime change records

@@ -4424,6 +4424,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
+    this.assertNotRetained(id, 'changing its runtime')
+    // The model the dialog knew: a /model taken in from here on, during the
+    // catalog refresh too, would be undone by settings that name it.
+    const knownModel = this.store.get(id)?.runtime?.model
+    // A terminal's status is known once its log is taken in, below.
+    const current = await this.store.readAfterWrites(id)
+    if (!this.externalSessionIds.has(id) && (current.status === 'running' || current.status === 'waiting')) {
+      throw new RuntimeConfigurationError('Runtime settings can only change while the session is idle', 409)
+    }
     // The catalog comes first: from taking in the log to the relaunch nothing
     // waits on the network, so a turn logged meanwhile can't be missed.
     try {
@@ -4435,9 +4444,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { cause: error },
       )
     }
-    // The model the dialog knew: a /model in the log not read yet would be
-    // undone by settings that name it.
-    const knownModel = this.store.get(id)?.runtime?.model
     return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
       () => this.configureRuntimeSerialized(id, input, knownModel),
@@ -4457,7 +4463,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       'Runtime settings can only change while the session is idle',
       409,
     ))
-    if (this.externalSessionIds.has(id) && stored.runtime?.model !== knownModel) {
+    if (this.externalSessionIds.has(id) && knownModel !== undefined && stored.runtime?.model !== knownModel) {
       throw lifecycleRefusal(
         'The session had new activity meanwhile, so nothing was changed. Try again.',
         'terminal-log-changed',
@@ -4820,11 +4826,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * A relaunch acts on the session as taken in: it is idle, and for a
    * terminal its log hasn't changed since (a turn logged while this waited, or
    * a take-in that returned early). Without a log only a session with no
-   * conversation yet passes. Returns the session as read for the check.
+   * conversation yet passes, or one whose delivery never got a log (a failed
+   * message or a pending handoff), which a restart recovers. Returns the
+   * session as read for the check.
    */
   private async assertStillIdleForRelaunch(
     id: string,
     notIdle: () => Error,
+    // Restart's own condition: it would race a recovery seed's delivery.
+    seedDispatching = false,
   ): Promise<SessionDetail> {
     const external = this.externalSessionIds.has(id)
     let version: string | undefined
@@ -4847,14 +4857,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       stored.status === 'waiting' ||
       this.drainingSessions.has(id) ||
       this.dispatchingSessions.has(id) ||
-      this.store.recoverySeed(id)?.state === 'dispatching'
+      (seedDispatching && this.store.recoverySeed(id)?.state === 'dispatching')
     ) {
       throw notIdle()
     }
     if (
       external && (
         version === undefined
-          ? stored.messages.some(({ role }) => role !== 'notice')
+          // A delivery that never got a log is recovered by a restart.
+          ? stored.messages.some(({ role }) => role !== 'notice') &&
+            !stored.failedPrompt && !this.store.terminalHandoff(id)
           : version !== this.eventLogVersions.get(id)
       )
     ) {
@@ -4874,7 +4886,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // hidden or read-only. Reopen is the one path that clears retention.
     this.assertNotRetained(id, 'restarting it')
     const stored = await this.assertStillIdleForRelaunch(id, () =>
-      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'))
+      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'), true)
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {
@@ -10964,7 +10976,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
     if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.has(sessionId)) {
-      await this.refreshRuntimeWithCatalog(sessionId)
+      await this.refreshRuntimeWithCatalog(sessionId, pacedAt)
     }
     if (this.isTerminalRecoveryPending(sessionId)) return
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
@@ -11033,9 +11045,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Gives a terminal log taken in without the model catalog what the catalog
    * says, such as the tier a /model gives. Only the runtime changes; the note
-   * stays until a read and write succeed.
+   * stays until a read and write succeed. A failure throws in a direct sync,
+   * so Restart, Clear and Configure refuse instead of relaunching blind.
    */
-  private async refreshRuntimeWithCatalog(sessionId: string): Promise<void> {
+  private async refreshRuntimeWithCatalog(sessionId: string, pacedAt?: number): Promise<void> {
     try {
       const runtimeFromLog = this.eventProjection(sessionId, await this.sessionEventReader(sessionId)).runtime()
       const updated = await this.store.updateIf(sessionId, (session) => {
@@ -11046,8 +11059,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       this.takenInWithoutCatalog.delete(sessionId)
       if (updated) this.publish(updated)
-    } catch {
-      // The next pass tries again.
+    } catch (error) {
+      if (pacedAt === undefined) throw error
     }
   }
 
@@ -13750,10 +13763,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
         if (this.stopped) return false
         pending.outcome = {
-          kind: 'accepted',
-          startedTurn: feedback.startedTurn,
-          notice: feedback.notice,
-          handedAt: pending.outcome.handedAt,
+          kind: 'accepted', startedTurn: feedback.startedTurn, notice: feedback.notice, handedAt: pending.outcome.handedAt,
         }
         pending.overlayOpen = feedback.overlayOpen
       }

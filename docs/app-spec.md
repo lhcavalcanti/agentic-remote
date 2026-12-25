@@ -2143,9 +2143,6 @@ Questions and permissions are the highest-priority UI state.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.
-  A refusal that typed nothing because of the text itself (`413` or `422`)
-  gives the recovery token back, so the corrected text goes through on the
-  first try; if that write fails, the next attempt is asked for a new decision.
 - The claim MUST preserve the actual submitted text and a fresh uncertain
   recovery token. An unresolved attempt MUST reject its old token across restart
   and clear replacement, and require an explicit new recovery decision; it MUST

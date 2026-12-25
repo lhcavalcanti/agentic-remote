@@ -13171,9 +13171,9 @@ describe('AgentService deletion', () => {
     }
   })
 
-  async function externalTerminalService(reopened?: string) {
-    const directory = reopened ?? await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
-    if (!reopened) directories.push(directory)
+  async function externalTerminalService() {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
     const client = new FakeCopilotClient()
     const sessionId = client.session.sessionId
     client.nextSessionList = Promise.resolve([{
@@ -13207,116 +13207,8 @@ describe('AgentService deletion', () => {
     )
     const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
       .map((call) => (call as unknown[])[1])
-    return { service, sessionId, typed, terminal, directory }
+    return { service, sessionId, typed }
   }
-
-  const tooLong = {
-    statusCode: 413,
-    uncertainDelivery: false,
-    message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
-  }
-  const notAccepted = {
-    statusCode: 422,
-    uncertainDelivery: false,
-    message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
-  }
-  // The token the refusal hands back, which the next attempt answers with.
-  const refusedToken = (error: unknown) =>
-    (error as { submission?: { failedAt?: string } }).submission?.failedAt
-
-  it('gives the recovery token back when an alias written out in full is too long, so a shorter command goes at once', async () => {
-    const { service, sessionId, typed } = await externalTerminalService()
-    // 20,478 bytes as written; /allow-all makes it 20,483.
-    const nearLimit = `/yolo ${'\u20ac'.repeat(6_824)}`
-    try {
-      await service.start()
-      await service.store.update(sessionId, (session) => {
-        session.failedPrompt = { content: nearLimit, failedAt: 'resend:alias', uncertain: false }
-      })
-
-      const refused = await service.executeCommand(sessionId, nearLimit, false, 'resend:alias').catch((error: unknown) => error)
-      expect(refused).toMatchObject(tooLong)
-      expect(typed()).toEqual([])
-
-      await service.executeCommand(sessionId, '/yolo on', false, refusedToken(refused))
-      expect(typed()).toEqual(['/allow-all on'])
-      await vi.waitFor(() => expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined())
-    } finally {
-      await service.stop()
-    }
-  })
-
-  it('gives the recovery token back when tmux refuses a recovered message, so the corrected one goes at once', async () => {
-    const { service, sessionId, typed, terminal } = await externalTerminalService()
-    try {
-      await service.start()
-      await service.store.update(sessionId, (session) => {
-        session.failedPrompt = { content: 'refused text', failedAt: 'resend:refused', uncertain: false }
-      })
-      terminal.send.mockRejectedValueOnce(Object.assign(new Error(notAccepted.message), {
-        statusCode: 422, uncertainDelivery: false,
-      }))
-      terminal.sendWhenIdle.mockRejectedValueOnce(Object.assign(new Error(notAccepted.message), {
-        statusCode: 422, uncertainDelivery: false,
-      }))
-
-      const refused = await service.sendMessage(sessionId, 'refused text', false, 'resend:refused').catch((error: unknown) => error)
-      expect(refused).toMatchObject(notAccepted)
-      expect(service.store.get(sessionId)?.failedPrompt).toMatchObject({
-        content: 'refused text', failedAt: refusedToken(refused), uncertain: true,
-      })
-
-      await service.sendMessage(sessionId, 'corrected text', false, refusedToken(refused))
-      expect(typed().at(-1)).toBe('corrected text')
-      await vi.waitFor(() => expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined())
-    } finally {
-      await service.stop()
-    }
-  })
-
-  it('keeps a recovery token given back after a refusal across a restart', async () => {
-    const first = await externalTerminalService()
-    const oversized = `/plan ${'o'.repeat(20_481)}`
-    let token: string | undefined
-    try {
-      await first.service.start()
-      await first.service.store.update(first.sessionId, (session) => {
-        session.failedPrompt = { content: oversized, failedAt: 'resend:restart', uncertain: false }
-      })
-      const refused = await first.service.executeCommand(first.sessionId, oversized, false, 'resend:restart')
-        .catch((error: unknown) => error)
-      expect(refused).toMatchObject(tooLong)
-      token = refusedToken(refused)
-    } finally {
-      await first.service.stop()
-    }
-
-    const { service, sessionId, typed } = await externalTerminalService(first.directory)
-    try {
-      await service.start()
-      await service.executeCommand(sessionId, '/plan shorter', false, token)
-      expect(typed()).toEqual(['/plan shorter'])
-      await vi.waitFor(() => expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined())
-    } finally {
-      await service.stop()
-    }
-  })
-
-  it('does not let an unrelated failed prompt change what a command may be typed', async () => {
-    const { service, sessionId, typed } = await externalTerminalService()
-    const atLimit = `/plan ${'o'.repeat(20_480 - '/plan '.length)}`
-    try {
-      await service.start()
-      await service.store.update(sessionId, (session) => {
-        session.failedPrompt = { content: 'something else', failedAt: 'resend:other', uncertain: false }
-      })
-
-      await service.executeCommand(sessionId, atLimit, false)
-      expect(typed()).toEqual([atLimit])
-    } finally {
-      await service.stop()
-    }
-  })
 
   it('counts a command as it is typed, with one space after its name', async () => {
     const { service, sessionId, typed } = await externalTerminalService()

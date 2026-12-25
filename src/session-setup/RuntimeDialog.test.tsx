@@ -123,9 +123,11 @@ it('names the last /model waiting in the queue, the one that decides', async () 
     ...terminal, queuedPrompts: [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }],
   })
 
+  // Removing one would not keep the session where it is, so nothing is promised.
   expect(line()).toHaveTextContent(
-    '/model small-model is waiting in the queue. Remove it there to stay on GPT 5.6 Luna.',
+    '2 model switches are waiting in the queue; the last one is /model small-model.',
   )
+  expect(line()).not.toHaveTextContent('Remove it there')
   pick('small-model')
   expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeDisabled()
 })
@@ -149,6 +151,10 @@ it.each([
       attemptId: 'a1', promptId: 'switch', content: '/model gpt-6.2-sol', command: true,
       startedAt: '2026-12-23T00:00:01.000Z', state: 'uncertain' as const,
     },
+  }],
+  ['with a queue error on its row', {
+    queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
+    queueState: { state: 'error' as const, promptId: 'switch', message: 'Copilot refused it.', updatedAt: '2026-12-23T00:00:01.000Z' },
   }],
 ])('announces nothing for a switch the hub returns %s', async (_, outcome) => {
   const returned = { ...terminal, ...outcome }
@@ -383,6 +389,19 @@ it('follows a model that went away and came back over an older answer', async ()
   })
 })
 
+// Another client cleared it: that is news too, though there is no value left.
+it('follows a live effort that was cleared over an older answer', async () => {
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({
+    current: { ...runtime, reasoningEffort: 'low' }, models,
+  }))
+  const { effort, again } = await show()
+  expect(effort()).toHaveValue('low')
+
+  again({ ...terminal, runtime: { ...runtime, reasoningEffort: undefined } })
+
+  expect(effort()).toHaveValue('medium')
+})
+
 it('weighs a live token count that fell after a compaction', async () => {
   const session = { ...terminal, status: 'running' as const, runtime: { ...runtime, contextTokens: 300_000 } }
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...session.runtime }, models }))
@@ -566,4 +585,26 @@ it('restores the current model’s effort and context but keeps an edited mode w
   expect(effort()).toHaveValue('high')
   expect(dialog.getByRole('combobox', { name: 'Context size' })).toHaveValue('default')
   expect(mode).toHaveValue('plan')
+})
+
+// Picking the session's model undoes the pick, so the form follows the session again.
+it('follows a switch that lands after the current model was picked again', async () => {
+  const { dialog, model, pick, again, line } = await show()
+  pick('gpt-6.2-sol')
+  pick('gpt-5.6-luna')
+
+  again({ ...terminal, runtime: { ...runtime, model: 'small-model', reasoningEffort: 'low' } })
+
+  expect(model).toHaveValue('small-model')
+  expect(line()).toHaveTextContent('Pick another model to switch without a restart.')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+it('keeps the current effort on a computer that cannot queue /model when the shown model offers it', async () => {
+  const retired = { ...runtime, model: 'retired-model', reasoningEffort: 'high' }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...retired }, models }))
+  const { model, effort } = await show({ ...terminal, runtime: retired }, false)
+
+  expect(model).toHaveValue('gpt-5.6-luna')
+  expect(effort()).toHaveValue('high')
 })

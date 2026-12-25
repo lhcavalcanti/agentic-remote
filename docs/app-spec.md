@@ -3063,17 +3063,20 @@ computer. See [the design](design/speech-to-text-models.md).
   the restart and applies only while idle. Model and context MUST say under
   its fields, as a polite live region that describes Apply, what the current
   choice does, when, and why, and MUST name a `/model` already waiting in the
-  queue. Apply reads "Apply after the queue" when anything is queued, "Apply
+  queue (with several, their number and the last one, without promising that
+  removing one keeps the current model). Apply reads "Apply after the queue" when anything is queued, "Apply
   after this turn" while the agent works, and is disabled when nothing changed
   or the pick is the waiting switch (the last one, compared by model id). An
   untouched form is no change, but a current model missing from the catalog
   makes the shown model a change. The form MUST be the session's settings with
   only the user's edits on top, each setting and the conversation's size taken
   from the session once it moved since the options were asked for (even if it
-  moved back), and from the options' answer until then. After Apply it
+  moved back or was cleared), and from the options' answer until then. Picking
+  the session's own model undoes the model pick. Without the capability the
+  form keeps the old dialog's choices. After Apply it
   announces "Model change queued: <model>." when the returned queue still holds
-  the switch, nothing when the returned session reports the switch failed or
-  refused (its own failure message speaks), and "Switching to <model>."
+  the switch, nothing when the returned session reports the switch failed,
+  refused, or in error on its queue row (its own failure message speaks), and "Switching to <model>."
   otherwise.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an

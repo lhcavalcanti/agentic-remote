@@ -126,6 +126,9 @@ export function RuntimeDialog({
           ).length,
           // The last one decides which model the session ends on.
           waitingModel: lastSwitch && modelSwitchTarget(lastSwitch.content),
+          waitingSwitches: queued.filter(
+            (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
+          ).length,
           contextTokens: current?.contextTokens,
         })
       : undefined
@@ -150,9 +153,13 @@ export function RuntimeDialog({
         // speaks through the session's own message.
         const isThis = (content?: string) =>
           content !== undefined && modelSwitchTarget(content) === selectedModel.id
+        const erred = returned.queueState?.state === 'error' && returned.queuedPrompts?.some(
+          (prompt) => prompt.id === returned.queueState?.promptId && isThis(prompt.content),
+        )
         const failed =
           isThis(returned.failedPrompt?.content) ||
-          (returned.queuedDispatch?.state === 'uncertain' && isThis(returned.queuedDispatch.content))
+          (returned.queuedDispatch?.state === 'uncertain' && isThis(returned.queuedDispatch.content)) ||
+          erred
         const waits = returned.queuedPrompts?.some((prompt) => prompt.command && isThis(prompt.content))
         if (failed) {
           onConfigured(returned)
@@ -201,6 +208,12 @@ export function RuntimeDialog({
                   (entry) => entry.id === event.target.value,
                 )
                 if (!model) {
+                  return
+                }
+                // With /model, picking the session's model undoes the pick,
+                // so the form follows the session again.
+                if (switchable && model.id === base?.model) {
+                  setEdits({ mode: edits.mode })
                   return
                 }
                 // A new model starts from its own defaults; only the mode
@@ -390,8 +403,8 @@ function useChanges(values: Record<string, unknown>): Changes {
 
 /**
  * The newer value of each field: the session's own once it has moved since
- * the options were asked for, otherwise the options' answer (or the session's
- * where the answer has none).
+ * the options were asked for, even to nothing, otherwise the options' answer
+ * (or the session's where the answer has none).
  */
 function latestRuntime(
   answer: SessionRuntimeInfo,
@@ -400,7 +413,7 @@ function latestRuntime(
   changes: Changes,
 ): SessionRuntimeInfo {
   const latest = <K extends keyof SessionRuntimeInfo>(key: K): SessionRuntimeInfo[K] =>
-    live?.[key] !== undefined && (changes[key] ?? 0) !== (asked?.[key] ?? 0)
+    (changes[key] ?? 0) !== (asked?.[key] ?? 0)
       ? live?.[key]
       : answer[key] ?? live?.[key]
   return {
@@ -441,7 +454,7 @@ function baseSettings(
   return {
     ...settings,
     reasoningEffort:
-      current && isRuntimeReasoningEffort(effort) && model.reasoningEfforts.includes(effort)
+      (current || !switchable) && isRuntimeReasoningEffort(effort) && model.reasoningEfforts.includes(effort)
         ? effort
         : defaults.reasoningEffort,
     contextTier: current ? settings.contextTier : defaults.contextTier,
@@ -495,6 +508,7 @@ function settingsPlan({
   working,
   queued,
   waitingModel,
+  waitingSwitches = 0,
   contextTokens,
 }: {
   configuration: ConfigureRuntimeInput
@@ -509,6 +523,7 @@ function settingsPlan({
   queued: number
   /** The model the last waiting `/model` switches to. */
   waitingModel?: string
+  waitingSwitches?: number
   contextTokens?: number
 }): ChangePlan {
   const waitingSwitch = waitingModel && `/model ${waitingModel}`
@@ -520,9 +535,12 @@ function settingsPlan({
       'the context size',
     configuration.mode !== base.mode && 'the agent mode',
   ].filter((entry): entry is string => Boolean(entry))
-  const stay = waitingSwitch
-    ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`
-    : undefined
+  // With several waiting, removing one would not keep the session where it is.
+  const stay = !waitingSwitch
+    ? undefined
+    : waitingSwitches > 1
+      ? `${waitingSwitches} model switches are waiting in the queue; the last one is ${waitingSwitch}.`
+      : `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`
   if ((!modelChanged && restarts.length === 0) ||
       (restarts.length === 0 && waitingModel === configuration.model)) {
     return {

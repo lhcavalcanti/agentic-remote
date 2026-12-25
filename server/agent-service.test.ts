@@ -13185,9 +13185,8 @@ describe('AgentService deletion', () => {
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
         .rejects.toMatchObject(refusal)
       expect(wake).not.toHaveBeenCalled()
-      // The command catalog can change between the check and the dispatch:
-      // what is typed is what was checked, and an expansion that was not
-      // checked first is still counted before anything is typed.
+      // A command catalog that cannot answer refuses the rewrite before the
+      // claim; it is not typed unchecked.
       const normalize = vi.spyOn(
         service as unknown as { normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string> },
         'normalizeQueuedContent',
@@ -13195,17 +13194,15 @@ describe('AgentService deletion', () => {
       const expanded = `/allow-all ${'\u20ac'.repeat(6_824)}`
       normalize.mockRejectedValueOnce(new Error('The command list is not available.'))
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
-        .rejects.toMatchObject(refusal)
+        .rejects.toThrow('The command list is not available.')
       expect(wake).not.toHaveBeenCalled()
-      // A rewrite the terminal refuses leaves the queue held, as a too-long
-      // one does: waking it would send the original in its place.
+      // A rewrite the terminal refuses is restored and answered as refused.
       terminal.send.mockRejectedValueOnce(Object.assign(
         new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
         { statusCode: 422, uncertainDelivery: false },
       ))
-      const refusedRewrite = await service.dispatchQueuedPrompt(sessionId, promptId!, 'rewritten for Send now')
-        .catch((error: unknown) => error)
-      expect(refusedRewrite).not.toMatchObject({ outcome: 'sent' })
+      await expect(service.dispatchQueuedPrompt(sessionId, promptId!, 'rewritten for Send now'))
+        .rejects.toMatchObject({ statusCode: 422, uncertainDelivery: false })
       expect(wake).not.toHaveBeenCalled()
       expect(terminal.send).toHaveBeenCalledTimes(1)
       terminal.send.mockClear()
@@ -13246,9 +13243,16 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it.each(['too long', 'refused by tmux'] as const)(
-    'sends nothing when a queue retry fires during a Send now whose text is %s',
-    async (refusal) => {
+  it.each([
+    ['too long', 'a retry'],
+    ['catalog timeout', 'a retry'],
+    ['refused by tmux', 'a retry'],
+    ['too long', 'a new message'],
+    ['catalog timeout', 'a new message'],
+    ['refused by tmux', 'a new message'],
+  ] as const)(
+    'changes nothing when a Send now is refused (%s), and %s meanwhile still sends the original in its turn',
+    async (refusal, meanwhileWake) => {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
@@ -13263,13 +13267,8 @@ describe('AgentService deletion', () => {
       }])
       const terminal = {
         has: vi.fn(async () => true),
-        send: vi.fn(async () => true),
-        sendWhenIdle: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => {
-          throw Object.assign(new Error('The terminal owner disappeared.'), {
-            statusCode: 409,
-            uncertainDelivery: false,
-          })
-        }),
+        send: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
+        sendWhenIdle: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => true),
         capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
         cancel: vi.fn(async () => true),
       }
@@ -13297,15 +13296,20 @@ describe('AgentService deletion', () => {
       const internals = service as unknown as {
         drainingSessions: Set<string>
         terminalDrainRequested: Set<string>
-        terminalQueueRetryTimers: Map<string, NodeJS.Timeout>
-        pendingTerminalQueueClaims: Map<string, unknown>
-        terminalQueueWakeups: Map<string, Promise<void>>
         retryTerminalQueueClaim(id: string, failed?: boolean, composer?: boolean): boolean
         normalizeQueuedContent(id: string, content: string, command: boolean): Promise<string>
       }
-      // A composer retry armed for the head fires while Send now holds the queue.
-      const retryFires = () =>
-        vi.waitFor(() => expect(internals.terminalDrainRequested.has(sessionId)).toBe(true), { timeout: 5_000 })
+      // While Send now holds the queue, an armed composer retry fires, or a
+      // new message arrives and is accepted once the queue is free. Either is
+      // an ordinary wake.
+      let accepted: Promise<unknown> | undefined
+      const meanwhile = async () => {
+        if (meanwhileWake === 'a new message') {
+          accepted = service.sendMessage(sessionId, 'accepted meanwhile', true)
+          return
+        }
+        await vi.waitFor(() => expect(internals.terminalDrainRequested.has(sessionId)).toBe(true), { timeout: 5_000 })
+      }
       try {
         await service.start()
         // Queued while a drain holds the session, the head waits, idle and
@@ -13317,51 +13321,52 @@ describe('AgentService deletion', () => {
         const promptId = queued.queuedPrompts![0]!.id
         expect(service.getSession(sessionId)?.queueState).toBeUndefined()
 
-        let rewrite: string
-        if (refusal === 'too long') {
-          const normalize = internals.normalizeQueuedContent.bind(service)
-          vi.spyOn(internals, 'normalizeQueuedContent').mockImplementationOnce(async (id, content, command) => {
-            await retryFires()
-            return normalize(id, content, command)
-          })
-          // Written out as /allow-all, this is 20,483 bytes.
-          rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
-        } else {
+        let rewrite = 'rewritten for Send now'
+        let status: Record<string, unknown>
+        if (refusal === 'refused by tmux') {
           terminal.send.mockImplementationOnce(async () => {
-            await retryFires()
+            await meanwhile()
             throw Object.assign(
               new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
               { statusCode: 422, uncertainDelivery: false },
             )
           })
-          rewrite = 'rewritten for Send now'
+          status = { statusCode: 422, uncertainDelivery: false }
+        } else {
+          const normalize = internals.normalizeQueuedContent.bind(service)
+          vi.spyOn(internals, 'normalizeQueuedContent').mockImplementationOnce(async (id, content, command) => {
+            await meanwhile()
+            if (refusal === 'catalog timeout') {
+              throw Object.assign(new Error('The command list is not available.'), { statusCode: 409 })
+            }
+            return normalize(id, content, command)
+          })
+          // Written out as /allow-all, this is 20,483 bytes.
+          rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
+          status = refusal === 'too long'
+            ? { statusCode: 413, uncertainDelivery: false }
+            : { statusCode: 409, message: 'The command list is not available.' }
         }
-        expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)
-        expect(internals.terminalQueueRetryTimers.has(sessionId)).toBe(true)
-        const sendNow = await service.dispatchQueuedPrompt(sessionId, promptId, rewrite)
-          .catch((error: unknown) => error)
-        // Refused before its claim, a long text is an error; refused by tmux
-        // after it, the item is restored.
-        expect(sendNow).toMatchObject(refusal === 'too long' ? { statusCode: 413 } : { outcome: 'refused', restored: true })
+        if (meanwhileWake === 'a retry') {
+          expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)
+        }
+        await expect(service.dispatchQueuedPrompt(sessionId, promptId, rewrite)).rejects.toMatchObject(status)
+        expect(service.getSession(sessionId)?.queuedPrompts?.[0]).toMatchObject({ id: promptId, content: 'keep this queued' })
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        await accepted
 
-        // Nothing wakes the queue to send the original in the rewrite's place,
-        // neither the fired timer's request nor the watcher's next pass.
-        await service.refreshTranscripts()
-        await vi.waitFor(() => expect(internals.terminalQueueWakeups.has(sessionId)).toBe(false))
-        expect(internals.terminalDrainRequested.has(sessionId)).toBe(false)
-        expect(internals.terminalQueueRetryTimers.has(sessionId)).toBe(false)
-        expect(internals.pendingTerminalQueueClaims.has(sessionId)).toBe(false)
-        expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
-        expect(terminal.send.mock.calls.map((call: unknown[]) => call[1]))
-          .toEqual(refusal === 'too long' ? [] : ['rewritten for Send now'])
-        expect(service.getSession(sessionId)?.queuedPrompts?.map((prompt) => [prompt.id, prompt.content]))
-          .toEqual([[promptId, 'keep this queued']])
-
-        // The next real wake, a new message, still sends the original first.
-        terminal.sendWhenIdle.mockResolvedValue(true)
-        await service.sendMessage(sessionId, 'sent after it', true)
+        // That wake sends the original, once, and a message accepted
+        // meanwhile waits behind it for the original's turn to end.
         await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalled(), { timeout: 10_000 })
-        expect(terminal.sendWhenIdle.mock.calls[0]?.[1]).toBe('keep this queued')
+        await service.refreshTranscripts()
+        expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1])).toEqual(['keep this queued'])
+        expect(terminal.send.mock.calls.map((call) => call[1]))
+          .toEqual(refusal === 'refused by tmux' ? [rewrite] : [])
+        const after = service.getSession(sessionId)
+        expect(after?.queuedPrompts?.map((prompt) => prompt.content))
+          .toEqual(meanwhileWake === 'a new message' ? ['accepted meanwhile'] : [])
+        expect(after?.queueState).toBeUndefined()
       } finally {
         await service.stop()
       }

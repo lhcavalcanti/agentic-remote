@@ -12693,12 +12693,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
-    // A refused confirmation must not start a new automatic drain.
+    // A refused confirmation must not start a new automatic drain, and a
+    // refused terminal Send now does not wake the queue itself either: the
+    // original keeps its place and goes in its turn.
     let resumeQueue = target.expectedContent === undefined
-    // The terminal refused the text, before the claim or after it: nothing
-    // this Send now saw may wake the queue, which would send the original in
-    // place of the rewrite.
-    let textRefused = false
     try {
       return await this.serializeQueue(sessionId, async () => {
         const stored = await this.store.readAfterWrites(sessionId)
@@ -12721,48 +12719,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
         let commandRefusal: unknown
-        // A command's expansion checked before the claim is the one typed.
-        let checkedCommand: string | undefined
+        // What a terminal types, checked in full before the claim.
+        let typed: string | undefined
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
             const content = this.validateQueuedContent(queuedContent, command)
-            // Counted as it will be typed, with a shortcut written out in
-            // full, before the queue item is claimed. A refused rewrite must
-            // not wake the queue to send the original.
+            // Written out and counted as it will be typed, before the queue
+            // item is claimed; a catalog that cannot answer refuses it here.
             if (terminal) {
-              checkedCommand = command
-                ? await this.normalizeQueuedContent(sessionId, content, true).catch(() => undefined)
-                : undefined
-              try {
-                assertTerminalMessageFits(checkedCommand ?? content)
-              } catch (error) {
-                textRefused = true
-                throw error
-              }
+              const expanded = command ? await this.normalizeQueuedContent(sessionId, content, true) : content
+              assertTerminalMessageFits(expanded)
+              typed = expanded
             }
             return content
           },
           async (prompt, delivery) => {
-            const content = prompt.command
-              ? checkedCommand ?? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
+            const content = typed ?? (prompt.command
+              ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
                 if (!delivery.closed && !delivery.timedOut) commandRefusal = error
                 throw error
               })
-              : prompt.content
+              : prompt.content)
             if (delivery.closed || delivery.timedOut) {
               throw queueConflict('The dispatch attempt ended before delivery.')
-            }
-            if (terminal && prompt.command && checkedCommand === undefined) {
-              try {
-                assertTerminalMessageFits(content)
-              } catch (error) {
-                textRefused = true
-                commandRefusal = error
-                throw error
-              }
             }
             const current = this.store.get(sessionId)
             if (!current) throw queueConflict('The session was removed before dispatch.')
@@ -12770,7 +12752,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             if (terminal) {
               await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
                 .catch((error: unknown) => {
-                  if (terminalRefusedText(error)) textRefused = true
+                  if (terminalRefusedText(error)) commandRefusal = error
                   throw error
                 })
             } else if (prompt.command) {
@@ -12784,10 +12766,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             }
           },
           assertIdle,
-        )
+        ).catch((error: unknown) => {
+          // Refused before the claim: nothing changed.
+          if (terminal) resumeQueue = false
+          throw error
+        })
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
         resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
+          // Refused by tmux; restored in place.
+          if (terminal) resumeQueue = false
           throw commandRefusal
         }
         if (result.outcome !== 'sent') {
@@ -12799,12 +12787,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.drainingSessions.delete(sessionId)
       releaseDispatch()
       const current = this.store.get(sessionId)
-      if (textRefused) {
-        // A retry or drain that arrived meanwhile is dropped; the queue goes
-        // on at its next real wake.
-        this.terminalDrainRequested.delete(sessionId)
-        this.clearTerminalQueueRetry(sessionId)
-      } else if (current?.queuedPrompts?.length && current.status === 'idle' &&
+      if (current?.queuedPrompts?.length && current.status === 'idle' &&
           !current.failedPrompt && !current.queuedDispatch &&
           !this.store.recoverySeed(sessionId)) {
         if (this.store.backend(sessionId) === 'terminal' ||

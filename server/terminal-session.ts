@@ -6587,11 +6587,6 @@ export function composerTookPaste(
 }
 
 /**
- * Waits until the composer shows the paste the same way in two captures in a
- * row, or until `timeoutMs` has passed, and says how long that took and
- * whether the last capture had a readable composer.
- */
-/**
  * Puts text in a tmux paste buffer from stdin. As an argument it was refused
  * past tmux's 16 KiB command limit, and the failure quoted the whole message.
  */
@@ -6612,6 +6607,11 @@ async function loadTmuxBuffer(
   }
 }
 
+/**
+ * Waits until the composer shows the paste the same way in two captures in a
+ * row, or until `timeoutMs` has passed, and says how long that took and
+ * whether the last capture had a readable composer.
+ */
 async function waitForComposerPaste(
   target: string,
   paneBefore: string,

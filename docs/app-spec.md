@@ -2116,9 +2116,17 @@ Questions and permissions are the highest-priority UI state.
   surrounding whitespace that is trimmed away does not. Sending, slash
   commands, queueing, editing a queued message and Send now with a rewrite are
   all refused up front, so a direct send keeps its draft and nothing oversized
-  waits in the queue. A free-text or form answer that would be typed after its
-  question is dismissed is checked before the dismissal, so its card stays; one queued by an older version is held with
-  the same reason when its turn comes, to edit or remove. An attached text
+  waits in the queue. A refused Send now changes nothing: the rewrite, with a
+  command written out in full, is checked before the queue item is claimed,
+  and a command catalog that cannot answer refuses it there. This Send now does
+  not wake the queue itself, whether the check or tmux refused it (`413` or
+  `422`, `uncertainDelivery: false`); the original keeps its place and goes in
+  its turn. A free-text or form answer that would be typed after its
+  question is dismissed is checked before the dismissal, so its card stays.
+  These checks on the way in are early advice; the check when the text is
+  typed is the rule. One queued by an older version, or accepted before the hub
+  knew the session was in a terminal, is held with the same reason when its
+  turn comes, and removing it or an edit lets the rest go on. An attached text
   file has no such limit: Copilot reads it with its tools. Other messages are
   limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery

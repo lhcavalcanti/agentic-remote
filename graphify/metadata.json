@@ -2099,7 +2099,7 @@
     "server/terminal-session.test.ts": "83bdf78c3058534f50d7312465bc713272bb13682d2dee8481ec72723c72f0d0",
     "server/terminal-session.ts": "e8a5b65d0f87d0cff99b85e46801b985cb23a7d82d084edb0a96481f70db73e5",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
-    "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
+    "server/terminal-startup-queue.test.ts": "8b37989edd69cc92b62f6e202cb43b3b42674b620a2e48231925acb86f361ff5",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
     "server/tmux-errors.integration.test.ts": "7e76d25294f06feb2ce5dbdc724cbcfa580a562e49d6b26bba7f50442d39ae1d",
     "server/tmux-errors.test.ts": "c670f890966cf2d20b792537dd43232ce50ac0a932273f21444b2dfc0b479136",
@@ -2993,13 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "0b4dc514c7ba259fbc97fca90291e57615d628b55b2c96b08c7d99a47daa4331",
+    "GRAPH_REPORT.md": "acd124ddc8ef0d9a60ac80d1232661203615bca2662febec269304e94bd7a6dd",
     "communities.json": "a1c788d3501959be0c753232d752a41f183b1c29b65f5d47211fca358a3528b1",
-    "graph.html": "48979932c9e898fb3f929c824f7ebaad9a7f34034f72d0e2ddb879bb0741210e",
-    "graph.json": "639838dd2ff4e68818fdef22d88c548211cda1469ea3201c784c5ea6c97c902e"
+    "graph.html": "8acb75f56c48a55e3728c3a25754a7a2ec0abe04c942775a8fb115e82a0a645c",
+    "graph.json": "fba0679f3e0833249c488bb9decc35c2f3b582e1d0903907349386eca34495b2"
   },
   "schema_version": 1,
-  "source_commit": "63f0f2278cc3942f35e8d8ef076c883e685700ae",
-  "source_fingerprint": "b68f63d63f68e36ddb58af93b01646914e0dfbe57d26987ee17bec5b7feb394d",
-  "working_tree_changes": []
+  "source_commit": "05db78b36fa4a7b970267d0c781df768e2f70e4a",
+  "source_fingerprint": "28472d5948ea2914de34ad8b1e14b19b3e2ce823cf9eabe2d9ba8050e536fb2b",
+  "working_tree_changes": [
+    "server/terminal-startup-queue.test.ts"
+  ]
 }

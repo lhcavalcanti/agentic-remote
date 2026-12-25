@@ -656,7 +656,7 @@ describe('Persisted native queue startup', () => {
     runtime.service['pendingTerminalQueueClaims'].get(native.id)!.retryAt = 0
     await runtime.service['drainTerminalQueue'](native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Deliver after owner rediscovery'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Deliver after owner rediscovery'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -697,7 +697,7 @@ describe('Persisted native queue startup', () => {
 
     await restarted.service.activateSession(native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Do not deliver without managed-open intent'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Do not deliver without managed-open intent'])
     expect(restarted.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -734,7 +734,7 @@ describe('Persisted native queue startup', () => {
 
     await runtime.service.activateSession(native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Retry the rediscovery claim'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Retry the rediscovery claim'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -775,7 +775,7 @@ describe('Persisted native queue startup', () => {
 
     await runtime.service.activateSession(native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Retry the stale rediscovery'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Retry the stale rediscovery'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -813,7 +813,7 @@ describe('Persisted native queue startup', () => {
     runtime.service['pendingTerminalQueueClaims'].get(native.id)!.retryAt = 0
     await runtime.service['drainTerminalQueue'](native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Deliver after the concurrent Reopen'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Deliver after the concurrent Reopen'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -843,7 +843,7 @@ describe('Persisted native queue startup', () => {
     runtime.service['pendingTerminalQueueClaims'].get(native.id)!.retryAt = 0
     await runtime.service['drainTerminalQueue'](native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Admitted to the live owner'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Admitted to the live owner'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts).toEqual([])
   }, 15_000)
 
@@ -887,7 +887,7 @@ describe('Persisted native queue startup', () => {
     runtime.service['pendingTerminalQueueClaims'].get(native.id)!.retryAt = 0
     await runtime.service['drainTerminalQueue'](native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Held until the owner returned'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Held until the owner returned'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts?.map((prompt) => prompt.content))
       .toEqual(['Admitted to the live owner'])
   }, 15_000)
@@ -1116,7 +1116,7 @@ describe('Persisted native queue startup', () => {
     runtime.service['pendingTerminalQueueClaims'].get(native.id)!.retryAt = 0
     await runtime.service['drainTerminalQueue'](native.id)
 
-    expect((await native.receipt()).submits).toEqual(['Held until the owner returned'])
+    expect((await native.receiptAfterInput()).submits).toEqual(['Held until the owner returned'])
     expect(runtime.service.getSession(native.id)?.queuedPrompts?.map((prompt) => prompt.content))
       .toEqual(['Admitted to the live owner'])
   }, 15_000)

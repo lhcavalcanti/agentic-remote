@@ -70,4 +70,20 @@ describe('buildRecoveryBrief', () => {
     expect(brief.prompt).toContain('29:')
     expect(brief.truncated).toBe(true)
   })
+
+  it('keeps the newest turn after long Chinese, Japanese or Korean opening messages', () => {
+    const messages = [
+      message('notice', 'notice', `opening-notice ${'漢'.repeat(1_600)}`),
+      message('goal', 'user', `opening-goal ${'漢'.repeat(1_600)}`),
+      message('answer', 'assistant', `opening-answer ${'漢'.repeat(1_600)}`),
+      ...Array.from({ length: 5 }, (_, index) =>
+        message(`recent-${index}`, index % 2 ? 'assistant' : 'user', `recent-${index} ${'字'.repeat(1_400)}`)),
+    ]
+
+    const brief = buildRecoveryBrief(messages)
+
+    expect(brief.prompt).toContain('opening-goal')
+    expect(brief.prompt).toContain('recent-4')
+    expect(() => assertTerminalMessageFits(brief.prompt)).not.toThrow()
+  })
 })

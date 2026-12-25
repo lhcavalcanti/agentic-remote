@@ -1679,6 +1679,19 @@ function toolActivityContent(data: unknown): string {
   return `${title}\n${commandLike ? `$ ${detail}` : detail}`
 }
 
+// A slash command's name, and its argument kept exactly as it was written
+// after the one whitespace character that separates them.
+function slashCommandParts(command: string): { name: string; argument: string } {
+  const body = command.slice(1)
+  const name = body.split(/\s+/, 1)[0] ?? ''
+  return { name, argument: body.slice(name.length).replace(/^\s/, '') }
+}
+
+// The command as it is typed: the name, then one space and the argument.
+function typedSlashCommand(name: string, argument: string): string {
+  return `/${name}${argument ? ` ${argument}` : ''}`
+}
+
 function commandShortcut(value: string): string {
   const parts = value.split(/[-_]/)
   return parts.length > 1
@@ -7480,8 +7493,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
     // Before the recovery is claimed, which a refusal could not take back.
-    // dispatchCommand checks the command again as it will be typed.
-    this.assertFitsTerminal(sessionId, command)
+    // Counted as it is typed; dispatchCommand checks an expanded alias again.
+    const written = slashCommandParts(command)
+    this.assertFitsTerminal(sessionId, typedSlashCommand(written.name, written.argument))
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate
@@ -7525,8 +7539,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!command.startsWith('/')) {
       throw new Error('Slash command must start with /')
     }
-    const body = command.slice(1)
-    const name = body.split(/\s+/, 1)[0]
+    const { name, argument } = slashCommandParts(command)
     if (!name) {
       throw new Error('Slash command name is required')
     }
@@ -7556,8 +7569,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Kept exactly as it was written. Splitting on whitespace and rejoining
     // with single spaces rewrote the argument, and `/cwd` carries a directory
     // that was validated before it got here: a folder whose name holds two
-    // spaces became a different folder, or none at all.
-    const argument = body.slice(name.length).replace(/^\s/, '')
+    // spaces became a different folder, or none at all (slashCommandParts).
     // A command reaches the same runtime as a message and takes just as long
     // to get there, so it holds the session for the whole of it.
     const releaseDispatch = this.holdDispatch(sessionId)
@@ -7722,9 +7734,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (fromQueue && !commandInfo) {
       throw queueConflict(`This session has no /${name}. The queued message was not sent.`)
     }
-    const canonicalCommand = `/${canonicalName}${
-      argument ? ` ${argument}` : ''
-    }`
+    const canonicalCommand = typedSlashCommand(canonicalName, argument)
     this.assertFitsTerminal(sessionId, canonicalCommand)
     const stored = await this.store.readAfterWrites(sessionId)
     this.assertTerminalQueueSettled(sessionId)

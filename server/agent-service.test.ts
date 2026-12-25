@@ -13171,7 +13171,7 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('refuses an oversized recovered command before it claims the recovery, so a shortened one goes', async () => {
+  async function externalTerminalService() {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -13205,6 +13205,13 @@ describe('AgentService deletion', () => {
       async () => 'events-v1',
       terminal,
     )
+    const typed = () => [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls]
+      .map((call) => (call as unknown[])[1])
+    return { service, sessionId, typed }
+  }
+
+  it('refuses an oversized recovered command before it claims the recovery, so a shortened one goes', async () => {
+    const { service, sessionId, typed } = await externalTerminalService()
     const oversized = `/plan ${'o'.repeat(20_481)}`
     try {
       await service.start()
@@ -13221,8 +13228,25 @@ describe('AgentService deletion', () => {
 
       // Shortened, the same recovery decision goes through.
       await service.executeCommand(sessionId, '/plan shorter', false, 'resend:oversized')
-      const typed = [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls].map((call) => (call as unknown[])[1])
-      expect(typed).toEqual(['/plan shorter'])
+      expect(typed()).toEqual(['/plan shorter'])
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('counts a command as it is typed, with one space after its name, before the recovery is claimed', async () => {
+    const { service, sessionId, typed } = await externalTerminalService()
+    // A tab counts as four spaces, so only the text as written is over the limit.
+    const argument = 'o'.repeat(20_480 - '/plan '.length)
+    const written = `/plan\t${argument}`
+    try {
+      await service.start()
+      await service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: written, failedAt: 'resend:tabbed', uncertain: false }
+      })
+
+      await service.executeCommand(sessionId, written, false, 'resend:tabbed')
+      expect(typed()).toEqual([`/plan ${argument}`])
     } finally {
       await service.stop()
     }

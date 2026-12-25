@@ -1754,7 +1754,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "d525c94c550d126c7e2557a7d7d7847c7371d77c335e205aeec38191fcb0d6e7",
+    "server/agent-service.test.ts": "1479d8f5746070e2487f7519bc65566a03513487598b16e475519632adbf395e",
     "server/agent-service.ts": "9cd5b50a573a6e10b82b6ca40ba3eeeecdcf459eea07109422673855e2396012",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -2993,16 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d7e5cafb2c8929ba9c86b2dca7220d96117e47285cbe34d1d4222615b0253741",
+    "GRAPH_REPORT.md": "14aca684c18d5b67d4a736930a841e9ad8b317d5f23c4c4926ab40c9f55d6e4b",
     "communities.json": "1e04579f314cd9bca7f66ce0fed3deac6a4a3a50f0f7620b8fa1a59149f1cc24",
-    "graph.html": "0a80590af22be9f0fc50e76d178477ab021439554b055b41495ae5a93a2be055",
-    "graph.json": "6c4a6146f331d499779c3dcef5f059a9c814431e31ec9b441bdd07587567c194"
+    "graph.html": "672b2f2f7fb8114f82e51213c67d5cec4f26b6fbc69cbbe2b6d03cb5627f2045",
+    "graph.json": "a95736351883f11e5f9ebd079ef14616b12e4c5f90a7518954f4332a52092eff"
   },
   "schema_version": 1,
-  "source_commit": "aec241bea0c620f9e59fc218b6dc2c0761e80cec",
-  "source_fingerprint": "69313407c1d984b128657ff16c70a0faacd6931dd7c9cfb8f79165c6d97d5303",
+  "source_commit": "9159695de4bd1e53292e4b7837673adf01f61e53",
+  "source_fingerprint": "9e4d4087916e4f258ce876d324ce2152c0fcd618685d2f9f6de894359b2960ef",
   "working_tree_changes": [
-    "server/agent-service.test.ts",
-    "server/agent-service.ts"
+    "server/agent-service.test.ts"
   ]
 }

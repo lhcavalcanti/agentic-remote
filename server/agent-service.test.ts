@@ -13264,7 +13264,7 @@ describe('AgentService deletion', () => {
       const terminal = {
         has: vi.fn(async () => true),
         send: vi.fn(async () => true),
-        sendWhenIdle: vi.fn(async (): Promise<boolean> => {
+        sendWhenIdle: vi.fn(async (_sessionId: string, _content: string): Promise<boolean> => {
           throw Object.assign(new Error('The terminal owner disappeared.'), {
             statusCode: 409,
             uncertainDelivery: false,

@@ -90,7 +90,7 @@ describe('Idle-only native queue delivery', () => {
     ['cut-short work', 'after paste', 'send backgroundShellsOnly'],
     ['a cut-short wait for background agents', 'after paste', 'send backgroundShellsOnly'],
     ['cut-short work after the last shell', 'after paste', 'send backgroundShellsOnly'],
-  ] as const)('does not steer %s that starts %s via %s', async (busy, timing, via) => {
+  ] as const)('does not steer or queue in Copilot %s that starts %s via %s', async (busy, timing, via) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'native-queue-admission-'))
     directories.push(directory)
     const id = randomUUID()
@@ -130,6 +130,13 @@ process.stdin.on('data', (data) => {
     save()
     draw(pasted, true)
   }
+  // Ctrl+U takes the text back out of the prompt, as Copilot's does.
+  if (pasted !== undefined && input.includes('\\x15')) {
+    state.clears = (state.clears ?? 0) + 1
+    input = input.replace(/[\\x05\\x15\\x7f]/g, '')
+    save()
+    draw('', true)
+  }
   if (pasted !== undefined && /[\\r\\x11]/.test(input)) {
     state.submits += 1
     input = ''
@@ -146,6 +153,7 @@ draw('', ${timing === 'before paste'})
     await mkdir(stateDirectory, { recursive: true })
     await writeFile(path.join(stateDirectory, `inuse.${pid}.lock`), `${pid}\n`)
     const controller = new TmuxTerminalSessionController()
+    Reflect.set(controller, 'submitWatchMs', 500)
     await eventually(() => controller.capture(id), (pane) => Boolean(pane?.includes('\u2579')))
     const eventLog = async () =>
       JSON.parse(await readFile(receipt, 'utf8')).pastes.length ? busyFooters[busy].logged : lagging
@@ -154,22 +162,18 @@ draw('', ${timing === 'before paste'})
       : controller.send(id, 'Keep this queued work', false, via === 'send idleOnly'
         ? { idleOnly: true }
         : { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog } })
+    // Work that starts once the paste is in is waited out for a while, and
+    // then the text is taken back out of the prompt, as if never typed (#1052).
     await expect(sending).rejects.toMatchObject({
       statusCode: 409,
-      ...(timing === 'after paste'
-        ? { uncertainDelivery: true }
-        : {
-            uncertainDelivery: false,
-            reasonCode: 'terminal-not-ready.queue',
-          }),
+      uncertainDelivery: false,
+      reasonCode: 'terminal-not-ready.queue',
+      ...(timing === 'after paste' ? { takenBack: true } : {}),
     })
-    expect(JSON.parse(await readFile(receipt, 'utf8'))).toEqual({
-      pastes: timing === 'after paste' ? ['Keep this queued work'] : [],
-      submits: 0,
-    })
-    if (timing === 'after paste') {
-      expect(await controller.capture(id)).toContain('Keep this queued work')
-    }
+    expect(JSON.parse(await readFile(receipt, 'utf8'))).toEqual(timing === 'after paste'
+      ? { pastes: ['Keep this queued work'], submits: 0, clears: 1 }
+      : { pastes: [], submits: 0 })
+    expect(await controller.capture(id)).not.toContain('Keep this queued work')
   }, 15_000)
 })
 

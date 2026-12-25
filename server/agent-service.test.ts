@@ -12712,6 +12712,73 @@ describe('AgentService deletion', () => {
       expect(published.filter(Boolean)).toEqual([])
     })
 
+    // #1052: text taken back out of the prompt was never sent, so it waits at
+    // the head of the queue, unannounced, as a refusal before the paste does.
+    // Taken from under the key three times in a row, it is held instead,
+    // saying why, rather than tried for ever.
+    const takenBack = () => Object.assign(new Error(
+      'Copilot started working before the message could be submitted, so it was taken back out of the prompt. Nothing was sent.',
+    ), { statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue', takenBack: true })
+    const notReady = () => Object.assign(new Error('The terminal is not ready for this input.'), {
+      statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
+    })
+    // Lets the queue try again until the terminal has been asked `calls` times.
+    const triedUntil = async (
+      terminal: { sendWhenIdle: { mock: { calls: unknown[] } } },
+      wait: (ms: number) => Promise<void>,
+      calls: number,
+    ) => {
+      for (let waited = 0; waited < 30_000 && terminal.sendWhenIdle.mock.calls.length < calls; waited += 800) {
+        await wait(800)
+      }
+      await wait(800)
+    }
+
+    it('holds a queued prompt taken back three times in a row, saying why', async () => {
+      const { service, terminal, sessionId, published, endTurn, wait, shown } = await queuedForPrompt(ready)
+      terminal.sendWhenIdle.mockImplementation(async () => { throw takenBack() })
+      const head = service.getSession(sessionId)?.queuedPrompts?.[0]?.id
+
+      await endTurn()
+      await triedUntil(terminal, wait, 2)
+
+      expect(terminal.sendWhenIdle).toHaveBeenCalledTimes(2)
+      expect(shown()).toBeUndefined()
+      expect(published.filter(Boolean)).toEqual([])
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining({ id: head, content: prompt })])
+      expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+
+      await triedUntil(terminal, wait, 3)
+      await wait(3_200)
+
+      expect(terminal.sendWhenIdle).toHaveBeenCalledTimes(3)
+      expect(shown()).toEqual({
+        state: 'error',
+        promptId: head,
+        message: 'Copilot started working each time this message was about to be submitted, so it was taken back 3 times. The queued prompt was not sent.',
+        updatedAt: expect.any(String),
+      })
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([expect.objectContaining({ id: head, content: prompt })])
+      expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+    })
+
+    it('counts only take-backs in a row', async () => {
+      const { service, terminal, sessionId, endTurn, wait, shown } = await queuedForPrompt(ready)
+      const replies = [takenBack, takenBack, notReady, takenBack, takenBack]
+      terminal.sendWhenIdle.mockImplementation(async () => {
+        const reply = replies.shift()
+        if (reply) throw reply()
+        return true
+      })
+
+      await endTurn()
+      await triedUntil(terminal, wait, 6)
+
+      expect(terminal.sendWhenIdle).toHaveBeenCalledTimes(6)
+      expect(shown()).toBeUndefined()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
     it('tells the reader to close a full-screen view, then delivers once it is closed', async () => {
       const { service, terminal, current, sessionId, endTurn, wait, shown } = await queuedForPrompt(overlay)
 

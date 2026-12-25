@@ -5269,29 +5269,43 @@ describe('a slow Copilot and the draft it leaves behind', () => {
     footer = ' / commands',
     draftFooter = footer,
     pasteDrawnAfterMs = 0,
+    footerOnPaste,
+    submitWatchMs = 1_000,
   }: {
     draft?: string
     footer?: string
     draftFooter?: string
     pasteDrawnAfterMs?: number | null
+    /** The row a turn the paste coincides with draws, from the paste on. */
+    footerOnPaste?: string
+    /** How long a withheld key is looked at again; null keeps the default. */
+    submitWatchMs?: number | null
   } = {}) {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-slow-copilot-'))
     directories.push(directory)
     const executable = path.join(directory, 'copilot-slow.mjs')
     const output = path.join(directory, 'received.json')
     const takeover = path.join(directory, 'takeover.txt')
+    const nextFooter = path.join(directory, 'footer.txt')
     const sessionId = randomUUID()
     await writeFile(executable, `
 ${fixtureReceiptWriter(output)}
 import { readFileSync } from 'node:fs'
 const makeComposer = ${readyComposer.toString()}
 const footers = ${JSON.stringify({ empty: footer, typing: draftFooter })}
+const footerOnPaste = ${JSON.stringify(footerOnPaste ?? null)}
 const delay = ${JSON.stringify(pasteDrawnAfterMs)}
-const received = { pastes: [], clears: 0, submits: [], checkpoints: 0 }
+const received = { pastes: [], clears: 0, submits: [], enqueues: [], checkpoints: 0 }
 let draft = ${JSON.stringify(draft)}
 let drawn = draft
+// As Copilot 1.0.129 does, a paste of more than ten lines is shown as a
+// numbered placeholder, and the text it stands for is what is sent.
+const collapsed = new Map()
+const placeholder = /\\[Paste #\\d+ - \\d+ lines\\]/g
+const expand = (text) => text.replace(placeholder, (label) => collapsed.get(label) ?? label)
 let screen = ''
-const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (screen || makeComposer(drawn, false)
+// Each line of a draft in the prompt's frame, as Copilot draws it.
+const draw = () => process.stdout.write('\\x1b[2J\\x1b[H' + (screen || makeComposer(drawn.replaceAll('\\n', '\\n\\u2503 '), false)
   .replace(' / commands', drawn ? footers.typing : footers.empty))
   .replaceAll('\\n', '\\r\\n'))
 let input = ''
@@ -5300,6 +5314,10 @@ process.stdout.write('\\x1b[?2004h')
 process.on('SIGUSR1', () => {
   screen = readFileSync(${JSON.stringify(takeover)}, 'utf8')
   if (!screen) footers.empty = footers.typing = ${JSON.stringify(backgroundAgentsWait)}
+  draw()
+})
+process.on('SIGUSR2', () => {
+  footers.empty = footers.typing = readFileSync(${JSON.stringify(nextFooter)}, 'utf8')
   draw()
 })
 process.stdin.on('data', (data) => {
@@ -5312,23 +5330,49 @@ process.stdin.on('data', (data) => {
       const text = input.slice(6, end).replace(/\\r\\n?/g, '\\n')
       input = input.slice(end + 6)
       received.pastes.push(text)
-      draft += text
+      if (footerOnPaste !== null) footers.empty = footers.typing = footerOnPaste
+      const lines = text.split('\\n').length
+      if (lines > 10) {
+        const label = '[Paste #' + (collapsed.size + 1) + ' - ' + lines + ' lines]'
+        collapsed.set(label, text)
+        draft += label
+      } else {
+        draft += text
+      }
       const shown = draft
       if (delay !== null) setTimeout(() => { if (draft === shown) { drawn = shown; draw() } }, delay)
       continue
     }
+    // As Copilot's prompt does with its cursor at the end: Ctrl+U takes the
+    // last line, Backspace the character before it, and Ctrl+E stays put.
     if (input[0] === '\\x15') {
       received.clears += 1
+      draft = draft.slice(0, draft.lastIndexOf('\\n') + 1)
+      drawn = draft
+      repaint = true
+    } else if (input[0] === '\\x7f') {
+      const label = [...draft.matchAll(placeholder)].at(-1)
+      draft = label && label.index + label[0].length === draft.length && collapsed.has(label[0])
+        ? draft.slice(0, label.index)
+        : draft.slice(0, -1)
+      drawn = draft
+      repaint = true
+    } else if (input[0] === '\\r') {
+      received.submits.push(expand(draft))
       draft = ''
       drawn = ''
       repaint = true
-    } else if (input[0] === '\\r') {
-      received.submits.push(draft)
+    } else if (input[0] === '\\x11') {
+      received.enqueues.push(expand(draft))
       draft = ''
       drawn = ''
       repaint = true
     } else if (input[0] === '\\x1d') {
       received.checkpoints += 1
+    } else if (input[0] >= ' ') {
+      draft += input[0]
+      drawn = draft
+      repaint = true
     }
     input = input.slice(1)
   }
@@ -5356,10 +5400,11 @@ draw()
     const controller = new TmuxTerminalSessionController()
     // A Copilot that has been running a while, as the one that was slow had.
     Reflect.set(controller, 'settledOwnerAgeMs', 0)
+    if (submitWatchMs !== null) Reflect.set(controller, 'submitWatchMs', submitWatchMs)
     await expect.poll(async () => await controller.has(sessionId) && await controller.capture(sessionId),
       { timeout: fixtureTimeout }).toContain('╹')
     const readReceipt = async () => JSON.parse(await readFile(output, 'utf8')) as {
-      pastes: string[]; clears: number; submits: string[]; checkpoints: number
+      pastes: string[]; clears: number; submits: string[]; enqueues: string[]; checkpoints: number
     }
     const inputReceived = ({ pastes, clears, submits }: Awaited<ReturnType<typeof readReceipt>>) =>
       ({ pastes, clears, submits })
@@ -5373,7 +5418,17 @@ draw()
       await expect.poll(async () => (await execFileAsync('tmux', ['capture-pane', '-p', '-t', tmuxSession],
         { timeout: fixtureTimeout })).stdout, { timeout: fixtureTimeout }).toContain(shows)
     }
-    return { controller, sessionId, received, receivedAfterInput, startWork }
+    // Copilot redraws the row below its prompt, as a turn starting or ending
+    // has it do, whether or not the prompt holds text.
+    const showFooter = async (footer: string) => {
+      await writeFile(nextFooter, footer)
+      process.kill(Number(panePid), 'SIGUSR2')
+      await expect.poll(async () => (await execFileAsync('tmux', ['capture-pane', '-p', '-t', tmuxSession],
+        { timeout: fixtureTimeout })).stdout, { timeout: fixtureTimeout }).toContain(footer.trim())
+    }
+    const enqueued = async () => (await readAfterPaneInput(tmuxSession, readReceipt, fixtureTimeout)).enqueues
+    const type = (text: string) => execFileAsync('tmux', ['send-keys', '-t', tmuxSession, '-l', text])
+    return { controller, sessionId, received, receivedAfterInput, startWork, showFooter, enqueued, type }
   }
 
   // What the send logged about this session's paste: never its content.
@@ -5506,6 +5561,157 @@ draw()
     expect(await receivedAfterInput()).toEqual({ pastes: [], clears: 1, submits: [] })
   }, testTimeout)
 
+  // #1052: once the last background shell ends, Copilot starts a turn by
+  // itself, and it can do so between the paste and Enter. Enter would then
+  // steer that turn and Ctrl+Q queue the text inside Copilot, out of the app's
+  // sight, so the key waits a while for its moment and otherwise the text is
+  // taken back out of the prompt. A row cut to no status at all, as the
+  // incident's was, leaves the log to tell that wait from a turn.
+  const turnRow = ' Autopilot · Allow All ·  ctrl+c       · Claude Opus 5.6 · …'
+  const turnLogged = { turnOver: false, shellsRunning: false }
+  const queuedBesideShells = (eventLog: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>) => ({
+    allowDuringAgentExecution: true,
+    backgroundShellsOnly: { eventLog },
+  })
+  const takenBack = {
+    statusCode: 409,
+    uncertainDelivery: false,
+    reasonCode: 'terminal-not-ready.queue',
+    takenBack: true,
+    message: expect.stringContaining('Nothing was sent.'),
+  }
+  const threeLines = 'First line of the queued work\nSecond line of it\nThird and last line'
+  const twelveLines = Array.from({ length: 12 }, (_, line) => `Line ${line + 1} of a long queued message`).join('\n')
+  // The log once the paste is in: a turn has started, for `reads` readings
+  // or for good.
+  const turnAfterPaste = (
+    received: () => Promise<{ pastes: string[] }>,
+    reads = Infinity,
+  ) => {
+    let read = 0
+    return async () => {
+      if (!(await received()).pastes.length) return shellsOnly
+      read += 1
+      return read <= reads ? turnLogged : shellsOnly
+    }
+  }
+  const promptHolds = async (controller: TmuxTerminalSessionController, sessionId: string, text: string) =>
+    (await controller.capture(sessionId))?.replace(/\s+/gu, '').includes(text.replace(/\s+/gu, '')) ?? false
+
+  it('parses the incident row as a turn or a wait the log has to tell apart', () => {
+    const pane = readyComposer(message).replace(' / commands', turnRow)
+    expect(isTerminalAgentWorking(pane)).toBe(true)
+    expect(terminalInputReady(pane, true)).toBe(true)
+    expect(terminalDraftMayBeBesideBackgroundShells(pane)).toBe(true)
+  })
+
+  it.each([
+    ['one line', message, 1],
+    ['three lines, a round each', threeLines, 3],
+    ['a placeholder for twelve lines', twelveLines, 1],
+  ])('takes a queued message back from the prompt once a turn starts under it: %s', async (_case, content, clears) => {
+    const { controller, sessionId, received, receivedAfterInput, enqueued } = await slowCopilot({
+      footer: shellsWaits[0][0], footerOnPaste: turnRow,
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    await expect(controller.send(sessionId, content, false, queuedBesideShells(turnAfterPaste(received))))
+      .rejects.toMatchObject(takenBack)
+
+    expect(await receivedAfterInput()).toEqual({ pastes: [content], clears, submits: [] })
+    expect(await enqueued()).toEqual([])
+    expect(await promptHolds(controller, sessionId, content.split('\n')[0])).toBe(false)
+    expect(await controller.capture(sessionId)).not.toContain('Paste #')
+    const warnings = pasteWarnings(warn, sessionId)
+    for (const { line } of warnings) expect(line).not.toContain('queued')
+    expect(warnings.map(({ line }) => line)).toEqual([
+      expect.stringMatching(/withheld Enter .*\(turn-running\)/u),
+      expect.stringMatching(/withheld Enter .* taken back \(turn-running\) after \d+ ms/u),
+      `A paste in session ${sessionId} ended without a confirmed submission (taken-back)`,
+    ])
+    expect(warnings[1].elapsedMs).toBeGreaterThanOrEqual(1_000)
+  }, testTimeout)
+
+  it('takes an answer sent only to an idle prompt back once a turn starts under it', async () => {
+    const { controller, sessionId, receivedAfterInput, enqueued } = await slowCopilot({ footerOnPaste: backgroundAgentsWait })
+
+    await expect(controller.send(sessionId, message, false, { idleOnly: true })).rejects.toMatchObject(takenBack)
+
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 1, submits: [] })
+    expect(await enqueued()).toEqual([])
+    expect(await promptHolds(controller, sessionId, message)).toBe(false)
+  }, testTimeout)
+
+  it.each([
+    ['within the watch set for tests', 1_000, 2],
+    // The default watch outlasts a turn of a few seconds.
+    ['of a few seconds, within the default watch', null, 12],
+  ] as const)('presses Enter once a turn started under the paste ends %s', async (_case, submitWatchMs, reads) => {
+    const { controller, sessionId, received, receivedAfterInput, enqueued } = await slowCopilot({
+      footer: shellsWaits[0][0], footerOnPaste: turnRow, submitWatchMs,
+    })
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
+
+    await expect(controller.send(sessionId, message, false, queuedBesideShells(turnAfterPaste(received, reads))))
+      .resolves.toBe(true)
+
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 0, submits: [message] })
+    expect(await enqueued()).toEqual([])
+    expect(pasteWarnings(warn, sessionId).map(({ line }) => line)).toEqual([
+      expect.stringMatching(/withheld Enter .*\(turn-running\)/u),
+      expect.stringMatching(/withheld Enter .* pressed \(turn-running\) after \d+ ms/u),
+    ])
+  }, testTimeout)
+
+  it('touches nothing in a prompt somebody typed into while the key was withheld', async () => {
+    const { controller, sessionId, received, receivedAfterInput, type } = await slowCopilot({
+      footer: shellsWaits[0][0], footerOnPaste: turnRow,
+    })
+    const turn = turnAfterPaste(received)
+    let typed = false
+    const eventLog = async () => {
+      const logged = await turn()
+      if (logged === turnLogged && !typed) {
+        typed = true
+        await type(' and more of my own')
+        await expect.poll(() => promptHolds(controller, sessionId, 'and more of my own'), { timeout: 10_000 }).toBe(true)
+      }
+      return logged
+    }
+
+    await expect(controller.send(sessionId, message, false, queuedBesideShells(eventLog)))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+
+    expect(typed).toBe(true)
+    expect(await receivedAfterInput()).toEqual({ pastes: [message], clears: 0, submits: [] })
+    expect(await promptHolds(controller, sessionId, `${message} and more of my own`)).toBe(true)
+  }, testTimeout)
+
+  it('stops a take-back that finds text it did not write, leaving the rest', async () => {
+    const { controller, sessionId, received, receivedAfterInput, type } = await slowCopilot({
+      footer: shellsWaits[0][0], footerOnPaste: turnRow,
+    })
+    // Typed as the first line goes, so the next reading is not a part of ours.
+    const watch = setInterval(() => {
+      void received().then(async ({ clears }) => {
+        if (clears !== 1) return
+        clearInterval(watch)
+        await type('mine')
+      })
+    }, 20)
+
+    try {
+      await expect(controller.send(sessionId, threeLines, false, queuedBesideShells(turnAfterPaste(received))))
+        .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: true })
+    } finally {
+      clearInterval(watch)
+    }
+
+    const { clears } = await receivedAfterInput()
+    expect(clears).toBeLessThan(3)
+    expect(await promptHolds(controller, sessionId, 'mine')).toBe(true)
+  }, testTimeout)
+
   // Copilot can draw an agent at work, or a question, permission, form or
   // view that takes the keyboard, while the event log is being read and
   // before the log has it. Whatever the send does next must go by a pane
@@ -5560,16 +5766,19 @@ draw()
         return shellsOnly
       }
       const { reasonCode, received: expected } = refusedBefore[step]
+      // Work under a prompt left free is waited out and then taken back; what
+      // covers the prompt leaves the text where it is.
+      const takenBackHere = step === 'Enter' && takeover === 'an agent at work'
 
       await expect(controller.send(sessionId, message, false, replacingBesideShells(eventLog)))
-        .rejects.toMatchObject({
+        .rejects.toMatchObject(takenBackHere ? takenBack : {
           statusCode: 409,
           uncertainDelivery: step === 'Enter',
           ...(reasonCode ? { reasonCode } : {}),
         })
 
       expect(started).toBe(true)
-      expect(await receivedAfterInput()).toEqual(expected)
+      expect(await receivedAfterInput()).toEqual(takenBackHere ? { ...expected, clears: 2 } : expected)
     },
     testTimeout,
   )

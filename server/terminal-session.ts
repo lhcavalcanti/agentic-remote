@@ -1608,7 +1608,8 @@ export class TmuxTerminalSessionController
             owner.target,
           ])
           buffers.pasted(buffer)
-        } else if (!sameTerminalQuestion(verified, current) || verified.focusedRow !== row || verified.editable) {
+        } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
+            verified.focusedRow !== row || verified.editable) {
           throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
         }
         await execTmux(['send-keys', '-t', owner.target, 'Enter'])

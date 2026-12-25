@@ -1949,9 +1949,9 @@ Questions and permissions are the highest-priority UI state.
   waiting on a card (an agent's own start or resume does not end the root's
   turn), nor a Ctrl+Q one while background shells or agents run, as only a
   Ctrl+Q message waits for them; its start timeout counts from when the last
-  of them ended. An Enter one is held only while the log shows the session
-  running or waiting, which it does while background agents work but not for
-  background shells alone. Until it is due, an unchanged log is read again at
+  of them ended. An Enter one is held only by the root's own turn, open or
+  waiting on a card; background agents and shells don't hold it. Until it is
+  due, and while its confirmed turn runs, an unchanged log is read again at
   most once a start timeout. Before a Ctrl+Q one expires by
   that timeout (not when dropped), the pane is read once: while it shows
   Copilot working, background agents (their busy row, whole or cut) or its wait for
@@ -1972,7 +1972,7 @@ Questions and permissions are the highest-priority UI state.
   prompt is that one placeholder alone, drawn as the confirming reading drew
   it. Otherwise only letters and digits count, as every drawing keeps them:
   they must be a part of the paste's, scrolled, at least 32 of them or all of
-  the paste's, and a paste without any, only symbols or emoji, must be drawn
+  the paste's, or unchanged since the confirming reading drew it, and a paste without any, only symbols or emoji, must be drawn
   as the confirming reading drew it. A draft typed over the paste or beside
   it, however short, is not the paste, nor an earlier line edited since. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw. The last reading

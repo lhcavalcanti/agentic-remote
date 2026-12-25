@@ -11205,13 +11205,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * When a queue delivery's start timeout is due: never while Copilot holds
    * it, behind a turn that runs or waits on a card, or for a Ctrl+Q one
    * behind background work too; otherwise a start timeout after the last of
-   * those ended.
+   * those ended. Only the root's own turn holds an Enter one: the status also
+   * reads running while background agents work.
    */
-  private terminalHandoffStartDue(handoff: TerminalHandoff, projection?: SessionEventProjection): number {
+  private terminalHandoffStartDue(
+    handoff: TerminalHandoff,
+    logged?: { projection: SessionEventProjection; events: readonly SessionEvent[] },
+  ): number {
     let from = Date.parse(handoff.handedAt)
-    if (handoff.keyAt !== undefined && projection) {
+    if (handoff.keyAt !== undefined && logged) {
+      const { projection, events } = logged
       const status = projection.status()
-      if (status === 'running' || status === 'waiting') return Infinity
+      const held = handoff.submitKey === 'queue'
+        ? status === 'running' || status === 'waiting'
+        : status === 'waiting' || foregroundTurnOpen(events, projection.metadataStart)
+      if (held) return Infinity
       if (handoff.submitKey === 'queue') {
         const tasks = projection.tasks(Infinity)
         const work = backgroundShellsEvidence(tasks, 'idle')
@@ -11277,7 +11285,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         if (handoff.startedEventId === undefined && outcome?.kind === 'started' && outcome.id) {
           await this.store.confirmTerminalHandoffStart(sessionId, handoff.id, outcome.id)
         }
-        return settled()
+        // An unchanged log is read again a start timeout later; a changed one at once.
+        this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
       }
       const finished = await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, {
         endDispatch: true,
@@ -11306,7 +11316,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (outcome?.kind !== 'dropped') {
       // Not due yet: an unchanged log is read again when it is, or a start
       // timeout from now while Copilot holds it.
-      const due = this.terminalHandoffStartDue(handoff, projection)
+      const due = this.terminalHandoffStartDue(handoff, { projection, events })
       if (Date.now() < due) {
         this.terminalHandoffRechecks.set(sessionId, Math.min(due, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS))
         return

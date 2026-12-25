@@ -13711,6 +13711,44 @@ describe('AgentService deletion', () => {
         })])
       })
 
+      it('expires by its start timeout when Enter sent it and a background agent runs', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        log('subagent.started', agent, Date.now())
+        await service.refreshTranscripts()
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('reads an unchanged log at most once a start timeout while its confirmed turn runs', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        await wait(65_000)
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
       it('does not expire on a read of a log whose version could not be read', async () => {
         const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
 

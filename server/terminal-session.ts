@@ -6739,10 +6739,10 @@ export function queuedSubmitKey(
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
  * marker the confirmation drew. Otherwise its letters and digits, which every
- * drawing keeps, decide: they must be a part of the paste's long enough to be
- * it, scrolled (at least 32 of them, or all of a shorter paste's). A paste
- * without any, only symbols or emoji, must be drawn as its confirmation drew
- * it.
+ * drawing keeps, decide: they must be a part of the paste's, scrolled, long
+ * enough to be it (at least 32 of them, or all of a shorter paste's) or
+ * unchanged since the confirmation drew it. A paste without any, only
+ * symbols or emoji, must be drawn as its confirmation drew it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6760,7 +6760,8 @@ export function composerContradictsPaste(
   const ownWords = letterAndDigits(own)
   if (!ownWords) return drawn !== confirmed
   const drawnWords = letterAndDigits(drawn)
-  return !(ownWords.includes(drawnWords) && drawnWords.length >= Math.min(ownWords.length, 32))
+  return !(ownWords.includes(drawnWords) &&
+    (drawnWords.length >= Math.min(ownWords.length, 32) || drawn === confirmed))
 }
 
 /** Only the letters and digits of a text, accents taken apart and dropped. */

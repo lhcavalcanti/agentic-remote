@@ -354,6 +354,7 @@ describe('queuedSubmitKey', () => {
     ['a message quoting a marker, unchanged since its confirmation', composer(drawnWhole(quotesOwnMarker)), undefined, quotesOwnMarker, 'queue', seen(quotesOwnMarker)],
     ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, 'queue', seen(lines.split('\n').slice(-3).join(''))],
     // Its letters and digits are what every drawing keeps.
+    ['a short scrolled tail, as its confirmation drew it', composer('Synthetic line 12'), undefined, lines, 'queue', seen('Synthetic line 12')],
     ['an accent, an emoji and a tab drawn differently', composer('Cafe ready to ship'), undefined, 'Café 🎉\tready to ship', 'queue'],
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
@@ -402,7 +403,6 @@ describe('queuedSubmitKey', () => {
     ['a draft beside its marker since before its confirmation', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined, seen('[Paste #1 - 12 lines] and my own words')],
     ['a short scrolled tail the confirmation did not draw', composer('Synthetic line 12'), undefined, lines, undefined],
     // A drawing is not trusted for what its letters and digits contradict.
-    ['a short scrolled tail, as its confirmation drew it', composer('Synthetic line 12'), undefined, lines, undefined, seen('Synthetic line 12')],
     ['an edited earlier line with the last line intact, as its confirmation drew it', composer(scrolled.replace('First', 'Edited').split('\n').join('\n┃ ')), undefined, scrolled, undefined, seen(scrolled.replace('First', 'Edited'))],
     ['only an emoji, changed since its confirmation', composer('👍'), undefined, '👍🏽', undefined, seen('👍🏽')],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],

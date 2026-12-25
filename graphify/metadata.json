@@ -1056,9 +1056,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 379,
+  "communities": 375,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46242,
+  "edges": 46244,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1967,9 +1967,9 @@
     "server/push-routes.test.ts": "9c0977776fb4b58370e8b79c6624841044f8eb367feff900c5184ab73a6e1a34",
     "server/push-routes.ts": "bc906d0efd0cfddd0140af584df32e710cf077a72ddf7629541f5ffc30d7c654",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
-    "server/queued-dispatch.ts": "d0c0d35ea8d863a651eb35a8155ed51b158dc4775d0712150bd0bedd6e80be78",
+    "server/queued-dispatch.ts": "851149e029ee56eeec769f29fb18722bbca0b88b4abff8e7c1a60ee6f3cdf2d6",
     "server/queued-prompt-input.ts": "646efadc59c66a618e85fe3ef111f7d70f0c427eee97ccc7c5a1abe7304b6e26",
-    "server/queued-provider-dispatch.test.ts": "cb27c05677ec0245783750d5941298020ccc990256bb3c3e96fe35377c57d764",
+    "server/queued-provider-dispatch.test.ts": "ec95e10827f55215723a4da5fae856999dca437f07dc8192ba3f61282bc58550",
     "server/queued-sdk-prompt.test.ts": "ec6e50b35a7809a8f34d21d7c22f62c7965a979aac1f9b043708c99c09b776c0",
     "server/queued-sdk-prompt.ts": "8ef72860a70edb1c45be0d37b269f95ef208fca2acb30da8d8732bc18170561c",
     "server/recovery-context.test.ts": "3e2be03efeadf07c7944507e7749d134236113ace8cf1c158b638239db4b62b3",
@@ -2559,7 +2559,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15963,
+  "nodes": 15964,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3003,22 +3003,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "cb4586dd64b8817c14d149ae83677f74bd4599a1ea5953a70ed8eb5b031f7869",
-    "communities.json": "85bdad4b375ccb1a23a122b16ccd3eedd6708c6bd135739d3b502864ddb8bd24",
-    "graph.html": "2f4b8b3a2d60398d9ecf486f7468407940d6d9fdda921e1a6d2cb5b2728f1848",
-    "graph.json": "e2bbce2288d2b185bec69c0b9c73d001a71210534bdaf28f7aff97a837bde531"
+    "GRAPH_REPORT.md": "fd8ea89d306f9bd065500f5dfbddd2238eea4df40f00c88bdaacc3ff0f34028d",
+    "communities.json": "e8fcaa341cb67f41fad29245c3453e8174f764a04774284ca5938f9dfcfbdd2c",
+    "graph.html": "80fb329f10cb2ff2ad3b6f1a48849e373e8e1eeedc41c96dbbc64fde8893a35c",
+    "graph.json": "98f02313d50d5b823af3e1c30532a69beda6f8140c0da157283edb839d1bcc3c"
   },
   "schema_version": 1,
-  "source_commit": "bc782dfcde8bf8f820cf883a311feba75544517f",
-  "source_fingerprint": "d15a90bf70d124089e1caee428903db105fbaaa8590a454b00e42046cfac87ef",
+  "source_commit": "061fa68576c6c31f75f10fc0770b2dd965e1ab8a",
+  "source_fingerprint": "b31a9efca7d74f9303913cc4d86e3e5f53b3db0fcc0b306bfec7a7590618ed0f",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
     "server/queued-dispatch.ts",
-    "server/queued-provider-dispatch.test.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/session-presentation.test.ts"
+    "server/queued-provider-dispatch.test.ts"
   ]
 }

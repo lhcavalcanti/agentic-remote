@@ -410,7 +410,16 @@ describe('provider queued delivery', () => {
     const drain = () => service instanceof AgentService
       ? (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
       : (service as unknown as { drainQueue(id: string): Promise<unknown> }).drainQueue('session')
+    const errors: string[] = []
+    ;(service as unknown as { on(name: 'event', listener: (event: { type: string, message?: string }) => void): void })
+      .on('event', (event) => {
+        if (event.type === 'error' && event.message) errors.push(event.message)
+      })
     await drain()
+    // Nothing was rewritten: the session's error names the queued message.
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/\. The queued message was not sent\.$/)
+    expect(errors[0]).not.toMatch(/rewrite/)
     const hold = service.getSession('session')?.queueHold
     expect(hold).toMatchObject({ reason: 'failed', count: 2 })
     expect(store.get('session')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['first', 'middle', 'last'])

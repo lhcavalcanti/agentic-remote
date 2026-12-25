@@ -569,7 +569,10 @@ export class QueuedDispatches {
             return {
               outcome: 'refused', restored: true, promptId: original.id, attemptId,
               session: this.view(restored),
-              message: `${errorMessage(error)} The original queued message is unchanged; your rewrite was not sent.`,
+              // The automatic drain rewrote nothing.
+              message: target
+                ? `${errorMessage(error)} The original queued message is unchanged; your rewrite was not sent.`
+                : `${asSentence(errorMessage(error))} The queued message was not sent.`,
             }
           } catch (restoreError) {
             this.active.delete(sessionId)

@@ -4766,7 +4766,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await sync.roster.catch(() => undefined)
     }
     if (stored.failedPrompt && stored.failedPrompt.reason !== 'terminal-start-timeout') {
-      await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
+      await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt, { restarting: true })
     }
     if (pendingHandoff) {
       await this.store.expireTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id), { afterRestart: true })
@@ -5611,7 +5611,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   // A send that must not overtake what waits goes into the app's queue in one
   // store write, which decides it (#1052, #1069): behind a hold, whatever the
-  // session's status or backend, and an SDK command behind any waiting
+  // session's status or backend; behind the head while it is being delivered,
+  // just after a hold was answered; and an SDK command behind any waiting
   // message rather than into Copilot's own queue, which those messages never
   // reach; it runs in its turn. A hold whose failure this process is sending
   // again is not one to wait behind, and with nothing to wait behind the send
@@ -5626,8 +5627,44 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail | undefined> {
     const sdkCommand = command !== undefined && this.store.backend(sessionId) !== 'terminal' &&
       !this.externalSessionIds.has(sessionId)
+    const delivering = () => this.drainingSessions.has(sessionId)
     const current = this.store.get(sessionId)
-    if (!current?.queueHold && !(sdkCommand && current?.queuedPrompts?.length)) return undefined
+    if (!current?.queueHold && !this.store.queueDeliveryInFlight(sessionId) && !delivering() &&
+        !(sdkCommand && current?.queuedPrompts?.length)) return undefined
+    let content: string
+    try {
+      const admitted = await this.admitBehindHold(sessionId, raw, command)
+      if (admitted === undefined) return undefined
+      content = admitted
+    } catch (error) {
+      // Refused before anything was stored or typed.
+      if (error && typeof error === 'object') Object.assign(error, { uncertainDelivery: false })
+      throw error
+    }
+    const queued = await this.store.appendBehindHold(sessionId, {
+      id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
+    }, {
+      behindQueue: sdkCommand,
+      waitsBehind: (hold) => this.holdAwaitsAnswer(sessionId, hold),
+      delivering,
+    })
+    if (!queued) return undefined
+    this.admissions.markCommitted(sessionId)
+    if (!queued.queueHold) {
+      // Woken as enqueuePrompt's are, once the send's admission ends.
+      if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
+      else this.sdkDrainRequested.add(sessionId)
+    }
+    this.publish(queued)
+    return queued
+  }
+
+  /** The checks of appendBehindHold; returns the text to store, or undefined for the usual way. */
+  private async admitBehindHold(
+    sessionId: string,
+    raw: string,
+    command?: ResolvedCommand,
+  ): Promise<string | undefined> {
     if (this.deletingSessions.has(sessionId)) throw queueConflict('The session is no longer available.')
     this.assertNotRetained(sessionId, command ? 'running commands' : 'sending messages')
     await this.store.readAfterWrites(sessionId)
@@ -5636,7 +5673,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
     if (command && isAppOnlyQueuedCommand(raw)) {
-      throw queueConflict(`/${slashCommandParts(raw).name} is answered by this app, so it cannot wait in the queue. Run it when nothing is waiting.`)
+      throw queueConflict(`/${slashCommandParts(raw).name} can't wait in the queue; run it when nothing is waiting.`)
     }
     // The limit and the checks apply to what is stored: the written-out text.
     const content = this.validateQueuedContent(raw, command !== undefined)
@@ -5648,17 +5685,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (failed && failed.failedAt === undefined && sameRecoveryText(failed, content, command !== undefined)) return undefined
     this.assertNotUnresolvedRecoveryText(sessionId, content, command !== undefined)
     this.assertFitsTerminal(sessionId, content)
-    const queued = await this.store.appendBehindHold(sessionId, {
-      id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
-    }, {
-      behindQueue: sdkCommand,
-      waitsBehind: (hold) => this.holdAwaitsAnswer(sessionId, hold),
-    })
-    if (!queued) return undefined
-    this.admissions.markCommitted(sessionId)
-    this.publish(queued)
-    if (!queued.queueHold) this.wakeSdkQueue(sessionId)
-    return queued
+    return content
   }
 
   /**
@@ -7615,7 +7642,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
     if (this.stopped) throw queueConflict('The session service is stopping.')
     this.assertRecoveryDecisionCurrent(sessionId, acknowledgedFailure)
-    this.queuedDispatches.assertAvailable(sessionId)
     const trimmed = rawCommand.trim()
     if (!trimmed.startsWith('/')) {
       throw new Error('Slash command must start with /')
@@ -7639,6 +7665,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const held = await this.appendBehindHold(sessionId, command, resolved)
       if (held) return held
     }
+    // After the append: a send that joins the queue waits behind an
+    // unconfirmed Send now instead of being refused by it.
+    this.queuedDispatches.assertAvailable(sessionId)
     if (
       !releaseTerminalImmediate &&
       (

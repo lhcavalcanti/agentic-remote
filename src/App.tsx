@@ -9822,8 +9822,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
-    // A held message is only in its hold's line, never in the box (#1052).
-    if (failedAt && sessionsRef.current.find((session) => sessionKey(session) === key)?.queueHold?.acknowledges === failedAt) {
+    // A held message is only in its hold's line, never in the box (#1052);
+    // nor, while any hold shows, a separate failure, which would be sent
+    // again without its token (#1069).
+    if (sessionsRef.current.find((session) => sessionKey(session) === key)?.queueHold) {
       return
     }
     // An empty editor while a submission is pending is not a free draft.
@@ -9945,14 +9947,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         failedSubmissionBindings.current[key] === restoredDraftStamps.current[key] &&
         failedSubmissionBindings.current[key] !== undefined,
       )
-      // While a hold names this failure, its message is only in the line
-      // (#1052): the box gives up the failure's token, and its untouched text.
-      // The text once per hold: the same words typed again afterwards are the
-      // user's. The token every time.
-      if (failed?.content && session.queueHold?.acknowledges === failed.failedAt) {
-        const firstPass = releasedHolds.current.get(key) !== failed.failedAt
-        if (firstPass) releasedHolds.current.set(key, failed.failedAt)
-        releaseHeldRecovery(key, { content: failed.content, failedAt: failed.failedAt }, firstPass)
+      // While a hold shows, a failure is not in the box (#1052, #1069): a
+      // held one is only in the line, and a separate one behind a failed head
+      // would be sent again without its token. The box gives up the failure's
+      // token, and its untouched text. The text once per hold: the same words
+      // typed again afterwards are the user's. The token every time.
+      if (failed?.content && session.queueHold) {
+        const firstPass = releasedHolds.current.get(key) !== stamped
+        if (firstPass) releasedHolds.current.set(key, stamped)
+        releaseHeldRecovery(key, { content: failed.content, failedAt: stamped }, firstPass)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&

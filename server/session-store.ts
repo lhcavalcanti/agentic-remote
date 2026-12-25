@@ -490,6 +490,14 @@ const skippedMessageNoticePrefix = 'skipped-message:'
 const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNoticePrefix]
 
 /**
+ * The queue's head is on its way to the provider (#1069): just after a hold is
+ * answered no hold shows, yet a send must still wait behind that head.
+ */
+function queueDeliveryInFlight(session: Readonly<StoredSession>): boolean {
+  return Boolean(session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch)
+}
+
+/**
  * What holds the queue until somebody acts (#1052): an error on the queue's
  * first message, or else a message that failed or may not have arrived. The
  * head's error is answered first: a failed message sent again goes in front of
@@ -500,7 +508,7 @@ const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNotic
 function queueHoldOf(session: Readonly<StoredSession>): QueueHold | undefined {
   const head = session.queuedPrompts?.[0]
   if (!head || session.interruption || session.archivedAt || session.closedAt || session.recoverySeed ||
-      session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch) return undefined
+      queueDeliveryInFlight(session)) return undefined
   const count = session.queuedPrompts!.length
   if (headQueueError(session)) {
     // The failed head is the held message itself; only the rest wait behind it.
@@ -512,6 +520,16 @@ function queueHoldOf(session: Readonly<StoredSession>): QueueHold | undefined {
     return undefined
   }
   return { reason: failed.uncertain ? 'unconfirmed' : 'failed', count, acknowledges: failed.failedAt }
+}
+
+/** Leaves a dropped message quoted in the conversation, as Skip does. */
+function noteDroppedMessage(stored: StoredSession, lead: string, text: string, now: number): void {
+  const createdAt = new Date(now).toISOString()
+  stored.messages.push({
+    id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
+    content: `${lead} Its text, in case you need it:\n\n${quotedText(text)}`,
+  })
+  stored.updatedAt = createdAt
 }
 
 function headQueueError(session: Readonly<StoredSession>): boolean {
@@ -2486,22 +2504,28 @@ export class SessionStore {
 
   /**
    * Appends only what must wait, decided in the same write (#1069): behind a
-   * hold that `waitsBehind` accepts, or, with `behindQueue`, behind any
-   * message already waiting. A hold or queue that went meanwhile appends
-   * nothing, and the caller takes its usual way.
+   * hold that `waitsBehind` accepts; behind the head while it is being
+   * delivered (stored, or `delivering` in the service's memory); or, with
+   * `behindQueue`, behind any message already waiting. A hold, delivery or
+   * queue that went meanwhile appends nothing, and the caller takes its
+   * usual way.
    */
   async appendBehindHold(
     sessionId: string,
     prompt: QueuedPrompt,
-    { behindQueue = false, waitsBehind = () => true }: {
+    { behindQueue = false, waitsBehind = () => true, delivering = () => false }: {
       behindQueue?: boolean
       waitsBehind?: (hold: QueueHold) => boolean
+      delivering?: () => boolean
     } = {},
   ): Promise<SessionDetail | undefined> {
     const queued = await this.updateIf(sessionId, (session) => {
       if (session.closedAt || session.launchStopping) return false
       const hold = queueHoldOf(session)
-      if (hold ? !waitsBehind(hold) : !(behindQueue && session.queuedPrompts?.length)) return false
+      const waits = hold
+        ? waitsBehind(hold)
+        : queueDeliveryInFlight(session) || delivering() || Boolean(behindQueue && session.queuedPrompts?.length)
+      if (!waits) return false
       session.queuedPrompts = [...(session.queuedPrompts ?? []), prompt]
       session.queuedCount = session.queuedPrompts.length
       return true
@@ -3015,6 +3039,12 @@ export class SessionStore {
     }, (session) => session.sdkQueueAdmission?.assistantId === assistantId)
   }
 
+  /** The queue's head is on its way (#1069); a send joining the queue waits behind it. */
+  queueDeliveryInFlight(sessionId: string): boolean {
+    const session = this.state.sessions[sessionId]
+    return Boolean(session && !this.isRetiredSession(sessionId) && queueDeliveryInFlight(session))
+  }
+
   terminalQueueDispatch(sessionId: string): TerminalQueueDispatch | undefined {
     const dispatch = this.state.sessions[sessionId]?.terminalQueueDispatch
     return !this.isRetiredSession(sessionId) && dispatch ? { ...dispatch } : undefined
@@ -3473,24 +3503,33 @@ export class SessionStore {
         stored.queuedPrompts = queue.slice(1)
         stored.queuedCount = stored.queuedPrompts.length
       }
-      const createdAt = new Date(this.now()).toISOString()
-      stored.messages.push({
-        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
-        content: `${hold.reason === 'unconfirmed'
-          ? 'You skipped a message that may already have arrived.'
-          : 'You skipped a message that was not sent.'} Its text, in case you need it:\n\n${quotedText(skipped)}`,
-      })
-      stored.updatedAt = createdAt
+      noteDroppedMessage(stored, hold.reason === 'unconfirmed'
+        ? 'You skipped a message that may already have arrived.'
+        : 'You skipped a message that was not sent.', skipped, this.now())
     })
   }
 
-  async clearFailedPrompt(sessionId: string, expected?: string): Promise<SessionDetail> {
+  /**
+   * On restart, a failure the hold's line was showing, its only place
+   * (#1069), is left quoted in the conversation, as Skip leaves it.
+   */
+  async clearFailedPrompt(
+    sessionId: string,
+    expected?: string,
+    { restarting = false }: { restarting?: boolean } = {},
+  ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       if (stored.recoverySeed) {
         throw Object.assign(new Error('The recovery brief must be admitted before its queue barrier can be cleared'), { statusCode: 409 })
       }
       if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
+      }
+      const hold = queueHoldOf(stored)
+      if (restarting && stored.failedPrompt && hold?.acknowledges === stored.failedPrompt.failedAt) {
+        noteDroppedMessage(stored, hold.reason === 'unconfirmed'
+          ? 'The restart dropped a message that may already have arrived.'
+          : 'The restart dropped a message that was not sent.', stored.failedPrompt.content, this.now())
       }
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined

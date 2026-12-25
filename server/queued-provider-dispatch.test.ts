@@ -425,6 +425,31 @@ describe('provider queued delivery', () => {
     expect(store.get('session')?.queuedDispatch).toBeDefined()
   })
 
+  it.each(['sent', 'refused'] as const)(
+    'queues a command behind a Send now still in flight, and keeps it behind the head once %s',
+    async (outcome) => {
+      const { service, sdk, store } = await copilotFixture()
+      await store.update('session', (session) => { session.queuedPrompts = [originalQueue[1]]; session.queuedCount = 1 })
+      const delivered = gate()
+      sdk.send.mockImplementationOnce(async () => {
+        await delivered.promise
+        if (outcome === 'refused') throw Object.assign(new Error('Invalid prompt'), { code: -32602 })
+        return 'provider-receipt'
+      })
+      const dispatch = service.dispatchQueuedPrompt('session', 'middle', 'rewritten')
+      await vi.waitFor(() => expect(sdk.send).toHaveBeenCalledTimes(1))
+      expect(store.get('session')?.queuedPrompts).toEqual([])
+      await service.executeCommand('session', '/plan later', true)
+      expect(store.get('session')?.queuedPrompts?.map((entry) => entry.content)).toEqual(['/plan later'])
+      expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+      delivered.resolve()
+      expect(await dispatch).toMatchObject({ outcome })
+      expect(store.get('session')?.queuedPrompts?.map((entry) => entry.content))
+        .toEqual(outcome === 'sent' ? ['/plan later'] : [originalQueue[1].content, '/plan later'])
+      expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+    },
+  )
+
   it('does not call an accepted command refused when its generated prompt cannot be prepared', async () => {
     const { service, sdk, store } = await copilotFixture()
     sdk.rpc.commands.invoke.mockImplementationOnce(async () => {

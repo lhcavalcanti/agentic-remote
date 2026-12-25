@@ -2363,6 +2363,8 @@ message MUST be only in the line: it is never restored into the message box,
 and the box gives up that failure's token, what was remembered of it, and its
 text while that still equals the held message (pastes expanded, ends trimmed),
 with its attachment rows; any other text stays as an ordinary draft without the
+token. While any hold shows, no failure is restored to the box, a separate
+failure behind a failed head included, so it is never sent again without its
 token. When the hold goes and the failure stays (its waiting messages were
 removed), the failure is restored to the box as without a hold. The red "may
 still be in the terminal" banner is not raised for a held failure, and one this
@@ -2383,7 +2385,8 @@ Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
-receipt marked stopped, with a notice. Send again on an SDK session first
+receipt marked stopped, with a notice. A restart that clears a held failure
+leaves the same quoted notice, since the line was its only place. Send again on an SDK session first
 checks a held command against the session's commands; one it does not have is
 refused with 409 and the hold stays, so Skip it still works. A tab that never
 saw the hold (another window, offline) may still hold the spent token: the
@@ -2402,6 +2405,12 @@ is uncertain) and whatever its backend, an SDK command included, which waits
 there rather than in the runtime's own queue and runs in its turn. A queued
 SDK command is appended there too, in the same write, whenever messages wait
 in the app's queue (as while an answer is out), so it never overtakes them.
+Just after an answer no hold shows while the queue's head is being delivered
+(Send again, Send now, or the queue's own drain, until its delivery settles):
+a queued send is then appended in the same write behind that head rather than
+refused, and a head whose delivery fails goes back in front of it. Whatever
+refuses such a send does so before anything is stored or typed, and says the
+send was not sent.
 A hold whose failure this hub is sending again is not one to wait behind: the
 send takes its usual way, refused with 409. Without a
 hold at that moment, the last waiting message removed meanwhile included, the
@@ -2416,7 +2425,8 @@ failure, the queue, recovery comparisons, Send again, the queue's
 a failed command saved in another form, an alias included, goes back to the
 queue written out. A queued command whose session's commands cannot be read is
 refused with 409 and nothing is stored; an app-only command cannot wait in the
-queue and is refused with a 409 that says to run it when nothing is waiting.
+queue and is refused with a 409 in its own words: "/cwd can't wait in the
+queue; run it when nothing is waiting."
 Whether a send is a command comes from how it was sent and the failure's own
 flag, never from a leading slash: plain messages compare as written. A failed queued
 send keeps the kind of what was sent, a rewrite included. That tab hears once, politely, "Queued behind your earlier message.

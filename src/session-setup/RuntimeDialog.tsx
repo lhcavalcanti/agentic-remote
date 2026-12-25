@@ -48,7 +48,9 @@ export function RuntimeDialog({
   const [loadedStatus, setLoadedStatus] = useState<ManagedSession['status']>()
   const runtimeStatus =
     loadedStatus && (asked?.status ?? 0) === (changes.status ?? 0) ? loadedStatus : sessionStatus
-  const switchable = modelSwitch
+  // A queued /model waits in error like every row, so a session in error
+  // restarts for a model change, as without the capability.
+  const switchable = modelSwitch && runtimeStatus !== 'error'
   // Only a turn in progress holds a change back; the hub takes one in error.
   const working = runtimeStatus === 'running' || runtimeStatus === 'waiting'
   const lineId = useId()
@@ -153,7 +155,6 @@ export function RuntimeDialog({
         // Only what this Apply changed speaks, not an older failure or row.
         const queuedBefore = new Set(queued.map((prompt) => prompt.id))
         const failedBefore = targetSession.failedPrompt?.failedAt
-        const dispatchBefore = targetSession.queuedDispatch?.attemptId
         const returned = await executeCommand(targetSession.computerId, targetSession.id, {
           command: `/model ${selectedModel.id}`,
           enqueue: true,
@@ -166,15 +167,11 @@ export function RuntimeDialog({
         const row = returned.queuedPrompts?.find(
           (prompt) => !queuedBefore.has(prompt.id) && prompt.command && isThis(prompt.content),
         )
-        const refused = returned.queuedDispatch?.state === 'uncertain' &&
-          returned.queuedDispatch.attemptId !== dispatchBefore
         // A row this Apply added decides alone; an older one failing meanwhile
         // doesn't silence it.
         const failed = row
-          ? (returned.queueState?.state === 'error' && returned.queueState.promptId === row.id) ||
-            (refused && returned.queuedDispatch?.promptId === row.id)
-          : (returned.failedPrompt?.failedAt !== failedBefore && isThis(returned.failedPrompt?.content)) ||
-            (refused && isThis(returned.queuedDispatch?.content))
+          ? returned.queueState?.state === 'error' && returned.queueState.promptId === row.id
+          : returned.failedPrompt?.failedAt !== failedBefore && isThis(returned.failedPrompt?.content)
         const waits = row !== undefined
         if (failed) {
           onConfigured(returned)
@@ -520,7 +517,7 @@ function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
   const lead = !input.blocked
     ? ''
     : plan.kind === 'switch'
-      ? `${failed}; this switches after ${input.queued > 0 ? 'the queue' : 'it'}, without a restart. `
+      ? `${failed}; this switches after ${input.queued > 0 || input.waitingModel ? 'the queue' : 'it'}, without a restart. `
       : `${failed}. `
   return { ...plan, line: `${lead}${unknown}${plan.line}`.trim() }
 }

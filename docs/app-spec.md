@@ -3042,10 +3042,16 @@ computer. See [the design](design/speech-to-text-models.md).
   change that failed, MUST relaunch with the runtime the session runs now (a
   `/model` switch included), not the command line it was started with: each
   of model, effort, context tier and mode the session's runtime knows
-  replaces its flag, and one it doesn't know keeps the command line's flag
-  (none if it had none). A model the catalog offers no effort for has none.
-  A restart takes in the session's event log first, so a `/model` that has
-  just finished counts.
+  replaces its flag. One it doesn't know keeps the command line's flag only
+  on the model the command line names; on another model an unknown effort or
+  tier has no flag; a named mode also drops `--plan` and `--autopilot`. A
+  failed Clear restores the old session the same way. Restart, Clear and a
+  runtime change hold the session's queue, take in its event log, act on the
+  session as stored then (a turn logged since is running, so a restart change
+  is refused; a runtime change checks again after refreshing the models), and
+  release the queue after: a queued `/model` is never typed during the
+  relaunch and runs after it. Clear refuses, clearing nothing, when a message
+  was queued after it was asked for.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3059,26 +3065,28 @@ computer. See [the design](design/speech-to-text-models.md).
   and beside background shells only: the event log has the turn over with a
   shell running and no background agent, and it is submitted with Enter after
   the checks every queued command gets. Background agents hold it as they hold
-  everything else. It starts no turn, so the session's status stays what the
+  everything else, and in a session in error it waits like every row, so
+  there a model change restarts Copilot as without the capability. It starts
+  no turn, so the session's status stays what the
   log says and what was queued after it follows without a further completion.
   The shells' busy row after it is no turn either: its response is read as at
   an idle prompt, so a refusal (an unknown model) is reported as for every
   queued command, and the queue goes on.
-- The session's context tier follows one rule. A tier the log names wins. A
-  model change, start or resume that names none (or clears it) leaves a
-  provisional tier: after a model change what `/model` gives, `long_context`
-  where the model offers that tier (even without a long limit in the catalog)
-  and `default` otherwise; after a start or resume of another model
-  `default`, as a restart leaves the tier out for the standard one. A start or
-  resume of the same model that names none says nothing about it, so the
-  stored tier stays (the hub's own restart choice, or what was learned
-  before). The first positive window Copilot reports after it answers:
-  the model's long limit is `long_context`, its standard limit `default`, any
-  other keeps the provisional tier; a zero limit is no answer. A model change,
-  or a start or resume of another model, forgets the old model's measured
-  limit, so the context size shows the catalog's limit for the tier (none
-  for a model the catalog doesn't know) until usage is reported again. A model change gives its effort as it is, a
-  cleared one included.
+- A terminal session's model, effort, context tier and mode follow the log's
+  `session.start`, `session.resume`, `session.model_change` and
+  `session.mode_changed` events; the first three name a tier or `null`
+  (Copilot 1.0.77–1.0.129). A message's model counts only when none of them
+  names one (so `auto` stays `auto`). A named tier
+  wins. `null` on a model change is what `/model` gives: `long_context` where
+  the loaded catalog offers that tier, otherwise `default` (with no catalog
+  the tier stays); on a start or resume it keeps the tier. A model change
+  gives its effort as it is, a cleared one included. A runtime change records
+  when it relaunched, and events older than that, a mode change included,
+  never override it. The
+  context limit is the catalog's window for the tier: the long limit (or the
+  maximum) for `long_context`, the standard one for `default` (the maximum
+  only for a model with one window), none for a model a loaded catalog
+  doesn't list.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave; an estimated size needs a quarter
@@ -3100,7 +3108,8 @@ computer. See [the design](design/speech-to-text-models.md).
   queue waits on a failed message (a failed send, or an error on its head)
   every line begins, once, with "The queue is waiting on a message that
   failed."; a switch folds it into its timing: "The queue is waiting on a
-  message that failed; this switches after it, without a restart." When the
+  message that failed; this switches after it, without a restart." ("after
+  the queue" when anything else waits, a switch included). When the
   current model is unknown the line says "The current model isn't known; this
   sets <model>." next. The effort sentence is left out when a blocked queue, a
   waiting switch and an unknown current model come together, so the line
@@ -3119,10 +3128,9 @@ computer. See [the design](design/speech-to-text-models.md).
   form keeps the old dialog's choices. After Apply it
   announces "Model change queued: <model>." when the returned queue holds
   the row this Apply added; nothing when the hub reports that it could not
-  hand the switch over: a new failed send, a new uncertain delivery, or that
-  row in error (its own failure message speaks; one that was there before
-  Apply does not count, and while the added row is queued only its own
-  error or uncertain delivery does); and "Model change sent: <model>."
+  hand the switch over: a new failed send, or that row in error (its own
+  failure message speaks; one that was there before Apply does not count,
+  and while the added row is queued only its own error does); and "Model change sent: <model>."
   whenever the switch was handed over, Copilot refusing it included:
   Copilot's own answer stands in the conversation. An Apply that fails shows
   its error as an alert.
@@ -3132,8 +3140,6 @@ computer. See [the design](design/speech-to-text-models.md).
     by itself.
   - The hub does not check that the prompt holds exactly `/model <id>` before
     Enter; the paste checks every queued command gets apply.
-  - A session whose event log can't be read takes the direct Queue path
-    (Copilot's own queue), like every queued command there.
   - A restart change stays possible while idle with messages waiting; the
     hub's own check decides when it applies.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false

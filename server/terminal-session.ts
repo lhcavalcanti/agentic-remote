@@ -1030,7 +1030,10 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      const originalCommand = await processCommand(owner.pid)
+      // What Restart would start, should the replacement fail.
+      const originalCommand = input
+        ? await copilotCommand(owner.pid, sessionId, input)
+        : await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
       const command = await copilotCommand(owner.pid, replacementId, input)
       this.inputReadySessions.delete(sessionId)
@@ -6210,6 +6213,8 @@ function configuredRuntime(input: ConfigureRuntimeInput): RelaunchRuntime {
  * The command line a relaunch runs: `original` on `sessionId`, with each
  * runtime flag replaced where `runtime` names its field and kept where it
  * doesn't. A field given as `null` is known to be empty, and its flag goes.
+ * On another model, an effort or tier `runtime` doesn't name goes too: the
+ * command line's was chosen for the model it started on.
  */
 export function relaunchArguments(
   original: readonly string[],
@@ -6223,9 +6228,16 @@ export function relaunchArguments(
     contextTier: ['--context'],
     mode: ['--mode'],
   }
+  const modelAt = original.findIndex((argument) => argument.split('=', 1)[0] === '--model')
+  const startedOn = modelAt < 0
+    ? undefined
+    : original[modelAt].includes('=') ? original[modelAt].slice('--model='.length) : original[modelAt + 1]
+  const otherModel = Boolean(runtime?.model && runtime.model !== startedOn)
   const replaced = new Set(
     (Object.keys(fieldFlags) as Array<keyof RelaunchRuntime>)
-      .filter((field) => runtime?.[field] !== undefined)
+      .filter((field) =>
+        runtime?.[field] !== undefined ||
+        (otherModel && (field === 'reasoningEffort' || field === 'contextTier')))
       .flatMap((field) => fieldFlags[field]),
   )
   for (let index = 1; index < original.length; index += 1) {
@@ -6252,6 +6264,8 @@ export function relaunchArguments(
       if (!argument.includes('=')) index += 1
       continue
     }
+    // A named mode replaces the valueless mode flags too.
+    if (runtime?.mode !== undefined && (option === '--plan' || option === '--autopilot')) continue
     result.push(argument)
   }
   result.push('--session-id', sessionId)

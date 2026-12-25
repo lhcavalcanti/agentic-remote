@@ -2690,13 +2690,16 @@ process.stdin.on('data', () => undefined)
     return { controller, sessionId, replacementCwd, executable, snapshot, location }
   }
 
-  it('restores the original terminal command and cwd when replacement commit rejects', async () => {
+  // The old session comes back on what Restart would start, which a `/model`
+  // typed in it may have moved on from its command line.
+  it('restores the terminal on its relaunch command and cwd when replacement commit rejects', async () => {
     const { controller, sessionId, replacementCwd, snapshot } = await clearFixture()
     const original = await snapshot()
     const replacementId = randomUUID()
-    await expect(controller.reset(sessionId, replacementId, replacementCwd, {
-      model: 'replacement-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
-    }, async () => {
+    const runtime: RelaunchRuntime = {
+      model: 'switched-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
+    }
+    await expect(controller.reset(sessionId, replacementId, replacementCwd, runtime, async () => {
       expect(await controller.has(replacementId)).toBe(true)
       expect((await snapshot()).cwd).toBe(replacementCwd)
       throw new Error('Replacement write refused')
@@ -2706,7 +2709,8 @@ process.stdin.on('data', () => undefined)
     // A command started in a scope of its own runs by its absolute path:
     // systemd-run resolves the program before it execs it.
     const program = ([executable = '', ...rest]: string[]) => [path.basename(executable), ...rest]
-    expect(program(restored.command)).toEqual(program(original.command))
+    expect(program(restored.command)).toEqual(program(relaunchArguments(original.command, sessionId, runtime)))
+    expect(restored.command).toContain('switched-model')
     expect(restored.cwd).toBe(original.cwd)
     expect(await controller.has(sessionId)).toBe(true)
     expect(await controller.has(replacementId)).toBe(false)
@@ -4282,6 +4286,25 @@ Permission request (1 remaining)
       expect(flags(relaunchArguments(original, 'next-id', known), names)).toEqual([replaced])
       expect(flags(relaunchArguments(original, 'next-id', {}), names)).toEqual([kept])
       expect(flags(relaunchArguments(without(original, names), 'next-id', {}), names)).toEqual([])
+    })
+
+    // The command line's effort and tier were chosen for the model it started on.
+    it.each([
+      ['another model', { model: 'next' }, [], []],
+      ['the same model', { model: 'boot' }, ['medium'], ['long_context']],
+      ['a model when the command line names none', { model: 'next' }, [], []],
+    ] as Array<[string, RelaunchRuntime, string[], string[]]>)('%s: an unknown effort or tier keeps its flag only on the model it started on', (name, runtime, effort, tier) => {
+      const from = name.includes('names none') ? without(original, ['--model']) : original
+      const args = relaunchArguments(from, 'next-id', runtime)
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual(effort)
+      expect(flags(args, ['--context'])).toEqual(tier)
+      expect(flags(args, ['--mode'])).toEqual(['plan'])
+    })
+
+    it.each(['--plan', '--autopilot'])('a named mode drops %s, which takes no value', (flag) => {
+      const from = ['copilot', flag, '--model', 'boot']
+      expect(relaunchArguments(from, 'next-id', { mode: 'interactive' })).toEqual(['copilot', '--model', 'boot', '--session-id', 'next-id', '--mode', 'interactive'])
+      expect(relaunchArguments(from, 'next-id', {})).toContain(flag)
     })
 
     it('drops a flag the runtime knows is empty and always names the session', () => {

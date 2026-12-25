@@ -147,19 +147,6 @@ it('announces an idle switch as queued when the hub kept it in the queue', async
 // The session's own failure message speaks; the dialog adds no second word.
 it.each([
   ['failed', { failedPrompt: { content: '/model gpt-6.2-sol', failedAt: '2026-12-23T00:00:01.000Z' } }],
-  ['refused at the head', {
-    queuedDispatch: {
-      attemptId: 'a1', promptId: 'switch', content: '/model gpt-6.2-sol', command: true,
-      startedAt: '2026-12-23T00:00:01.000Z', state: 'uncertain' as const,
-    },
-  }],
-  ['refused while its row is still queued', {
-    queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
-    queuedDispatch: {
-      attemptId: 'a1', promptId: 'switch', content: '/model gpt-6.2-sol', command: true,
-      startedAt: '2026-12-23T00:00:01.000Z', state: 'uncertain' as const,
-    },
-  }],
   ['with a queue error on its row', {
     queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
     queueState: { state: 'error' as const, promptId: 'switch', message: 'Copilot refused it.', updatedAt: '2026-12-23T00:00:01.000Z' },
@@ -177,15 +164,8 @@ it.each([
 
 // Only what this Apply changed speaks: an older failure for the same model does not.
 const oldFailure = { failedPrompt: { content: '/model gpt-6.2-sol', failedAt: '2026-12-22T00:00:01.000Z' } }
-const oldDispatch = {
-  queuedDispatch: {
-    attemptId: 'a0', promptId: 'old', content: '/model gpt-6.2-sol', command: true,
-    startedAt: '2026-12-22T00:00:01.000Z', state: 'uncertain' as const,
-  },
-}
 it.each([
   ['an older failed switch', oldFailure],
-  ['an older uncertain dispatch', oldDispatch],
 ])('announces the queued switch over %s for the same model', async (_, older) => {
   const returned = { ...terminal, ...older, queuedPrompts: [waitingSwitch('gpt-6.2-sol')] }
   vi.mocked(executeCommand).mockResolvedValue(returned)
@@ -733,17 +713,17 @@ it('keeps the current effort on a computer that cannot queue /model when the sho
   expect(effort()).toHaveValue('high')
 })
 
-// Only a turn in progress holds a change back; an error leaves the session as idle does.
-it('treats a session in error as idle: switches now and allows restart changes', async () => {
-  const { dialog, pick, effort, line } = await show({ ...terminal, status: 'error' })
+// A session in error isn't switched in place: a model change restarts it, as without the capability.
+it('restarts a session in error for a model change instead of queuing /model', async () => {
+  vi.mocked(configureRuntime).mockResolvedValue({ ...terminal, status: 'idle' })
+  const { dialog, pick } = await show({ ...terminal, status: 'error' })
 
   pick('gpt-6.2-sol')
-  expect(line()).toHaveTextContent('Switches without a restart.')
-  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  expect(dialog.queryByText(/without a restart/)).not.toBeInTheDocument()
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply runtime settings' }))
 
-  fireEvent.change(effort(), { target: { value: 'high' } })
-  expect(line()).toHaveTextContent('Changing effort restarts Copilot now. The conversation is kept.')
-  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+  await waitFor(() => expect(configureRuntime).toHaveBeenCalled())
+  expect(executeCommand).not.toHaveBeenCalled()
 })
 
 it('applies settings to a session in error on a computer that cannot queue /model', async () => {
@@ -789,7 +769,7 @@ it('leaves the effort out when a blocked queue, a waiting /model and an unknown 
 
   pick('gpt-6.2-sol')
   expect(line()).toHaveTextContent(
-    'The queue is waiting on a message that failed; this switches after it, without a restart. ' +
+    'The queue is waiting on a message that failed; this switches after the queue, without a restart. ' +
     'The current model isn’t known; this sets GPT 6.2 Sol. ' +
     '/model small-model is waiting in the queue; this one runs after it.',
     { normalizeWhitespace: true },

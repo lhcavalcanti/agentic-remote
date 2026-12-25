@@ -16,23 +16,24 @@ const MINIMUM_CONFIDENCE = 0.25
 // Maps, not object literals: the keys come from stored records, and V8 can
 // specialise `table[key]` on one key's identity, then deoptimise again on
 // every equal but separately allocated string. That loop left a whole search
-// process about three times slower (#994).
-const authorityRank = new Map<ManagerStructuredMemoryAuthority, number>([
-  ['direct-user-correction', 5],
-  ['direct-user', 4],
-  ['policy-authorized', 3],
-  ['verified-outcome', 2],
-  ['session-derived', 1],
-  ['inference', 0],
-])
+// process about three times slower (#994). The literals only keep the tables
+// complete at compile time.
+const authorityRank = new Map(Object.entries({
+  'direct-user-correction': 5,
+  'direct-user': 4,
+  'policy-authorized': 3,
+  'verified-outcome': 2,
+  'session-derived': 1,
+  inference: 0,
+} satisfies Record<ManagerStructuredMemoryAuthority, number>) as [ManagerStructuredMemoryAuthority, number][])
 
-const scopeRank = new Map<ManagerStructuredMemoryScope['type'], number>([
-  ['global', 0],
-  ['user', 1],
-  ['computer', 2],
-  ['project', 3],
-  ['session', 4],
-])
+const scopeRank = new Map(Object.entries({
+  global: 0,
+  user: 1,
+  computer: 2,
+  project: 3,
+  session: 4,
+} satisfies Record<ManagerStructuredMemoryScope['type'], number>) as [ManagerStructuredMemoryScope['type'], number][])
 
 function normalizedText(value: string): string {
   return value

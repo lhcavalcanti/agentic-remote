@@ -153,8 +153,8 @@ describe('messagesFromHistory', () => {
     // Proportional rather than absolute, so a slow machine does not fail it:
     // the quadratic reduction took roughly sixteen times as long for four
     // times the events, a linear one about four. The sizes alternate and each
-    // keeps its fastest CPU time, so load, which only adds time, cannot land
-    // on one side of the ratio.
+    // keeps its fastest CPU time: load only adds time, so this reduces how
+    // much it can tilt the ratio, though it cannot rule that out.
     const small = eventsFor(7, 5_000)
     const large = eventsFor(7, 20_000)
     const cpuMs = (events: SessionEvent[]) => {
@@ -171,8 +171,8 @@ describe('messagesFromHistory', () => {
       fastestSmall = Math.min(fastestSmall, cpuMs(small))
       fastestLarge = Math.min(fastestLarge, cpuMs(large))
     }
-    // Measured over 30 runs each on the dev VM: idle 3.39-5.10, beside six
-    // busy loops 3.85-5.33; a quadratic message lookup gave 10.3-12.4.
+    // Measured on the dev VM: idle over 35 runs 3.39-5.22, beside six busy
+    // loops over 30 runs 3.85-5.33; a quadratic message lookup gave 10.3-12.4.
     expect(fastestLarge / fastestSmall).toBeLessThan(8)
   })
 })

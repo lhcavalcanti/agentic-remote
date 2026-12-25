@@ -130,8 +130,9 @@ describe('structured memory performance', () => {
 
     expect(checksum).toBeGreaterThan(0)
     expect(assembled).toBeGreaterThan(0)
-    // Measured over 30 runs each on the dev VM (representative, stress): idle
-    // 0.45-0.73 and 1.31-2.69, beside six busy loops 0.49-0.68 and 1.92-2.64.
+    // Measured on the dev VM (representative, stress): idle over 35 runs
+    // 0.44-0.73 and 1.31-2.69, beside six busy loops over 30 runs 0.49-0.68
+    // and 1.92-2.64.
     // A search made three times as slow gave 1.05-1.30 and 5.23-7.09, and the
     // deopt loop the rank tables used to fall into a stress of 6.5-7.7.
     expect(representativeMs / calibrationMs).toBeLessThanOrEqual(0.9)

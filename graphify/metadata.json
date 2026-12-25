@@ -1053,9 +1053,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 362,
+  "communities": 383,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46075,
+  "edges": 46078,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1825,7 +1825,7 @@
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
     "server/full-gate.test.ts": "983242a82678df51f3397fb5e8b9ffb934eaa21209c235323ac180edf7b2fab4",
-    "server/history-projection.test.ts": "7c0ead2f8dd92171c577f632ef40a2c64e7982cac737d3cbf4a79763cbbf914d",
+    "server/history-projection.test.ts": "9169ce8abffca9b1f3aa94e8d872f39e4077dd69974472c3a63426147c410c76",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
     "server/host-telemetry/index.ts": "ea7f52c7081169a877f56615b84a478362a03d8dc21ce691e68729a9df4bd6e6",
@@ -1890,11 +1890,11 @@
     "server/manager-structured-memory-performance.test.ts": "e6c1df6c529ae388d98732de09e41d913bb794dc13a4c5e2cf0f0cf4e408926e",
     "server/manager-structured-memory-runtime.ts": "350dd0d76583bf7391dd4ebc873a936ce55934a1f7c79d04811df26aaf2561c6",
     "server/manager-structured-memory-search.test.ts": "fbc15978c1fede5bb81160975b1ecb8acde392256d798b336e33f2a28fcac047",
-    "server/manager-structured-memory-search.ts": "74e42985862b7538eb170fc5876ba654b0df80bcfeeca6a0615ffd5982574be5",
+    "server/manager-structured-memory-search.ts": "def1d4cdc69c73323c5258cd2230f30152a9c53e26508a9870d448100f09d0b4",
     "server/manager-structured-memory-store.test.ts": "73cdd4d4609a6e77a7e451cd5f70c78a8528941e3f78c3051d61cc23fa7dc31c",
     "server/manager-structured-memory-store.ts": "c1d7f675b68c6e879578084827bbee4307f678aefc4dc124ff1c8ffa5fc3adee",
     "server/manager-structured-memory-validation.test.ts": "7a4618851ada3517d5c23f55860097fa1146b8112b1bc887a0e88659475c4588",
-    "server/manager-structured-memory-validation.ts": "e0090e09bfc975d65cdd7ec549ef2bfb5aff92ca40d1298ce9fd990a774db4b2",
+    "server/manager-structured-memory-validation.ts": "a019ad3099b125d72ef7ec1fe5207a6a6b1cbf7191be4deefa37de0006310b8c",
     "server/manager-tools.test.ts": "fe029faaef9bbccf4ab39b7b8ad316806f94ba43a1ce713e1b85466a3936e4b8",
     "server/manager-tools.ts": "462ecdb568172cf9c915838dd73ce00a43440cdb05ec9355de9345baacf69c1b",
     "server/manager-uploads.test.ts": "e2c2b27e9bac3e555af7a24674816e712719cb18ba08e5acd0ec73af782f9d76",
@@ -2553,7 +2553,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15933,
+  "nodes": 15934,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2997,17 +2997,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "923fc39fb9b9f78afa5f4b30cc18a7d35fed3fc97ea289761a00c09e5f05063a",
-    "communities.json": "793ee6de037a19193ddad06e200196a3026da31d221c985c5cd10032cffe1b5f",
-    "graph.html": "05e27b25c73a649d994b12deb3bedec29a9c028961caa415b7f6abffd58a264b",
-    "graph.json": "ab6a995b0d7a56849cfc86a36546b06f957a1ba1f2804dd660158fdc65a60e3c"
+    "GRAPH_REPORT.md": "5a975e030a40f373df8cba8dae9ef06855e6136a5952ce57eadc79ea9b35d99e",
+    "communities.json": "4884bb94402a0f6e0af5801355f6060ca1995dce0a31998af209f248da896f1e",
+    "graph.html": "764ecdf26c58c01f9dda04784423ac2dd6074cbbfe2c8f14404fead72fa9f0a5",
+    "graph.json": "a1546f6e9d7a666f00030275a16f15bc86a19e401018ee91b3cf8233e25c5e01"
   },
   "schema_version": 1,
-  "source_commit": "3f81182c7209a9cfcedf94c6500d467ae71dda34",
-  "source_fingerprint": "cccda3a8e076b8aab1d487089b58063f5beb2870aef80bdf9c9f39bda5b1a1b1",
+  "source_commit": "7189d1b00fbf031b88bc4642c94d5e8d53d908fd",
+  "source_fingerprint": "5a1d8e62bb8b57e0598129f735bfa1374a5f5db05a5bd47fd35d48cf56bcce6a",
   "working_tree_changes": [
     "server/history-projection.test.ts",
-    "server/manager-structured-memory-performance.test.ts",
     "server/manager-structured-memory-search.ts",
     "server/manager-structured-memory-validation.ts"
   ]

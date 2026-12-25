@@ -4550,8 +4550,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     readStoredOrder('agentic-remote:composer-submission-failures', {}),
   )
   const acceptedSubmissionTokens = useRef(new Map<string, Set<string>>())
-  // The token of the hold last answered from here, per session (#1052).
-  const answeredHoldTokens = useRef(new Map<string, string>())
   // The history listener is bound once, so it reads the resolver through a ref
   // rather than closing over the first one.
   const followReplacementsRef = useRef<(key: string) => string>((key) => key)
@@ -4705,7 +4703,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
-  const [queueHoldPending, setQueueHoldPending] = useState(false)
+  // The session whose hold is being answered. Its Send waits meanwhile, so an
+  // answer and a send for the same session never overlap (#1052).
+  const [queueHoldPending, setQueueHoldPending] = useState<string | undefined>(undefined)
+  const answeringHold = useRef<string | undefined>(undefined)
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -13010,6 +13011,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A held message, sent to its session wherever the reader is by then.
     held?: HeldSubmission,
   ): Promise<HeldDeliveryOutcome | undefined> {
+    // While this session's hold is answered, Send waits and the draft stays.
+    if (!held && selectedKey && answeringHold.current === followReplacementsRef.current(selectedKey)) {
+      return undefined
+    }
     if (!held && dictationHere) {
       sendAfterDictation(enqueue ? 'queue' : 'send')
       return undefined
@@ -13443,8 +13448,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             receipt?.failedAt ??
             acknowledgedFailure ??
             submittedRecoveryToken
-          // A token spent by answering its hold here is not bound again.
-          if (token && answeredHoldTokens.current.get(liveKey) !== token) {
+          if (token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
             restoredFailures.current.set(liveKey, token)
@@ -14766,9 +14770,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
-    if (!target || !hold || queueHoldPending || selectedRetained) return
+    if (!target || !hold || answeringHold.current || selectedRetained) return
+    if (submissionInFlight(sessionKey(target))) return
     const heldText = target.failedPrompt?.failedAt === hold.acknowledges ? target.failedPrompt.content : undefined
-    setQueueHoldPending(true)
+    answeringHold.current = sessionKey(target)
+    setQueueHoldPending(answeringHold.current)
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
@@ -14777,17 +14783,18 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
-      setQueueHoldPending(false)
+      answeringHold.current = undefined
+      setQueueHoldPending(undefined)
     }
   }
 
   // The failure just answered is spent, and so is its token: a send carrying
   // it would be refused. Only the held message's own text goes, and only
   // untouched; a retry's text that never reached the hub, or an edit, is the
-  // user's and stays as a new message. A send still out settles first; with
-  // the binding gone, the sessions effect then finishes the cleanup.
+  // user's and stays as a new message. No send of this tab's is out for the
+  // session meanwhile: answering waits for one, and Send waits for the answer,
+  // and a send left unaccepted by a reload is text again by then.
   function retireAnsweredRecovery(key: string, token: string, heldText: string | undefined) {
-    answeredHoldTokens.current.set(key, token)
     if (failedSubmissionBindings.current[key] !== token) return
     const { [key]: _spent, ...remainingBindings } = failedSubmissionBindings.current
     failedSubmissionBindings.current = remainingBindings
@@ -14797,7 +14804,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       persistComposerRecoveryIdentity()
     }
     const existing = composerDraftsRef.current[key]
-    if (existing?.pendingSubmission && !existing.pendingSubmission.accepted) return
     if (existing?.deliveryUncertain) {
       updateComposerDrafts([], (current) => {
         const draft = current[key]
@@ -17639,7 +17645,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             providerCapability={selectedProviderCapability}
             queueActionId={queueActionId}
             // Holding a message for a session that is starting waits for nothing.
-            sending={selected ? sending : false}
+            sending={selected ? sending || queueHoldPending === sessionKey(selected) : false}
             editingQueuedPromptId={editingQueuedPromptId}
             queuedEditUnconfirmed={queuedEditUnconfirmed}
             composer={composerShown}
@@ -17707,7 +17713,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action) => void answerQueueHold(action)}
             onQueueHoldFocusLost={refocusLostQueueHold}
-            queueHoldPending={queueHoldPending}
+            queueHoldPending={queueHoldPending !== undefined}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

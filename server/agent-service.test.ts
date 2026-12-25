@@ -14230,7 +14230,7 @@ describe('AgentService deletion', () => {
       it.each([
         ['ran', true],
         ['never logged', false],
-      ])('is judged from the log, not by a restart begun before a poll took it in (%s)', async (_case, ran) => {
+      ])('is judged from the log Restart takes in first, not by a restart begun before a poll (%s)', async (_case, ran) => {
         const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
         const restart = vi.fn(async () => true)
         Object.assign(terminal, { restart })
@@ -14244,26 +14244,18 @@ describe('AgentService deletion', () => {
         // The runtime options reported idle before the transcript was polled.
         await service.store.updateStatus(sessionId, 'idle')
 
-        await expect(service.restartSession(sessionId)).rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
-        expect(restart).not.toHaveBeenCalled()
-        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
-
-        await service.refreshTranscripts()
         if (ran) {
+          await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+          expect(restart).toHaveBeenCalledOnce()
           expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
-        }
-        await service.restartSession(sessionId)
-
-        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
-        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
-        if (ran) {
           expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
           expect(notices(service, sessionId)).toEqual([])
         } else {
-          expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, reason: 'terminal-start-timeout' })
-          expect(notices(service, sessionId)).toEqual([expect.objectContaining({
-            content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
-          })])
+          // Still waiting for its turn: busy, so Restart changes nothing.
+          await expect(service.restartSession(sessionId)).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+          expect(restart).not.toHaveBeenCalled()
+          expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+          expect(notices(service, sessionId)).toEqual([])
         }
       })
 

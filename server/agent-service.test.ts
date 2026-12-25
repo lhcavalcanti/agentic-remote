@@ -4560,6 +4560,24 @@ describe('AgentService deletion', () => {
     })
   })
 
+  // Copilot logs `reasoningEffort: null` for a switch to a model without one.
+  it('takes the effort a model change gives, a cleared one included', () => {
+    const events = [
+      {
+        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: 'default' },
+      },
+      {
+        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
+        data: { newModel: 'no-effort', previousModel: 'fixture-test', reasoningEffort: null, contextTier: 'default' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const runtime = runtimeInfoFromEvents(events, { model: 'fixture-test', reasoningEffort: 'high' })
+    expect(runtime?.model).toBe('no-effort')
+    expect(runtime?.reasoningEffort).toBeUndefined()
+  })
+
   it('preserves exact usage limits across later runtime events', () => {
       const previous = {
         model: 'fixture-test',
@@ -5882,16 +5900,30 @@ describe('AgentService deletion', () => {
   })
 
   // The dialog weighs the conversation against the standard window before it
-  // offers /model; the model's overall maximum is not that window.
-  it('leaves the standard window unknown when the catalog gives only the overall maximum', async () => {
+  // offers /model. A model with one window has it as its maximum; a model
+  // with a long tier has no standard window in its overall maximum.
+  it('takes the standard window from the maximum only for a model with one window', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
     const model = configurableModel()
-    client.models = [{
-      ...model,
-      billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
-    } as ModelInfo]
+    client.models = [
+      {
+        ...model,
+        id: 'fixture-one-window',
+        billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
+      } as ModelInfo,
+      {
+        ...model,
+        id: 'fixture-long-only',
+        billing: {
+          tokenPrices: {
+            inputPrice: 0, outputPrice: 0, batchSize: 1,
+            longContext: { inputPrice: 0, outputPrice: 0, batchSize: 1, maxPromptTokens: 100_000 },
+          },
+        },
+      } as ModelInfo,
+    ]
     const service = new AgentService(
       new SessionStore(path.join(directory, 'state')),
       client,
@@ -5901,7 +5933,9 @@ describe('AgentService deletion', () => {
     await service.start()
 
     const { models } = await service.providerRuntimeOptions('copilot')
-    expect(models[0].contextTokenLimits?.default).toBeUndefined()
+    const limits = (id: string) => models.find((option) => option.id === id)?.contextTokenLimits
+    expect(limits('fixture-one-window')?.default).toBe(100_000)
+    expect(limits('fixture-long-only')?.default).toBeUndefined()
     await service.stop()
   })
 
@@ -6464,7 +6498,7 @@ describe('AgentService deletion', () => {
       reasoningEffort: 'high',
       contextTier: 'long_context',
       mode: 'autopilot',
-    })
+    }, undefined)
     expect(configured.runtime).toMatchObject({
       model: 'fixture-configurable',
       reasoningEffort: 'high',
@@ -6478,11 +6512,30 @@ describe('AgentService deletion', () => {
       content: 'Clear terminal history',
       createdAt: new Date().toISOString(),
     })
+    // A `/model` typed in the terminal moved the session on from what the
+    // command line was started with: a restart, and the rollback of a failed
+    // change, start what the session runs now.
+    await service.store.update(created.id, (session) => {
+      session.runtime = { ...session.runtime, model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default' }
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default', mode: 'autopilot' }
     const restarted = await service.restartSession(created.id)
-    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory)
+    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory, switched)
     expect(restarted.messages).toEqual([
       expect.objectContaining({ content: 'Clear terminal history' }),
     ])
+    await service.configureRuntime(created.id, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    })
+    expect(terminal.configure).toHaveBeenLastCalledWith(created.id, directory, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    }, switched)
     const cleared = await service.clearConversation(created.id)
     expect(terminal.reset).toHaveBeenCalledWith(
       created.id,

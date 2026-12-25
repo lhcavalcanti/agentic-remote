@@ -2229,6 +2229,26 @@ function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataSt
   return tracker.runtime()
 }
 
+/**
+ * What a relaunched Copilot starts on: the runtime the session runs now,
+ * which a `/model` typed in it has moved on from its command line.
+ */
+function relaunchRuntime(
+  runtime: SessionRuntimeInfo | undefined,
+): ConfigureRuntimeInput | undefined {
+  return runtime?.model &&
+    (runtime.contextTier === 'default' || runtime.contextTier === 'long_context')
+    ? {
+        model: runtime.model,
+        ...(isRuntimeReasoningEffort(runtime.reasoningEffort)
+          ? { reasoningEffort: runtime.reasoningEffort }
+          : {}),
+        contextTier: runtime.contextTier,
+        mode: agentMode(runtime.mode) || 'interactive',
+      }
+    : undefined
+}
+
 export function createRuntimeTracker(): RuntimeTracker {
   // Which fields the log set, and the last value it gave each. An event that
   // gives nothing keeps what came before it, the stored runtime included.
@@ -2250,6 +2270,7 @@ export function createRuntimeTracker(): RuntimeTracker {
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
+  let effortGiven = false
   // Opening events and the first positive window after each; resolved
   // against the catalog when the runtime is read.
   const tierSteps: ContextTierStep[] = []
@@ -2274,8 +2295,15 @@ export function createRuntimeTracker(): RuntimeTracker {
             stringValue(
               event.type === 'session.model_change' ? data.newModel : data.selectedModel,
             ) || last.model
-          last.reasoningEffort =
-            stringValue(data.reasoningEffort) || last.reasoningEffort
+          // A model change gives its effort as is: `null` for a model
+          // without one.
+          if (event.type === 'session.model_change' && 'reasoningEffort' in data) {
+            last.reasoningEffort = stringValue(data.reasoningEffort) || undefined
+            effortGiven = true
+          } else if (stringValue(data.reasoningEffort)) {
+            last.reasoningEffort = stringValue(data.reasoningEffort)
+            effortGiven = true
+          }
           last.contextTier = stringValue(data.contextTier) || last.contextTier
           const tier = stringValue(data.contextTier)
           tierSteps.push({
@@ -2320,13 +2348,14 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const effortLogged = effortGiven
       const steps = [...tierSteps]
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
         if (fields.model) runtime.model = logged.model || runtime.model
-        if (fields.reasoningEffort) {
-          runtime.reasoningEffort = logged.reasoningEffort || runtime.reasoningEffort
+        if (fields.reasoningEffort && effortLogged) {
+          runtime.reasoningEffort = logged.reasoningEffort
         }
         if (fields.contextTier) {
           runtime.contextTier = logged.contextTier || runtime.contextTier
@@ -4050,6 +4079,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           )
         : []
       const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
+      const standardWindow = limits.longContext
+        ? limits.default
+        : limits.default || limits.maximum
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
@@ -4059,9 +4091,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           ? ['default', 'long_context']
           : ['default'],
         contextTokenLimits: {
-          // The overall maximum is not the standard window, which the dialog
-          // weighs a conversation against before it offers /model.
-          ...(limits.default ? { default: limits.default } : {}),
+          // A model with a long tier has no standard window in its overall
+          // maximum, which the dialog weighs a conversation against before it
+          // offers /model; a model with one window has it as its maximum.
+          ...(standardWindow ? { default: standardWindow } : {}),
           long_context: limits.long || limits.maximum,
         },
       })
@@ -4488,7 +4521,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.terminalController.configure) {
         throw new Error('Terminal runtime configuration is not available')
       }
-      if (!(await this.terminalController.configure(id, stored.cwd, configuration))) {
+      if (!(await this.terminalController.configure(
+        id,
+        stored.cwd,
+        configuration,
+        relaunchRuntime(stored.runtime),
+      ))) {
         throw new Error('External terminal is no longer available')
       }
       // Reconfiguring relaunched its Copilot process from the app.
@@ -4771,7 +4809,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         terminalRestarted =
           Boolean(this.terminalController.restart) &&
-          await this.terminalController.restart!(id, stored.cwd)
+          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(stored.runtime))
       } catch (error) {
         restartError = error
       }
@@ -5082,19 +5120,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : []),
         ])
       : undefined
-    const runtime: ConfigureRuntimeInput | undefined =
-      stored.runtime?.model &&
-      (stored.runtime.contextTier === 'default' ||
-        stored.runtime.contextTier === 'long_context')
-        ? {
-            model: stored.runtime.model,
-            ...(isRuntimeReasoningEffort(stored.runtime.reasoningEffort)
-              ? { reasoningEffort: stored.runtime.reasoningEffort }
-              : {}),
-            contextTier: stored.runtime.contextTier,
-            mode: agentMode(stored.runtime.mode) || 'interactive',
-          }
-        : undefined
+    const runtime = relaunchRuntime(stored.runtime)
     const replacementId = randomUUID()
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)

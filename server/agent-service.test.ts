@@ -6604,12 +6604,19 @@ describe('AgentService deletion', () => {
       data: { sessionId: 'switched', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
     }] as unknown as SessionEvent[]
     let version = 'v1'
+    let unreadable = 0
     const service = new AgentService(
       new SessionStore(path.join(directory, 'state')),
       client,
       async () => [{ id: 'switched', cwd: directory, title: 'switched', updatedAt: new Date().toISOString() }],
       async () => undefined,
-      async () => events,
+      async () => {
+        if (unreadable > 0) {
+          unreadable -= 1
+          throw new Error('The log is unreadable')
+        }
+        return events
+      },
       async () => version,
       { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
     )
@@ -6625,7 +6632,11 @@ describe('AgentService deletion', () => {
       type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
       data: { previousModel: 'fixture-configurable', newModel: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context' },
     })
-    return { service, directory, log }
+    const failReads = (times = Infinity) => {
+      unreadable = times
+      version = 'unreadable'
+    }
+    return { service, directory, log, failReads }
   }
 
   it('restarts on a model change logged since the last sync', async () => {
@@ -6647,7 +6658,7 @@ describe('AgentService deletion', () => {
     })
     await service.restartSession('switched')
     expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
-      model: 'fixture-plain', contextTier: 'default',
+      model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
     })
     await service.stop()
   })
@@ -6719,19 +6730,82 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('refuses a settings change when a turn starts while the models refresh', async () => {
+  // The catalog refresh comes first: what the log says after it decides.
+  it('refuses a settings change over a turn logged while the models refresh', async () => {
     const terminal = { configure: vi.fn(async () => true) }
-    const { service } = await switchedTerminal(terminal)
+    const { service, log } = await switchedTerminal(terminal)
     const internals = service as unknown as { refreshRuntimeModels: () => Promise<void> }
     const refresh = internals.refreshRuntimeModels.bind(service)
     vi.spyOn(internals, 'refreshRuntimeModels').mockImplementation(async () => {
       await refresh()
-      await service.store.updateStatus('switched', 'running')
+      log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
     })
 
     await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
       .rejects.toThrow('Runtime settings can only change while the session is idle')
     expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // usage_info never reaches a terminal's log: an SDK count from before it
+  // became one doesn't stand over what its log says now.
+  it('estimates a session that became a terminal over its last exact count', async () => {
+    const { service, log } = await switchedTerminal({})
+    log({
+      type: 'session.model_change', id: 'back', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' },
+    })
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.runtime = { ...session.runtime, contextTokens: 1, contextTokenLimit: 5, contextEstimated: false }
+    })
+    log({
+      type: 'user.message', id: 'long', parentId: 'back', timestamp: '2026-07-22T00:00:03.000Z',
+      data: { content: 'word '.repeat(2_000) },
+    })
+
+    await service.refreshTranscripts()
+
+    const runtime = service.getSession('switched')?.runtime
+    // The catalog's standard window for the model.
+    expect(runtime).toMatchObject({ contextTokenLimit: 50_000, contextEstimated: true })
+    expect(runtime?.contextTokens).toBeGreaterThan(1)
+    await service.stop()
+  })
+
+  // Not reading the log would act blind on a turn it may hold.
+  it.each([
+    ['Restart', (service: AgentService) => service.restartSession('switched'), 'restart'],
+    ['Clear', (service: AgentService) => service.clearConversation('switched'), 'reset'],
+    ['a settings change', (service: AgentService) => service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }), 'configure'],
+  ] as const)('%s refuses when the log can’t be read, and the queue goes on', async (_, act, relaunch) => {
+    const terminal = { restart: vi.fn(async () => true), reset: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const { service, failReads } = await switchedTerminal(terminal)
+    await service.store.update('switched', (session) => {
+      session.queuedPrompts = [{ id: 'waiting', content: 'Run the tests', createdAt: new Date().toISOString() }]
+      session.queuedCount = 1
+    })
+    const wake = vi.spyOn(service as unknown as { wakeTerminalQueue: (id: string) => void }, 'wakeTerminalQueue')
+    failReads()
+
+    await expect(act(service)).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+      message: 'The session log could not be read, so nothing was changed. Try again.',
+    })
+    expect(terminal[relaunch]).not.toHaveBeenCalled()
+    expect(wake).toHaveBeenCalledWith('switched')
+    await service.stop()
+  })
+
+  // Recover exists for a session in trouble; the hold's read doesn't stop it.
+  it('recovers when the hold can’t read the log', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service, failReads } = await switchedTerminal(terminal)
+    failReads(1)
+
+    await service.recoverConversation('switched', 'manual').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalled()
     await service.stop()
   })
 
@@ -12826,6 +12900,19 @@ describe('AgentService deletion', () => {
 
       expect(terminal.send.mock.calls.some((call: unknown[]) => call[1] === command)).toBe(false)
       expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
+    })
+
+    // An enqueued /model always goes into the hub's queue, which waits in error.
+    it('keeps an enqueued /model queued in a session in error with nothing queued', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
     })
 
     // A failed message holds the queue as queued rows do.

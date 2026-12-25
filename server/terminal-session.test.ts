@@ -4367,17 +4367,11 @@ Permission request (1 remaining)
       expect(flags(relaunchArguments(without(original, names), 'next-id', {}), names)).toEqual([])
     })
 
-    // The command line's effort and tier were chosen for the model it started on.
-    it.each([
-      ['another model', { model: 'next' }, [], []],
-      ['the same model', { model: 'boot' }, ['medium'], ['long_context']],
-      ['a model when the command line names none', { model: 'next' }, [], []],
-    ] as Array<[string, RelaunchRuntime, string[], string[]]>)('%s: an unknown effort or tier keeps its flag only on the model it started on', (name, runtime, effort, tier) => {
-      const from = name.includes('names none') ? without(original, ['--model']) : original
-      const args = relaunchArguments(from, 'next-id', runtime)
-      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual(effort)
-      expect(flags(args, ['--context'])).toEqual(tier)
-      expect(flags(args, ['--mode'])).toEqual(['plan'])
+    // Which fields a relaunch knows is the hub's call: a model alone keeps the rest.
+    it('keeps the effort and tier flags on another model when the runtime leaves them out', () => {
+      const args = relaunchArguments(original, 'next-id', { model: 'next' })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual(['medium'])
+      expect(flags(args, ['--context'])).toEqual(['long_context'])
     })
 
     it.each(['--plan', '--autopilot'])('a named mode drops %s, which takes no value', (flag) => {
@@ -4387,8 +4381,9 @@ Permission request (1 remaining)
     })
 
     it('drops a flag the runtime knows is empty and always names the session', () => {
-      const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, mode: null })
+      const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, contextTier: null, mode: null })
       expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual([])
+      expect(flags(args, ['--context'])).toEqual([])
       expect(flags(args, ['--mode'])).toEqual([])
       expect(flags(args, ['--model'])).toEqual(['boot'])
       expect(flags(args, ['--session-id'])).toEqual(['next-id'])

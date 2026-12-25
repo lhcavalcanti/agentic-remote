@@ -196,7 +196,7 @@ export class TerminalApprovalDeliveryUncertain extends Error {
 export interface RelaunchRuntime {
   model?: string
   reasoningEffort?: RuntimeReasoningEffort | null
-  contextTier?: 'default' | 'long_context'
+  contextTier?: 'default' | 'long_context' | null
   mode?: AgentMode | null
 }
 
@@ -6213,8 +6213,6 @@ function configuredRuntime(input: ConfigureRuntimeInput): RelaunchRuntime {
  * The command line a relaunch runs: `original` on `sessionId`, with each
  * runtime flag replaced where `runtime` names its field and kept where it
  * doesn't. A field given as `null` is known to be empty, and its flag goes.
- * On another model, an effort or tier `runtime` doesn't name goes too: the
- * command line's was chosen for the model it started on.
  */
 export function relaunchArguments(
   original: readonly string[],
@@ -6228,16 +6226,9 @@ export function relaunchArguments(
     contextTier: ['--context'],
     mode: ['--mode'],
   }
-  const modelAt = original.findIndex((argument) => argument.split('=', 1)[0] === '--model')
-  const startedOn = modelAt < 0
-    ? undefined
-    : original[modelAt].includes('=') ? original[modelAt].slice('--model='.length) : original[modelAt + 1]
-  const otherModel = Boolean(runtime?.model && runtime.model !== startedOn)
   const replaced = new Set(
     (Object.keys(fieldFlags) as Array<keyof RelaunchRuntime>)
-      .filter((field) =>
-        runtime?.[field] !== undefined ||
-        (otherModel && (field === 'reasoningEffort' || field === 'contextTier')))
+      .filter((field) => runtime?.[field] !== undefined)
       .flatMap((field) => fieldFlags[field]),
   )
   for (let index = 1; index < original.length; index += 1) {

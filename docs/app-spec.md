@@ -3042,15 +3042,19 @@ computer. See [the design](design/speech-to-text-models.md).
   change that failed, MUST relaunch with the runtime the session runs now (a
   `/model` switch included), not the command line it was started with: each
   of model, effort, context tier and mode the session's runtime knows
-  replaces its flag. One it doesn't know keeps the command line's flag only
-  on the model the command line names; on another model an unknown effort or
-  tier has no flag; a named mode also drops `--plan` and `--autopilot`. A
-  failed Clear restores the old session the same way. Restart, Clear and a
-  runtime change hold the session's queue, take in its event log, act on the
-  session as stored then (a turn logged since is running, so a restart change
-  is refused; a runtime change checks again after refreshing the models), and
-  release the queue after: a queued `/model` is never typed during the
-  relaunch and runs after it. Clear refuses, clearing nothing, when a message
+  replaces its flag. Copilot's settings events leave out an effort or tier
+  the session doesn't have, so once the model is known a missing effort or
+  tier has no flag; only a runtime without a model keeps the command line's.
+  A mode it doesn't know keeps its flag, and a named mode also drops `--plan`
+  and `--autopilot`. A failed Clear restores the old session the same way.
+  Restart, Clear and a runtime change hold the session's queue, take in its
+  event log, act on the session as stored then (a turn logged since is
+  running, so a restart change is refused), and release the queue after: a
+  queued `/model` is never typed during the relaunch and runs after it. A
+  runtime change loads the model catalog before it holds the queue, so nothing
+  waits on the network between reading the log and the relaunch. When the log
+  can't be read, Restart, Clear and a runtime change refuse (503) and change
+  nothing; Recover goes on. Clear refuses, clearing nothing, when a message
   was queued after it was asked for.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
@@ -3059,9 +3063,9 @@ computer. See [the design](design/speech-to-text-models.md).
   restart. `/model` gives the model's default effort and its long window when
   it offers one (Copilot 1.0.129), and picking a model MUST preselect exactly
   that: its default effort, or "This model's own default" when it advertises
-  none. It waits behind messages already queued, whatever the session's
-  status (a session in error included), and shows as the queue's own row with
-  Remove. Like any queued command it goes in when the session is idle,
+  none. Sent to be queued, it always goes into the hub's queue, behind
+  messages already queued, whatever the session's status, and shows as the
+  queue's own row with Remove. Like any queued command it goes in when the session is idle,
   and beside background shells only: the event log has the turn over with a
   shell running and no background agent, and it is submitted with Enter after
   the checks every queued command gets. Background agents hold it as they hold
@@ -3086,7 +3090,9 @@ computer. See [the design](design/speech-to-text-models.md).
   context limit is the catalog's window for the tier: the long limit (or the
   maximum) for `long_context`, the standard one for `default` (the maximum
   only for a model with one window), none for a model a loaded catalog
-  doesn't list.
+  doesn't list. Since `session.usage_info` never reaches a terminal's log, its
+  context size is always the log's estimate, also over an exact count kept
+  from before it became a terminal.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave; an estimated size needs a quarter

@@ -2196,17 +2196,24 @@ function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataSt
 }
 
 /**
- * What a relaunched Copilot starts on: each field the session's runtime knows,
- * which a `/model` typed in it may have moved on from its command line. A
- * field it doesn't know keeps the command line's flag while the model stays.
+ * What a relaunched Copilot starts on: the session's runtime, which a `/model`
+ * typed in it may have moved on from its command line. Copilot's settings
+ * events leave out an effort or tier the session doesn't have, so once the
+ * model is known a missing one is none; only a runtime without a model keeps
+ * the command line's flags. A mode it doesn't know keeps its flag.
  */
 function relaunchRuntime(runtime: SessionRuntimeInfo | undefined): RelaunchRuntime | undefined {
   const tier = runtime?.contextTier
   const mode = agentMode(runtime?.mode)
+  const effort = isRuntimeReasoningEffort(runtime?.reasoningEffort) ? runtime.reasoningEffort : undefined
+  const knownTier = tier === 'default' || tier === 'long_context' ? tier : undefined
   const known: RelaunchRuntime = {
-    ...(runtime?.model ? { model: runtime.model } : {}),
-    ...(isRuntimeReasoningEffort(runtime?.reasoningEffort) ? { reasoningEffort: runtime.reasoningEffort } : {}),
-    ...(tier === 'default' || tier === 'long_context' ? { contextTier: tier } : {}),
+    ...(runtime?.model
+      ? { model: runtime.model, reasoningEffort: effort ?? null, contextTier: knownTier ?? null }
+      : {
+          ...(effort ? { reasoningEffort: effort } : {}),
+          ...(knownTier ? { contextTier: knownTier } : {}),
+        }),
     ...(mode ? { mode } : {}),
   }
   return Object.keys(known).length ? known : undefined
@@ -4386,6 +4393,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
+    // The catalog comes first: from taking in the log to the relaunch nothing
+    // waits on the network, so a turn logged meanwhile can't be missed.
+    try {
+      await this.refreshRuntimeModels()
+    } catch (error) {
+      throw new RuntimeConfigurationError(
+        'Runtime models are temporarily unavailable. Try again.',
+        503,
+        { cause: error },
+      )
+    }
     return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
       () => this.configureRuntimeSerialized(id, input),
@@ -4407,15 +4425,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         409,
       )
     }
-    try {
-      await this.refreshRuntimeModels()
-    } catch (error) {
-      throw new RuntimeConfigurationError(
-        'Runtime models are temporarily unavailable. Try again.',
-        503,
-        { cause: error },
-      )
-    }
     const model = this.runtimeModels.get(input.model)
     if (!model) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
@@ -4433,20 +4442,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw new RuntimeConfigurationError(
         'Selected context tier is not supported by this model',
         400,
-      )
-    }
-    // The refresh awaited: a turn or delivery may have begun meanwhile.
-    stored = await this.store.readAfterWrites(id)
-    if (
-      stored.status === 'running' ||
-      stored.status === 'waiting' ||
-      this.drainingSessions.has(id) ||
-      this.dispatchingSessions.has(id) ||
-      this.store.recoverySeed(id)?.state === 'dispatching'
-    ) {
-      throw new RuntimeConfigurationError(
-        'Runtime settings can only change while the session is idle',
-        409,
       )
     }
     const mode = input.mode || agentMode(stored.runtime?.mode) || 'interactive'
@@ -4747,11 +4742,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * `/model` that has finished is in the runtime it relaunches. The queue
    * waits meanwhile, so taking the log in delivers nothing; it goes on after.
    */
-  private async withTerminalQueueHeld<T>(id: string, operation: () => Promise<T>): Promise<T> {
+  private async withTerminalQueueHeld<T>(
+    id: string,
+    operation: () => Promise<T>,
+    // Recover is for a session in trouble, an unreadable log included.
+    readsBlind = false,
+  ): Promise<T> {
     if (!this.externalSessionIds.has(id)) return operation()
     this.heldTerminalQueues.set(id, (this.heldTerminalQueues.get(id) ?? 0) + 1)
     try {
-      await this.syncSessionTranscript(id).catch((error: unknown) => this.publishError(id, error))
+      try {
+        await this.syncSessionTranscript(id)
+      } catch (error) {
+        if (!readsBlind) {
+          throw lifecycleRefusal(
+            'The session log could not be read, so nothing was changed. Try again.',
+            'terminal-log-unavailable',
+            503,
+            error,
+          )
+        }
+        this.publishError(id, error)
+      }
       return await operation()
     } finally {
       const held = (this.heldTerminalQueues.get(id) ?? 1) - 1
@@ -5024,7 +5036,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
-    return this.withTerminalQueueHeld(id, () => this.recoverHeld(id, reason))
+    return this.withTerminalQueueHeld(id, () => this.recoverHeld(id, reason), true)
   }
 
   private async recoverHeld(id: string, reason: SessionRecoveryReason): Promise<SessionDetail> {
@@ -7878,10 +7890,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       !catalog.session &&
       enqueue &&
-      // A model switch never passes the messages queued before it, or a
-      // failed one the queue waits on, whatever the session's status.
-      ((isModelSwitchCommand(canonicalCommand) &&
-        Boolean(this.store.get(sessionId)?.queuedPrompts?.length || this.store.get(sessionId)?.failedPrompt)) ||
+      // A model switch always waits its turn in the hub's queue, whatever
+      // the session's status: it never passes a message queued before it.
+      (isModelSwitchCommand(canonicalCommand) ||
         (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(
@@ -11041,7 +11052,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      (session) => runtimeFromLog(session.runtime, this.modelPromptLimits),
+      // usage_info never reaches a terminal's log, so its context is always
+      // the log's estimate; an exact count from its SDK days doesn't stand.
+      (session) => runtimeFromLog(
+        external && session.runtime ? { ...session.runtime, contextEstimated: true } : session.runtime,
+        this.modelPromptLimits,
+      ),
       (session) => projection
         ? loggedCwd || session.cwd
         : workingDirectoryFromEvents(metadata, session.cwd),

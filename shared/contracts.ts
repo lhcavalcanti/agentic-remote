@@ -416,6 +416,8 @@ export interface ConfigureRuntimeInput {
   reasoningEffort?: RuntimeReasoningEffort
   contextTier: 'default' | 'long_context'
   mode?: AgentMode
+  /** The model the settings were based on; checked, never stored or passed to Copilot. */
+  baseModel?: string
 }
 
 export interface SessionRetention {

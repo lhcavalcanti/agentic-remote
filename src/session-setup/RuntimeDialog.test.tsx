@@ -306,7 +306,7 @@ it('restarts as today for an effort change while idle, and says so', async () =>
 
   await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal))
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-5.6-luna', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive',
+    model: 'gpt-5.6-luna', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-5.6-luna',
   })
   expect(executeCommand).not.toHaveBeenCalled()
 })
@@ -396,6 +396,18 @@ it.each([
   expect(switchesModelInPlace(session, { supportsModelSwitchCommand: supported })).toBe(expected)
 })
 
+// The hub refuses settings based on a model the session has since left.
+it('tells a computer that queues /model which model its settings were based on', async () => {
+  const { dialog, effort, onConfigured } = await show()
+
+  fireEvent.change(effort(), { target: { value: 'low' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'gpt-5.6-luna', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-5.6-luna',
+  })
+})
+
 it('leaves sessions as they are on a computer that cannot queue /model', async () => {
   const { dialog, pick, effort, onConfigured } = await show(terminal, false)
 
@@ -433,7 +445,7 @@ it('takes the model the options report while the session has not caught up', asy
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-6.2-sol',
   })
 })
 
@@ -454,7 +466,7 @@ it('follows a model that went away and came back over an older answer', async ()
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-5.6-luna', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive',
+    model: 'gpt-5.6-luna', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-5.6-luna',
   })
 })
 
@@ -471,7 +483,7 @@ it('keeps the long window a landed switch left when only the effort is edited', 
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive',
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive', baseModel: 'gpt-6.2-sol',
   })
 })
 
@@ -489,7 +501,7 @@ it('keeps the long tier of a model without a long limit when only the effort is 
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'tier-only', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive',
+    model: 'tier-only', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive', baseModel: 'tier-only',
   })
 })
 
@@ -586,7 +598,7 @@ it('follows the session’s live model until a model is picked, and applies an e
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-6.2-sol',
   })
   cleanup()
 
@@ -613,7 +625,7 @@ it('shows a switch that landed while the options loaded, and applies an effort e
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'gpt-6.2-sol',
   })
 })
 
@@ -638,7 +650,7 @@ it('applies a mode edit to the model a switch landed on', async () => {
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
-    model: 'gpt-6.2-sol', reasoningEffort: 'medium', contextTier: 'default', mode: 'plan',
+    model: 'gpt-6.2-sol', reasoningEffort: 'medium', contextTier: 'default', mode: 'plan', baseModel: 'gpt-6.2-sol',
   })
 })
 

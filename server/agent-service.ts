@@ -4422,12 +4422,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async configureRuntime(
     id: string,
-    input: ConfigureRuntimeInput,
+    { baseModel, ...input }: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
     this.assertNotRetained(id, 'changing its runtime')
-    // The model the dialog knew: a /model taken in from here on, during the
-    // catalog refresh too, would be undone by settings that name it.
-    const knownModel = this.store.get(id)?.runtime?.model
+    // The model the settings were based on: a /model taken in since, during
+    // the catalog refresh too, would be undone by settings that name it.
+    const knownModel = baseModel ?? this.store.get(id)?.runtime?.model
     // A terminal's status is known once its log is taken in, below.
     const current = await this.store.readAfterWrites(id)
     if (!this.externalSessionIds.has(id) && (current.status === 'running' || current.status === 'waiting')) {
@@ -4826,15 +4826,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * A relaunch acts on the session as taken in: it is idle, and for a
    * terminal its log hasn't changed since (a turn logged while this waited, or
    * a take-in that returned early). Without a log only a session with no
-   * conversation yet passes, or one whose delivery never got a log (a failed
-   * message or a pending handoff), which a restart recovers. Returns the
-   * session as read for the check.
+   * conversation yet passes, or, for Restart, one whose delivery never got a
+   * log (a failed message or a pending handoff), which it recovers. Returns
+   * the session as read for the check.
    */
   private async assertStillIdleForRelaunch(
     id: string,
     notIdle: () => Error,
-    // Restart's own condition: it would race a recovery seed's delivery.
-    seedDispatching = false,
+    // Restart waits for a recovery seed's delivery, and recovers a delivery
+    // that never got a log.
+    restart = false,
   ): Promise<SessionDetail> {
     const external = this.externalSessionIds.has(id)
     let version: string | undefined
@@ -4857,16 +4858,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       stored.status === 'waiting' ||
       this.drainingSessions.has(id) ||
       this.dispatchingSessions.has(id) ||
-      (seedDispatching && this.store.recoverySeed(id)?.state === 'dispatching')
+      (restart && this.store.recoverySeed(id)?.state === 'dispatching')
     ) {
       throw notIdle()
     }
     if (
       external && (
         version === undefined
-          // A delivery that never got a log is recovered by a restart.
           ? stored.messages.some(({ role }) => role !== 'notice') &&
-            !stored.failedPrompt && !this.store.terminalHandoff(id)
+            !(restart && (stored.failedPrompt || this.store.terminalHandoff(id)))
           : version !== this.eventLogVersions.get(id)
       )
     ) {

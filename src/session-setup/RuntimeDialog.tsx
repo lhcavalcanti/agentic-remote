@@ -191,7 +191,9 @@ export function RuntimeDialog({
         await configureRuntime(
           targetSession.computerId,
           targetSession.id,
-          configuration,
+          // The hub refuses settings based on a model the session has left;
+          // an older node's schema may not know the field.
+          modelSwitch && currentModelId ? { ...configuration, baseModel: currentModelId } : configuration,
         ),
       )
     } catch (caught) {

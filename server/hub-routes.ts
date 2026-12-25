@@ -181,6 +181,7 @@ const configureRuntimeSchema = z.object({
   reasoningEffort: z.enum(['low', 'medium', 'high', 'xhigh', 'max']).optional(),
   contextTier: z.enum(['default', 'long_context']),
   mode: z.enum(['interactive', 'plan', 'autopilot']).optional(),
+  baseModel: z.string().trim().min(1).max(200).optional(),
 })
 
 const recoverConversationSchema = z.object({

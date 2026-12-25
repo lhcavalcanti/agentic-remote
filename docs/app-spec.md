@@ -1913,8 +1913,8 @@ Questions and permissions are the highest-priority UI state.
   refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
-  deleted. The first user message or stop logged after its key that bears on
-  it decides it, and nothing is decided before its delivery is settled. A
+  deleted. The first user message or stop of the root session, in log order
+  from the first one timed at or after its key, that bears on it decides it, and nothing is decided before its delivery is settled. A
   message the transcript shows, or one with exactly its text (CRLF as LF, a
   tab as four spaces, ends trimmed), confirms it, but never one an agent sent,
   an autopilot continuation, or, behind Ctrl+Q, a steer (Copilot logs a
@@ -1924,9 +1924,12 @@ Questions and permissions are the highest-priority UI state.
   was waiting behind the agent's turn when that turn was stopped, so it was
   not sent."), the session takes the status its log shows unless a question
   or permission is up, which stays as it is, and the queue goes on when the
-  session is idle. Its handoff ends with a turn completion, or Copilot
-  shutting down or resuming, logged after the confirming message (by place in
-  the log, not by time). A restart reads the log by the same rule before it
+  session is idle. Its handoff and dispatch end together with a turn
+  completion, or Copilot shutting down or resuming, logged after the
+  confirming message (by place in the log, not by time); the session then
+  takes the status its log shows, unless a question or permission is up, and
+  the queue goes on. Every way the log is read, live transcript or not,
+  records these outcomes the same way. A restart reads the log by the same rule before it
   expires the handoff: a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
   waiting on a card, or background shells or agents running; its start

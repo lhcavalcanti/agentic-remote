@@ -13357,6 +13357,61 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
+      it('is finished under the live transcript\'s watermark, and the queue goes on', async () => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn()
+        await service.sendMessage(sessionId, 'Next queued message', true)
+        ;(Reflect.get(service, 'liveTranscriptWatermarks') as Map<string, string>)
+          .set(sessionId, new Date(keyAt + 60_000).toISOString())
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt + 1_500)
+        log('session.idle', {}, keyAt + 1_501)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+        await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
+          .toEqual([prompt, 'Next queued message']))
+      })
+
+      it.each(['abort', 'session.shutdown', 'session.resume'])('is not dropped by an agent\'s %s', async (type) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log(type, { agentId: 'synthetic-agent' }, keyAt + 500)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        log('assistant.turn_end', {}, keyAt + 600)
+        log('session.idle', {}, keyAt + 601)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        // Nor is its turn ended by one.
+        log(type, { agentId: 'synthetic-agent' }, keyAt + 1_500)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('is confirmed by its message though the clock steps back after it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt - 5_000)
+        log('session.idle', {}, keyAt - 4_999)
+        log('user.message', { content: 'Typed at the terminal' }, keyAt - 4_000)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
       it('is not hidden by a pass that began before the delivery was settled', async () => {
         const harness = await queuedForPrompt(ready)
         const { service, sessionId, current, log } = harness

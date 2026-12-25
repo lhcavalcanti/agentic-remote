@@ -3454,13 +3454,23 @@ export class SessionStore {
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
-    { endDispatch = false }: { endDispatch?: boolean } = {},
+    // `endDispatch`: the delivery is over, its dispatch with it. `logged`: the
+    // session is then what its log says, unless a card or another dispatch is up.
+    { endDispatch = false, logged }: {
+      endDispatch?: boolean; logged?: { status: SessionStatus; foregroundTurnActive: boolean }
+    } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoff = session.terminalHandoff
       if (handoff?.id !== handoffId) return false
       session.terminalHandoff = undefined
       if (endDispatch && session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
+      if (logged && !session.queueDispatchAt && !session.pendingUserInput && !session.pendingPermission) {
+        session.status = logged.status
+        session.foregroundTurnActive = logged.foregroundTurnActive
+        if (logged.status !== 'running') session.activity = undefined
+        session.updatedAt = new Date(this.now()).toISOString()
+      }
       return true
     }, true)
   }

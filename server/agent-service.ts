@@ -1255,6 +1255,8 @@ export class SessionEventProjection {
       } else if (event.type === 'permission.completed') {
         this.pendingTerminalPermissions.delete(event.data.requestId)
       }
+      // Only the root session's events: an agent's abort or end never bears on
+      // the root's turn, its queue or a delivery.
       if (eventAgentId(event)) continue
       if (event.type === 'session.start' || event.type === 'session.resume') {
         this.cwd = stringValue(recordValue(recordValue(event.data).context).cwd) || this.cwd
@@ -1337,11 +1339,13 @@ export class SessionEventProjection {
     return this.latestTurnEvidence >= time
   }
 
-  /** The user messages and stops logged after `time`, looked for from the newest back. */
-  marksAfter(time: number): KeyMark[] {
-    let index = this.keyMarks.length
-    while (index > 0 && this.keyMarks[index - 1].at > time) index -= 1
-    return this.keyMarks.slice(index)
+  /**
+   * The user messages and stops from the first one, in log order, timed at or
+   * after `time`. A clock step can put later events before earlier ones.
+   */
+  marksFrom(time: number): KeyMark[] {
+    const start = this.keyMarks.findIndex((mark) => mark.at >= time)
+    return start < 0 ? [] : this.keyMarks.slice(start)
   }
 
   lastCompletion(): number | undefined {
@@ -1388,7 +1392,7 @@ function deliveryOutcome(
 ): { kind: 'started' | 'dropped'; index: number } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
-  const marks = projection.marksAfter(Date.parse(handoff.keyAt))
+  const marks = projection.marksFrom(Date.parse(handoff.keyAt))
   for (const [index, mark] of marks.entries()) {
     const outcome = afterKey(mark, handoff, own)
     if (outcome === 'started') return { kind: 'started', index: mark.index }
@@ -4867,12 +4871,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // that started it: the log decides, as everywhere else.
       const observed = this.store.observeTranscript(id)
       const events = await this.sessionEventReader(id)
-      if (handoffStarted(this.eventProjection(id, events), pendingHandoff)) {
-        // The restart ends the turn it started.
-        await this.store.acknowledgeTerminalHandoff(id, pendingHandoff.id, observed, { endDispatch: true })
-      } else {
-        await this.store.expireTerminalHandoff(id, pendingHandoff.id, observed, { afterRestart: true })
-      }
+      await this.settleTerminalHandoff(id, observed, pendingHandoff, this.eventProjection(id, events), events, {
+        afterRestart: true,
+      })
     }
     const restarted = await this.store.update(id, (session) => {
       session.status = 'idle'
@@ -10916,7 +10917,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (handoff && this.terminalHandoffStartExpired(handoff)) {
         const events = await this.sessionEventReader(sessionId)
         const projection = this.eventProjection(sessionId, events)
-        if (await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection, events)) return
+        if (await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)) return
       }
       await this.recoverHiddenUserInput(sessionId)
       return
@@ -10972,7 +10973,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const handoff = projection && !unsettled ? this.store.terminalHandoff(sessionId) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
-      if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection, events)
+      if (projection && handoff) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10989,7 +10990,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         Date.parse(lastEventTimestamp) < Date.parse(watermark))
     ) {
       // The watermark protects the live transcript, not the fact that a turn started.
-      if (handoff && projection) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection, events)
+      if (handoff && projection) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)
       if (!unsettled) this.eventLogVersions.set(sessionId, version)
       await this.recoverHiddenUserInput(sessionId, events)
       return
@@ -11013,18 +11014,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       : contextChangedInEvents(metadata)
     const dispatchTime = queueDispatchAt ? Date.parse(queueDispatchAt) : NaN
     const tracked = handoff && handoff.dispatchedAt === queueDispatchAt ? handoff : undefined
-    const completion = queueDispatchAt && (projection && tracked?.keyAt !== undefined
-      ? handoffFinished(projection, tracked)
-      : projection
-        ? projection.foregroundCompletedSince(dispatchTime)
-        : foregroundCompletedSince(metadata, dispatchTime))
+    // A queue delivery's dispatch ends only in settleTerminalHandoff.
+    const completion = queueDispatchAt && tracked?.keyAt === undefined && (projection
+      ? projection.foregroundCompletedSince(dispatchTime)
+      : foregroundCompletedSince(metadata, dispatchTime))
     const recordedTurn = projection && (tracked
       ? handoffStarted(projection, tracked)
       : projection.foregroundTurnRecordedSince(dispatchTime))
-    const expired = projection && handoff
-      ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection, events) : undefined
-    let status = expired?.status ?? loggedStatus
-    let foregroundTurnActive = expired?.foregroundTurnActive ?? loggedForeground
+    const settled = projection && handoff
+      ? await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events) : undefined
+    let status = settled?.status ?? loggedStatus
+    let foregroundTurnActive = settled?.foregroundTurnActive ?? loggedForeground
     if (queueDispatchAt && this.store.queueDispatchAt(sessionId) === queueDispatchAt) {
       // An idle or interrupt row by itself is not evidence that a tracked
       // handoff began. Keep the text until it starts or the deadline expires.
@@ -11127,20 +11127,44 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return Date.now() >= from + TERMINAL_HANDOFF_START_TIMEOUT_MS
   }
 
-  private async reconcileTerminalHandoff(
+  /**
+   * The one place a handoff's outcome is recorded, for every path that reads
+   * the log (changed, unchanged, under the watermark, after a restart). A
+   * queue delivery ends with its handoff and dispatch together: finished, the
+   * session is what the log says and the queue goes on; dropped or expired, as
+   * `expireTerminalHandoff` says. A restart ends the turn it started, and sets
+   * the session idle and wakes its queue itself.
+   */
+  private async settleTerminalHandoff(
     sessionId: string,
     observed: TranscriptObservation,
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
+    { afterRestart = false }: { afterRestart?: boolean } = {},
   ): Promise<SessionDetail | undefined> {
     if (this.store.terminalQueueDispatch(sessionId)) return
     if (handoffStarted(projection, handoff)) {
-      // A queue delivery's handoff lasts until the turn its message started ends.
-      if (handoff.keyAt === undefined || handoffFinished(projection, handoff)) {
+      if (handoff.keyAt === undefined && !afterRestart) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
+        return
       }
-      return
+      // A queue delivery's handoff lasts until the turn its message started ends.
+      if (!afterRestart && !handoffFinished(projection, handoff)) return
+      const finished = await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, {
+        endDispatch: true,
+        logged: afterRestart ? undefined : {
+          status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart),
+        },
+      })
+      if (finished && !afterRestart) {
+        this.publish(finished)
+        this.wakeTerminalQueue(sessionId)
+      }
+      return finished
+    }
+    if (afterRestart) {
+      return this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true })
     }
     if (!this.terminalHandoffStartExpired(handoff, projection)) return
     // A busy-pane handoff may have joined an earlier real turn. Only

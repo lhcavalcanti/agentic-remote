@@ -74,9 +74,11 @@ export function Composer(props: ComposerProps) {
   const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
   const currentHold = useRef(holdIdentity)
   currentHold.current = holdIdentity
+  // The last own held send said; it outlives the keyed hold line, so a send
+  // whose reply first shows the hold is still announced.
+  const ownSendAnnounced = useRef(queueHoldOwnSend?.id)
   // Each pointer's press is its own record, so a second finger does not
-  // overwrite the first one's; a click is looked up by its own pointer, and
-  // one that has none (no pointerId) reads the latest press.
+  // overwrite the first one's; a click is looked up by its own pointer.
   const pressedHolds = useRef(new Map<number, { identity: string | undefined; up: boolean }>())
   useEffect(() => {
     const pressed = pressedHolds.current
@@ -106,18 +108,21 @@ export function Composer(props: ComposerProps) {
   }, [])
   const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
   const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean, pointerId?: number) => {
-    let pressed: { identity: string | undefined } | undefined
+    let belongs = true
     if (!fromKey) {
       const records = pressedHolds.current
-      const key = pointerId !== undefined && pointerId >= 0 && records.has(pointerId)
-        ? pointerId
-        : pointerId !== undefined && pointerId >= 0 ? undefined : [...records.keys()].at(-1)
-      if (key !== undefined) {
-        pressed = records.get(key)
-        records.delete(key)
+      const own = pointerId !== undefined && pointerId >= 0 ? records.get(pointerId) : undefined
+      if (own) {
+        records.delete(pointerId!)
+        belongs = own.identity === holdIdentity
+      } else {
+        // A click that names no press of its own cannot say which one it ends:
+        // it answers only when every press kept began on this hold.
+        belongs = [...records.values()].every((record) => record.identity === holdIdentity)
+        records.clear()
       }
     }
-    if (queueHoldDisabled || (pressed && pressed.identity !== holdIdentity)) return
+    if (queueHoldDisabled || !belongs) return
     onResolveQueueHold(action)
   }
   // The line below the composer only explains a live state or mode; an idle
@@ -172,6 +177,7 @@ export function Composer(props: ComposerProps) {
           onFocusLost={onQueueHoldFocusLost}
           onResolve={answerQueueHold}
           ownSend={queueHoldOwnSend}
+          ownSendAnnounced={ownSendAnnounced}
         />
       ) : null}
       <div className="composer-context">

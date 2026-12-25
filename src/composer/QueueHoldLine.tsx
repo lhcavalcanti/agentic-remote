@@ -17,7 +17,7 @@ import { queueHoldConsequences, queueHoldOwnSendNews, queueHoldReason, queueHold
  * press began on this hold. When the line goes away while holding focus, it
  * says so, so focus can be put somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, ownSend }: {
+export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, ownSend, ownSendAnnounced }: {
   hold: QueueHold
   /** The start of the held message, which names it (#1052). */
   quote?: string
@@ -28,6 +28,9 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, o
   onFocusLost?: () => void
   /** This tab's latest send that came back held; each new one is said once. */
   ownSend?: { id: number, count: number }
+  /** The last own send said, kept by the parent so it outlives this keyed
+   *  line: a send that brings the line with it is still news. */
+  ownSendAnnounced?: { current: number | undefined }
 }) {
   const id = useId()
   const reason = queueHoldReason(hold, quote)
@@ -55,31 +58,36 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, o
   }
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
+  const ownAnnouncedHere = useRef(ownSend?.id)
+  const ownAnnounced = ownSendAnnounced ?? ownAnnouncedHere
   // Only a new hold is announced, with the reason it started with; a later
   // count is not news. It counts as announced only once the timer fires, so a
   // cancelled first run (StrictMode, a quick re-render) still announces it.
+  // When this tab's own send is what brought the hold, that send is said
+  // instead.
   useEffect(() => {
     if (announced.current === hold.acknowledges) return
+    if (ownSend && ownAnnounced.current !== ownSend.id) return
     setAnnouncement('')
     const timer = window.setTimeout(() => {
       announced.current = hold.acknowledges
       setAnnouncement(reason)
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [hold.acknowledges, reason])
+  }, [hold.acknowledges, reason, ownSend, ownAnnounced])
   // A send of this tab's that came back held is said once, politely; one
-  // already there when the line appears is not news, and neither is a count
-  // someone else changed.
-  const ownAnnounced = useRef(ownSend?.id)
+  // already said, or there when the composer appeared, is not news, and
+  // neither is a count someone else changed.
   useEffect(() => {
     if (!ownSend || ownAnnounced.current === ownSend.id) return
+    setAnnouncement('')
     const timer = window.setTimeout(() => {
       ownAnnounced.current = ownSend.id
       announced.current = hold.acknowledges
       setAnnouncement(queueHoldOwnSendNews(ownSend.count))
     }, 100)
     return () => window.clearTimeout(timer)
-  }, [ownSend, hold.acknowledges])
+  }, [ownSend, hold.acknowledges, ownAnnounced])
   // The announcement sits beside the line, not in it: the line waits while
   // the on-screen keyboard is open, and the news does not.
   return (

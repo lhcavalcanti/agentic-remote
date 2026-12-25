@@ -1018,17 +1018,16 @@ export async function registerNodeRoutes(
 
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/commands',
-        async (request) => {
+        async (request, reply) => {
           const input = executeCommandSchema.parse(request.body)
-          return {
-            session: await service.executeCommand(
-              request.params.sessionId,
-              input.command,
-              input.enqueue,
-              input.acknowledgesFailure,
-              input.replaceTerminalDraft,
-            ),
-          }
+          const { session, held } = await sendReportingHold(() => service.executeCommand(
+            request.params.sessionId,
+            input.command,
+            input.enqueue,
+            input.acknowledgesFailure,
+            input.replaceTerminalDraft,
+          ))
+          return reply.code(202).send({ session, ...(held ? { held } : {}) })
         },
       )
 

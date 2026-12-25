@@ -6,10 +6,13 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 import { checkedMessagesFromHistory as messagesFromHistory } from './transcript-test-helpers.js'
 import {
+  contiguousLogStart,
   findFirstSessionEvent,
   forgetSessionEvents,
+  logWindowStart,
   readSessionEvents,
   readSessionWorkspaceMetadata,
+  sessionEventLogSize,
   sessionEventLogVersion,
   sessionWorkspaceVersion,
 } from './event-log.js'
@@ -114,10 +117,19 @@ describe('readSessionEvents', () => {
       `${Array.from({ length: 20 }, (_, id) => event(id)).join('\n')}\n`,
     )
 
+    // Where the window's first event begins in the file, in bytes.
+    const offsetOf = async (events: Array<{ id: string }>) => {
+      const first = events[contiguousLogStart(events as never)]!.id
+      const file = await fs.readFile(logPath, 'utf8')
+      return file.indexOf(event(Number(first.slice('event-'.length))))
+    }
+
     const initial = await readSessionEvents('oversized-session')
 
     expect(initial.some(({ id }) => id === 'event-0')).toBe(false)
     expect(initial.at(-1)?.id).toBe('event-19')
+    expect(logWindowStart(initial)).toBeGreaterThan(0)
+    expect(logWindowStart(initial)).toBe(await offsetOf(initial))
 
     await appendFile(
       logPath,
@@ -127,6 +139,9 @@ describe('readSessionEvents', () => {
 
     expect(advanced.some(({ id }) => id === 'event-19')).toBe(false)
     expect(advanced.at(-1)?.id).toBe('event-39')
+    // The window slid: the offset moves with it.
+    expect(logWindowStart(advanced)).toBeGreaterThan(logWindowStart(initial)!)
+    expect(logWindowStart(advanced)).toBe(await offsetOf(advanced))
   })
 
   it('preserves foreground lifecycle state before the retained window', async () => {
@@ -159,6 +174,9 @@ describe('readSessionEvents', () => {
     expect(events.some(({ id }) => id === 'foreground-start')).toBe(true)
     expect(events.some(({ id }) => id === 'background-idle')).toBe(false)
     expect(events.at(-1)?.id).toBe('message-19')
+    // The reader says where the contiguous tail begins, after what it carried.
+    expect(events[0]?.id).toBe('foreground-start')
+    expect(contiguousLogStart(events)).toBe(1)
   })
 
   it('drops lifecycle state from before the latest session reset', async () => {
@@ -317,8 +335,12 @@ describe('readSessionEvents', () => {
         data: { content: `hello ${id}` },
       })
 
+    expect(await sessionEventLogSize('session-1')).toBe(0)
     await writeFile(logPath, `${event('event-1')}\n`)
-    expect(await readSessionEvents('session-1')).toHaveLength(1)
+    expect(await sessionEventLogSize('session-1')).toBe(event('event-1').length + 1)
+    const first = await readSessionEvents('session-1')
+    expect(first).toHaveLength(1)
+    expect(logWindowStart(first)).toBe(0)
 
     // A half-written line is withheld until its newline arrives.
     const second = event('event-2')
@@ -332,6 +354,7 @@ describe('readSessionEvents', () => {
       'event-2',
       'event-3',
     ])
+    expect(logWindowStart(events)).toBe(0)
   })
 
   it('returns a complete final line that has no trailing newline', async () => {

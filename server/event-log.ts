@@ -154,6 +154,37 @@ function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   )
 }
 
+/**
+ * Set on each lifecycle event the reader carries over from before its retained
+ * window. Those come first; the log is contiguous from the first event without
+ * it.
+ */
+export const CARRIED_FROM_BEFORE_WINDOW = 'carriedFromBeforeWindow'
+
+/** Where the contiguous part of a read log begins: after the events carried over from before its window. */
+export function contiguousLogStart(events: readonly SessionEvent[]): number {
+  let index = 0
+  while ((events[index] as Record<string, unknown> | undefined)?.[CARRIED_FROM_BEFORE_WINDOW] === true) index += 1
+  return index
+}
+
+// The byte offset in its file where a read log's window begins, by the array read.
+const logWindowStarts = new WeakMap<readonly SessionEvent[], number>()
+
+/**
+ * Where in the log file the window `events` were read from begins, in bytes:
+ * every event logged at or after that offset is among them, after the records
+ * carried from before it. Unknown for an array no reader returned.
+ */
+export function logWindowStart(events: readonly SessionEvent[]): number | undefined {
+  return logWindowStarts.get(events)
+}
+
+/** Records where the window `events` were read from begins, as a reader does. */
+export function setLogWindowStart(events: readonly SessionEvent[], start: number): void {
+  logWindowStarts.set(events, start)
+}
+
 function lifecycleEvent(line: Buffer): SessionEvent | undefined {
   if (!lifecycleTypeNeedles.some((needle) => line.includes(needle))) return undefined
   try {
@@ -214,7 +245,7 @@ async function readLifecycleEventsBefore(
         if (foregroundLifecycleResetTypes.has(event.type)) {
           events.length = 0
         } else {
-          events.push(event)
+          events.push(Object.assign(event, { [CARRIED_FROM_BEFORE_WINDOW]: true }))
           if (events.length > maxRetainedLifecycleEvents) events.shift()
         }
       }
@@ -334,6 +365,7 @@ async function readAppendedEvents(
         // Still mid-flush; it is picked up once the writer completes the line.
       }
     }
+    setLogWindowStart(events, log.start)
     return events
   } finally {
     await handle.close()
@@ -372,6 +404,16 @@ export async function findFirstSessionEvent(
   } finally {
     lines.close()
     stream.destroy()
+  }
+}
+
+/** The size of a session's event log in bytes, 0 when there is none yet. */
+export async function sessionEventLogSize(sessionId: string): Promise<number> {
+  try {
+    return (await stat(eventLogPath(sessionId))).size
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return 0
+    throw error
   }
 }
 

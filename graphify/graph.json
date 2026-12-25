@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "152b6ef28ce6a3ec718f185db5881bfee153546e",
+  "built_at_commit": "4054d7dd516a3d46d656cd60df06e221f676e4ad",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -518158,7 +518158,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L432",
+      "source_location": "L436",
       "target": "src_session_setup_runtimedialog_basesettings",
       "weight": 1.0
     },
@@ -518169,7 +518169,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L495",
+      "source_location": "L499",
       "target": "src_session_setup_runtimedialog_changeplan",
       "weight": 1.0
     },
@@ -518180,7 +518180,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L383",
+      "source_location": "L387",
       "target": "src_session_setup_runtimedialog_changes",
       "weight": 1.0
     },
@@ -518191,7 +518191,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L409",
+      "source_location": "L413",
       "target": "src_session_setup_runtimedialog_latestruntime",
       "weight": 1.0
     },
@@ -518202,7 +518202,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L363",
+      "source_location": "L367",
       "target": "src_session_setup_runtimedialog_pickeddefaults",
       "weight": 1.0
     },
@@ -518224,7 +518224,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L502",
+      "source_location": "L506",
       "target": "src_session_setup_runtimedialog_settingsplan",
       "weight": 1.0
     },
@@ -518235,7 +518235,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L465",
+      "source_location": "L469",
       "target": "src_session_setup_runtimedialog_shownsettings",
       "weight": 1.0
     },
@@ -518246,7 +518246,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L358",
+      "source_location": "L362",
       "target": "src_session_setup_runtimedialog_slashmodelcontexttier",
       "weight": 1.0
     },
@@ -518257,7 +518257,7 @@
       "relation": "contains",
       "source": "src_session_setup_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L389",
+      "source_location": "L393",
       "target": "src_session_setup_runtimedialog_usechanges",
       "weight": 1.0
     },
@@ -518269,7 +518269,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_basesettings",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L457",
+      "source_location": "L461",
       "target": "src_session_setup_runtime_presentation_isruntimereasoningeffort",
       "weight": 1.0
     },
@@ -518281,7 +518281,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_basesettings",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L453",
+      "source_location": "L457",
       "target": "src_session_setup_runtimedialog_pickeddefaults",
       "weight": 1.0
     },
@@ -518293,7 +518293,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_changeplan",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L496",
+      "source_location": "L500",
       "target": "src_session_setup_runtimedialog_settingsplan",
       "weight": 1.0
     },
@@ -518305,7 +518305,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_pickeddefaults",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L372",
+      "source_location": "L376",
       "target": "src_session_setup_runtimedialog_slashmodelcontexttier",
       "weight": 1.0
     },
@@ -518317,7 +518317,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L277",
+      "source_location": "L281",
       "target": "shared_context_size_contextsizelabel",
       "weight": 1.0
     },
@@ -518365,7 +518365,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L192",
+      "source_location": "L196",
       "target": "src_session_presentation_providername",
       "weight": 1.0
     },
@@ -518377,7 +518377,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L242",
+      "source_location": "L246",
       "target": "src_session_setup_runtime_presentation_isruntimereasoningeffort",
       "weight": 1.0
     },
@@ -518448,7 +518448,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog_submit",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L155",
+      "source_location": "L156",
       "target": "shared_queued_commands_modelswitchtarget",
       "weight": 1.0
     },
@@ -518460,7 +518460,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog_submit",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L177",
+      "source_location": "L181",
       "target": "src_api_configureruntime",
       "weight": 1.0
     },
@@ -518472,7 +518472,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_runtimedialog_submit",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L148",
+      "source_location": "L149",
       "target": "src_api_executecommand",
       "weight": 1.0
     },
@@ -518484,7 +518484,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_settingsplan",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L534",
+      "source_location": "L538",
       "target": "src_session_setup_runtimedialog_slashmodelcontexttier",
       "weight": 1.0
     },
@@ -518496,7 +518496,7 @@
       "relation": "calls",
       "source": "src_session_setup_runtimedialog_shownsettings",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L478",
+      "source_location": "L482",
       "target": "src_session_setup_runtimedialog_pickeddefaults",
       "weight": 1.0
     },
@@ -724379,7 +724379,7 @@
       "label": "baseSettings()",
       "norm_label": "basesettings()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L432"
+      "source_location": "L436"
     },
     {
       "_callable": true,
@@ -724392,7 +724392,7 @@
       "label": "ChangePlan",
       "norm_label": "changeplan",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L349"
+      "source_location": "L353"
     },
     {
       "_callable": true,
@@ -724405,7 +724405,7 @@
       "label": "Changes",
       "norm_label": "changes",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L383"
+      "source_location": "L387"
     },
     {
       "_callable": true,
@@ -724417,7 +724417,7 @@
       "label": "latestRuntime()",
       "norm_label": "latestruntime()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L409"
+      "source_location": "L413"
     },
     {
       "_callable": true,
@@ -724429,7 +724429,7 @@
       "label": "pickedDefaults()",
       "norm_label": "pickeddefaults()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L363"
+      "source_location": "L367"
     },
     {
       "_callable": true,
@@ -724465,7 +724465,7 @@
       "label": "settingsPlan()",
       "norm_label": "settingsplan()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L502"
+      "source_location": "L506"
     },
     {
       "_callable": true,
@@ -724477,7 +724477,7 @@
       "label": "shownSettings()",
       "norm_label": "shownsettings()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L465"
+      "source_location": "L469"
     },
     {
       "_callable": true,
@@ -724489,7 +724489,7 @@
       "label": "slashModelContextTier()",
       "norm_label": "slashmodelcontexttier()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L358"
+      "source_location": "L362"
     },
     {
       "_origin": "ast",
@@ -724581,7 +724581,7 @@
       "label": "useChanges()",
       "norm_label": "usechanges()",
       "source_file": "src/session-setup/RuntimeDialog.tsx",
-      "source_location": "L389"
+      "source_location": "L393"
     },
     {
       "_origin": "ast",

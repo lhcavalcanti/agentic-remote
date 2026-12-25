@@ -55,6 +55,11 @@ describe('Native send effect classification', () => {
         ? { code: 'ENOENT', syscall: 'spawn tmux' } : { code: 73 })
     const output = (stdout = '') => ({ stdout, stderr: '' })
     let loaded = ''
+    // Named buffers tmux holds. A failed load may still have stored the text.
+    const stored = new Set<string>()
+    const loadedBuffers: string[] = []
+    const deleted: string[] = []
+    const bufferOf = (args: string[]) => args[args.indexOf('-b') + 1]!
     processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
       if (file === 'stty') {
         if (args.includes('-a')) return output('ixon')
@@ -70,13 +75,21 @@ describe('Native send effect classification', () => {
       if (args[0] === 'load-buffer') {
         expect(args.slice(-1)).toEqual(['-'])
         loaded = await input()
+        stored.add(bufferOf(args))
+        loadedBuffers.push(bufferOf(args))
         if (failureAt === 'load-buffer') throw failure
         return output()
       }
-      if (args[0] === 'delete-buffer') return output()
+      if (args[0] === 'delete-buffer') {
+        deleted.push(bufferOf(args))
+        stored.delete(bufferOf(args))
+        return output()
+      }
       if (args[0] === 'paste-buffer') {
         if (failureAt === 'paste spawn') throw failure
         pasted = true
+        expect(args).toContain('-d')
+        stored.delete(bufferOf(args))
         if (failureAt === 'paste acknowledgement') throw failure
         return output()
       }
@@ -103,6 +116,11 @@ describe('Native send effect classification', () => {
     expect(pasted).toBe(uncertain)
     expect(submits).toBe(['Enter acknowledgement', 'terminal settings restoration'].includes(failureAt) ? 1 : 0)
     expect(controller.sending('owned')).toBe(false)
+    expect([...stored]).toEqual([])
+    // Whether the paste happened is unknown until tmux acknowledges it, so
+    // only an acknowledged paste skips the delete; -d removed that buffer.
+    const acknowledged = pasted && failureAt !== 'paste acknowledgement'
+    expect(deleted).toEqual(acknowledged ? [] : loadedBuffers)
   })
 
   it('returns false without effects when the owner is gone before sending', async () => {

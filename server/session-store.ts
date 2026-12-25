@@ -116,8 +116,6 @@ export interface TerminalQueueDispatch {
   id: string
   startedAt: string
   prompt: QueuedPrompt
-  /** Typed in beside background agents, which still keep the session running. */
-  besideAgents?: true
 }
 
 export interface QueuedPromptReservation {
@@ -2931,16 +2929,16 @@ export class SessionStore {
     requireManagedTerminal = false,
     // A steer typed into the running turn: the turn's status is left alone.
     midTurnSteer = false,
-    // A command typed in after the turn, beside the background agents that
-    // keep the session running.
-    besideAgents = false,
+    // `/model <id>`, typed in once the foreground turn is over by the log,
+    // beside any background work: it starts no turn, so the status is left
+    // to the log as well.
+    modelSwitch = false,
   ): Promise<{ session: SessionDetail; dispatch: TerminalQueueDispatch }> {
     this.lastTerminalQueueDispatchAt = Math.max(Date.now(), this.lastTerminalQueueDispatchAt + 1)
     const dispatch = {
       id: randomUUID(),
       startedAt: new Date(this.lastTerminalQueueDispatchAt).toISOString(),
       prompt: structuredClone(expected),
-      ...(besideAgents ? { besideAgents: true as const } : {}),
     }
     const session = await this.mutate(sessionId, (stored) => {
       // Retention committed after the drain's check still wins: nothing is claimed.
@@ -2949,7 +2947,7 @@ export class SessionStore {
       if (
         !isCurrent() || stored.launchStopping ||
         (midTurnSteer ? stored.status !== 'running' || head?.steer !== true
-          : besideAgents ? stored.status !== 'running' || stored.foregroundTurnActive !== false || head?.command !== true
+          : modelSwitch ? (stored.status !== 'idle' && stored.status !== 'running') || head?.command !== true
           : stored.status !== 'idle') ||
         (requireManagedTerminal && (!stored.isOpen || stored.managedOpen !== true || stored.backend !== 'terminal')) ||
         stored.pendingPermission || stored.pendingUserInput || stored.recoverySeed ||
@@ -2969,7 +2967,7 @@ export class SessionStore {
       stored.terminalQueueDispatch = dispatch
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
       if (receipt) receipt.state = 'accepted'
-      if (midTurnSteer) return
+      if (midTurnSteer || modelSwitch) return
       stored.queueDispatchAt = dispatch.startedAt
       stored.status = 'running'
       stored.activity = 'Dispatching queued prompt'
@@ -3035,8 +3033,7 @@ export class SessionStore {
       }
       stored.queueDispatchAt = undefined
       stored.foregroundTurnActive = false
-      stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting'
-        : dispatch.besideAgents ? 'running' : 'idle'
+      stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : 'idle'
       stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
     })
   }

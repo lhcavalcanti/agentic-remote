@@ -277,6 +277,9 @@ interface PendingTerminalQueueSettlement {
   // Input refused before anything was typed goes back to the head of the queue
   // and waits for the composer again, without an error.
   quiet?: boolean
+  // `/model <id>` starts no turn, whatever background work's footer shows:
+  // the session's status and turn stay what the event log says.
+  startsNoTurn?: true
 }
 
 type UserInputHandler = NonNullable<SessionConfig['onUserInputRequest']>
@@ -1970,6 +1973,11 @@ export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): 
   return false
 }
 
+function modelSwitchAtHead(session: Pick<SessionDetail, 'queuedPrompts'>): boolean {
+  const head = session.queuedPrompts?.[0]
+  return head?.command === true && isModelSwitchCommand(head.content)
+}
+
 /**
  * What the event log says of the work a finished turn left behind: whether
  * the turn is over with no background agent running, which would hold queued
@@ -1985,9 +1993,11 @@ function backgroundShellsEvidence(
   foregroundOver?: boolean,
 ): BackgroundShellsEvidence {
   const live = tasks.filter(isLiveTask)
+  const shellsRunning = live.some((task) => task.type === 'shell')
+  if (foregroundOver !== undefined) return { turnOver: foregroundOver, shellsRunning, foregroundOnly: true }
   return {
-    turnOver: foregroundOver ?? (status === 'idle' && !live.some((task) => task.type === 'agent')),
-    shellsRunning: live.some((task) => task.type === 'shell'),
+    turnOver: status === 'idle' && !live.some((task) => task.type === 'agent'),
+    shellsRunning,
   }
 }
 
@@ -3972,7 +3982,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ? ['default', 'long_context']
             : ['default'],
         contextTokenLimits: {
-          default: limits.default || limits.maximum,
+          // The overall maximum is not the standard window, which the dialog
+          // weighs a conversation against before it offers /model.
+          ...(limits.default ? { default: limits.default } : {}),
           long_context: limits.long || limits.maximum,
         },
       })
@@ -6864,7 +6876,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle || folderTrust) {
+    // A `/model` queued once the turn is over goes in beside background work.
+    const modelSwitchReady = modelSwitchAtHead(queued) && queued.foregroundTurnActive === false
+    if ((!wasIdle && !modelSwitchReady) || folderTrust) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -10953,10 +10967,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     takeIn.endedAt = performance.now()
     const head = updated.queuedPrompts?.[0]
     const firstQueuedAt = head?.createdAt
-    // A `/model` at the head need not wait for background agents.
-    const modelBesideAgents = status === 'running' && updated.foregroundTurnActive === false &&
-      head?.command === true && isModelSwitchCommand(head.content)
-    if ((status === 'idle' || modelBesideAgents) && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
+    // A `/model` at the head waits only for the foreground turn by the log,
+    // not for background work, nor for a completion newer than itself.
+    const modelSwitchReady = modelSwitchAtHead(updated) && !loggedForeground
+    if ((status === 'idle' || modelSwitchReady) && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
       // A turn that handed its work to background agents ends before
       // they do, so the last agent finishing is the completion a prompt
       // queued behind them is waiting on.
@@ -10967,6 +10981,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // The turn holding the queue just ended: its head goes in now, not
         // when its wait for Copilot's prompt was next due to look.
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)
+        await this.drainTerminalQueue(sessionId)
+      } else if (modelSwitchReady) {
+        // A wait already due keeps its own pace.
         await this.drainTerminalQueue(sessionId)
       }
     }
@@ -12947,14 +12964,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         next.steer === true && !next.command &&
         stored.status === 'running' &&
         !stored.pendingPermission && !stored.pendingUserInput
-      // `/model <id>` switches in place and leaves background work running,
-      // so it goes in once the turn is over, beside background agents too.
+      // `/model <id>` switches in place and leaves background work running:
+      // it goes in once the foreground turn is over by the log, at a live and
+      // empty prompt, whatever the footer says of background shells or agents.
       const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
-      const besideAgents = modelSwitch && stored.status === 'running' &&
-        stored.foregroundTurnActive === false &&
-        !stored.pendingPermission && !stored.pendingUserInput &&
-        (await this.readBackgroundShellsEvidence(sessionId, true)).turnOver
-      if (stored.status !== 'idle' && !midTurnSteer && !besideAgents) {
+      if (modelSwitch && (stored.pendingPermission || stored.pendingUserInput ||
+          !(await this.readBackgroundShellsEvidence(sessionId, true)).turnOver)) {
+        this.retryTerminalQueueClaim(sessionId)
+        this.quietTerminalQueueWait(sessionId, stored)
+        return false
+      }
+      if (stored.status !== 'idle' && !midTurnSteer && !modelSwitch) {
         this.retryTerminalQueueClaim(sessionId)
         // Copilot is working by its log, which ends this wait by itself.
         this.quietTerminalQueueWait(sessionId, stored)
@@ -13005,13 +13025,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // other command waits for the shells to end. The pane, which costs less
       // to read than the log, is asked first.
       let besideBackgroundShells = false
-      if (!midTurnSteer && (!next.command || modelSwitch) && (stored.status === 'idle' || besideAgents) &&
+      if (!midTurnSteer && !next.command && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
-        const log = await this.readBackgroundShellsEvidence(sessionId, modelSwitch)
+        const log = await this.readBackgroundShellsEvidence(sessionId)
         besideBackgroundShells = log.turnOver && log.shellsRunning
       }
-      const composerKnownUnavailable = before !== undefined &&
+      const composerKnownUnavailable = before !== undefined && modelSwitch
+        ? !terminalInputReady(before, true) || composerHoldsText(before)
+        : before !== undefined &&
         !besideBackgroundShells &&
         !terminalInputReady(before) &&
         (
@@ -13030,7 +13052,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       if (midTurnSteer
         ? !before || !terminalInputReady(before, true) || composerHoldsText(before)
-        : !besideBackgroundShells && before && (isTerminalOverlay(before) || isTerminalAgentWorking(before))) {
+        : !besideBackgroundShells && !modelSwitch && before &&
+          (isTerminalOverlay(before) || isTerminalAgentWorking(before))) {
         this.retryTerminalQueueClaim(sessionId)
         // A steer waits on the turn running by the log, which ends by itself.
         if (midTurnSteer) this.quietTerminalQueueWait(sessionId, stored)
@@ -13038,7 +13061,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       let claimed: Awaited<ReturnType<SessionStore['claimTerminalQueuedPrompt']>>
       try {
-        claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer, besideAgents)
+        claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer, modelSwitch)
       } catch (error) {
         if (!isRetainedRefusal(error)) throw error
         this.clearTerminalQueueRetry(sessionId)
@@ -13062,7 +13085,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         const handedAt = Date.now()
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
-          : besideBackgroundShells
+          : besideBackgroundShells || modelSwitch
             // Typed in as a steer is, but only while the pane and the event
             // log still agree under the send lock, before the paste and again
             // before Enter: a turn or background agent begun since is refused.
@@ -13116,25 +13139,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         retryAt: 0,
         retryDelay: 750,
         ...(quiet ? { quiet } : {}),
+        ...(modelSwitch ? { startsNoTurn: true as const } : {}),
       })
       return await this.settleTerminalQueue(sessionId)
     })
   }
 
   /** What a session's event log says of the work its finished turn left. */
-  private async readBackgroundShellsEvidence(sessionId: string, besideAgents = false): Promise<BackgroundShellsEvidence> {
+  private async readBackgroundShellsEvidence(sessionId: string, modelSwitch = false): Promise<BackgroundShellsEvidence> {
     try {
       const events = await this.sessionEventReader(sessionId)
       if (this.externalSessionIds.has(sessionId)) {
         const projection = this.eventProjection(sessionId, events)
         return backgroundShellsEvidence(projection.tasks(Infinity), projection.status(),
-          besideAgents ? !foregroundTurnOpen(events, projection.metadataStart) : undefined)
+          modelSwitch ? !foregroundTurnOpen(events, projection.metadataStart) : undefined)
       }
       const liveEvents = this.liveForkEvents(sessionId, events)
       return backgroundShellsEvidence(
         backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
         statusFromEvents(liveEvents),
-        besideAgents ? !foregroundTurnOpen(liveEvents) : undefined,
+        modelSwitch ? !foregroundTurnOpen(liveEvents) : undefined,
       )
     } catch {
       return { turnOver: false, shellsRunning: false }
@@ -13511,12 +13535,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
         if (this.stopped) return false
         pending.outcome = {
-          kind: 'accepted', startedTurn: feedback.startedTurn, notice: feedback.notice, handedAt: pending.outcome.handedAt,
+          kind: 'accepted', startedTurn: feedback.startedTurn && !pending.startsNoTurn,
+          notice: feedback.notice, handedAt: pending.outcome.handedAt,
         }
         pending.overlayOpen = feedback.overlayOpen
       }
       if (
         pending.retryAt > 0 &&
+        !pending.startsNoTurn &&
         pending.outcome.kind === 'accepted' &&
         !pending.outcome.startedTurn &&
         this.terminalController.capture
@@ -13582,7 +13608,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.forgetTerminalQueueWait(sessionId)
     this.publish(settled)
-    if (settled.status === 'running' && settled.foregroundTurnActive === false) {
+    if (pending.startsNoTurn && settled.status === 'running') {
       // Beside background agents: the log taken in while this was in flight
       // may already hold their end, so it is read afresh rather than skipped.
       this.eventLogVersions.delete(sessionId)
@@ -13595,7 +13621,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     } else if (settled.queuedPrompts?.[0]?.steer) {
       this.retryTerminalQueueClaim(sessionId)
     }
-    return !pending.overlayOpen && settled.status === 'idle'
+    return !pending.overlayOpen && (settled.status === 'idle' || modelSwitchAtHead(settled))
   }
 
   private async dispatchTargetedTerminalPrompt(

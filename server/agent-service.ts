@@ -7918,10 +7918,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       !catalog.session &&
       enqueue &&
-      // A model switch never passes the messages queued before it, whatever
-      // the session's status.
+      // A model switch never passes the messages queued before it, or a
+      // failed one the queue waits on, whatever the session's status.
       ((isModelSwitchCommand(canonicalCommand) &&
-        Boolean(this.store.get(sessionId)?.queuedPrompts?.length)) ||
+        Boolean(this.store.get(sessionId)?.queuedPrompts?.length || this.store.get(sessionId)?.failedPrompt)) ||
         (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(

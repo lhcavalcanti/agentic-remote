@@ -12721,6 +12721,30 @@ describe('AgentService deletion', () => {
       expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
     })
 
+    // A failed message holds the queue as queued rows do.
+    it('queues a /model behind a failed message with nothing else queued, and runs it once that is answered', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      const failedAt = new Date().toISOString()
+      await service.store.update(sessionId, (stored) => {
+        stored.failedPrompt = { content: prompt, failedAt }
+      })
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+
+      // The answer goes out first, and the switch after its turn.
+      await service.sendMessage(sessionId, prompt, true, failedAt)
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual([prompt]), { timeout: 10_000 })
+      await endTurn()
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
+    })
+
     // The shells' busy row after a /model is no turn, so Copilot's refusal
     // beneath it is read and reported, and the queue goes on.
     it('reports a /model Copilot refuses beside a shell, and delivers what was queued after it', async () => {

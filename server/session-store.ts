@@ -3280,6 +3280,15 @@ export class SessionStore {
     })
   }
 
+  // A resend the terminal refused for its text typed nothing, so its token is
+  // usable again. The failed prompt stays exactly as the claim left it.
+  async returnRecoveryResend(sessionId: string, claimed: string): Promise<SessionDetail> {
+    return this.mutate(sessionId, (stored) => {
+      stored.recoveryResend = undefined
+    }, (stored) => stored.failedPrompt?.failedAt === claimed &&
+      stored.recoveryResend?.failedAt === claimed && !stored.recoveryResend.accepted)
+  }
+
   async claimRecoveryPrompt(
     sessionId: string,
     prompt: QueuedPrompt,

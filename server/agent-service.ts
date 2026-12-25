@@ -5470,7 +5470,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.settleRecoveryResend(sessionId, content, claim, this.store.get(sessionId))
         throw this.submissionFailure(error, sessionId, claim, true)
       }
-      claim?.release()
+      await this.releaseFailedClaim(sessionId, claim, error)
       throw this.submissionFailure(error, sessionId, claim, false)
     }
     return this.settleRecoveryResend(sessionId, content, claim, sent)
@@ -5562,6 +5562,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       release()
       throw this.submissionFailure(error, sessionId, claim, false)
     }
+  }
+
+  // A claimed resend that failed before it was accepted. A refusal of the text
+  // itself (413 or 422) typed nothing, so its token is given back and the
+  // corrected text goes on the first try. If that write fails, the next
+  // attempt is asked for a new decision, as for any other failure.
+  private async releaseFailedClaim(
+    sessionId: string,
+    claim: RecoveryResendClaim | undefined,
+    error: unknown,
+  ): Promise<void> {
+    if (!claim) return
+    if (!claim.accepted && terminalRefusedText(error)) {
+      await this.store.returnRecoveryResend(sessionId, claim.failedAt).catch(() => undefined)
+    }
+    claim.release()
   }
 
   private assertRecoveryClaimAvailable(
@@ -7492,16 +7508,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
-    // Before the recovery is claimed, which a refusal could not take back.
-    // Counted as it is typed; dispatchCommand checks an expanded alias again.
-    // A recovered command's name counts as 64 bytes: an alias is written out only after the claim.
-    const written = slashCommandParts(command)
-    const answersRecovery =
-      acknowledgedFailure !== undefined || this.store.get(sessionId)?.failedPrompt !== undefined
-    this.assertFitsTerminal(sessionId, typedSlashCommand(
-      answersRecovery ? written.name.padEnd(64) : written.name,
-      written.argument,
-    ))
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate
@@ -7521,7 +7527,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.settleRecoveryResend(sessionId, command, claim, this.store.get(sessionId))
         throw this.submissionFailure(error, sessionId, claim, true)
       }
-      claim?.release()
+      await this.releaseFailedClaim(sessionId, claim, error)
       throw this.submissionFailure(error, sessionId, claim, false)
     }
     return this.settleRecoveryResend(sessionId, command, claim, ran)

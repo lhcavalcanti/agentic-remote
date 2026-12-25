@@ -1825,7 +1825,7 @@
     "server/file-upload-routes.test.ts": "c9714330279f98c3942fe8e5e26a6d9c89bd80ac05c7929eef758b956f073d2b",
     "server/file-upload-routes.ts": "cf922309a2f3bba0c83e2448f39bc292b983c9f3830ccffe0adbab241d3aa7a9",
     "server/full-gate.test.ts": "983242a82678df51f3397fb5e8b9ffb934eaa21209c235323ac180edf7b2fab4",
-    "server/history-projection.test.ts": "9169ce8abffca9b1f3aa94e8d872f39e4077dd69974472c3a63426147c410c76",
+    "server/history-projection.test.ts": "b19c64af0247377fbc6c11e04dcd03d46e3d6e8253adcb64c679414a255a27a5",
     "server/host-telemetry/alerts.test.ts": "44f3fd9e2646178eb195b436a6e9ab3fa01d9af47236d1d887c0bc64ac18e51b",
     "server/host-telemetry/alerts.ts": "1fba4a02feabfbb5c8df62e153a57689db4275e67d359e35f96dbccf4cb785a1",
     "server/host-telemetry/index.ts": "ea7f52c7081169a877f56615b84a478362a03d8dc21ce691e68729a9df4bd6e6",
@@ -1887,7 +1887,7 @@
     "server/manager-store.ts": "cdd5a6c56f6d7b828dbc9ad1085c0b1b29f02a357ada774e31a5ccf084e90a51",
     "server/manager-structured-memory-intent.test.ts": "bab8358ddfc0297be4a2873d60dfc064b2d7e3f9213c01ea515ef528ec225354",
     "server/manager-structured-memory-intent.ts": "2518aa9ddf2297039ddc49cc10bbc1ed2dbde890b82c61ad9aa66c45ad84628c",
-    "server/manager-structured-memory-performance.test.ts": "e6c1df6c529ae388d98732de09e41d913bb794dc13a4c5e2cf0f0cf4e408926e",
+    "server/manager-structured-memory-performance.test.ts": "515e33423a4b20a89a68665e0da9db0e3ecb7371c6d0e9b688a9a9919205b67a",
     "server/manager-structured-memory-runtime.ts": "350dd0d76583bf7391dd4ebc873a936ce55934a1f7c79d04811df26aaf2561c6",
     "server/manager-structured-memory-search.test.ts": "fbc15978c1fede5bb81160975b1ecb8acde392256d798b336e33f2a28fcac047",
     "server/manager-structured-memory-search.ts": "def1d4cdc69c73323c5258cd2230f30152a9c53e26508a9870d448100f09d0b4",
@@ -2997,17 +2997,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5a975e030a40f373df8cba8dae9ef06855e6136a5952ce57eadc79ea9b35d99e",
+    "GRAPH_REPORT.md": "35b8635fe583665678d2d825ca49c2fc1f21dba92dc3b7d9c77b58d8f334cea3",
     "communities.json": "4884bb94402a0f6e0af5801355f6060ca1995dce0a31998af209f248da896f1e",
-    "graph.html": "764ecdf26c58c01f9dda04784423ac2dd6074cbbfe2c8f14404fead72fa9f0a5",
-    "graph.json": "a1546f6e9d7a666f00030275a16f15bc86a19e401018ee91b3cf8233e25c5e01"
+    "graph.html": "15c85dfd357e36f52d30766a16cc24a97d106e7c66450cd1a8a109b8467ec440",
+    "graph.json": "17344af3f71504e355d7c57cceae50d85f6f112ccb74adf0e5623c720aa52f15"
   },
   "schema_version": 1,
-  "source_commit": "7189d1b00fbf031b88bc4642c94d5e8d53d908fd",
-  "source_fingerprint": "5a1d8e62bb8b57e0598129f735bfa1374a5f5db05a5bd47fd35d48cf56bcce6a",
-  "working_tree_changes": [
-    "server/history-projection.test.ts",
-    "server/manager-structured-memory-search.ts",
-    "server/manager-structured-memory-validation.ts"
-  ]
+  "source_commit": "4e7b75a1a4058a8143aa1690764afdb976e4c0db",
+  "source_fingerprint": "1e2593bc44a7868c560675140ad85fcf4223cc5da196ce5b6c6976c7dbf3a3e0",
+  "working_tree_changes": []
 }

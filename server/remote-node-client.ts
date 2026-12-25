@@ -1039,7 +1039,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     const response = await this.request<{ session: SessionDetail }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/fork`,
       { method: 'POST', body: JSON.stringify(input) },
-      undefined, true, assertActive,
+      undefined, true, assertActive, FORK_REFUSAL_STATUSES,
     )
     if (response?.session?.forkedFrom?.sessionId !== sessionId || response.session.id === sessionId) {
       throw new RemoteNodeRequestError('The owning computer did not confirm the new fork. Reload sessions before retrying.', 502, undefined, true)
@@ -1333,6 +1333,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
       : 15_000,
     markOnline = true,
     assertActive?: () => void,
+    definiteStatuses?: ReadonlySet<number>,
   ): Promise<TResult> {
     const callerSignal = init.signal ?? undefined
     const checkIdentity = path !== '/node-api/info' && this.onIdentityMismatch !== undefined
@@ -1413,6 +1414,8 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         parseSubmissionReceipt(payload?.submission),
         payload?.uncertainDelivery,
         payload?.terminalDraftConflict,
+        // A body that can't be read may have stated a doubt.
+        payload ? definiteStatuses : undefined,
       )
     }
     if (markOnline) {
@@ -1476,4 +1479,4 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     this.emit('status', online)
   }
 }
-import type { ForkSessionInput } from '../shared/session-fork.js'
+import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork.js'

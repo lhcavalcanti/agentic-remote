@@ -1,5 +1,5 @@
 import { defaultHubFeatureFlags, type HubFeatureFlags } from '../shared/feature-flags'
-import type { ForkSessionInput } from '../shared/session-fork'
+import { FORK_REFUSAL_STATUSES, type ForkSessionInput } from '../shared/session-fork'
 import { PINNED_TRANSCRIPTION_PATH, TRANSCRIPTION_OWNER_HEADER, TRANSCRIPTION_PIN_PROTOCOL_UNAVAILABLE, type AudioOwnerPin } from '../shared/audio-owners'
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import type { HubHealth } from '../shared/hub-health'
@@ -177,7 +177,8 @@ async function responseError(
       response.status,
       payload?.uncertainDelivery,
       submission,
-      definiteStatuses,
+      // A body that can't be read may have stated a doubt.
+      payload ? definiteStatuses : undefined,
     ),
   }
   const gatewayRead = retrySafe && isTransientHubReadStatus(response.status) &&
@@ -204,6 +205,7 @@ async function responseError(
 export async function request<TResult>(
   path: string,
   init?: RequestInit,
+  definiteStatuses?: ReadonlySet<number>,
 ): Promise<TResult> {
   const startedAtSequence = currentSessionEventSequence()
   const headers = new Headers(init?.headers)
@@ -220,7 +222,7 @@ export async function request<TResult>(
     headers,
   })
   if (!response.ok) {
-    throw await responseError(response, undefined, !init?.method || init.method.toUpperCase() === 'GET')
+    throw await responseError(response, definiteStatuses, !init?.method || init.method.toUpperCase() === 'GET')
   }
   return rememberSessionResponse(await response.json() as TResult, startedAtSequence)
 }
@@ -966,6 +968,7 @@ export async function forkSession(
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, parentId)}/fork`,
     { method: 'POST', body: JSON.stringify(input), headers: pairingGenerationHeader(expectedLifecycleGeneration) },
+    FORK_REFUSAL_STATUSES,
   )
   return response.session
 }

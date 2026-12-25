@@ -261,8 +261,8 @@ describe('session patches through the hub, end to end', () => {
       await settled(ids[1], 3)
       await converged()
 
-      // A long prompt and a long history.
-      const long = `${'long prompt line\n'.repeat(9000)}end`
+      // A prompt near the terminal's 20 KB limit and a long history.
+      const long = `${'long prompt line\n'.repeat(1_200)}end`
       await send(ids[2], long)
       await settled(ids[2], 2)
       await send(largeId, 'on a long history')

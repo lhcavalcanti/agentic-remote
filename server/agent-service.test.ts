@@ -4519,10 +4519,11 @@ describe('AgentService deletion', () => {
   // A switch that doesn't name its tier leaves it to the window Copilot
   // reports after it, as /model gives a long window where the model has one.
   it.each([
-    ['without a tier', 'default', {}, 2_000, 'long_context'],
-    ['clearing the tier', 'default', { contextTier: null }, 2_000, 'long_context'],
-    ['without a tier, to the standard window', 'long_context', {}, 1_000, 'default'],
-  ] as const)('reads the tier after a model change %s from the window reported after it', (_, before, tier, tokenLimit, expected) => {
+    ['without a tier', 'default', {}, 2_000, 'long_context', 'long-model'],
+    ['clearing the tier', 'default', { contextTier: null }, 2_000, 'long_context', 'long-model'],
+    ['without a tier, to the standard window', 'long_context', {}, 1_000, 'default', 'long-model'],
+    ['without a tier, to a model with only a standard window', 'long_context', {}, 500, 'default', 'short-model'],
+  ] as const)('reads the tier after a model change %s from the window reported after it', (_, before, tier, tokenLimit, expected, model) => {
     const events = [
       {
         type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
@@ -4530,17 +4531,68 @@ describe('AgentService deletion', () => {
       },
       {
         type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
-        data: { newModel: 'long-model', reasoningEffort: 'high', ...tier },
+        data: { newModel: model, reasoningEffort: 'high', ...tier },
       },
       {
         type: 'session.usage_info', id: 'usage', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
-        data: { currentTokens: 500, tokenLimit },
+        data: { currentTokens: 400, tokenLimit },
       },
     ] as unknown as SessionEvent[]
 
     expect(runtimeInfoFromEvents(events, undefined, new Map([
       ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
-    ]))).toMatchObject({ model: 'long-model', contextTier: expected, contextTokenLimit: tokenLimit })
+      ['short-model', { default: 500, maximum: 500 }],
+    ]))).toMatchObject({ model, contextTier: expected, contextTokenLimit: tokenLimit })
+  })
+
+  // Before the first window is reported, the tier is what /model gives: the
+  // long window where the new model has one.
+  it.each([
+    ['long-model', 'default', 'long_context'],
+    ['short-model', 'long_context', 'default'],
+  ] as const)('takes the tier /model gives to %s until a window is reported', (model, before, expected) => {
+    const events = [
+      {
+        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: before },
+      },
+      {
+        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
+        data: { newModel: model, reasoningEffort: 'high' },
+      },
+    ] as unknown as SessionEvent[]
+
+    expect(runtimeInfoFromEvents(events, undefined, new Map([
+      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
+      ['short-model', { default: 500, maximum: 500 }],
+    ]))).toMatchObject({ model, contextTier: expected })
+  })
+
+  // Only a model change opens the question; a resume that names no tier
+  // leaves the answer the window gave.
+  it('keeps the tier read after a switch across a resume that names none', () => {
+    const events = [
+      {
+        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: 'default' },
+      },
+      {
+        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
+        data: { newModel: 'long-model', reasoningEffort: 'high' },
+      },
+      {
+        type: 'session.usage_info', id: 'usage', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+        data: { currentTokens: 400, tokenLimit: 2_000 },
+      },
+      {
+        type: 'session.resume', id: 'resume-2', parentId: 'usage', timestamp: '2026-07-22T00:00:03.000Z',
+        data: { selectedModel: 'long-model', reasoningEffort: 'high' },
+      },
+    ] as unknown as SessionEvent[]
+
+    expect(runtimeInfoFromEvents(events, undefined, new Map([
+      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
+    ]))).toMatchObject({ model: 'long-model', contextTier: 'long_context' })
   })
 
   it('preserves exact usage limits across later runtime events', () => {

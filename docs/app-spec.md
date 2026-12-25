@@ -3058,6 +3058,10 @@ computer. See [the design](design/speech-to-text-models.md).
   queued command, and the queue goes on. A model change that names no context
   tier (or clears it) takes its tier from the window Copilot reports after it:
   the model's long window is `long_context`, its standard window `default`.
+  Until that window is reported, the tier is what `/model` gives: the long
+  window where the new model has one, otherwise the standard one. Only a
+  model change opens that question; a start or resume that names no
+  tier keeps the answer.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave. The model's overall maximum prompt
@@ -3084,8 +3088,8 @@ computer. See [the design](design/speech-to-text-models.md).
   failure, refusal, or that row in error for the switch (its own failure
   message speaks; a failure, refusal or row that was there before Apply does
   not count, and while the added row is queued only its own error or refusal
-  does), and "Switching to <model>."
-  otherwise.
+  does), and "Model change sent: <model>." otherwise; Copilot's own answer,
+  a refusal too, is in the conversation.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an
     uncertain delivery, as it does every queued command; it does not retry it

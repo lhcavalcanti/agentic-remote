@@ -13039,13 +13039,41 @@ describe('AgentService deletion', () => {
           .toContainEqual(expect.objectContaining({ role: 'user', content: 'Typed at the terminal' }))
       })
 
-      it('is dropped by a stop logged before another message, both taken in at once', async () => {
+      it('is dropped by a stop logged before another message, and shows the turn that message started', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
 
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
         log('user.message', { content: 'Typed at the terminal afterwards' }, keyAt + 2_000)
         log('assistant.turn_start', {}, keyAt + 2_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)).toMatchObject({ status: 'running', foregroundTurnActive: true })
+      })
+
+      it('is dropped by a stop however many messages follow it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        for (let index = 1; index <= 40; index += 1) {
+          log('user.message', { content: `Synthetic message ${index}` }, keyAt + 1_000 + index * 10)
+          log('abort', {}, keyAt + 1_005 + index * 10)
+        }
+        log('session.idle', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped by a stop taken in under the live transcript\'s watermark', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        ;(Reflect.get(service, 'liveTranscriptWatermarks') as Map<string, string>)
+          .set(sessionId, new Date(keyAt + 60_000).toISOString())
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
         await service.refreshTranscripts()
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()

@@ -329,6 +329,7 @@ describe('queuedSubmitKey', () => {
     // A flat prompt's bottom edge is the first rule at column 0 after it.
     ['a divider drawn below a flat prompt', marked(text, `${'─'.repeat(40)}\n${agentsRow}`), undefined, text, 'queue'],
     ['a confirmation between a flat prompt and a divider below it', marked(text, `Run this synthetic command? (y/n)\n${'─'.repeat(40)}\n${agentsRow}`), undefined, text, undefined],
+    ['a line of dashes typed inside a flat prompt above a quoted line', marked(`${text}\n  ${'─'.repeat(20)}\n  > a quoted line`, agentsRow), undefined, `${text}\n${'─'.repeat(20)}\n> a quoted line`, 'queue'],
     ['a line of dashes typed inside a flat prompt', marked(`${text}\n  ${'─'.repeat(20)}`, agentsRow), undefined, `${text}\n${'─'.repeat(20)}`, 'queue'],
     // Enter needs both the log and the pane to show only shells.
     ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],

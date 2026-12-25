@@ -3707,8 +3707,8 @@ function isTerminalChrome(line: string): boolean {
 // that. Copilot uses either a bordered box or two horizontal separators around
 // the prompt, depending on its version.
 const COMPOSER_TOP = /^\s*[╻╭][\u2580-\u259f\u2500-\u257f]*\s*$/u
-const FLAT_COMPOSER_EDGE = /^\s*[─━]{8,}\s*$/u
-const FLAT_COMPOSER_RULE = /^[─━]{8,}\s*$/u
+// Both edges of a flat composer are full rules at column 0; its text is indented.
+const FLAT_COMPOSER_EDGE = /^[─━]{8,}\s*$/u
 const FLAT_COMPOSER_STATUS = /\bSession:\s+\d+(?:\.\d+)?\s+AIC used\s*$/u
 
 interface TerminalComposerFrame {
@@ -4389,15 +4389,15 @@ function flatComposerFrame(
       if (!FLAT_COMPOSER_EDGE.test(lines[top])) {
         continue
       }
-      // Text inside the prompt is indented and its edge is a rule at column
-      // 0, so the first such rule closes it; a divider drawn below follows.
-      const edge = lines.findIndex((line, index) => index > top && index <= bottom && FLAT_COMPOSER_RULE.test(line))
+      // Text inside the prompt is indented, so the first edge after its top
+      // closes it; a divider drawn below follows.
+      const edge = lines.findIndex((line, index) => index > top && FLAT_COMPOSER_EDGE.test(line))
       // Everything below the true edge is footer, save the divider itself.
-      if (requireLive && edge >= 0 && edge < bottom &&
+      if (requireLive && edge < bottom &&
           !isTerminalComposerFooter([...lines.slice(edge + 1, bottom), ...lines.slice(bottom + 1)], tolerateUnknownFooter)) {
         continue
       }
-      const frame = { top, bottom: edge < 0 ? bottom : edge, flat: true }
+      const frame = { top, bottom: edge, flat: true }
       const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
       if (promptMarker) {
         return { ...frame, promptMarker }

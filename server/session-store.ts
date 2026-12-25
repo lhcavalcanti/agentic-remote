@@ -3453,8 +3453,10 @@ export class SessionStore {
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
-    // `dropped`: stopped before Copilot logged it, so nothing holds the queue.
-    { afterRestart = false, keepForeground = false, dropped = false }: { afterRestart?: boolean; keepForeground?: boolean; dropped?: boolean } = {},
+    // `dropped`: stopped before Copilot logged it; the session is as its log says now.
+    { afterRestart = false, keepForeground = false, dropped }: {
+      afterRestart?: boolean; keepForeground?: boolean; dropped?: { status: SessionStatus; foregroundTurnActive: boolean }
+    } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoff = session.terminalHandoff
@@ -3477,10 +3479,10 @@ export class SessionStore {
       session.messages.push({
         id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
       })
-      if (dropped && !afterRestart && !keepForeground) {
-        session.status = 'idle'
-        session.foregroundTurnActive = false
-        session.activity = undefined
+      if (dropped) {
+        session.status = dropped.status
+        session.foregroundTurnActive = dropped.foregroundTurnActive
+        if (dropped.status !== 'running') session.activity = undefined
       } else if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
         session.status = 'error'
         session.foregroundTurnActive = false

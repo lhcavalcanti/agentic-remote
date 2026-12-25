@@ -408,7 +408,7 @@ function SortableSessionItem({
             hidden ? 'hidden from the list' : undefined,
             providerName(session.provider),
             executionModeName(session.executionMode),
-            uiV2 && rowPresentation.label !== rowPresentation.description
+            (uiV2 || session.queueHold) && rowPresentation.label !== rowPresentation.description
               ? rowPresentation.label : undefined,
             rowPresentation.description,
             computerName,

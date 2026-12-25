@@ -9,7 +9,7 @@ import type {
   RefObject,
 } from 'react'
 import type { DndContext, DragEndEvent } from '@dnd-kit/core'
-import type { AgentProviderCapability, ManagedSession, QueuedPrompt, SlashCommand } from '../../shared/contracts'
+import type { AgentProviderCapability, ManagedSession, QueueHoldAction, QueuedPrompt, SlashCommand } from '../../shared/contracts'
 import type { HeldQueue } from '../held-messages'
 import type { SessionResourceTab } from '../session-resource-commands'
 import type { ListeningLevelSource } from '../dictation/level'
@@ -85,6 +85,11 @@ export type ComposerProps = {
   onEditQueuedPrompt: (prompt: QueuedPrompt) => void
   onRemoveQueuedPrompt: (promptId: string) => void
   onDiscardUnconfirmed: () => void
+  /** Answers a held queue (#1052). */
+  onResolveQueueHold: (action: QueueHoldAction) => void
+  /** The hold line went away, or was replaced, while it had focus. */
+  onQueueHoldFocusLost?: () => void
+  queueHoldPending?: boolean
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void
   onDragOver: DragEventHandler<HTMLDivElement>

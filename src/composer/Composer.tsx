@@ -4,6 +4,7 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
+import { QueueHoldLine } from './QueueHoldLine'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
 
@@ -38,6 +39,9 @@ export function Composer(props: ComposerProps) {
     composerRef,
     audioInputRef,
     onDiscardUnconfirmed,
+    onResolveQueueHold,
+    onQueueHoldFocusLost,
+    queueHoldPending,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -119,10 +123,20 @@ export function Composer(props: ComposerProps) {
         {selected.queueState ? (
           <div
             className={`queued-edit-banner queued-edit-banner--queue-${selected.queueState.state}`}
-            role={selected.queueState.state === 'error' ? 'alert' : 'status'}
+            // A held queue announces this failure once, through its own line.
+            role={selected.queueState.state !== 'error' ? 'status' : selected.queueHold ? undefined : 'alert'}
           >
             <span>{selected.queueState.message}</span>
           </div>
+        ) : null}
+        {selected.queueHold ? (
+          <QueueHoldLine
+            disabled={Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained}
+            hold={selected.queueHold}
+            key={selected.queueHold.acknowledges}
+            onFocusLost={onQueueHoldFocusLost}
+            onResolve={onResolveQueueHold}
+          />
         ) : null}
         {selected.queuedPrompts?.length ? <QueuedPromptList {...props} /> : null}
         {heldQueue && (heldQueue.messages.length > 0 || heldQueue.failure) ? (

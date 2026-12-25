@@ -720,7 +720,11 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
   expired sign-in, which the gateway refuses before the hub sees the fork, is a
   definite refusal; its announcement names the failed fork and gives the
   reason unless the sign-in notice does. A lost reply, an aborted request or an unreadable reply
-  is unclear. There is one strip
+  is unclear. The
+  exception is an unreadable reply with a status the shared delivery rule treats
+  as refused before hand-over (400, 403, 404 and the others in
+  `shared/submission-error.ts`): it is a gateway's own page, so it stays a definite
+  refusal, as for messages. There is one strip
   per parent, kept in this browser's memory only and tied to the current pairing
   of its computer, so a computer removed and paired again shows none of its
   earlier forks, and a late answer or held announcement for them is dropped; a new fork of that parent
@@ -2176,6 +2180,9 @@ Questions and permissions are the highest-priority UI state.
 | Phone/coarse pointer | Insert newline | Insert newline | Queue when available |
 | Desktop | Send immediately | Insert newline | Queue |
 
+A held Enter (a key repeat) MUST NOT send, queue, or save a queued message being rewritten; only a new press does, while
+inserted line breaks keep repeating.
+
 The Send button MUST request immediate delivery. While a Copilot SDK or tmux
 turn is running, immediate delivery MUST use the provider's native steering
 path so the follow-up reaches the current turn rather than waiting behind it.
@@ -2274,6 +2281,48 @@ and consume that recovery, including retries requested while idle. Replayed or s
 MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
+
+A queue held behind a failed or unconfirmed message, or behind a queue head
+that failed, MUST be visible and answerable (#1052). The session's public view
+carries `queueHold` (`reason` unconfirmed or failed, the waiting `count`, and the
+`acknowledges` token: the failed head's id with the time it failed, so a later
+failure of the same head needs a new answer, otherwise the failed prompt's
+`failedAt`), derived from stored state and never stored itself. An error on the
+head is answered before a failed message behind it, so each answer approves only
+what it names. The hold is absent while a dispatch, or a resend of that failure
+by the running service, is in flight; for an interruption, a closed or archived
+session, an accepted recovery, or an empty queue. A resend that failed or was
+cut off by a restart leaves the hold answerable. When the session is otherwise idle and
+nothing needs an answer, the row's status reads "Queue held" with the reason in
+its tooltip and accessible name; a question, permission, waiting or running
+state wins; a running turn reads Working, not Error. The composer says how many
+messages wait behind the held one (a failed head is not counted among them) and
+why, and offers "Send again" and "Skip it", at least 40
+px tall (44 px on phones) and wrapping at 320 px. Before either is pressed,
+Send again says that an unconfirmed message can arrive twice, and Skip it that
+the waiting messages go on and its text stays in the conversation. While an
+answer is pending both stay focusable but refuse it, and a held Enter or Space
+(a repeat) does not answer again; a held Tab still moves on. Each hold MUST get
+buttons of its own, so a press, click or key that began on one hold cannot end
+on the next. The hold is announced politely once, when it starts, and a failed
+head's own banner is then not an alert. Either answer MUST carry the token and
+be refused with 409 when it no longer matches or a resend of it is in flight.
+Send again, in one store change, puts the failed message back first in the
+queue as the kind it was last sent as (a command stays a command, also after a
+failed retry from the message box) or clears the failed head's
+error so it is retried; Skip it drops the failed message, or the head with its
+receipt marked stopped, with a notice. Either one clears a failed status, then
+the queue drains in order; a Clear that waited on Send again is refused. When
+the line or its hold goes away while it has focus, through an answer here or a
+change from another window, focus moves to the message box on desktop with
+nothing to answer, otherwise to Session actions, but only while it is still
+lost when that frame comes; a refused answer keeps focus on its button while
+the line is still shown. A notice that quotes a message wraps the
+quote rather than scrolling it sideways. A send that this request put in
+the queue while the queue is held answers 202 with `held` so its sender knows it
+waits; a send handed straight to the provider, or whose own message is the
+failed head, does not, and a hub forwards the
+owning computer's answer. An older computer reports no `queueHold`, so no answer is offered.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused

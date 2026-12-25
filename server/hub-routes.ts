@@ -1,4 +1,5 @@
 import type { FastifyInstance, FastifyRequest } from 'fastify'
+import { sendReportingHold } from './send-disposition.js'
 import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
@@ -167,6 +168,11 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+})
+
+const resolveQueueHoldSchema = z.object({
+  acknowledges: z.string().min(1).max(64),
+  action: z.enum(['send', 'skip']),
 })
 
 const executeCommandSchema = z.object({
@@ -1314,6 +1320,21 @@ export async function registerHubRoutes(
   )
 
   app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/queue/hold',
+    async (request) => {
+      const input = resolveQueueHoldSchema.parse(request.body)
+      return {
+        session: await manager.resolveQueueHold(
+          pairedComputer(request),
+          request.params.sessionId,
+          input.acknowledges,
+          input.action,
+        ),
+      }
+    },
+  )
+
+  app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/commands',
     async (request) => {
       const input = executeCommandSchema.parse(request.body)
@@ -1347,11 +1368,12 @@ export async function registerHubRoutes(
       const { computerId, sessionId } = request.params
       const assertPairing = requestPairingGuard(computerId, request.headers['x-agentic-remote-pairing-generation'])
       assertPairing?.()
-      const session = await (assertPairing
+      const { session, held } = await sendReportingHold(() => assertPairing
         ? manager.sendMessage(computerId, sessionId, input, assertPairing)
         : manager.sendMessage(computerId, sessionId, input))
       return reply.code(202).send({
         session,
+        ...(held ? { held } : {}),
         ...(input.deliveryId !== undefined ? {
           receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
         } : {}),

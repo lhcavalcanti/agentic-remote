@@ -113,6 +113,7 @@ import {
   validateSessionDirectory,
   moveSessionToTmux,
   removeQueuedPrompt,
+  resolveQueueHold,
   addComputer,
   reconnectComputer,
   replaceComputer,
@@ -354,6 +355,7 @@ vi.mock('./api', async (importOriginal) => ({
   readBackgroundTask: vi.fn(),
   renameSession: vi.fn(),
   removeQueuedPrompt: vi.fn(),
+  resolveQueueHold: vi.fn(),
   reorderQueuedPrompts: vi.fn(),
   updateQueuedPrompt: vi.fn(),
   dispatchQueuedPrompt: vi.fn(),
@@ -6460,6 +6462,184 @@ describe('App', () => {
     // Navigating again must not discard the dictated text.
     fireEvent.keyDown(textarea, { key: 'ArrowUp' })
     expect(textarea).toHaveValue('Unsent walking notes\n\nTranscribed walking idea')
+  })
+
+  // #1052: the queue waits behind a message that may not have arrived. Either
+  // answer releases it, and focus goes where the fork strip sends it.
+  it.each([
+    { layout: 'desktop', width: 1440, action: 'Send again', sent: 'send' },
+    { layout: 'phone', width: 390, action: 'Skip it', sent: 'skip' },
+  ])('answers a held queue with its token and moves focus ($layout)', async ({ layout, width, action, sent }) => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const released: ManagedSession = { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(released)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: action })
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledWith(
+        heldSession.computerId, heldSession.id, 'synthetic-token', sent,
+      ))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('moves focus off the line when an answer reveals the next hold', async () => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const nextHold: ManagedSession = {
+      ...heldSession,
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(nextHold)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledTimes(1))
+      // A new decision must not inherit the keyboard from the last one.
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+      expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeVisible()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  // Another window answered, or the hold moved on: the focused button goes
+  // away without an answer from here, and focus must not fall to the page.
+  it.each([
+    { change: 'replaced', layout: 'desktop', width: 1440 },
+    { change: 'released', layout: 'phone', width: 390 },
+  ])('moves focus off a hold $change elsewhere ($layout)', async ({ change, layout, width }) => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const updated: ManagedSession = change === 'replaced'
+      ? {
+          ...heldSession,
+          failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+          queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+        }
+      : { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      ;(await screen.findByRole('button', { name: 'Skip it' })).focus()
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: updated }),
+        } as MessageEvent)
+      })
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+      expect(resolveQueueHold).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('leaves focus the user moves before the message box takes it', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queueHold: undefined })
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    const frames: FrameRequestCallback[] = []
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+      try {
+        fireEvent.click(button)
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+        // The check sees focus lost and asks the message box for it next frame.
+        for (const frame of frames.splice(0)) frame(0)
+        const elsewhere = document.querySelector<HTMLElement>('.conversation-header .session-actions > button')!
+        elsewhere.focus()
+        for (const frame of frames.splice(0)) frame(0)
+        expect(elsewhere).toHaveFocus()
+      } finally {
+        raf.mockRestore()
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('keeps a held queue offered and says why when the computer refuses the answer', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockRejectedValue(
+      new Error('This changed while you were deciding. Check the conversation and try again.'),
+    )
+    render(<App />)
+    const skip = await screen.findByRole('button', { name: 'Skip it' })
+    skip.focus()
+    fireEvent.click(skip)
+    expect((await screen.findAllByText('This changed while you were deciding. Check the conversation and try again.'))[0]).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled'))
+    // The line is still there, so focus stays on the button pressed.
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveFocus()
   })
 
   it('does not let history navigation overwrite a programmatic draft', async () => {
@@ -13210,6 +13390,21 @@ describe('App', () => {
     )
   })
 
+  // A held Enter repeats into whatever has focus next; it must never send.
+  it('sends on a new Enter only, not on a held one', async () => {
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Synthetic held draft' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false)
+    // Shift+Enter still repeats its line breaks.
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true, repeat: true })).toBe(true)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('Synthetic held draft')
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+  })
+
   it('does not send the draft before a pasted attachment finishes uploading', async () => {
     let finishUpload:
       | ((value: { name: string; path: string; size: number }) => void)
@@ -17248,6 +17443,19 @@ describe('App', () => {
     expect(textarea).toHaveValue('second original')
     return { ...result, textarea }
   }
+
+  it('saves a queued edit on a new Enter only, not on a held one', async () => {
+    const { textarea, queuedSession, prompts } = await openTargetedQueueEditor()
+    fireEvent.change(textarea, { target: { value: 'second rewritten' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(updateQueuedPrompt).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('second rewritten')
+    vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: queuedSession, prompt: prompts[1] })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledWith(
+      'computer-1', 'session-1', 'q2', 'second rewritten',
+    ))
+  })
 
   it('does not save a queued edit before its pasted attachment finishes uploading', async () => {
     let finishUpload:

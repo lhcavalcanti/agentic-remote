@@ -75,6 +75,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionAnswer,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
 import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
@@ -106,6 +107,7 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  queueErrorHoldToken,
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
@@ -5458,6 +5460,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     submitted: string,
     acknowledged?: string,
+    command = false,
   ): Promise<RecoveryResendClaim | undefined> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
@@ -5523,11 +5526,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.claimedFailures.delete(key)
       this.claimedFailures.delete(replacementKey)
       this.recoveryClaims.delete(failedAt)
+      if (claim.accepted) return
+      // The claim hid the held queue's actions from open tabs; show them again.
+      const current = this.store.get(sessionId)
+      try {
+        if (current) this.publish(current)
+      } catch {
+        // The caller reports its own failure; a missed upsert heals on refresh.
+      }
     }
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
     try {
-      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt)
+      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt, command)
     } catch (error) {
       release()
       throw error
@@ -7368,6 +7379,38 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return cleared
   }
 
+  /**
+   * Send again or Skip it on a held queue (#1052), only while `acknowledges`
+   * still names the hold. The store releases it in one write -- a failed
+   * message goes back first in the queue -- and the queue is woken to drain.
+   */
+  async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
+    const stale = () => Object.assign(
+      new Error('This changed while you were deciding. Check the conversation and try again.'), { statusCode: 409 })
+    if (this.getSession(sessionId)?.queueHold?.acknowledges !== acknowledges) throw stale()
+    const released = await this.admissions.run(sessionId, async () => {
+      if (this.resendInFlight(sessionId, acknowledges)) throw stale()
+      const session = await this.store.releaseQueueHold(sessionId, acknowledges, action)
+      // Send again admitted work, so a Clear that waited on it must not discard it.
+      if (action === 'send') this.admissions.markCommitted(sessionId)
+      return session
+    })
+    this.publish(released)
+    if (released.queuedPrompts?.length) {
+      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+        this.wakeTerminalQueue(sessionId)
+      } else {
+        this.wakeSdkQueue(sessionId)
+      }
+    }
+    return this.publicSession(released)
+  }
+
+  /** A resend of this failure is being claimed or delivered by this process. */
+  private resendInFlight(sessionId: string, failedAt: string): boolean {
+    return this.recoveryClaims.has(failedAt) || this.claimedFailures.has(`${sessionId}:${failedAt}`)
+  }
+
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -7445,7 +7488,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
-    const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
+    const claim = await this.claimFailure(sessionId, command, acknowledgedFailure, true)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate
     let ran: SessionDetail
@@ -13844,17 +13887,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ? { ...session, queueState: undefined }
         : session
     const failed = session.failedPrompt
-    if (!failed) return session
-    const current = this.store.failedPrompt(session.id)
-    const receipt = this.store.recoveryResend(session.id)
-    const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
-    const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
-      (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
-    return obsolete
-      ? { ...session, failedPrompt: undefined }
-      : accepted
-        ? { ...session, failedPrompt: undefined, recoveryAcknowledgementPending: true }
-        : { ...session, failedPrompt: current }
+    if (failed) {
+      const current = this.store.failedPrompt(session.id)
+      const receipt = this.store.recoveryResend(session.id)
+      const obsolete = !current || current.failedAt !== failed.failedAt || current.content !== failed.content
+      const accepted = this.recoveryClaims.get(failed.failedAt)?.accepted ||
+        (receipt && receipt.failedAt === failed.failedAt && receipt.accepted)
+      session = obsolete
+        ? { ...session, failedPrompt: undefined }
+        : accepted
+          ? { ...session, failedPrompt: undefined, recoveryAcknowledgementPending: true }
+          : { ...session, failedPrompt: current }
+    }
+    // The store derives the hold from what it holds; keep it only while the
+    // failure or error it names is still what this view shows.
+    const hold = session.queueHold
+    const headError = session.queueState?.state === 'error' && session.queueState.promptId === session.queuedPrompts?.[0]?.id
+    const shown = hold && (headError
+      ? hold.acknowledges === queueErrorHoldToken(session.queueState!)
+      : session.failedPrompt !== undefined && hold.acknowledges === session.failedPrompt.failedAt &&
+        !this.resendInFlight(session.id, session.failedPrompt.failedAt))
+    return hold && !shown ? { ...session, queueHold: undefined } : session
   }
 
   private publishError(sessionId: string, error: unknown): void {

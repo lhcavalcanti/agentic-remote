@@ -48,6 +48,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { TRANSCRIPTION_MODEL_ACTIONS, type SpeechModelId, type TranscriptionModelAction } from '../shared/transcription-models.js'
 import type { DictationCapabilities } from '../shared/dictation.js'
@@ -57,6 +58,7 @@ import {
   type RemoteVoiceClientOptions,
 } from './remote-voice-client.js'
 import { openNodeDictationSocket } from './remote-dictation-client.js'
+import { noteForwardedHold } from './send-disposition.js'
 import { AUDIO_FILENAME_HEADER, AUDIO_TYPE_HEADER } from './node-routes.js'
 import { LONGEST_TRANSCRIPTION_MS } from './transcription-service.js'
 import { parseSubmissionReceipt } from '../shared/submission-error.js'
@@ -822,6 +824,17 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     )
   }
 
+  async resolveQueueHold(
+    sessionId: string,
+    acknowledges: string,
+    action: QueueHoldAction,
+  ): Promise<SessionDetail> {
+    return this.request<SessionDetail>(
+      `/node-api/sessions/${encodeURIComponent(sessionId)}/queue/hold`,
+      { method: 'POST', body: JSON.stringify({ acknowledges, action }) },
+    )
+  }
+
   async runtimeOptions(sessionId: string): Promise<RuntimeOptions> {
     return this.request<RuntimeOptions>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/runtime`,
@@ -911,7 +924,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     input: SendMessageInput,
     assertActive?: () => void,
   ): Promise<SessionDetail> {
-    const response = await this.request<{ session: SessionDetail }>(
+    const response = await this.request<{ session: SessionDetail; held?: unknown }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/messages`,
       {
         method: 'POST',
@@ -925,6 +938,7 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
         throw new RemoteNodeRequestError('The owning computer did not confirm prompt acceptance. Reconcile before retrying.', 502, undefined, true)
       }
     }
+    noteForwardedHold(response?.held)
     return response.session
   }
 

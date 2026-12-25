@@ -37,7 +37,8 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
-import { SessionStore } from './session-store.js'
+import { queueErrorHoldToken, SessionStore } from './session-store.js'
+import { sendReportingHold } from './send-disposition.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
@@ -14302,6 +14303,276 @@ describe('AgentService deletion', () => {
     } finally {
       await service.stop()
     }
+  })
+
+  describe('a held queue (#1052)', () => {
+    const token = 'synthetic-failure-token'
+    const submitted = 'Synthetic earlier message'
+
+    async function heldFixture(hold: 'failed-prompt' | 'head-error') {
+      const fixture = await startupFifoFixture(false)
+      const { service, sessionId, olderPrompt, enqueueOlder } = fixture
+      await enqueueOlder()
+      await service.store.update(sessionId, (session) => {
+        session.status = 'idle'
+        if (hold === 'failed-prompt') session.failedPrompt = { content: submitted, failedAt: token, uncertain: true }
+        else session.queueState = { state: 'error', promptId: olderPrompt.id, message: 'Synthetic failure.', updatedAt: new Date().toISOString() }
+      })
+      fixture.terminal.send.mockClear()
+      return fixture
+    }
+
+    it('skips the held message and then delivers the queue', async () => {
+      const { service, terminal, sessionId, olderPrompt, persisted } = await heldFixture('failed-prompt')
+      try {
+        const released = await service.resolveQueueHold(sessionId, token, 'skip')
+        expect(released.failedPrompt).toBeUndefined()
+        expect(released.queueHold).toBeUndefined()
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledWith(sessionId, olderPrompt.content, false), { timeout: 10_000 })
+        expect(terminal.send).not.toHaveBeenCalledWith(sessionId, submitted, expect.anything(), expect.anything())
+        expect((await persisted()).failedPrompt).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends the held message again ahead of the queue', async () => {
+      const { service, terminal, sessionId, olderPrompt } = await heldFixture('failed-prompt')
+      try {
+        const released = await service.resolveQueueHold(sessionId, token, 'send')
+        expect(released.failedPrompt).toBeUndefined()
+        expect(released.queuedPrompts?.map((prompt) => prompt.content)).toEqual([submitted, olderPrompt.content])
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalled(), { timeout: 10_000 })
+        expect(terminal.send.mock.calls[0]?.slice(0, 2)).toEqual([sessionId, submitted])
+        expect(terminal.send).not.toHaveBeenCalledWith(sessionId, olderPrompt.content, expect.anything())
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('sends a failed SDK message again before the queue behind it', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-sdk-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await store.update(created.id, (session) => {
+          session.status = 'idle'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: submitted, failedAt: token }
+        })
+        expect(service.getSession(created.id)?.queueHold).toMatchObject({ acknowledges: token })
+        const later = await sendReportingHold(() => service.sendMessage(created.id, 'Synthetic later message', true))
+        expect(later.held).toMatchObject({ acknowledges: token, count: 2 })
+        await service.resolveQueueHold(created.id, token, 'send')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted]))
+        client.session.resolveSessionIdle()
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual([submitted, 'Synthetic older message']))
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('does not report a send as held when its own message is the one that failed', async () => {
+      const { service, terminal, sessionId } = await startupFifoFixture(false)
+      try {
+        await service.store.update(sessionId, (session) => {
+          session.status = 'idle'
+        })
+        terminal.send.mockRejectedValue(new Error('Synthetic terminal failure'))
+        const result = await sendReportingHold(() => service.sendMessage(sessionId, 'Synthetic own message', true))
+        const settled = await vi.waitFor(() => {
+          const current = service.getSession(sessionId)
+          expect(current?.queueState?.state).toBe('error')
+          return current!
+        }, { timeout: 10_000 })
+        const own = settled.queuedPrompts?.[0]
+        expect(own?.content).toBe('Synthetic own message')
+        expect(settled.queueState?.promptId).toBe(own?.id)
+        expect(settled.queueHold).toMatchObject({ reason: 'failed', count: 0 })
+        expect(result.held).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('offers no hold, and refuses Skip, while another send of the failed message is claimed', async () => {
+      const { service, terminal, sessionId, persisted } = await heldFixture('failed-prompt')
+      try {
+        service['recoveryClaims'].set(token, { accepted: false } as never)
+        expect(service.getSession(sessionId)?.queueHold).toBeUndefined()
+        await expect(service.resolveQueueHold(sessionId, token, 'skip')).rejects.toMatchObject({ statusCode: 409 })
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect((await persisted()).failedPrompt).toMatchObject({ failedAt: token })
+      } finally {
+        service['recoveryClaims'].delete(token)
+        await service.stop()
+      }
+    })
+
+    it('offers the hold again after a resend that did not settle, but not while one is being claimed', async () => {
+      const { service, terminal, sessionId, persisted } = await heldFixture('failed-prompt')
+      const failed = service.store.get(sessionId)!.failedPrompt!
+      try {
+        // A resend that failed, or a restart during one, leaves only its durable receipt.
+        await service.store.claimFailedPrompt(sessionId, failed, failed.content, 'resend:synthetic')
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: 'resend:synthetic' })
+        service['claimedFailures'].add(`${sessionId}:resend:synthetic`)
+        expect(service.getSession(sessionId)?.queueHold).toBeUndefined()
+        await expect(service.resolveQueueHold(sessionId, 'resend:synthetic', 'skip')).rejects.toMatchObject({ statusCode: 409 })
+        service['claimedFailures'].delete(`${sessionId}:resend:synthetic`)
+        await service.resolveQueueHold(sessionId, 'resend:synthetic', 'skip')
+        expect((await persisted()).failedPrompt).toBeUndefined()
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalled(), { timeout: 10_000 })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it.each([
+      ['a command retried as a command keeps the flag', 'command', true],
+      ['a command retried as a message drops it', 'message', false],
+    ] as const)('records the kind of a failed retry: %s', async (_name, retry, command) => {
+      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
+      const slash = '/synthetic-command'
+      await service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: slash, failedAt: token, uncertain: true, command: true }
+      })
+      terminal.send.mockRejectedValue(Object.assign(new Error('Synthetic refusal'), { statusCode: 409, uncertainDelivery: false }))
+      try {
+        const attempt = retry === 'command'
+          ? service.executeCommand(sessionId, slash, false, token)
+          : service.sendMessage(sessionId, slash, false, token)
+        await expect(attempt).rejects.toBeDefined()
+        const failure = service.store.get(sessionId)!.failedPrompt!
+        expect(failure.failedAt).not.toBe(token)
+        expect(Boolean(failure.command)).toBe(command)
+        terminal.send.mockReset()
+        const released = await service.resolveQueueHold(sessionId, failure.failedAt, 'send')
+        expect(Boolean(released.queuedPrompts?.[0]?.command)).toBe(command)
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('shows open tabs the hold again when a resend of the failed message fails', async () => {
+      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
+      const upserts: SessionDetail[] = []
+      service.on('event', (event: { type: string; session?: SessionDetail }) => {
+        if (event.type === 'session.upserted' && event.session?.id === sessionId) upserts.push(event.session)
+      })
+      terminal.send.mockRejectedValueOnce(Object.assign(new Error('Synthetic refusal'), { statusCode: 409, uncertainDelivery: false }))
+      try {
+        await expect(service.sendMessage(sessionId, submitted, false, token)).rejects.toBeDefined()
+        const failure = service.store.get(sessionId)!.failedPrompt!
+        expect(failure.failedAt).not.toBe(token)
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: failure.failedAt })
+        expect(upserts.at(-1)?.queueHold).toMatchObject({ acknowledges: failure.failedAt })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('answers the head\'s own error before the failed message behind it', async () => {
+      const { service, sessionId, olderPrompt } = await heldFixture('failed-prompt')
+      try {
+        await service.store.update(sessionId, (session) => {
+          session.queueState = { state: 'error', promptId: olderPrompt.id, message: 'Synthetic failure.', updatedAt: new Date().toISOString() }
+        })
+        const headToken = queueErrorHoldToken(service.store.get(sessionId)!.queueState!)
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: headToken })
+        await expect(service.resolveQueueHold(sessionId, token, 'send')).rejects.toMatchObject({ statusCode: 409 })
+        const retried = await service.resolveQueueHold(sessionId, headToken, 'send')
+        expect(retried.queueHold).toMatchObject({ acknowledges: token })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('makes Clear refuse once Send again has put the message back in the queue', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-clear-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      let write!: () => void
+      const written = new Promise<void>((resolve) => { write = resolve })
+      const release = store.releaseQueueHold.bind(store)
+      vi.spyOn(store, 'releaseQueueHold').mockImplementation(async (...args) => {
+        await written
+        return release(...args)
+      })
+      try {
+        const created = await service.createSession(directory, false)
+        await store.update(created.id, (session) => {
+          session.status = 'idle'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: submitted, failedAt: token }
+        })
+        const sending = service.resolveQueueHold(created.id, token, 'send')
+        await new Promise((resolve) => setTimeout(resolve, 0))
+        const clearing = service.clearConversation(created.id)
+        write()
+        await sending
+        await expect(clearing).rejects.toMatchObject({ statusCode: 409 })
+        expect(store.get(created.id)?.messages ?? []).toEqual([])
+        expect(client.session.sentPrompts[0] ?? store.get(created.id)?.queuedPrompts?.[0]?.content).toBe(submitted)
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('refuses a hold that has changed and keeps the queue held', async () => {
+      const { service, terminal, sessionId, olderPrompt, persisted } = await heldFixture('failed-prompt')
+      try {
+        for (const action of ['send', 'skip'] as const) {
+          await expect(service.resolveQueueHold(sessionId, 'an-older-token', action)).rejects.toMatchObject({ statusCode: 409 })
+        }
+        expect(terminal.send).not.toHaveBeenCalled()
+        expect(await persisted()).toMatchObject({ failedPrompt: { failedAt: token }, queuedPrompts: [olderPrompt] })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('tries a failed queue head again', async () => {
+      const { service, terminal, sessionId, olderPrompt } = await heldFixture('head-error')
+      try {
+        const acknowledges = queueErrorHoldToken(service.store.get(sessionId)!.queueState!)
+        expect(service.getSession(sessionId)?.queueHold).toMatchObject({ reason: 'failed', acknowledges })
+        await service.resolveQueueHold(sessionId, acknowledges, 'send')
+        await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledWith(sessionId, olderPrompt.content, false), { timeout: 10_000 })
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('shows no hold once the held message was accepted again or a live state replaces the error', async () => {
+      const { service, sessionId, olderPrompt } = await heldFixture('failed-prompt')
+      try {
+        service['recoveryClaims'].set(token, { accepted: true } as never)
+        expect(service.getSession(sessionId)).toMatchObject({ recoveryAcknowledgementPending: true })
+        expect(service.getSession(sessionId)?.queueHold).toBeUndefined()
+        await expect(service.resolveQueueHold(sessionId, token, 'skip')).rejects.toMatchObject({ statusCode: 409 })
+        service['recoveryClaims'].delete(token)
+        await service.store.update(sessionId, (session) => {
+          delete session.failedPrompt
+          session.queueState = { state: 'error', promptId: olderPrompt.id, message: 'Synthetic failure.', updatedAt: new Date().toISOString() }
+        })
+        service['terminalQueueStates'].set(sessionId, {
+          state: 'waiting', promptId: olderPrompt.id, message: 'Synthetic wait.', updatedAt: new Date().toISOString(),
+        })
+        expect(service.getSession(sessionId)?.queueHold).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
   })
 
   it('resolves owned startup before queueing a terminal command', async () => {

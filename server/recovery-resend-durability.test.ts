@@ -1213,7 +1213,7 @@ describe('Recovery and admission integration', () => {
       expect(context.service['pendingAcknowledgements'].size).toBe(0)
       expect(context.service['acknowledgementTimers'].size).toBe(0)
       expect((await context.persisted()).sessions[sessionId].failedPrompt).toEqual({
-        content: context.submitted, failedAt: token, uncertain: true,
+        content: context.submitted, failedAt: token, uncertain: true, ...(kind === 'command' ? { command: true } : {}),
       })
       const writes = vi.mocked(writeFile).mock.calls.length
       await expect(context.service.store.update(sessionId, () => {})).rejects.toThrow('closed')
@@ -1392,7 +1392,7 @@ describe('Recovery and admission integration', () => {
     const restarted = await context.load(false)
     await expect(context.send(restarted)).rejects.toMatchObject({ statusCode: 409 })
     expect(restarted.store.get(sessionId)?.failedPrompt).toEqual({
-      content: context.submitted, failedAt: token, uncertain: true,
+      content: context.submitted, failedAt: token, uncertain: true, command: true,
     })
   })
 
@@ -1744,6 +1744,13 @@ describe('Review 5125727881 runtime boundaries', () => {
         id: 'second', content: 'Second queued draft', createdAt: originalToken,
       })
       return service.reorderQueuedPrompts(sessionId, ['second', 'first'])
+    },
+    resolveQueueHold: async ({ service }, snapshot) => {
+      vi.spyOn(service, 'getSession').mockReturnValue({
+        ...snapshot, queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-head' },
+      })
+      vi.spyOn(service.store, 'releaseQueueHold').mockResolvedValue(snapshot)
+      return service.resolveQueueHold(sessionId, 'synthetic-head', 'skip')
     },
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot

@@ -105,6 +105,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts'
 import type {
   ManagerClientDefaults,
@@ -1123,6 +1124,19 @@ export async function reorderQueuedPrompts(
   const response = await request<{ session: ManagedSession }>(
     `${sessionPath(computerId, sessionId)}/queue`,
     { method: 'PUT', body: JSON.stringify({ order }) },
+  )
+  return response.session
+}
+
+export async function resolveQueueHold(
+  computerId: string,
+  sessionId: string,
+  acknowledges: string,
+  action: QueueHoldAction,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, sessionId)}/queue/hold`,
+    { method: 'POST', body: JSON.stringify({ acknowledges, action }) },
   )
   return response.session
 }

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
-import { createRef } from 'react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
 import type { ComposerProps } from './types'
@@ -29,7 +29,7 @@ const props = (overrides: Partial<ComposerProps> = {}): ComposerProps => ({
   phoneEnterCreatesNewline: false, composerRef: createRef(), audioInputRef: createRef(), sensors: undefined,
   attachmentSize: String, recordingDuration: (seconds) => `0:${String(seconds).padStart(2, '0')}`,
   compactTokens: String, onQueueDragEnd: vi.fn(), onEditQueuedPrompt: vi.fn(), onRemoveQueuedPrompt: vi.fn(),
-  onDiscardUnconfirmed: vi.fn(), onSaveQueuedPromptEdit: vi.fn(), onCancelQueuedPromptEdit: vi.fn(),
+  onDiscardUnconfirmed: vi.fn(), onResolveQueueHold: vi.fn(), onSaveQueuedPromptEdit: vi.fn(), onCancelQueuedPromptEdit: vi.fn(),
   onDragOver: vi.fn(), onDrop: vi.fn(), onSelectCommand: vi.fn(), onRetryAttachment: vi.fn(),
   onRemoveAttachment: vi.fn(), onBeforeInput: vi.fn(), onCut: vi.fn(), onChange: vi.fn(), onKeyDown: vi.fn(),
   onPaste: vi.fn(), onFileChange: vi.fn(), onStopRecording: vi.fn(), onSubmitSideQuestion: vi.fn(),
@@ -142,5 +142,145 @@ describe('runtime setup button', () => {
   ])('is not shown while $state', ({ overrides }) => {
     render(<Composer {...props(overrides)} />)
     expect(screen.queryByTestId('composer-runtime')).toBeNull()
+  })
+})
+
+describe('a queue on hold (#1052)', () => {
+  const held = (reason: 'unconfirmed' | 'failed', count = 3) => {
+    const base = props().selected
+    return { ...base, queueHold: { reason, count, acknowledges: 'synthetic-token' } }
+  }
+
+  it.each([
+    { reason: 'unconfirmed' as const, count: 3,
+      text: '3 messages are waiting behind your earlier message, which may not have arrived. Check the conversation, then send it again or skip it.',
+      send: /can arrive twice/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
+    { reason: 'failed' as const, count: 1,
+      text: '1 message is waiting behind your earlier message, which wasn’t sent. Check the conversation, then send it again or skip it.',
+      send: /tries that message again/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
+    // A failed first message with nothing queued behind it.
+    { reason: 'failed' as const, count: 0,
+      text: 'Your queued message wasn’t sent. Check the conversation, then send it again or skip it.',
+      send: /tries that message again/i, skip: 'Drops that message. Its text stays in the conversation.' },
+  ])('says why and offers both answers ($reason, $count behind)', ({ reason, count, text, send, skip }) => {
+    const onResolveQueueHold = vi.fn()
+    render(<Composer {...props({ selected: held(reason, count), onResolveQueueHold })} />)
+    const region = screen.getByRole('group', { name: 'Queue on hold' })
+    expect(region).toHaveTextContent(text)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(again).toHaveAccessibleDescription(send)
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAccessibleDescription(skip)
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAttribute('title', skip)
+    again.click()
+    screen.getByRole('button', { name: 'Skip it' }).click()
+    expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
+  })
+
+  // A press that began on one hold must not finish on the next: a browser only
+  // clicks the element a press both started and ended on, so each hold gets
+  // buttons of its own, and focus is not carried over to them.
+  it.each(['Send again', 'Skip it'])('gives a new hold new buttons (%s)', (name) => {
+    const onResolveQueueHold = vi.fn()
+    const onQueueHoldFocusLost = vi.fn()
+    const next = { ...held('unconfirmed'), queueHold: { reason: 'unconfirmed' as const, count: 3, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: held('unconfirmed'), onResolveQueueHold, onQueueHoldFocusLost })} />)
+    const pressed = screen.getByRole('button', { name })
+    pressed.focus()
+    fireEvent.pointerDown(pressed)
+    fireEvent.keyDown(pressed, { key: ' ' })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold, onQueueHoldFocusLost })} />)
+    const fresh = screen.getByRole('button', { name })
+    expect(pressed.isConnected).toBe(false)
+    expect(fresh).not.toBe(pressed)
+    expect(fresh).not.toHaveFocus()
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps its buttons while the same hold only changes its count', () => {
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4) })} />)
+    expect(screen.getByRole('button', { name: 'Send again' })).toBe(again)
+  })
+
+  it('says when it goes away holding focus, and only then', () => {
+    const onQueueHoldFocusLost = vi.fn()
+    const view = render(<Composer {...props({ selected: held('failed'), onQueueHoldFocusLost })} />)
+    screen.getByRole('button', { name: 'Skip it' }).focus()
+    view.rerender(<Composer {...props({ onQueueHoldFocusLost })} />)
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+    view.rerender(<Composer {...props({ selected: held('failed'), onQueueHoldFocusLost })} />)
+    view.rerender(<Composer {...props({ onQueueHoldFocusLost })} />)
+    expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not repeat an answer while a key is held, and answers a new press', () => {
+    const onResolveQueueHold = vi.fn()
+    render(<Composer {...props({ selected: held('unconfirmed'), onResolveQueueHold })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(fireEvent.keyDown(again, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(again, { key: 'Enter' })).toBe(true)
+    fireEvent.click(again, { detail: 0 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['send']])
+  })
+
+  it('lets a held Tab move on through the answers', () => {
+    render(<Composer {...props({ selected: held('unconfirmed') })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    expect(fireEvent.keyDown(again, { key: 'Tab', repeat: true })).toBe(true)
+    expect(fireEvent.keyDown(again, { key: 'Tab', shiftKey: true, repeat: true })).toBe(true)
+  })
+
+  it('announces the hold once, not again as its count changes', async () => {
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 3) })} />)
+    const live = () => screen.getByTestId('queue-hold-announcement')
+    expect(live()).toHaveAttribute('aria-live', 'polite')
+    await vi.waitFor(() => expect(live()).toHaveTextContent('3 messages are waiting behind'))
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4) })} />)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(live()).toHaveTextContent('3 messages are waiting behind')
+    expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 messages are waiting behind')
+  })
+
+  it('announces the hold in StrictMode too', async () => {
+    render(<StrictMode><Composer {...props({ selected: held('unconfirmed', 3) })} /></StrictMode>)
+    await vi.waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
+      .toHaveTextContent('3 messages are waiting behind'))
+  })
+
+  it('announces a failed head once, through the hold rather than an alert too', () => {
+    const queueState = { promptId: 'head', state: 'error' as const, message: 'Synthetic failure', updatedAt: 'synthetic' }
+    const view = render(<Composer {...props({ selected: { ...held('failed'), queueState } })} />)
+    expect(screen.getByText('Synthetic failure')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    view.rerender(<Composer {...props({ selected: { ...props().selected, queueState } })} />)
+    expect(screen.getByRole('alert')).toHaveTextContent('Synthetic failure')
+  })
+
+  // A busy answer stays focusable, so the pressed button keeps focus through a refusal.
+  it('refuses both answers while one is pending or the session is retained, keeping them focusable', () => {
+    const onResolveQueueHold = vi.fn()
+    const view = render(<Composer {...props({ selected: held('failed'), queueHoldPending: true, onResolveQueueHold })} />)
+    for (const name of ['Send again', 'Skip it']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toBeEnabled()
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      button.focus()
+      button.click()
+      expect(button).toHaveFocus()
+    }
+    view.rerender(<Composer {...props({ selected: held('failed'), selectedRetained: true, onResolveQueueHold })} />)
+    screen.getByRole('button', { name: 'Skip it' }).click()
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAttribute('aria-disabled', 'true')
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    view.rerender(<Composer {...props({ selected: held('failed'), onResolveQueueHold })} />)
+    expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled')
+  })
+
+  it('shows nothing without a hold, as from an older computer', () => {
+    render(<Composer {...props()} />)
+    expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Send again' })).toBeNull()
   })
 })

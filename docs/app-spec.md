@@ -3055,13 +3055,19 @@ computer. See [the design](design/speech-to-text-models.md).
   log says and what was queued after it follows without a further completion.
   The shells' busy row after it is no turn either: its response is read as at
   an idle prompt, so a refusal (an unknown model) is reported as for every
-  queued command, and the queue goes on. A model change that names no context
-  tier (or clears it) takes its tier from the window Copilot reports after it:
-  the model's long window is `long_context`, its standard window `default`.
-  Until that window is reported, the tier is what `/model` gives: the long
-  window where the new model has one, otherwise the standard one. Only a
-  model change opens that question; a start or resume that names no
-  tier keeps the answer.
+  queued command, and the queue goes on.
+- The session's context tier follows one rule. A tier the log names wins. A
+  model change, start or resume that names none (or clears it) leaves a
+  provisional tier: after a model change what `/model` gives, `long_context`
+  where the model offers that tier (even without a long limit in the catalog)
+  and `default` otherwise; after a start or resume of another model
+  `default`, as a restart leaves the tier out for the standard one; otherwise
+  the tier it had. The first positive window Copilot reports after it answers:
+  the model's long limit is `long_context`, its standard limit `default`, any
+  other keeps the provisional tier; a zero limit is no answer. A model change,
+  or a start or resume of another model, forgets the old model's measured
+  limit, so the context size shows the catalog's limit for the tier until
+  usage is reported again.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave. The model's overall maximum prompt
@@ -3084,12 +3090,13 @@ computer. See [the design](design/speech-to-text-models.md).
   the session's own model undoes the model pick. Without the capability the
   form keeps the old dialog's choices. After Apply it
   announces "Model change queued: <model>." when the returned queue holds
-  the row this Apply added, nothing when the returned session reports a new
-  failure, refusal, or that row in error for the switch (its own failure
-  message speaks; a failure, refusal or row that was there before Apply does
-  not count, and while the added row is queued only its own error or refusal
-  does), and "Model change sent: <model>." otherwise; Copilot's own answer,
-  a refusal too, is in the conversation.
+  the row this Apply added; nothing when the hub reports that it could not
+  hand the switch over: a new failed send, a new uncertain delivery, or that
+  row in error (its own failure message speaks; one that was there before
+  Apply does not count, and while the added row is queued only its own
+  error or uncertain delivery does); and "Model change sent: <model>."
+  whenever the switch was handed over, Copilot refusing it included:
+  Copilot's own answer stands in the conversation.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an
     uncertain delivery, as it does every queued command; it does not retry it

@@ -488,6 +488,24 @@ it('keeps the long window a landed switch left when only the effort is edited', 
   })
 })
 
+// The long tier is the model's own choice, even when the catalog gives no long limit.
+it('keeps the long tier of a model without a long limit when only the effort is edited', async () => {
+  const tierOnly: RuntimeModelOption = {
+    id: 'tier-only', name: 'Tier only', reasoningEfforts: ['low', 'medium', 'high'], defaultReasoningEffort: 'medium',
+    contextTiers: ['default', 'long_context'], contextTokenLimits: { default: 200_000 },
+  }
+  const landed = { ...runtime, model: 'tier-only', reasoningEffort: 'medium' as const, contextTier: 'long_context' as const }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...landed }, models: [...models, tierOnly] }))
+  const { dialog, effort, onConfigured } = await show({ ...terminal, runtime: landed })
+
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'tier-only', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive',
+  })
+})
+
 // Another client cleared it: that is news too, though there is no value left.
 it('follows a live effort that was cleared over an older answer', async () => {
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({

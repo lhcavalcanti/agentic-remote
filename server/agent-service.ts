@@ -422,6 +422,66 @@ interface ModelPromptLimits {
   default?: number
   long?: number
   maximum?: number
+  /** The model offers the long context tier, as the dialog's choices do. */
+  longContext?: boolean
+}
+
+type ContextTier = 'default' | 'long_context'
+
+/** A log event that bears on the context tier. */
+type ContextTierStep =
+  | {
+      kind: 'session.start' | 'session.resume' | 'session.model_change'
+      model?: string
+      tier?: ContextTier
+    }
+  | { kind: 'window'; limit: number }
+
+interface ContextTierState {
+  model?: string
+  tier?: ContextTier
+  /** A tier no event named, until a window reported after it answers. */
+  open: boolean
+  /** The model changed since the last measured limit. */
+  limitStale: boolean
+}
+
+/**
+ * What the log names wins. A start, resume or model change without a tier
+ * opens the question with a provisional tier: after a model change what
+ * `/model` gives, the long tier where the model offers it; after a start or
+ * resume of another model the standard tier; otherwise the tier it had. The
+ * first positive window reported after it answers it.
+ */
+function reduceContextTier(
+  state: ContextTierState,
+  step: ContextTierStep,
+  modelLimits: ReadonlyMap<string, ModelPromptLimits>,
+): ContextTierState {
+  if (step.kind === 'window') {
+    if (!(step.limit > 0)) return state
+    const limits = state.model ? modelLimits.get(state.model) : undefined
+    const tier = !state.open
+      ? state.tier
+      : step.limit === limits?.long
+        ? 'long_context'
+        : step.limit === limits?.default
+          ? 'default'
+          : state.tier
+    return { ...state, tier, open: false, limitStale: false }
+  }
+  const model = step.model ?? state.model
+  const otherModel = Boolean(step.model && state.model && step.model !== state.model)
+  const limitStale =
+    state.limitStale || step.kind === 'session.model_change' || otherModel
+  if (step.tier) return { model, tier: step.tier, open: false, limitStale }
+  const limits = model ? modelLimits.get(model) : undefined
+  // A restart leaves the tier out for the standard one.
+  const tier =
+    step.kind === 'session.model_change'
+      ? limits ? (limits.longContext ? 'long_context' : 'default') : state.tier
+      : otherModel ? 'default' : state.tier
+  return { model, tier, open: true, limitStale }
 }
 
 interface CreationRuntime {
@@ -2190,9 +2250,9 @@ export function createRuntimeTracker(): RuntimeTracker {
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
-  // After a model change that names no tier, the window reported after it.
-  let tierUnknown = false
-  let windowAfterSwitch: number | undefined
+  // Opening events and the first positive window after each; resolved
+  // against the catalog when the runtime is read.
+  const tierSteps: ContextTierStep[] = []
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2217,14 +2277,14 @@ export function createRuntimeTracker(): RuntimeTracker {
           last.reasoningEffort =
             stringValue(data.reasoningEffort) || last.reasoningEffort
           last.contextTier = stringValue(data.contextTier) || last.contextTier
-          // Only a model change opens the question; a named tier closes it.
-          if (stringValue(data.contextTier)) {
-            tierUnknown = false
-            windowAfterSwitch = undefined
-          } else if (event.type === 'session.model_change') {
-            tierUnknown = true
-            windowAfterSwitch = undefined
-          }
+          const tier = stringValue(data.contextTier)
+          tierSteps.push({
+            kind: event.type,
+            model: stringValue(
+              event.type === 'session.model_change' ? data.newModel : data.selectedModel,
+            ) || undefined,
+            tier: tier === 'default' || tier === 'long_context' ? tier : undefined,
+          })
           set.model = true
           set.reasoningEffort = true
           set.contextTier = true
@@ -2248,7 +2308,10 @@ export function createRuntimeTracker(): RuntimeTracker {
             numberValue(data.currentTokens) || last.contextTokens
           last.contextTokenLimit =
             numberValue(data.tokenLimit) || last.contextTokenLimit
-          if (tierUnknown) windowAfterSwitch ??= numberValue(data.tokenLimit)
+          const limit = numberValue(data.tokenLimit)
+          if (limit && limit > 0 && tierSteps.at(-1)?.kind !== 'window') {
+            tierSteps.push({ kind: 'window', limit })
+          }
           exactContext = true
         }
       }
@@ -2257,8 +2320,7 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
-      const afterSwitch = tierUnknown
-      const switchWindow = tierUnknown ? windowAfterSwitch : undefined
+      const steps = [...tierSteps]
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
@@ -2280,18 +2342,20 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.contextEstimated = false
         }
         const limits = runtime.model ? modelLimits.get(runtime.model) : undefined
-        if (afterSwitch && limits) {
-          // Until Copilot reports the window, /model's own choice: the long
-          // window where the model has one.
-          if (switchWindow === undefined) {
-            runtime.contextTier = limits.long !== undefined ? 'long_context' : 'default'
-          } else if (switchWindow === limits.long) runtime.contextTier = 'long_context'
-          else if (switchWindow === limits.default) runtime.contextTier = 'default'
-        }
+        const previousTier = previous?.contextTier
+        const tierState = steps.reduce(
+          (state, step) => reduceContextTier(state, step, modelLimits),
+          {
+            model: previous?.model,
+            tier: previousTier === 'default' || previousTier === 'long_context' ? previousTier : undefined,
+            open: false,
+            limitStale: false,
+          } as ContextTierState,
+        )
+        if (tierState.tier) runtime.contextTier = tierState.tier
         if (
-          !exact &&
           limits &&
-          previous?.contextEstimated !== false
+          (tierState.limitStale || (!exact && previous?.contextEstimated !== false))
         ) {
           runtime.contextTokenLimit =
             runtime.contextTier === 'long_context'
@@ -3977,6 +4041,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         default: numberValue(tokenPrices.maxPromptTokens),
         long: numberValue(longContext.maxPromptTokens),
         maximum: numberValue(capabilityLimits.max_prompt_tokens),
+        longContext: Object.keys(longContext).length > 0,
       }
       promptLimits.set(model.id, limits)
       const supportedEfforts = Array.isArray(value.supportedReasoningEfforts)
@@ -3990,10 +4055,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
         ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
-        contextTiers:
-          Object.keys(longContext).length > 0
-            ? ['default', 'long_context']
-            : ['default'],
+        contextTiers: limits.longContext
+          ? ['default', 'long_context']
+          : ['default'],
         contextTokenLimits: {
           // The overall maximum is not the standard window, which the dialog
           // weighs a conversation against before it offers /model.

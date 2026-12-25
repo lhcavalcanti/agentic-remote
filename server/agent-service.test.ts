@@ -12470,6 +12470,72 @@ describe('AgentService deletion', () => {
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
     })
 
+    // Copilot answers /model at once with background agents running, and they
+    // keep their own models, so the change need not wait for them either.
+    const agentsWait = ' ◉ Waiting for background agents ctrl+c stop agents'
+    it('types a queued /model in beside background agents once the turn ends', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, current, sessionId, log, endTurn, retry } = await queuedBehindTurn(
+        pane(work), (service, sessionId) => service.executeCommand(sessionId, command, true), { shell: false },
+      )
+      log('subagent.started', { agentId: 'background-agent' })
+      current.pane = pane(agentsWait)
+
+      await endTurn()
+
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, command]])
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // The switch is not the agents' end: what was queued after it still waits.
+    it('keeps a prompt queued after that /model waiting for the agents', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, current, sessionId, log, endTurn, retry } = await queuedBehindTurn(
+        pane(work),
+        async (service, sessionId) => {
+          await service.executeCommand(sessionId, command, true)
+          await service.sendMessage(sessionId, prompt, true)
+        },
+        { shell: false },
+      )
+      log('subagent.started', { agentId: 'background-agent' })
+      current.pane = pane(agentsWait)
+
+      await endTurn()
+      await retry()
+
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, command]])
+      expect(service.getSession(sessionId)).toMatchObject({
+        status: 'running', foregroundTurnActive: false, queuedPrompts: [{ content: prompt }],
+      })
+
+      log('subagent.completed', { agentId: 'background-agent' })
+      current.pane = pane(shellsWaits[0]).replace(shellsWaits[0], ' Interactive · / commands · ? help')
+      await service.refreshTranscripts()
+
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, command], [sessionId, prompt]])
+    })
+
+    it.each([prompt, '/usage', '/model'])('still holds %s behind background agents', async (head) => {
+      const { service, terminal, current, sessionId, log, endTurn, retry } = await queuedBehindTurn(
+        pane(work),
+        (service, sessionId) => head.startsWith('/')
+          ? service.executeCommand(sessionId, head, true)
+          : service.sendMessage(sessionId, head, true),
+        { shell: false },
+      )
+      log('subagent.started', { agentId: 'background-agent' })
+      current.pane = pane(agentsWait)
+
+      await endTurn()
+      await retry()
+
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content: head }])
+    })
+
     it('types in a prompt already waiting for the composer once only the shells are left', async () => {
       const { service, terminal, current, sessionId, queueStates, endTurn, retry } = await queuedBehindTurn(
         pane(noPrompt), (service, sessionId) => service.sendMessage(sessionId, prompt, true),

@@ -116,6 +116,8 @@ export interface TerminalQueueDispatch {
   id: string
   startedAt: string
   prompt: QueuedPrompt
+  /** Typed in beside background agents, which still keep the session running. */
+  besideAgents?: true
 }
 
 export interface QueuedPromptReservation {
@@ -2929,12 +2931,16 @@ export class SessionStore {
     requireManagedTerminal = false,
     // A steer typed into the running turn: the turn's status is left alone.
     midTurnSteer = false,
+    // A command typed in after the turn, beside the background agents that
+    // keep the session running.
+    besideAgents = false,
   ): Promise<{ session: SessionDetail; dispatch: TerminalQueueDispatch }> {
     this.lastTerminalQueueDispatchAt = Math.max(Date.now(), this.lastTerminalQueueDispatchAt + 1)
     const dispatch = {
       id: randomUUID(),
       startedAt: new Date(this.lastTerminalQueueDispatchAt).toISOString(),
       prompt: structuredClone(expected),
+      ...(besideAgents ? { besideAgents: true as const } : {}),
     }
     const session = await this.mutate(sessionId, (stored) => {
       // Retention committed after the drain's check still wins: nothing is claimed.
@@ -2942,7 +2948,9 @@ export class SessionStore {
       const head = stored.queuedPrompts?.[0]
       if (
         !isCurrent() || stored.launchStopping ||
-        (midTurnSteer ? stored.status !== 'running' || head?.steer !== true : stored.status !== 'idle') ||
+        (midTurnSteer ? stored.status !== 'running' || head?.steer !== true
+          : besideAgents ? stored.status !== 'running' || stored.foregroundTurnActive !== false || head?.command !== true
+          : stored.status !== 'idle') ||
         (requireManagedTerminal && (!stored.isOpen || stored.managedOpen !== true || stored.backend !== 'terminal')) ||
         stored.pendingPermission || stored.pendingUserInput || stored.recoverySeed ||
         stored.terminalQueueDispatch || stored.failedPrompt ||
@@ -3027,7 +3035,8 @@ export class SessionStore {
       }
       stored.queueDispatchAt = undefined
       stored.foregroundTurnActive = false
-      stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : 'idle'
+      stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting'
+        : dispatch.besideAgents ? 'running' : 'idle'
       stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
     })
   }

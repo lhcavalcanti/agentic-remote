@@ -1980,10 +1980,13 @@ export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): 
 function backgroundShellsEvidence(
   tasks: readonly BackgroundTask[],
   status: SessionStatus,
+  // Set for `/model <id>`, which does not wait for background agents: only
+  // the foreground turn has to be over.
+  foregroundOver?: boolean,
 ): BackgroundShellsEvidence {
   const live = tasks.filter(isLiveTask)
   return {
-    turnOver: status === 'idle' && !live.some((task) => task.type === 'agent'),
+    turnOver: foregroundOver ?? (status === 'idle' && !live.some((task) => task.type === 'agent')),
     shellsRunning: live.some((task) => task.type === 'shell'),
   }
 }
@@ -10948,8 +10951,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // What follows can wait on a terminal, which says nothing about how
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
-    const firstQueuedAt = updated.queuedPrompts?.[0]?.createdAt
-    if (status === 'idle' && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
+    const head = updated.queuedPrompts?.[0]
+    const firstQueuedAt = head?.createdAt
+    // A `/model` at the head need not wait for background agents.
+    const modelBesideAgents = status === 'running' && updated.foregroundTurnActive === false &&
+      head?.command === true && isModelSwitchCommand(head.content)
+    if ((status === 'idle' || modelBesideAgents) && this.externalSessionIds.has(sessionId) && firstQueuedAt) {
       // A turn that handed its work to background agents ends before
       // they do, so the last agent finishing is the completion a prompt
       // queued behind them is waiting on.
@@ -12940,7 +12947,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         next.steer === true && !next.command &&
         stored.status === 'running' &&
         !stored.pendingPermission && !stored.pendingUserInput
-      if (stored.status !== 'idle' && !midTurnSteer) {
+      // `/model <id>` switches in place and leaves background work running,
+      // so it goes in once the turn is over, beside background agents too.
+      const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
+      const besideAgents = modelSwitch && stored.status === 'running' &&
+        stored.foregroundTurnActive === false &&
+        !stored.pendingPermission && !stored.pendingUserInput &&
+        (await this.readBackgroundShellsEvidence(sessionId, true)).turnOver
+      if (stored.status !== 'idle' && !midTurnSteer && !besideAgents) {
         this.retryTerminalQueueClaim(sessionId)
         // Copilot is working by its log, which ends this wait by itself.
         this.quietTerminalQueueWait(sessionId, stored)
@@ -12991,10 +13005,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // other command waits for the shells to end. The pane, which costs less
       // to read than the log, is asked first.
       let besideBackgroundShells = false
-      if (!midTurnSteer && (!next.command || isModelSwitchCommand(next.content)) && stored.status === 'idle' &&
+      if (!midTurnSteer && (!next.command || modelSwitch) && (stored.status === 'idle' || besideAgents) &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
-        const log = await this.readBackgroundShellsEvidence(sessionId)
+        const log = await this.readBackgroundShellsEvidence(sessionId, modelSwitch)
         besideBackgroundShells = log.turnOver && log.shellsRunning
       }
       const composerKnownUnavailable = before !== undefined &&
@@ -13024,7 +13038,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       let claimed: Awaited<ReturnType<SessionStore['claimTerminalQueuedPrompt']>>
       try {
-        claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer)
+        claimed = await this.store.claimTerminalQueuedPrompt(sessionId, next, isCurrent, startup, midTurnSteer, besideAgents)
       } catch (error) {
         if (!isRetainedRefusal(error)) throw error
         this.clearTerminalQueueRetry(sessionId)
@@ -13054,7 +13068,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             // before Enter: a turn or background agent begun since is refused.
             ? await this.terminalController.send(sessionId, next.content, false, {
                 allowDuringAgentExecution: true,
-                backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) },
+                backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId, modelSwitch) },
               })
             : this.terminalController.sendWhenIdle
               ? await this.terminalController.sendWhenIdle(sessionId, next.content)
@@ -13108,17 +13122,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /** What a session's event log says of the work its finished turn left. */
-  private async readBackgroundShellsEvidence(sessionId: string): Promise<BackgroundShellsEvidence> {
+  private async readBackgroundShellsEvidence(sessionId: string, besideAgents = false): Promise<BackgroundShellsEvidence> {
     try {
       const events = await this.sessionEventReader(sessionId)
       if (this.externalSessionIds.has(sessionId)) {
         const projection = this.eventProjection(sessionId, events)
-        return backgroundShellsEvidence(projection.tasks(Infinity), projection.status())
+        return backgroundShellsEvidence(projection.tasks(Infinity), projection.status(),
+          besideAgents ? !foregroundTurnOpen(events, projection.metadataStart) : undefined)
       }
       const liveEvents = this.liveForkEvents(sessionId, events)
       return backgroundShellsEvidence(
         backgroundTasksFromEvents(liveEvents, { assumeBackground: true, limit: Infinity }),
         statusFromEvents(liveEvents),
+        besideAgents ? !foregroundTurnOpen(liveEvents) : undefined,
       )
     } catch {
       return { turnOver: false, shellsRunning: false }
@@ -13566,6 +13582,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.forgetTerminalQueueWait(sessionId)
     this.publish(settled)
+    if (settled.status === 'running' && settled.foregroundTurnActive === false) {
+      // Beside background agents: the log taken in while this was in flight
+      // may already hold their end, so it is read afresh rather than skipped.
+      this.eventLogVersions.delete(sessionId)
+      this.eventLogFingerprints.delete(sessionId)
+    }
     // A steer now at the head is polled for while the turn runs: the one this
     // delivery started, or the one a delivered steer joined.
     if (pending.overlayOpen) {

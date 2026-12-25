@@ -324,9 +324,28 @@ describe('a queue on hold (#1052)', () => {
     act(() => { screen.getByRole('button', { name: 'Skip it' })
       .dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, pointerId: 9 })) })
     expect(onResolveQueueHold).not.toHaveBeenCalled()
+    // Once those fingers are gone, a press of its own answers again.
+    fireEvent.pointerCancel(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 1 })
+    fireEvent.pointerCancel(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 2 })
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 3 })
     fireEvent.click(screen.getByRole('button', { name: 'Skip it' }), { detail: 1 })
     expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
+  })
+
+  // An unmatched click forgets only presses whose pointer is up: a finger
+  // still down keeps its record, and its own click is still checked by it.
+  it('keeps a finger still down through an unmatched click', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 1 })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    const skip = screen.getByRole('button', { name: 'Skip it' })
+    fireEvent.click(skip, { detail: 1 })
+    fireEvent.pointerUp(skip, { pointerId: 1 })
+    act(() => { skip.dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, pointerId: 1 })) })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
   })
 
   it('forgets a press the browser cancelled', () => {
@@ -402,15 +421,15 @@ describe('a queue on hold (#1052)', () => {
   // the hold is not announced again, and a count anyone else changes is not news.
   it('announces once that this tab\'s own send waits behind the hold', async () => {
     const live = () => screen.getByTestId('queue-hold-announcement')
-    const view = render(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2 } })} />)
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2, acknowledges: 'synthetic-token' } })} />)
     await vi.waitFor(() => expect(live()).toHaveTextContent('2 messages are waiting behind'))
-    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 2, count: 3 } })} />)
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 2, count: 3, acknowledges: 'synthetic-token' } })} />)
     await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/))
-    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4), queueHoldOwnSend: { id: 2, count: 3 } })} />)
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4), queueHoldOwnSend: { id: 2, count: 3, acknowledges: 'synthetic-token' } })} />)
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/)
     // The same words again are news again: the region is emptied first.
-    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 3, count: 3 } })} />)
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 3, count: 3, acknowledges: 'synthetic-token' } })} />)
     expect(live()).toHaveTextContent(/^$/)
     await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/))
   })
@@ -421,13 +440,28 @@ describe('a queue on hold (#1052)', () => {
     const live = () => screen.getByTestId('queue-hold-announcement')
     const view = render(<Composer {...props()} />)
     const heard: string[] = []
-    view.rerender(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2 } })} />)
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2, acknowledges: 'synthetic-token' } })} />)
     const observer = new MutationObserver(() => heard.push(live().textContent ?? ''))
     observer.observe(live(), { childList: true, characterData: true, subtree: true })
     await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 2 messages are waiting\.$/))
     await new Promise((resolve) => setTimeout(resolve, 200))
     observer.disconnect()
     expect(heard.filter(Boolean)).toEqual(['Queued behind your earlier message. 2 messages are waiting.'])
+  })
+
+  // News from a reply about another hold is old: the hold showing is
+  // announced as usual, and the news is not said.
+  it('announces the hold showing, not news about another hold', async () => {
+    const live = () => screen.getByTestId('queue-hold-announcement')
+    const view = render(<Composer {...props()} />)
+    const heard: string[] = []
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2, acknowledges: 'synthetic-token-old' } })} />)
+    const observer = new MutationObserver(() => heard.push(live().textContent ?? ''))
+    observer.observe(live(), { childList: true, characterData: true, subtree: true })
+    await vi.waitFor(() => expect(live()).toHaveTextContent('2 messages are waiting behind'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    observer.disconnect()
+    expect(heard.some((text) => text.includes('Queued behind your earlier message'))).toBe(false)
   })
 
   // The line names the held message; right-to-left text stays isolated so

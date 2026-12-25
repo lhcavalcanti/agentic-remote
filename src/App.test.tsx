@@ -7021,6 +7021,41 @@ describe('App', () => {
       .toHaveTextContent('Queued behind your earlier message. 2 messages are waiting.'))
   })
 
+  // The news of a held send is for the session open when its reply comes.
+  it('records no own-send news for a session closed before its reply came', async () => {
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    const second: ManagedSession = { ...secondSession, status: 'idle', revision: 90 }
+    vi.mocked(listSessions).mockImplementation(async () => [current, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : current)
+    const reply: ManagedSession = { ...current, revision: 91 }
+    let answer: (value: ManagedSession) => void = () => undefined
+    vi.mocked(sendMessage).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    vi.mocked(heldReply).mockImplementation((answered) => answered === reply ? { ...current.queueHold!, count: 2 } : undefined)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Send again' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Synthetic other text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    await act(async () => { answer(reply) })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${session.title},`) }))
+    await screen.findByRole('button', { name: 'Send again' })
+    await waitFor(() => expect(screen.getByTestId('queue-hold-announcement')).toHaveTextContent('1 message is waiting behind'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(screen.getByTestId('queue-hold-announcement')).not.toHaveTextContent('Queued behind your earlier message')
+  })
+
   it('leaves another session\'s Send unchanged while a hold is answered', async () => {
     const token = 'synthetic-token'
     const held: ManagedSession = {

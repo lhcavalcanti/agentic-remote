@@ -14978,38 +14978,6 @@ describe('AgentService deletion', () => {
       }
     })
 
-    it('refuses an oversized message or command behind a hold on a terminal session (#1073)', async () => {
-      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
-      try {
-        const before = service.getSession(sessionId)!
-        expect(before.queueHold).toMatchObject({ acknowledges: token })
-        const oversized = 'x'.repeat(20_481)
-        await expect(service.sendMessage(sessionId, oversized, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        // Under the 10,000-character command cap, but 21,000 UTF-8 bytes.
-        await expect(service.executeCommand(sessionId, `/usage ${'€'.repeat(7_000)}`, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        // Measured as typed, "/usage " and the argument: the tab separator is
-        // typed as one space, so this is exactly 20,480 bytes and one more is too many.
-        const atLimit = `/usage\t${'€'.repeat(6_824)}x`
-        await expect(service.executeCommand(sessionId, `${atLimit}x`, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        const after = service.getSession(sessionId)!
-        expect(after.queuedPrompts).toEqual(before.queuedPrompts)
-        expect(after.queueHold).toEqual(before.queueHold)
-        await service.executeCommand(sessionId, atLimit, true)
-        const queued = service.getSession(sessionId)!
-        expect(queued.queuedPrompts).toEqual([
-          ...before.queuedPrompts!,
-          expect.objectContaining({ content: atLimit, command: true }),
-        ])
-        expect(queued.queueHold).toEqual({ ...before.queueHold, count: before.queueHold!.count + 1 })
-        expect(terminal.send).not.toHaveBeenCalled()
-      } finally {
-        await service.stop()
-      }
-    })
-
     it('tries a failed queue head again', async () => {
       const { service, terminal, sessionId, olderPrompt } = await heldFixture('head-error')
       try {

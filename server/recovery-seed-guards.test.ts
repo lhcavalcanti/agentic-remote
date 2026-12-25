@@ -299,6 +299,21 @@ describe('recovery seed admission guards', () => {
     },
   )
 
+  it('lets a settings change through while a terminal seed is being delivered, as Restart does not', async () => {
+    const f = await fixture('terminal', 'dispatching')
+    f.service['refreshRuntimeModels'] = async () => {}
+    f.service['runtimeModels'].set('fixture', {
+      id: 'fixture', name: 'Fixture', reasoningEfforts: [], contextTiers: ['default'],
+    })
+    const configure = vi.fn(async () => true)
+    Object.assign(f.terminal, { configure })
+
+    await f.service.configureRuntime('replacement', { model: 'fixture', contextTier: 'default' })
+
+    expect(configure).toHaveBeenCalledOnce()
+    await expect(f.service.restartSession('replacement')).rejects.toThrow(/only restart while idle/)
+  })
+
   for (const backend of ['sdk', 'terminal'] as const) {
     it.each(['pending', 'dispatching', 'failed', 'uncertain'] as const)(
       `rejects provider slash-command effects on ${backend} with a %s seed`,

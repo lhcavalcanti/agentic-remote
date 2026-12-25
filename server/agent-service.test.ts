@@ -16175,10 +16175,14 @@ describe('AgentService deletion', () => {
       sessionId,
       'persisted-user-input:ask-call',
       { answer: JSON.stringify(values), wasFreeform: false, values },
-    )).rejects.toThrow()
+    )).resolves.toBeDefined()
 
     expect(terminal.dismissUserInput).toHaveBeenCalledOnce()
     expect(service.store.shouldRecoverTerminalSession(sessionId)).toBe(true)
+    // Its card is gone, so the refused answer waits in the queue (#1083).
+    const kept = service.store.get(sessionId)!
+    expect([...(kept.queuedPrompts ?? []).map((prompt) => prompt.content), kept.failedPrompt?.content])
+      .toContainEqual(expect.stringContaining('Answering the question you just asked'))
     await service.stop()
   })
 

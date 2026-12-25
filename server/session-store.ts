@@ -2414,7 +2414,10 @@ export class SessionStore {
       }
       const queue = session.queuedPrompts || []
       const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
-      session.queuedPrompts = prepend ? [entry, ...queue] : [...queue, entry]
+      // Decided in this write (#1083): a failed head keeps the queue shut, so
+      // a prompt meant to go first waits behind it like any other message.
+      const failedHead = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id
+      session.queuedPrompts = prepend && !failedHead ? [entry, ...queue] : [...queue, entry]
       session.queuedCount = session.queuedPrompts.length
     })
   }

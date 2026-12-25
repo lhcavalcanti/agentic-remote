@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { TmuxTerminalSessionController } from './terminal-session.js'
+import { queuedSubmitKey, TmuxTerminalSessionController } from './terminal-session.js'
 
 const processAdapter = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('node:child_process', () => {
@@ -55,6 +55,11 @@ describe('Native send effect classification', () => {
         ? { code: 'ENOENT', syscall: 'spawn tmux' } : { code: 73 })
     const output = (stdout = '') => ({ stdout, stderr: '' })
     let loaded = ''
+    // Named buffers tmux holds. A failed load may still have stored the text.
+    const stored = new Set<string>()
+    const loadedBuffers: string[] = []
+    const deleted: string[] = []
+    const bufferOf = (args: string[]) => args[args.indexOf('-b') + 1]!
     processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
       if (file === 'stty') {
         if (args.includes('-a')) return output('ixon')
@@ -70,13 +75,21 @@ describe('Native send effect classification', () => {
       if (args[0] === 'load-buffer') {
         expect(args.slice(-1)).toEqual(['-'])
         loaded = await input()
+        stored.add(bufferOf(args))
+        loadedBuffers.push(bufferOf(args))
         if (failureAt === 'load-buffer') throw failure
         return output()
       }
-      if (args[0] === 'delete-buffer') return output()
+      if (args[0] === 'delete-buffer') {
+        deleted.push(bufferOf(args))
+        stored.delete(bufferOf(args))
+        return output()
+      }
       if (args[0] === 'paste-buffer') {
         if (failureAt === 'paste spawn') throw failure
         pasted = true
+        expect(args).toContain('-d')
+        stored.delete(bufferOf(args))
         if (failureAt === 'paste acknowledgement') throw failure
         return output()
       }
@@ -103,6 +116,11 @@ describe('Native send effect classification', () => {
     expect(pasted).toBe(uncertain)
     expect(submits).toBe(['Enter acknowledgement', 'terminal settings restoration'].includes(failureAt) ? 1 : 0)
     expect(controller.sending('owned')).toBe(false)
+    expect([...stored]).toEqual([])
+    // Whether the paste happened is unknown until tmux acknowledges it, so
+    // only an acknowledged paste skips the delete; -d removed that buffer.
+    const acknowledged = pasted && failureAt !== 'paste acknowledgement'
+    expect(deleted).toEqual(acknowledged ? [] : loadedBuffers)
   })
 
   it('returns false without effects when the owner is gone before sending', async () => {
@@ -117,6 +135,57 @@ describe('Native send effect classification', () => {
   })
 })
 
+// Two readings confirm the paste; the third is the last one before the key.
+async function submitQueued(
+  content: string,
+  last: (content: string) => string,
+  shown = (content: string) => composer(content),
+  ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
+  shellEvidence?: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>,
+) {
+  const controller = new TmuxTerminalSessionController()
+  const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
+  vi.spyOn(controller as unknown as {
+    owner(id: string): Promise<typeof owner>
+  }, 'owner').mockImplementation(async () =>
+    ownerAfterFlowControl && stty.includes('-ixon') ? ownerAfterFlowControl : owner)
+  controller['inputReadySessions'].set('owned', owner)
+  let pasted = false
+  let readsAfterPaste = 0
+  const keys: string[][] = []
+  const stty: string[] = []
+  const output = (stdout = '') => ({ stdout, stderr: '' })
+  processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
+    if (file === 'stty') {
+      stty.push(args.at(-1)!)
+      return output(args.includes('-a') ? 'ixon' : '')
+    }
+    if (args[0] === 'capture-pane') {
+      if (!pasted) return output(composer(''))
+      readsAfterPaste += 1
+      return output(readsAfterPaste <= 2 ? shown(content) : last(content))
+    }
+    if (args[0] === 'load-buffer') {
+      await input()
+      return output()
+    }
+    if (args[0] === 'delete-buffer') return output()
+    if (args[0] === 'paste-buffer') {
+      pasted = true
+      return output()
+    }
+    if (args[0] === 'display-message') return output('/dev/pts/synthetic')
+    if (args[0] === 'send-keys') {
+      keys.push(args.slice(3))
+      return output()
+    }
+    throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
+  }))
+  const result = await controller.sendWhenIdle('owned', content, { shellEvidence })
+    .then((value) => ({ value }), (error: unknown) => ({ error }))
+  return { result, keys, stty, readsAfterPaste }
+}
+
 describe('The last reading before a queued message is submitted', () => {
   const question = [
     '╭────────────────────────────────────────╮',
@@ -126,121 +195,18 @@ describe('The last reading before a queued message is submitted', () => {
   ].join('\n')
   const footer = (draft: string, row: string) => composer(draft).replace(' / commands', row)
 
-  // Two readings confirm the paste; the third is the last one before the key.
-  async function submitQueued(
-    content: string,
-    last: (content: string) => string,
-    shown = (content: string) => composer(content),
-    ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
-    shellEvidence?: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>,
-  ) {
-    const controller = new TmuxTerminalSessionController()
-    const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
-    vi.spyOn(controller as unknown as {
-      owner(id: string): Promise<typeof owner>
-    }, 'owner').mockImplementation(async () =>
-      ownerAfterFlowControl && stty.includes('-ixon') ? ownerAfterFlowControl : owner)
-    controller['inputReadySessions'].set('owned', owner)
-    let pasted = false
-    let readsAfterPaste = 0
-    const keys: string[][] = []
-    const stty: string[] = []
-    const output = (stdout = '') => ({ stdout, stderr: '' })
-    processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
-      if (file === 'stty') {
-        stty.push(args.at(-1)!)
-        return output(args.includes('-a') ? 'ixon' : '')
-      }
-      if (args[0] === 'capture-pane') {
-        if (!pasted) return output(composer(''))
-        readsAfterPaste += 1
-        return output(readsAfterPaste <= 2 ? shown(content) : last(content))
-      }
-      if (args[0] === 'load-buffer') {
-        await input()
-        return output()
-      }
-      if (args[0] === 'delete-buffer') return output()
-      if (args[0] === 'paste-buffer') {
-        pasted = true
-        return output()
-      }
-      if (args[0] === 'display-message') return output('/dev/pts/synthetic')
-      if (args[0] === 'send-keys') {
-        keys.push(args.slice(3))
-        return output()
-      }
-      throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
-    }))
-    const result = await controller.sendWhenIdle('owned', content, { shellEvidence })
-      .then((value) => ({ value }), (error: unknown) => ({ error }))
-    return { result, keys, stty, readsAfterPaste }
-  }
-
-  // Ctrl+Q submits at an idle prompt and waits for a turn already running,
-  // so no turn starting after this reading can catch the message out.
-  const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`).join('\n')
-  const placeholder = '[Paste #1 - 12 lines]'
-  const scrolled = ['First synthetic line', 'Second synthetic line', 'Third synthetic line'].join('\n')
-  const tail = (content: string) => composer(content.split('\n').slice(-2).join('\n┃ '))
-  // A rendering that does not show the whole paste proves nothing, so it never
-  // holds the queue; only somebody's text visibly beside the paste does.
-  it.each([
-    ['an idle prompt', text, (content: string) => composer(content), undefined],
-    ['a turn started since the paste', text, (content: string) => footer(content, ' ◉ Working ctrl+c interrupt'), undefined],
-    ['the row cut beside the paste', text, (content: string) => footer(content, '  ctrl+c interrupt · ctrl+q enqueue'), undefined],
-    ['a queued command', '/compact', (content: string) => composer(content), undefined],
-    ['a paste shown as its placeholder alone', lines, () => composer(placeholder), () => composer(placeholder)],
-    ['a long paste scrolled in the prompt', scrolled, tail, tail],
-    ['tabs and emoji', 'Ship\tit 🚀 today ✅', (content: string) => composer(content.replace('\t', '  ')), (content: string) => composer(content.replace('\t', '  '))],
-  ])('presses Ctrl+Q once at %s, with flow control off around it', async (_, content, last, shown) => {
-    const sent = await submitQueued(content, last, shown)
+  // The reading and its plumbing, once each: Ctrl+Q with flow control off
+  // around it, nothing pressed when the reading refuses, Enter beside shells.
+  it('presses Ctrl+Q once at an idle prompt, with flow control off around it', async () => {
+    const sent = await submitQueued(text, (content) => composer(content))
     expect(sent.result).toEqual({ value: true })
     expect(sent.readsAfterPaste).toBe(3)
     expect(sent.keys).toEqual([['-H', '11']])
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
-  // Copilot 1.0.129 as it draws a draft beside background agents: the row
-  // offers to clear the input, whole or cut short, which no footer grammar
-  // takes for a live prompt. The prompt's own marker over the confirmed paste
-  // with nothing open over it is.
-  const agents = (content: string, row: string) =>
-    [' /work/project                                      Session: 0 AIC used', '─'.repeat(60), `❯ ${content}`, '─'.repeat(60), row].join('\n')
-  it.each([
-    ' Autopilot · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue',
-    ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue',
-    ' Autopilot · Allow All · ◎ Waiting for backgr ctrl+c clear input · ctrl+q enq  Claude Opus 5.5 · Max · (58%)',
-  ])('presses Ctrl+Q once beside background agents: %s', async (row) => {
-    const sent = await submitQueued(text, (content) => agents(content, row))
-    expect(sent.result).toEqual({ value: true })
-    expect(sent.keys).toEqual([['-H', '11']])
-  })
-
-  it.each([
-    ['the prompt beside background agents holds other words', text,
-      (content: string) => agents(`${content} and my own words`, ' ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined],
-    ['a question has opened below the prompt beside background agents', text,
-      (content: string) => `${agents(content, ' ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue')}\n${question}`, undefined],
-    ['the prompt is in shell mode', text,
-      (content: string) => agents(content, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined],
-  ])('presses nothing when %s', async (_, content, last, shown) => {
-    const sent = await submitQueued(content, last, shown)
-    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
-    expect(sent.keys).toEqual([])
-  })
-
-  it.each([
-    ['the prompt holds words after the paste', text, (content: string) => composer(`${content} and my own words`), undefined],
-    ['the prompt holds words before the paste', text, (content: string) => composer(`My own words ${content}`), undefined],
-    ['the prompt holds words beside its placeholder', lines, () => composer(`${placeholder} and my own words`), () => composer(placeholder)],
-    // This composer draws no prompt marker, so a leading `>` is somebody's.
-    ['a quote marker was typed before the paste', text, (content: string) => composer(`> ${content}`), undefined],
-    ['the prompt is visibly empty', text, () => composer(''), undefined],
-    ['a question has opened', text, () => question, undefined],
-    ['no prompt is drawn', text, () => ' ◉ Working ctrl+c interrupt\n', undefined],
-  ])('presses nothing when %s', async (_, content, last, shown) => {
-    const sent = await submitQueued(content, last, shown)
+  it('presses nothing, and says so, when the last reading refuses', async () => {
+    const sent = await submitQueued(text, () => question)
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
     expect(sent.keys).toEqual([])
     expect(sent.stty).toEqual([])
@@ -260,5 +226,74 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
     expect(sent.keys).toEqual([])
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
+  })
+})
+
+// Every case of the last reading, from all review rounds: the pane, the event
+// log read before it, and what was pasted, to the key or to nothing pressed.
+describe('queuedSubmitKey', () => {
+  const footer = (draft: string, row: string) => composer(draft).replace(' / commands', row)
+  // Copilot 1.0.129's composer: a marker, rules above and below, the footer.
+  const marked = (draft: string, row: string) =>
+    [' /work/project                                      Session: 0 AIC used', '─'.repeat(60), `❯ ${draft}`, '─'.repeat(60), row].join('\n')
+  const question = [
+    '╭────────────────────────────────────────╮',
+    ...['Question', 'Describe your deployment plan.', '', '❯ Type your answer...', '', 'enter to submit · esc to cancel']
+      .map((row) => `│ ${row.padEnd(39)}│`),
+    '╰────────────────────────────────────────╯',
+  ].join('\n')
+  const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`).join('\n')
+  const scrolled = ['First synthetic line', 'Second synthetic line', 'Third synthetic line'].join('\n')
+  const tail = scrolled.split('\n').slice(-2).join('\n┃ ')
+  const shells = { turnOver: true, shellsRunning: true }
+  const agentsRow = ' Autopilot · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'
+  const idleDraftRow = ' Autopilot · Allow All ·  ctrl+c clear   Claude Opus 5.6 · Extra High · 1M con…'
+  const shellsRow = ' ● Waiting for background shells ctrl+c interrupt'
+
+  it.each([
+    // Live prompts: Ctrl+Q sends at once when idle and waits behind a turn.
+    ['an idle prompt', composer(text), undefined, text, 'queue'],
+    ['a turn started since the paste', footer(text, ' ◉ Working ctrl+c interrupt'), undefined, text, 'queue'],
+    ['the busy row cut beside the paste', footer(text, '  ctrl+c interrupt · ctrl+q enqueue'), undefined, text, 'queue'],
+    ['a queued command', composer('/compact'), undefined, '/compact', 'queue'],
+    ['tabs and emoji drawn as spaces', composer('Ship  it 🚀 today ✅'), undefined, 'Ship\tit 🚀 today ✅', 'queue'],
+    ['a long paste scrolled in the prompt', composer(tail), undefined, scrolled, 'queue'],
+    ['its placeholder with the paste\'s line count', composer('[Paste #1 - 12 lines]'), undefined, lines, 'queue'],
+    // The clear-input footer is a live prompt, whole or clipped, any composer.
+    ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
+    ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],
+    ['background agents, the queue key clipped', marked(text, ' Autopilot · Allow All · ◎ Waiting for backgr ctrl+c clear input · ctrl+q enq  Claude Opus 5.5 · Max · (58%)'), undefined, text, 'queue'],
+    ['clear input cut to its first word', marked(text, ' ◉ Waiting for background agents ctrl+c clear'), undefined, text, 'queue'],
+    ['1.0.129\'s idle row over a draft', marked(text, idleDraftRow), undefined, text, 'queue'],
+    ['1.0.129\'s idle row, the queue key clipped', marked(text, ' Autopilot · Allow All ·  ctrl+c clear input · ctrl+ Claude Opus 5.6 · Extra High · 1M context (5%)'), undefined, text, 'queue'],
+    ['the clear-input footer below a boxed composer', footer(text, agentsRow), undefined, text, 'queue'],
+    ['the clear-input footer below a scrolled paste', footer(tail, agentsRow), undefined, scrolled, 'queue'],
+    // Enter needs both the log and the pane to show only shells.
+    ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],
+    ['the log and an idle footer', composer(text), shells, text, 'Enter'],
+    ['the log, the shells row cut short', footer(text, ' ● Waiting for backgr ctrl+c interrupt'), shells, text, 'Enter'],
+    ['the log and a clear-input footer', marked(text, idleDraftRow), shells, text, 'queue'],
+    ['the log and background agents', marked(text, agentsRow), shells, text, 'queue'],
+    ['the log and a turn running', footer(text, ' ◉ Working ctrl+c interrupt'), shells, text, 'queue'],
+    ['the shells row without the log', footer(text, shellsRow), undefined, text, 'queue'],
+    ['the shells row with the turn not over', footer(text, shellsRow), { turnOver: false, shellsRunning: true }, text, 'queue'],
+    ['the shells row with no shell in the log', footer(text, shellsRow), { turnOver: true, shellsRunning: false }, text, 'queue'],
+    // The prompt visibly is not this paste, or does not have the keyboard.
+    ['words after the paste', composer(`${text} and my own words`), undefined, text, undefined],
+    ['words before the paste', composer(`My own words ${text}`), undefined, text, undefined],
+    ['words beside its placeholder', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined],
+    ['a placeholder with another line count', composer('[Paste #1 - 9 lines]'), undefined, lines, undefined],
+    ['a placeholder for a paste never collapsed', composer('[Paste #1 - 1 lines]'), undefined, text, undefined],
+    ['a typed `>` where no marker is drawn', composer(`> ${text}`), undefined, text, undefined],
+    ['a `>` typed after the marker', marked(`> ${text}`, agentsRow), undefined, text, undefined],
+    ['words beside the paste over the clear-input footer', marked(`${text} and my own words`, agentsRow), undefined, text, undefined],
+    ['a visibly empty prompt', composer(''), undefined, text, undefined],
+    ['a visibly empty prompt over the clear-input footer', marked('', agentsRow), undefined, text, undefined],
+    ['a question open', question, undefined, text, undefined],
+    ['a question below the clear-input footer', `${marked(text, agentsRow)}\n${question}`, undefined, text, undefined],
+    ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],
+    ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],
+  ] as const)('%s', (_, pane, log, pasted, key) => {
+    expect(queuedSubmitKey(pane, log, pasted)).toBe(key)
   })
 })

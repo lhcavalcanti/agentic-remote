@@ -1580,29 +1580,38 @@ export class TmuxTerminalSessionController
       if (row < 0) {
         throw new Error('The selected answer is not available')
       }
-      for (let index = 0; index < rows.length; index += 1) {
-        await execTmux(['send-keys', '-t', owner.target, 'Up'])
-        await new Promise((resolve) => setTimeout(resolve, 30))
+      // The pane again, as long as the same process still owns it.
+      const reread = async () => {
+        const latestOwner = await this.boundOwner(sessionId)
+        return latestOwner?.target === owner.target &&
+          latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
+          ? parseTerminalQuestion(await captureQuestion(), reference)
+          : undefined
       }
-      for (let index = 0; index < row; index += 1) {
-        await execTmux(['send-keys', '-t', owner.target, 'Down'])
-        await new Promise((resolve) => setTimeout(resolve, 40))
-      }
-      const latestOwner = await this.boundOwner(sessionId)
-      const verified = latestOwner?.target === owner.target &&
-        latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
-        ? parseTerminalQuestion(await captureQuestion(), reference)
-        : undefined
-      if (wasFreeform) {
-        if (!verified?.editable || verified.visibleQuestion !== current.visibleQuestion ||
-            (verified.paneRows.length !== 1 && (verified.paneRequest?.requestId !== current.paneRequest?.requestId ||
-              !verified.paneRequest || verified.focusedRow !== row))) {
+      return await withTmuxBuffers(tmuxTargetSocket(owner.target), async (buffers) => {
+        // Loaded before the first key: a refusal leaves the choices showing,
+        // so the answer can be tried again.
+        const buffer = wasFreeform ? await buffers.load('agentic-remote-answer', answer) : undefined
+        // Another question with the same title can have replaced the choices
+        // while the text loaded.
+        if (buffer !== undefined && !sameTerminalQuestion(await reread(), current)) {
           throw new Error('The terminal text field could not be verified. Answer in the terminal.')
         }
-        const buffer = `agentic-remote-answer-${randomUUID()}`
-        const socket = tmuxTargetSocket(owner.target)
-        try {
-          await loadTmuxBuffer(buffer, answer, { socket })
+        for (let index = 0; index < rows.length; index += 1) {
+          await execTmux(['send-keys', '-t', owner.target, 'Up'])
+          await new Promise((resolve) => setTimeout(resolve, 30))
+        }
+        for (let index = 0; index < row; index += 1) {
+          await execTmux(['send-keys', '-t', owner.target, 'Down'])
+          await new Promise((resolve) => setTimeout(resolve, 40))
+        }
+        const verified = await reread()
+        if (buffer !== undefined) {
+          if (!verified?.editable || verified.visibleQuestion !== current.visibleQuestion ||
+              (verified.paneRows.length !== 1 && (verified.paneRequest?.requestId !== current.paneRequest?.requestId ||
+                !verified.paneRequest || verified.focusedRow !== row))) {
+            throw new Error('The terminal text field could not be verified. Answer in the terminal.')
+          }
           await execTmux([
             'paste-buffer',
             '-p',
@@ -1612,21 +1621,14 @@ export class TmuxTerminalSessionController
             '-t',
             owner.target,
           ])
-        } catch (error) {
-          // A failed paste leaves the answer in tmux; -d deletes it on success.
-          await execTmux([
-            'delete-buffer',
-            '-b',
-            buffer,
-          ], { timeout: 2_000, socket }).catch(() => undefined)
-          throw error
+          buffers.pasted(buffer)
+        } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
+            verified.focusedRow !== row || verified.editable) {
+          throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
         }
-      } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
-          verified.focusedRow !== row || verified.editable) {
-        throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
-      }
-      await execTmux(['send-keys', '-t', owner.target, 'Enter'])
-      return true
+        await execTmux(['send-keys', '-t', owner.target, 'Enter'])
+        return true
+      })
     })
   }
 
@@ -2217,12 +2219,8 @@ export class TmuxTerminalSessionController
         }
       }
       if (terminalFormShowsFields(pane, form)) {
-        const socket = tmuxTargetSocket(owner.target)
-        const loaded: string[] = []
-        let operationFailed = false
-        let operationError: unknown
-        try {
-          result = await operation({
+        result = await withTmuxBuffers(tmuxTargetSocket(owner.target), async (buffers) => {
+          const closed = await operation({
             capture,
             press: async (key, field) => {
               await validateInput(field)
@@ -2234,33 +2232,22 @@ export class TmuxTerminalSessionController
             },
             load: async (value) => {
               live()
-              const buffer = `agentic-remote-form-${randomUUID()}`
-              await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket }).catch((error: unknown) => {
+              return await buffers.load('agentic-remote-form', value, { timeout: 2_000 }).catch((error: unknown) => {
                 if (error instanceof TerminalPasteRefusedError && !attempted) progress.refused = error
                 throw error
               })
-              loaded.push(buffer)
-              return buffer
             },
             paste: async (buffer, field) => {
               await validateInput(field)
               // -d: tmux deletes the text as it pastes it.
               await sendInput(`paste-buffer -p -d -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
-              loaded.splice(loaded.indexOf(buffer), 1)
+              buffers.pasted(buffer)
             },
           })
-          progress.closed = result
-        } catch (error) {
-          operationFailed = true
-          operationError = error
-        }
-        // Only text a failure left unpasted remains. Deleting it is best
-        // effort and must not replace the operation's outcome, such as a
-        // confirmed reply or a fixed paste refusal.
-        for (const buffer of loaded) {
-          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
-        }
-        if (operationFailed) throw operationError
+          // Before any cleanup, which can be slow, so a deadline reads it.
+          progress.closed = closed
+          return closed
+        })
       }
     } catch (error) {
       failure = error
@@ -2792,10 +2779,8 @@ export class TmuxTerminalSessionController
       })
       this.automaticStartupSessions.delete(sessionId)
       assertTerminalMessageFits(content)
-      const buffer = `agentic-remote-${randomUUID()}`
-      const socket = tmuxTargetSocket(currentOwner.target)
-      await loadTmuxBuffer(buffer, content, { socket })
-      try {
+      return await withTmuxBuffers(tmuxTargetSocket(currentOwner.target), async (buffers) => {
+        const buffer = await buffers.load('agentic-remote', content)
         if (existingInput) {
           paneBeforePaste = await this.clearComposerForReplacement(
             sessionId,
@@ -2880,6 +2865,7 @@ export class TmuxTerminalSessionController
             owner.target,
           ])
           pasteAcknowledged = true
+          buffers.pasted(buffer)
           return await this.finishSend(
             sessionId,
             currentOwner,
@@ -2911,13 +2897,7 @@ export class TmuxTerminalSessionController
             { statusCode: 409, uncertainDelivery: true, cause: error },
           )
         }
-      } finally {
-        await execTmux([
-          'delete-buffer',
-          '-b',
-          buffer,
-        ], { timeout: 2_000, socket }).catch(() => undefined)
-      }
+      })
     })
   }
 
@@ -2981,7 +2961,9 @@ export class TmuxTerminalSessionController
       }
       let key: SubmitKey = enqueue ? 'queue' : 'Enter'
       if (queued) {
-        const read = await queuedSubmitKey(target, content, shellEvidence)
+        // The log first, then the pane, so the key follows the capture.
+        const log = await shellEvidence?.()
+        const read = queuedSubmitKey(await capturePane(target), log, content)
         if (!read) throw new Error('The terminal changed before queued submission')
         key = read
       }
@@ -4025,7 +4007,8 @@ const FOOTER_QUESTION = /\?|\[[^\]]*\/[^\]]*\]|\([^)]*\/[^)]*\)|\b(?:y|yes)\s*\/
 const FOOTER_QUEUE_KEYS = ['ctrl+q enqueue', 'ctrl+enter enqueue']
 
 interface CopilotBusyRow {
-  kind: 'working' | 'background'
+  /** `clear`: Copilot's offer to clear the prompt's text, at a live prompt. */
+  kind: 'working' | 'background' | 'clear'
   /** The status after the spinner as drawn, cut to fit; none without a spinner. */
   status?: string
   /** Copilot draws no interrupt key on its wait for background shells. */
@@ -4035,16 +4018,18 @@ interface CopilotBusyRow {
 /**
  * What Copilot 1.0.106's busy row offers Ctrl+C for: `working` while a turn
  * runs, `background` once only background agents are left and a message
- * starts a new turn, or undefined for any other row.
+ * starts a new turn, `clear` where it clears the prompt's text (1.0.129 at a
+ * prompt holding text, idle or beside background agents), or undefined for
+ * any other row.
  *
  * The row is the hints, a spinner and status, Ctrl+C and its word, the queue
  * key while the prompt holds text, then the model hint. To fit, Copilot
  * shrinks the status to its spinner or to nothing, wraps the word and the
- * queue key away or cuts them mid-word, and drops the hints. Ctrl+C clearing
- * the prompt or leaving shell mode is not this row. From Copilot 1.0.123 the
- * wait for background shells draws it without Ctrl+C.
+ * queue key away or cuts them mid-word, and drops the hints; `clear input` is
+ * known down to `clear`. Ctrl+C leaving shell mode is not this row. From
+ * Copilot 1.0.123 the wait for background shells draws it without Ctrl+C.
  */
-function copilotBusyRow(line: string): 'working' | 'background' | undefined {
+function copilotBusyRow(line: string): CopilotBusyRow['kind'] | undefined {
   return parseCopilotBusyRow(line)?.kind
 }
 
@@ -4071,6 +4056,7 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
     }
     if (!action || 'interrupt'.startsWith(action)) return { kind: 'working', status }
     if ('stop agents'.startsWith(action)) return { kind: 'background', status }
+    if (action.length >= 'clear'.length && 'clear input'.startsWith(action)) return { kind: 'clear', status }
   }
   return undefined
 }
@@ -4610,7 +4596,10 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
   return (
     hasLiveTerminalComposer(pane) &&
     (allowWorking || !isTerminalAgentWorking(pane)) &&
-    nothingOpenOverPrompt(pane)
+    nothingOpenOverPrompt(pane) &&
+    // Copilot offers to clear the prompt only while it holds text.
+    (!terminalControlLines(pane).slice(-6).some((line) => copilotBusyRow(line) === 'clear') ||
+      composerHoldsText(pane))
   )
 }
 
@@ -5229,6 +5218,21 @@ function terminalQuestionFrame(pane: string) {
   const hints = activeLines.slice(footer).join(' ')
   if (!/\benter\s+(?:to\s+)?(?:confirm|submit|accept)\b/iu.test(hints)) return undefined
   return { activeLines, activeHeader, footer, hints, margin, columnAt, isFocused, choiceAt }
+}
+
+/** The same question, request IDs and choice rows; focus may differ. */
+function sameTerminalQuestion(
+  read: ReturnType<typeof parseTerminalQuestion>,
+  expected: NonNullable<ReturnType<typeof parseTerminalQuestion>>,
+): read is NonNullable<ReturnType<typeof parseTerminalQuestion>> {
+  const sameRows = (a: (string | undefined)[], b: (string | undefined)[]) =>
+    a.length === b.length && a.every((row, index) => row === b[index])
+  return read !== undefined &&
+    read.request.requestId === expected.request.requestId &&
+    read.paneRequest?.requestId === expected.paneRequest?.requestId &&
+    read.visibleQuestion === expected.visibleQuestion &&
+    sameRows(read.rows, expected.rows) &&
+    sameRows(read.paneRows, expected.paneRows)
 }
 
 function parseTerminalQuestion(pane: string, reference?: PendingUserInput): {
@@ -6616,61 +6620,38 @@ async function loadTmuxBuffer(
 type SubmitKey = 'Enter' | 'queue'
 
 /**
- * The key that submits a confirmed queued paste, from the last reading: Enter
- * while the event log and then the pane show only background shells running,
- * since Copilot would hold Ctrl+Q until they end; otherwise Ctrl+Q, which sends
- * from an idle prompt and waits behind a turn started since, so no reading can
- * be outrun. Nothing when a question, another view or no prompt has the
- * keyboard, or the prompt is visibly empty or holds somebody's text too.
+ * The key that submits a confirmed queued paste, from the last reading, the
+ * event log read before the pane: Enter only when both show background shells
+ * as all that runs -- the log's turn over with a shell running and no agent,
+ * and the pane's shells row or an idle footer -- since Copilot would hold
+ * Ctrl+Q until they end. Otherwise Ctrl+Q, which sends from an idle prompt and
+ * waits behind a turn started since, so no reading can be outrun. Nothing
+ * when no live prompt has the keyboard by its footer, or the prompt visibly
+ * is not this paste.
  */
-async function queuedSubmitKey(
-  target: string,
+export function queuedSubmitKey(
+  pane: string,
+  log: BackgroundShellsEvidence | undefined,
   pasted: string,
-  shellEvidence: TerminalSendOptions['shellEvidence'],
-): Promise<SubmitKey | undefined> {
-  const log = await shellEvidence?.()
-  const pane = await capturePane(target)
-  const composer = readComposer(pane)
-  if (!(terminalInputReady(pane, true) || promptShowsPaste(pane, composer, pasted)) ||
-    composerContradictsPaste(composer?.body, pasted)) {
+): SubmitKey | undefined {
+  const composer = readComposer(pane)?.body
+  if (!terminalInputReady(pane, true) || composerContradictsPaste(composer, pasted)) {
     return undefined
   }
   // `/model <id>` is one short line, always wholly visible: the prompt has to
   // hold exactly it.
-  if (isModelSwitchCommand(pasted) && composer?.body.trim() !== pasted.trim()) return undefined
+  if (isModelSwitchCommand(pasted) && composer?.trim() !== pasted.trim()) return undefined
   const besideShells = log?.turnOver === true && log.shellsRunning &&
     idleButForBackgroundShells(pane) !== undefined
   return besideShells ? 'Enter' : 'queue'
 }
 
 /**
- * Whether the prompt is live by its own evidence rather than its footer: its
- * marker over exactly the paste, or its placeholder, with no more than a
- * footer below it and nothing open over it. Copilot words the row below a draft beside
- * background agents as an offer to clear it, whole or cut short, and that
- * must not hold a queue. Shell mode, where the key runs the text as a
- * command, is refused by its marker or its row.
- */
-function promptShowsPaste(
-  pane: string,
-  composer: ReturnType<typeof readComposer>,
-  pasted: string,
-): boolean {
-  if (!composer?.marker || !nothingOpenOverPrompt(pane)) return false
-  const lines = pane.split('\n').map((line) => line.trimEnd())
-  const frame = terminalComposerFrame(lines, false, composerFocusWitnessed(pane))
-  const below = frame ? lines.slice(frame.bottom + 1).filter(Boolean) : []
-  if (!frame || below.length > 2 || below.some((row) => /^\s*Shell\s*·|shell mode/iu.test(row))) return false
-  const drawn = composer.body.replace(/\s+/gu, '')
-  const own = pasted.replace(/\s+/gu, '')
-  return (own !== '' && drawn === own) || (PASTED_PLACEHOLDER.test(drawn) && drawn.replace(PASTED_PLACEHOLDER, '') === '')
-}
-
-/**
  * Whether the prompt, read without its own marker, visibly is not this paste:
- * empty, or holding all of it, or a paste placeholder, and something else. A
- * paste not wholly visible -- scrolled, wrapped or drawn differently -- proves
- * nothing, and must not hold a queue.
+ * empty, or holding all of it and something else, or a paste placeholder this
+ * paste cannot have produced or with something else. A paste not wholly
+ * visible -- scrolled, wrapped or drawn differently -- proves nothing, and
+ * must not hold a queue.
  */
 export function composerContradictsPaste(composer: string | undefined, pasted: string): boolean {
   if (composer === undefined) return false
@@ -6680,8 +6661,8 @@ export function composerContradictsPaste(composer: string | undefined, pasted: s
   const drawn = compact(composer)
   const own = compact(pasted)
   if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
-  const placeholder = drawn.match(PASTED_PLACEHOLDER)?.[0]
-  return placeholder !== undefined && drawn.replace(placeholder, '').length > 0
+  if (!pastedPlaceholderCount(drawn)) return false
+  return qualifyingPasteCount(drawn, pasted) !== 1 || drawn.replace(PASTED_PLACEHOLDER, '').length > 0
 }
 
 /**
@@ -6709,6 +6690,42 @@ async function pressSubmitKey(
     await press(['-H', '11'])
   } finally {
     if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon'])
+  }
+}
+
+interface TmuxBuffers {
+  /** Loads text into a new named buffer and returns its name. */
+  load(prefix: string, text: string, options?: { timeout?: number }): Promise<string>
+  /** Records a buffer that `paste-buffer -d` has already deleted. */
+  pasted(buffer: string): void
+}
+
+/**
+ * Runs `run` with buffers it loads, and deletes any it did not paste. A
+ * buffer counts from before its load: a load can fail or time out after tmux
+ * stored the text. Deletion is best effort and never replaces the outcome.
+ */
+async function withTmuxBuffers<T>(
+  socket: string | undefined,
+  run: (buffers: TmuxBuffers) => Promise<T>,
+): Promise<T> {
+  const unpasted = new Set<string>()
+  try {
+    return await run({
+      load: async (prefix, text, options = {}) => {
+        const buffer = `${prefix}-${randomUUID()}`
+        unpasted.add(buffer)
+        await loadTmuxBuffer(buffer, text, { ...options, socket })
+        return buffer
+      },
+      pasted: (buffer) => {
+        unpasted.delete(buffer)
+      },
+    })
+  } finally {
+    for (const buffer of unpasted) {
+      await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
+    }
   }
 }
 

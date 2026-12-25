@@ -3038,7 +3038,9 @@ computer. See [the design](design/speech-to-text-models.md).
 - Supported modes are Interactive, Plan, and Autopilot.
 - SDK mode changes MUST use the session mode RPC.
 - tmux runtime changes MAY restart the process with model, effort, context, and
-  mode flags while preserving session state.
+  mode flags while preserving session state. A restart, and the rollback of a
+  change that failed, MUST relaunch with the runtime the session runs now (a
+  `/model` switch included), not the command line it was started with.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3055,17 +3057,27 @@ computer. See [the design](design/speech-to-text-models.md).
   log says and what was queued after it follows without a further completion.
   The shells' busy row after it is no turn either: its response is read as at
   an idle prompt, so a refusal (an unknown model) is reported as for every
-  queued command, and the queue goes on. A model change that names no context
-  tier (or clears it) takes its tier from the window Copilot reports after it:
-  the model's long window is `long_context`, its standard window `default`.
-  Until that window is reported, the tier is what `/model` gives: the long
-  window where the new model has one, otherwise the standard one. Only a
-  model change opens that question; a start or resume that names no
-  tier keeps the answer.
+  queued command, and the queue goes on.
+- The session's context tier follows one rule. A tier the log names wins. A
+  model change, start or resume that names none (or clears it) leaves a
+  provisional tier: after a model change what `/model` gives, `long_context`
+  where the model offers that tier (even without a long limit in the catalog)
+  and `default` otherwise; after a start or resume of another model
+  `default`, as a restart leaves the tier out for the standard one; otherwise
+  the tier it had. The first positive window Copilot reports after it answers:
+  the model's long limit is `long_context`, its standard limit `default`, any
+  other keeps the provisional tier; a zero limit is no answer. A model change,
+  or a start or resume of another model, forgets the old model's measured
+  limit, so the context size shows the catalog's limit for the tier until
+  usage is reported again. A model change gives its effort as it is, a
+  cleared one included.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
-  window, the smallest `/model` can leave. The model's overall maximum prompt
-  size is not its standard window. Copilot would stop on its compact dialog. A
+  window, the smallest `/model` can leave; an estimated size needs a quarter
+  of room (the estimate × 1.25 within the window). The model's overall maximum
+  prompt size is its standard window only for a model with one window (no long
+  tier). Copilot would stop on its compact dialog. While the size isn't known,
+  the line says so, and that a model change restarts Copilot. A
   conversation that grows past the window after the change was queued makes
   Copilot ask in the terminal, as a typed `/model` does.
 - Any other change (effort other than the default, context size, mode) keeps
@@ -3073,8 +3085,16 @@ computer. See [the design](design/speech-to-text-models.md).
   its fields, as a polite live region that describes Apply, what the current
   choice does, when, and why, and MUST name a `/model` already waiting in the
   queue (with several, their number and the last one, without promising that
-  removing one keeps the current model; a new switch then runs after them). Apply reads "Apply after the queue" when anything is queued, "Apply
-  after this turn" while the agent works, and is disabled when nothing changed
+  removing one keeps the current model; a new switch then runs after them).
+  For a restart change it says that the waiting `/model` runs after it and
+  changes the model again. When the queue waits on a failed message (a failed
+  send, or an error on its head) the line says "The queue is waiting on a
+  message that failed." When the current model is unknown the line begins
+  "The current model isn't known; this sets <model>." Apply reads "Apply
+  after the queue" when anything is queued or the queue waits on a failed
+  message, "Apply after this turn" while a turn is in progress (running or
+  waiting; a session in error is treated as idle, restart changes included),
+  and is disabled when nothing changed
   or the pick is the waiting switch (the last one, compared by model id). An
   untouched form is no change, but a current model missing from the catalog
   makes the shown model a change. The form MUST be the session's settings with
@@ -3084,12 +3104,14 @@ computer. See [the design](design/speech-to-text-models.md).
   the session's own model undoes the model pick. Without the capability the
   form keeps the old dialog's choices. After Apply it
   announces "Model change queued: <model>." when the returned queue holds
-  the row this Apply added, nothing when the returned session reports a new
-  failure, refusal, or that row in error for the switch (its own failure
-  message speaks; a failure, refusal or row that was there before Apply does
-  not count, and while the added row is queued only its own error or refusal
-  does), and "Model change sent: <model>." otherwise; Copilot's own answer,
-  a refusal too, is in the conversation.
+  the row this Apply added; nothing when the hub reports that it could not
+  hand the switch over: a new failed send, a new uncertain delivery, or that
+  row in error (its own failure message speaks; one that was there before
+  Apply does not count, and while the added row is queued only its own
+  error or uncertain delivery does); and "Model change sent: <model>."
+  whenever the switch was handed over, Copilot refusing it included:
+  Copilot's own answer stands in the conversation. An Apply that fails shows
+  its error as an alert.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an
     uncertain delivery, as it does every queued command; it does not retry it

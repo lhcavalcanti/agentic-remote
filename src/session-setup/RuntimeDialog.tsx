@@ -48,9 +48,9 @@ export function RuntimeDialog({
   const [loadedStatus, setLoadedStatus] = useState<ManagedSession['status']>()
   const runtimeStatus =
     loadedStatus && (asked?.status ?? 0) === (changes.status ?? 0) ? loadedStatus : sessionStatus
-  // Copilot's own /model switches a terminal session in place.
-  const switchable =
-    modelSwitch && session?.provider !== 'claude' && session?.executionMode === 'tmux'
+  const switchable = modelSwitch
+  // Only a turn in progress holds a change back; the hub takes one in error.
+  const working = runtimeStatus === 'running' || runtimeStatus === 'waiting'
   const lineId = useId()
 
   useEffect(() => {
@@ -109,6 +109,9 @@ export function RuntimeDialog({
     (model) => model.id === configuration?.model,
   )
   const queued = session.queuedPrompts || []
+  // Copilot's queue waits for a failed message to be retried or dismissed.
+  const blocked = Boolean(session.failedPrompt) ||
+    (session.queueState?.state === 'error' && session.queueState.promptId === queued[0]?.id)
   const lastSwitch = queued.findLast(
     (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
   )
@@ -120,7 +123,8 @@ export function RuntimeDialog({
           currentKnown: Boolean(currentModel),
           current: currentModel?.name ?? currentModelId,
           model: selectedModel,
-          working: runtimeStatus !== 'idle',
+          working,
+          blocked,
           queued: queued.filter(
             (prompt) => !(prompt.command && isModelSwitchCommand(prompt.content)),
           ).length,
@@ -130,11 +134,12 @@ export function RuntimeDialog({
             (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
           ).length,
           contextTokens: current?.contextTokens,
+          contextEstimated: current?.contextEstimated,
         })
       : undefined
   const canApply = plan
-    ? plan.kind !== 'none' && !(plan.kind === 'restart' && runtimeStatus !== 'idle')
-    : runtimeStatus === 'idle'
+    ? plan.kind !== 'none' && !(plan.kind === 'restart' && working)
+    : !working
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -322,13 +327,13 @@ export function RuntimeDialog({
                 : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
             </p>
           )}
-          {!plan && runtimeStatus !== 'idle' ? (
+          {!plan && working ? (
             <p className="form-error" role="status">
               Finish or stop the current response before changing runtime
               settings.
             </p>
           ) : null}
-          {error ? <p className="form-error">{error}</p> : null}
+          {error ? <p className="form-error" role="alert">{error}</p> : null}
           <button
             aria-describedby={plan ? lineId : undefined}
             className="primary-button dialog__submit"
@@ -341,9 +346,9 @@ export function RuntimeDialog({
                 ? 'Apply runtime settings'
                 : plan.kind === 'restart'
                   ? 'Apply'
-                  : queued.length > 0
+                  : queued.length > 0 || blocked
                     ? 'Apply after the queue'
-                    : runtimeStatus !== 'idle'
+                    : working
                       ? 'Apply after this turn'
                       : 'Apply'}
           </button>
@@ -432,6 +437,7 @@ function latestRuntime(
     contextTier: latest('contextTier'),
     mode: latest('mode'),
     contextTokens: latest('contextTokens'),
+    contextEstimated: latest('contextEstimated'),
   }
 }
 
@@ -504,9 +510,11 @@ function shownSettings(
 /** How a terminal Copilot session takes the chosen settings, and the line that says so. */
 function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
   const plan = settingsPlan(input)
-  return input.currentKnown || !input.current
+  return input.currentKnown
     ? plan
-    : { ...plan, line: `Now on ${input.current}, which this list doesn’t offer. ${plan.line}` }
+    : input.current
+      ? { ...plan, line: `Now on ${input.current}, which this list doesn’t offer. ${plan.line}` }
+      : { ...plan, line: `The current model isn’t known; this sets ${input.model.name}. ${plan.line}` }
 }
 
 function settingsPlan({
@@ -516,10 +524,12 @@ function settingsPlan({
   current,
   model,
   working,
+  blocked = false,
   queued,
   waitingModel,
   waitingSwitches = 0,
   contextTokens,
+  contextEstimated = false,
 }: {
   configuration: ConfigureRuntimeInput
   /** The session's settings, as the form shows them untouched. */
@@ -528,13 +538,17 @@ function settingsPlan({
   /** The current model's name, or its id when the catalog lacks it. */
   current?: string
   model: RuntimeModelOption
+  /** A turn is in progress. */
   working: boolean
+  /** The queue waits on a failed message. */
+  blocked?: boolean
   /** Queued messages, not counting a waiting `/model`. */
   queued: number
   /** The model the last waiting `/model` switches to. */
   waitingModel?: string
   waitingSwitches?: number
   contextTokens?: number
+  contextEstimated?: boolean
 }): ChangePlan {
   const waitingSwitch = waitingModel && `/model ${waitingModel}`
   const modelChanged = configuration.model !== base.model || !currentKnown
@@ -551,11 +565,23 @@ function settingsPlan({
     : waitingSwitches > 1
       ? `${waitingSwitches} model switches are waiting in the queue; the last one is ${waitingSwitch}.`
       : `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`
+  // What a restart change leaves, a waiting /model changes again after it.
+  const again = !waitingSwitch
+    ? undefined
+    : waitingSwitches > 1
+      ? `${waitingSwitches} model switches are waiting in the queue and change the model again after this; ` +
+        `the last one is ${waitingSwitch}.`
+      : waitingModel === configuration.model
+        ? `${waitingSwitch} runs after this and may change these settings again. Remove it to keep them.`
+        : `${waitingSwitch} runs after this and changes the model again. Remove it to keep ${model.name}.`
+  const sizeUnknown = contextTokens === undefined
   if ((!modelChanged && restarts.length === 0) ||
       (restarts.length === 0 && waitingModel === configuration.model)) {
     return {
       kind: 'none',
-      line: stay ?? 'Pick another model to switch without a restart.',
+      line: stay ?? (sizeUnknown
+        ? 'The conversation’s size isn’t known yet, so a model change restarts Copilot.'
+        : 'Pick another model to switch without a restart.'),
     }
   }
   const restart = working
@@ -563,8 +589,10 @@ function settingsPlan({
     : 'restarts Copilot now. The conversation is kept.'
   // Weighed against the standard window, the smallest /model can leave:
   // Copilot would stop on its compact dialog and hold the queue behind it.
+  // An estimate gets a quarter of room.
   const limit = model.contextTokenLimits?.default
-  const fits = contextTokens !== undefined && limit !== undefined && contextTokens <= limit
+  const fits = contextTokens !== undefined && limit !== undefined &&
+    (contextEstimated ? contextTokens * 1.25 : contextTokens) <= limit
   if (restarts.length > 0) {
     return {
       kind: 'restart',
@@ -575,15 +603,19 @@ function settingsPlan({
             queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
           }.`
           : '') +
-        (stay ? ` ${stay}` : ''),
+        (again ? ` ${again}` : ''),
     }
   }
   if (!fits) {
     return {
       kind: 'restart',
-      line: `This conversation may not fit ${model.name}, so the change ${
-        working ? 'restarts Copilot and applies only while idle. The conversation is kept.' : restart
-      }` + (stay ? ` ${stay}` : ''),
+      line: (sizeUnknown
+        ? `The conversation’s size isn’t known yet, so this restarts Copilot${
+          working ? ' and applies only while idle' : ''
+        }. The conversation is kept.`
+        : `This conversation may not fit ${model.name}, so the change ${
+          working ? 'restarts Copilot and applies only while idle. The conversation is kept.' : restart
+        }`) + (again ? ` ${again}` : ''),
     }
   }
   const when =
@@ -591,9 +623,11 @@ function settingsPlan({
       ? `after the ${queued} queued messages, `
       : queued === 1
         ? 'after the queued message, '
-        : working
-          ? 'after this turn, '
-          : ''
+        : blocked
+          ? 'after the queue, '
+          : working
+            ? 'after this turn, '
+            : ''
   const long = slashModelContextTier(model) === 'long_context' ? ', and the context becomes its long window' : ''
   const effort = model.defaultReasoningEffort
     ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default${long}.`
@@ -607,6 +641,7 @@ function settingsPlan({
       : ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
   return {
     kind: 'switch',
-    line: `Switches ${when}without a restart.${effort}${waiting}`,
+    line: `Switches ${when}without a restart.${effort}${waiting}` +
+      (blocked ? ' The queue is waiting on a message that failed.' : ''),
   }
 }

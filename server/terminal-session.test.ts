@@ -4258,6 +4258,60 @@ Permission request (1 remaining)
     expect(configured[4]).toMatch(/^start \d+$/)
   }, 30_000)
 
+  it('restarts and rolls back to the runtime the session runs now, not its command line', async () => {
+    // A `/model` typed in Copilot leaves the command line on the old model.
+    const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))
+    directories.push(directory)
+    const executable = path.join(directory, 'copilot-switched')
+    await writeFile(
+      executable,
+      [
+        '#!/usr/bin/env bash',
+        'case " $* " in *" fixture-broken "*) exec sleep 60;; esac',
+        "printf '╻▄▄▄▄\\n┃\\n╹▀▀▀▀\\n'",
+        'sleep 60',
+      ].join('\n'),
+    )
+    await chmod(executable, 0o755)
+    const tmuxSession = `relaunch-runtime-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', ['new-session', '-d', '-s', tmuxSession, 'sleep', '60'])
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', tmuxSession)
+    vi.stubEnv('COPILOT_BIN', executable)
+    const copilotHome = path.join(directory, 'copilot-home')
+    vi.stubEnv('COPILOT_HOME', copilotHome)
+    await execFileAsync('tmux', ['set-environment', '-t', tmuxSession, 'COPILOT_HOME', copilotHome])
+    const sessionId = randomUUID()
+    const controller = new TmuxTerminalSessionController()
+    const location = await controller.create(sessionId, directory, 'Relaunch runtime', true, {
+      model: 'fixture-boot', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan' } as const
+    const commandLine = (model: string) =>
+      eventually(
+        async () => {
+          const pid = (await execFileAsync('tmux', ['display-message', '-p', '-t', location.windowId, '#{pane_pid}'])).stdout.trim()
+          return (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' ').trim()
+        },
+        (line) => line.includes(`--model ${model}`),
+      )
+
+    await expect(
+      controller.configure(sessionId, directory, {
+        model: 'fixture-broken', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive',
+      }, switched),
+    ).rejects.toThrow()
+    let line = await commandLine('fixture-switched')
+    expect(line).toContain('--context long_context')
+    expect(line).toContain('--effort high')
+    expect(line).toContain(`--session-id ${sessionId}`)
+
+    expect(await controller.restart(sessionId, directory, { ...switched, model: 'fixture-again', contextTier: 'default' })).toBe(true)
+    line = await commandLine('fixture-again')
+    expect(line).toContain('--context default')
+    expect(line).toContain(`--session-id ${sessionId}`)
+  }, 40_000)
+
   it('reopens a saved Copilot session with explicit resume semantics', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))
     directories.push(directory)

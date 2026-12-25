@@ -209,6 +209,8 @@ export interface TerminalSessionController {
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    /** What a failed change rolls back to; the command line otherwise. */
+    current?: ConfigureRuntimeInput,
   ): Promise<boolean>
   reset?(
     sessionId: string,
@@ -217,7 +219,8 @@ export interface TerminalSessionController {
     input: ConfigureRuntimeInput | undefined,
     commitReplacement: () => Promise<void>,
   ): Promise<boolean>
-  restart?(sessionId: string, cwd: string): Promise<boolean>
+  /** Starts `runtime` where given, the command line it was started with otherwise. */
+  restart?(sessionId: string, cwd: string, runtime?: ConfigureRuntimeInput): Promise<boolean>
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
@@ -937,6 +940,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    current?: ConfigureRuntimeInput,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const resolvedCwd = await realpath(cwd)
@@ -947,7 +951,10 @@ export class TmuxTerminalSessionController
       if (!owner) {
         return false
       }
-      const originalCommand = await processCommand(owner.pid)
+      // A `/model` typed in Copilot leaves its command line on the old model.
+      const originalCommand = current
+        ? await copilotCommand(owner.pid, sessionId, current)
+        : await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
       const command = await copilotCommand(owner.pid, sessionId, input)
       this.inputReadySessions.delete(sessionId)
@@ -1087,13 +1094,19 @@ export class TmuxTerminalSessionController
     return true
   }
 
-  async restart(sessionId: string, cwd: string): Promise<boolean> {
+  async restart(
+    sessionId: string,
+    cwd: string,
+    runtime?: ConfigureRuntimeInput,
+  ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
       if (!owner) {
         return false
       }
-      const command = await processCommand(owner.pid)
+      const command = runtime
+        ? await copilotCommand(owner.pid, sessionId, runtime)
+        : await processCommand(owner.pid)
       this.inputReadySessions.delete(sessionId)
       this.automaticStartupSessions.delete(sessionId)
       await this.relaunch(owner.target, cwd, command, [owner.pid])

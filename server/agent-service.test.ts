@@ -4516,61 +4516,52 @@ describe('AgentService deletion', () => {
     })
   })
 
-  // A switch that doesn't name its tier leaves it to the window Copilot
-  // reports after it, as /model gives a long window where the model has one.
-  it.each([
-    ['without a tier', 'default', {}, 2_000, 'long_context', 'long-model'],
-    ['clearing the tier', 'default', { contextTier: null }, 2_000, 'long_context', 'long-model'],
-    ['without a tier, to the standard window', 'long_context', {}, 1_000, 'default', 'long-model'],
-    ['without a tier, to a model with only a standard window', 'long_context', {}, 500, 'default', 'short-model'],
-  ] as const)('reads the tier after a model change %s from the window reported after it', (_, before, tier, tokenLimit, expected, model) => {
-    const events = [
-      {
-        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
-        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: before },
-      },
-      {
-        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
-        data: { newModel: model, reasoningEffort: 'high', ...tier },
-      },
-      {
-        type: 'session.usage_info', id: 'usage', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
-        data: { currentTokens: 400, tokenLimit },
-      },
-    ] as unknown as SessionEvent[]
-
-    expect(runtimeInfoFromEvents(events, undefined, new Map([
-      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
+  // One rule for the tier: what the log names wins; a model change, start or
+  // resume without one opens the question with a provisional tier, and the
+  // first positive window reported after it answers it.
+  describe('context tier after runtime events', () => {
+    let at = 0
+    const event = (type: string, data: Record<string, unknown>) => {
+      at += 1
+      return { type, id: `e${at}`, parentId: at > 1 ? `e${at - 1}` : null, timestamp: `2026-07-22T00:00:${String(at).padStart(2, '0')}.000Z`, data }
+    }
+    const resume = (model: string, contextTier?: string | null) =>
+      event('session.resume', { selectedModel: model, reasoningEffort: 'medium', ...(contextTier !== undefined ? { contextTier } : {}) })
+    const change = (model: string, contextTier?: string | null) =>
+      event('session.model_change', { newModel: model, reasoningEffort: 'high', ...(contextTier !== undefined ? { contextTier } : {}) })
+    const usage = (tokenLimit: number) => event('session.usage_info', { currentTokens: 400, tokenLimit })
+    const limits = new Map([
+      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000, longContext: true }],
       ['short-model', { default: 500, maximum: 500 }],
-    ]))).toMatchObject({ model, contextTier: expected, contextTokenLimit: tokenLimit })
+      ['tier-only', { default: 1_000, maximum: 3_000, longContext: true }],
+    ])
+
+    it.each([
+      ['a switch without a tier reads the long window', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000)], 'long_context', 2_000],
+      ['a switch clearing the tier reads the long window', () => [resume('fixture-test', 'default'), change('long-model', null), usage(2_000)], 'long_context', 2_000],
+      ['a switch reads the standard window', () => [resume('fixture-test', 'long_context'), change('long-model'), usage(1_000)], 'default', 1_000],
+      ['a standard-only model after a long one', () => [resume('fixture-test', 'long_context'), change('short-model'), usage(500)], 'default', 500],
+      ['a plain resume after an answered switch keeps its tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model')], 'long_context', 2_000],
+      ['before any usage, /model’s tier and the catalog limit, not the old model’s', () => [resume('fixture-test', 'default'), usage(128_000), change('long-model')], 'long_context', 2_000],
+      ['before any usage, a standard-only model', () => [resume('fixture-test', 'long_context'), change('short-model')], 'default', 500],
+      ['a restart to standard after a long switch', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000],
+      ['a restart that names its tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(1_000), resume('long-model', 'long_context'), usage(1_000)], 'long_context', 1_000],
+      ['a model with a long tier but no long limit', () => [resume('fixture-test', 'default'), change('tier-only')], 'long_context', 3_000],
+      ['a zero limit is no answer', () => [resume('fixture-test', 'long_context'), usage(128_000), change('short-model'), usage(0)], 'default', 500],
+      ['two switches in a row', () => [resume('fixture-test', 'default'), change('long-model'), change('short-model'), usage(500)], 'default', 500],
+      ['a window matching neither limit keeps the provisional tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(1_500)], 'long_context', 1_500],
+      ['only the first window after the switch answers', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), usage(1_000)], 'long_context', 1_000],
+      ['a resume naming another model without a tier forgets the old window and tier', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model')], 'default', 1_000],
+      ['the first window after such a resume answers', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model'), usage(2_000)], 'long_context', 2_000],
+      ['a plain resume keeps the tier it had', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('fixture-test'), usage(128_000)], 'long_context', 128_000],
+    ] as const)('%s', (_, events, contextTier, contextTokenLimit) => {
+      expect(runtimeInfoFromEvents(events() as unknown as SessionEvent[], undefined, limits))
+        .toMatchObject({ contextTier, contextTokenLimit })
+    })
   })
 
-  // Before the first window is reported, the tier is what /model gives: the
-  // long window where the new model has one.
-  it.each([
-    ['long-model', 'default', 'long_context'],
-    ['short-model', 'long_context', 'default'],
-  ] as const)('takes the tier /model gives to %s until a window is reported', (model, before, expected) => {
-    const events = [
-      {
-        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
-        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: before },
-      },
-      {
-        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
-        data: { newModel: model, reasoningEffort: 'high' },
-      },
-    ] as unknown as SessionEvent[]
-
-    expect(runtimeInfoFromEvents(events, undefined, new Map([
-      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
-      ['short-model', { default: 500, maximum: 500 }],
-    ]))).toMatchObject({ model, contextTier: expected })
-  })
-
-  // Only a model change opens the question; a resume that names no tier
-  // leaves the answer the window gave.
-  it('keeps the tier read after a switch across a resume that names none', () => {
+  // Copilot logs `reasoningEffort: null` for a switch to a model without one.
+  it('takes the effort a model change gives, a cleared one included', () => {
     const events = [
       {
         type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
@@ -4578,21 +4569,13 @@ describe('AgentService deletion', () => {
       },
       {
         type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
-        data: { newModel: 'long-model', reasoningEffort: 'high' },
-      },
-      {
-        type: 'session.usage_info', id: 'usage', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
-        data: { currentTokens: 400, tokenLimit: 2_000 },
-      },
-      {
-        type: 'session.resume', id: 'resume-2', parentId: 'usage', timestamp: '2026-07-22T00:00:03.000Z',
-        data: { selectedModel: 'long-model', reasoningEffort: 'high' },
+        data: { newModel: 'no-effort', previousModel: 'fixture-test', reasoningEffort: null, contextTier: 'default' },
       },
     ] as unknown as SessionEvent[]
 
-    expect(runtimeInfoFromEvents(events, undefined, new Map([
-      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
-    ]))).toMatchObject({ model: 'long-model', contextTier: 'long_context' })
+    const runtime = runtimeInfoFromEvents(events, { model: 'fixture-test', reasoningEffort: 'high' })
+    expect(runtime?.model).toBe('no-effort')
+    expect(runtime?.reasoningEffort).toBeUndefined()
   })
 
   it('preserves exact usage limits across later runtime events', () => {
@@ -5917,16 +5900,30 @@ describe('AgentService deletion', () => {
   })
 
   // The dialog weighs the conversation against the standard window before it
-  // offers /model; the model's overall maximum is not that window.
-  it('leaves the standard window unknown when the catalog gives only the overall maximum', async () => {
+  // offers /model. A model with one window has it as its maximum; a model
+  // with a long tier has no standard window in its overall maximum.
+  it('takes the standard window from the maximum only for a model with one window', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
     const model = configurableModel()
-    client.models = [{
-      ...model,
-      billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
-    } as ModelInfo]
+    client.models = [
+      {
+        ...model,
+        id: 'fixture-one-window',
+        billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
+      } as ModelInfo,
+      {
+        ...model,
+        id: 'fixture-long-only',
+        billing: {
+          tokenPrices: {
+            inputPrice: 0, outputPrice: 0, batchSize: 1,
+            longContext: { inputPrice: 0, outputPrice: 0, batchSize: 1, maxPromptTokens: 100_000 },
+          },
+        },
+      } as ModelInfo,
+    ]
     const service = new AgentService(
       new SessionStore(path.join(directory, 'state')),
       client,
@@ -5936,7 +5933,9 @@ describe('AgentService deletion', () => {
     await service.start()
 
     const { models } = await service.providerRuntimeOptions('copilot')
-    expect(models[0].contextTokenLimits?.default).toBeUndefined()
+    const limits = (id: string) => models.find((option) => option.id === id)?.contextTokenLimits
+    expect(limits('fixture-one-window')?.default).toBe(100_000)
+    expect(limits('fixture-long-only')?.default).toBeUndefined()
     await service.stop()
   })
 
@@ -6499,7 +6498,7 @@ describe('AgentService deletion', () => {
       reasoningEffort: 'high',
       contextTier: 'long_context',
       mode: 'autopilot',
-    })
+    }, undefined)
     expect(configured.runtime).toMatchObject({
       model: 'fixture-configurable',
       reasoningEffort: 'high',
@@ -6513,11 +6512,30 @@ describe('AgentService deletion', () => {
       content: 'Clear terminal history',
       createdAt: new Date().toISOString(),
     })
+    // A `/model` typed in the terminal moved the session on from what the
+    // command line was started with: a restart, and the rollback of a failed
+    // change, start what the session runs now.
+    await service.store.update(created.id, (session) => {
+      session.runtime = { ...session.runtime, model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default' }
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'default', mode: 'autopilot' }
     const restarted = await service.restartSession(created.id)
-    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory)
+    expect(terminal.restart).toHaveBeenCalledWith(created.id, directory, switched)
     expect(restarted.messages).toEqual([
       expect.objectContaining({ content: 'Clear terminal history' }),
     ])
+    await service.configureRuntime(created.id, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    })
+    expect(terminal.configure).toHaveBeenLastCalledWith(created.id, directory, {
+      model: 'fixture-configurable',
+      reasoningEffort: 'high',
+      contextTier: 'long_context',
+      mode: 'autopilot',
+    }, switched)
     const cleared = await service.clearConversation(created.id)
     expect(terminal.reset).toHaveBeenCalledWith(
       created.id,

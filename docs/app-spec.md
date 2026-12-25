@@ -1903,7 +1903,16 @@ Questions and permissions are the highest-priority UI state.
   and long lines scrolled within the composer. A late confirmed paste MUST NOT
   be reported as a failure solely because the first wait expired: a loaded
   Copilot gets about 30 seconds to show the paste the same way twice before
-  Enter, and after that the send is uncertain, with nothing cleared or retyped.
+  its key, and after that the send is uncertain, with nothing cleared or retyped.
+- A message that may only go in while Copilot is idle (the queue's delivery, a
+  stale question's answer) MUST be submitted with Ctrl+Q, not Enter, once its
+  paste is confirmed: Copilot sends it at once from an idle prompt and keeps
+  it in its own queue behind a turn started since, so nothing is ever taken
+  back or deleted. Ctrl+Q MUST NOT be pressed, and the send is uncertain with
+  nothing cleared, when the last reading before it finds a question, another
+  view or no live prompt, or a prompt not holding exactly the confirmed paste.
+  A message typed in beside background shells keeps Enter, since Copilot holds
+  Ctrl+Q until the shells finish.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

@@ -10881,6 +10881,44 @@ describe('AgentService deletion', () => {
       }
     })
 
+    // Ctrl+Q leaves a queued message in Copilot's own queue when a turn starts
+    // after the last reading. Until its start is logged its handoff stays, so
+    // the next message sent says so and quotes it.
+    it('quotes a queued message whose start was never logged when the next one is sent', async () => {
+      const { service, terminal, pane, sessionId } = await busyTerminal([() => true], { olderQueued: true })
+      try {
+        pane.current = composerBack.replace(' ◉ Working · esc interrupt', ' / commands')
+        terminal.sendWhenIdle.mockImplementationOnce(async () => {
+          pane.current = composerBack
+          return true
+        })
+        await service.store.update(sessionId, (session) => {
+          session.status = 'idle'
+          session.activity = undefined
+        })
+        // The turn's end in the event log would wake the queue.
+        ;(service as unknown as { wakeTerminalQueue: (id: string) => void }).wakeTerminalQueue(sessionId)
+        await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
+          sessionId, 'Older queued prompt',
+        ), { timeout: 5_000 })
+        await vi.waitFor(() => {
+          expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+          expect(service.store.terminalQueueDispatch(sessionId)).toBeUndefined()
+          expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: 'Older queued prompt' })
+        }, { timeout: 5_000 })
+
+        await service.sendMessage(sessionId, 'Next message')
+        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, 'Next message']])
+        expect(service.store.get(sessionId)?.messages.filter((message) => message.role === 'notice')).toEqual([
+          expect.objectContaining({
+            content: 'The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\nOlder queued prompt',
+          }),
+        ])
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('puts it back quietly when the composer goes again before it is typed', async () => {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined)
       const { service, terminal, pane, errors, sessionId } = await busyTerminal([

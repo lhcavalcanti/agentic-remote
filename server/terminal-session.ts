@@ -2961,56 +2961,29 @@ export class TmuxTerminalSessionController
           `Copilot took ${paste.elapsedMs} ms to show a paste in session ${sessionId} (${readable})`,
         )
       }
-      let paneTty = ''
-      let restoreIxon = false
-      if (enqueue) {
-        paneTty = (
-          await execTmux([
-            'display-message',
-            '-p',
-            '-t',
-            target,
-            '#{pane_tty}',
-          ])
-        ).stdout.trim()
-        if (paneTty) {
-          const terminalState = (
-            await execFileAsync('stty', ['-F', paneTty, '-a'])
-          ).stdout
-          restoreIxon = /(^|[\s;])ixon([\s;]|$)/.test(terminalState)
-          if (restoreIxon) {
-            await execFileAsync('stty', ['-F', paneTty, '-ixon'])
-          }
+      if (backgroundShellsOnly) {
+        // Enter goes to whatever has the keyboard, so only a live prompt
+        // with nothing open over it, captured once the event log has been
+        // read, is pressed. Copilot would hold Ctrl+Q until the shells end.
+        if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
+          throw new Error('The terminal changed before queued submission')
+        }
+      } else if (idleOnly) {
+        // Ctrl+Q sends from an idle prompt and keeps the message in Copilot's
+        // own queue behind a turn started since, so this reading only has to
+        // find the prompt holding the keyboard and exactly the paste: other
+        // text in it is somebody's own, and a question would take the key.
+        const current = await capturePane(target)
+        if (!terminalInputReady(current, true) || composerText(current) !== paste.composer) {
+          throw new Error('The terminal changed before queued submission')
         }
       }
-      try {
-        if (backgroundShellsOnly) {
-          // Enter goes to whatever has the keyboard, so only a live prompt
-          // with nothing open over it, captured once the event log has been
-          // read, is pressed.
-          if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-            throw new Error('The terminal changed before queued submission')
-          }
-        } else if (idleOnly) {
-          const current = await capturePane(target)
-          if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
-            throw new Error('The terminal changed before queued submission')
-          }
-        }
-        // The paste may have been awaited for many seconds, and the event
-        // log read since: Enter goes only to the owner the paste was typed in.
-        if (!(await this.sameOwner(sessionId, owner))) {
-          throw new Error('The terminal owner changed before the message was submitted')
-        }
-        await execTmux(enqueue
-            ? ['send-keys', '-t', target, '-H', '11']
-            : ['send-keys', '-t', target, 'Enter'],
-        )
-      } finally {
-        if (restoreIxon && paneTty) {
-          await execFileAsync('stty', ['-F', paneTty, 'ixon'])
-        }
+      // The paste may have been awaited for many seconds, and the event
+      // log read since: the key goes only to the owner the paste was typed in.
+      if (!(await this.sameOwner(sessionId, owner))) {
+        throw new Error('The terminal owner changed before the message was submitted')
       }
+      await pressSubmitKey(target, enqueue || (idleOnly && !backgroundShellsOnly))
       onSubmitted?.(paste.working)
       return true
   }
@@ -6619,6 +6592,26 @@ async function loadTmuxBuffer(
 }
 
 /**
+ * Presses Enter, or Copilot's queue key Ctrl+Q. A terminal with flow control
+ * on takes Ctrl+Q as XON before Copilot sees it, so it is off for that key.
+ */
+async function pressSubmitKey(target: string, queueKey: boolean): Promise<void> {
+  if (!queueKey) {
+    await execTmux(['send-keys', '-t', target, 'Enter'])
+    return
+  }
+  const paneTty = (await execTmux(['display-message', '-p', '-t', target, '#{pane_tty}'])).stdout.trim()
+  const restoreIxon = paneTty !== '' &&
+    /(^|[\s;])ixon([\s;]|$)/.test((await execFileAsync('stty', ['-F', paneTty, '-a'])).stdout)
+  if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, '-ixon'])
+  try {
+    await execTmux(['send-keys', '-t', target, '-H', '11'])
+  } finally {
+    if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon'])
+  }
+}
+
+/**
  * Waits until the composer shows the paste the same way in two captures in a
  * row, or until `timeoutMs` has passed, and says how long that took and
  * whether the last capture had a readable composer.
@@ -6630,7 +6623,7 @@ async function waitForComposerPaste(
   pasted: string,
   timeoutMs: number,
   observeWorking: boolean,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
+): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; composer?: string; working?: boolean }> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
@@ -6644,7 +6637,7 @@ async function waitForComposerPaste(
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
+        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, composer: drawn, working }
       }
       previousMatch = rendered
     } else {

@@ -116,3 +116,83 @@ describe('Native send effect classification', () => {
     expect(controller.sending('missing')).toBe(false)
   })
 })
+
+describe('The last reading before a queued message is submitted', () => {
+  const question = [
+    '╭────────────────────────────────────────╮',
+    ...['Question', 'Describe your deployment plan.', '', '❯ Type your answer...', '', 'enter to submit · esc to cancel']
+      .map((row) => `│ ${row.padEnd(39)}│`),
+    '╰────────────────────────────────────────╯',
+  ].join('\n')
+  const footer = (draft: string, row: string) => composer(draft).replace(' / commands', row)
+
+  // Two readings confirm the paste; the third is the last one before the key.
+  async function submitQueued(content: string, last: (content: string) => string) {
+    const controller = new TmuxTerminalSessionController()
+    const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
+    vi.spyOn(controller as unknown as {
+      owner(id: string): Promise<typeof owner>
+    }, 'owner').mockResolvedValue(owner)
+    controller['inputReadySessions'].set('owned', owner)
+    let pasted = false
+    let readsAfterPaste = 0
+    const keys: string[][] = []
+    const stty: string[] = []
+    const output = (stdout = '') => ({ stdout, stderr: '' })
+    processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
+      if (file === 'stty') {
+        stty.push(args.at(-1)!)
+        return output(args.includes('-a') ? 'ixon' : '')
+      }
+      if (args[0] === 'capture-pane') {
+        if (!pasted) return output(composer(''))
+        readsAfterPaste += 1
+        return output(readsAfterPaste <= 2 ? composer(content) : last(content))
+      }
+      if (args[0] === 'load-buffer') {
+        await input()
+        return output()
+      }
+      if (args[0] === 'delete-buffer') return output()
+      if (args[0] === 'paste-buffer') {
+        pasted = true
+        return output()
+      }
+      if (args[0] === 'display-message') return output('/dev/pts/synthetic')
+      if (args[0] === 'send-keys') {
+        keys.push(args.slice(3))
+        return output()
+      }
+      throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
+    }))
+    const result = await controller.sendWhenIdle('owned', content)
+      .then((value) => ({ value }), (error: unknown) => ({ error }))
+    return { result, keys, stty, readsAfterPaste }
+  }
+
+  // Ctrl+Q submits at an idle prompt and waits for a turn already running,
+  // so no turn starting after this reading can catch the message out.
+  it.each([
+    ['an idle prompt', text, (content: string) => composer(content)],
+    ['a turn started since the paste', text, (content: string) => footer(content, ' ◉ Working ctrl+c interrupt')],
+    ['the row cut beside the paste', text, (content: string) => footer(content, '  ctrl+c interrupt · ctrl+q enqueue')],
+    ['a queued command', '/compact', (content: string) => composer(content)],
+  ])('presses Ctrl+Q once at %s, with flow control off around it', async (_, content, last) => {
+    const sent = await submitQueued(content, last)
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.readsAfterPaste).toBe(3)
+    expect(sent.keys).toEqual([['-H', '11']])
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
+  })
+
+  it.each([
+    ['the prompt holds more than was pasted', (content: string) => composer(`${content} and my own words`)],
+    ['a question has opened', () => question],
+    ['no prompt is drawn', () => ' ◉ Working ctrl+c interrupt\n'],
+  ])('presses nothing when %s', async (_, last) => {
+    const sent = await submitQueued(text, last)
+    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
+    expect(sent.keys).toEqual([])
+    expect(sent.stty).toEqual([])
+  })
+})

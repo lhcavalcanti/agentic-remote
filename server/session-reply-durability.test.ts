@@ -2171,7 +2171,7 @@ describe('Answers queued with the clear of their question', () => {
       stubWake(f)
       f.dismiss.mockImplementationOnce(async () => {
         await f.store.update(sessionId, (session) => {
-          if (state === 'interrupted') session.interruption = { previousStatus: 'running', cause: 'restart' } as never
+          if (state === 'interrupted') session.interruption = { detectedAt: new Date().toISOString(), previousStatus: 'running', cause: 'restart' }
           else session.archivedAt = '2026-09-06T00:00:06.000Z'
         })
         return true

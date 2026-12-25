@@ -10,7 +10,7 @@ stable as the app evolves.
 The words MUST, MUST NOT, SHOULD, and MAY describe required, prohibited,
 recommended, and optional behavior.
 
-The composer MUST show one session-setup button in its buttons row, between the microphone and Queue/Send, with the model-family glyph, model, effort, context window, and mode, rather than on a line below the message box. It takes the row's free width at the height of its controls. As its own width narrows, the idle-only hint, context, effort and mode drop out in that order; the glyph and model always show, the model truncating. On phones where effort has dropped out, the model uses its short name (`claude-opus-5.5` as Opus 5.5, `gpt-6.2-sol` as 6.2 Sol; an unrecognized model or a bare version keeps its ID) and the mode uses an icon when it fits. The accessible description preserves the full model, effort, context and mode at every width. While busy its title and description say changes apply when idle, and it shows “applies when idle” where that fits; it MUST NOT apply runtime changes mid-turn. The existing computer/provider/path/status/queue status line is unchanged.
+The composer MUST show one session-setup button in its buttons row, between the microphone and Queue/Send, with the model-family glyph, model, effort, context window, and mode, rather than on a line below the message box. It takes the row's free width at the height of its controls. As its own width narrows, the idle-only hint, context, effort and mode drop out in that order; the glyph and model always show, the model truncating. On phones where effort has dropped out, the model uses its short name (`claude-opus-5.5` as Opus 5.5, `gpt-6.2-sol` as 6.2 Sol; an unrecognized model or a bare version keeps its ID) and the mode uses an icon when it fits. The accessible description preserves the full model, effort, context and mode at every width. While busy its title and description say changes apply when idle, and it shows “applies when idle” where that fits (where the computer queues `/model`, “model after this turn, other changes when idle”); it MUST NOT apply runtime changes mid-turn. The existing computer/provider/path/status/queue status line is unchanged.
 
 The refreshed composer keeps its action row inside the message box: attach, session setup, context usage, microphone, session panel, runtime summary, and Queue/Send/Stop. Attachment, paste, transcription and delivery pipelines and shortcuts are unchanged. The SVG context ring MUST use measured or estimated context tokens, never subscription/plan usage, and MUST visibly distinguish unavailable measurements from measured zero without hover. At narrow widths secondary setup/context controls move into the session panel, and Send can use its icon alone to retain every 40×40 px target at 320 px, the runtime summary included. The panel links to the existing tasks, skills/MCP resources and session actions; it MUST stay inside the visual viewport with scrollable actions when the phone keyboard is open.
 
@@ -3039,6 +3039,57 @@ computer. See [the design](design/speech-to-text-models.md).
 - SDK mode changes MUST use the session mode RPC.
 - tmux runtime changes MAY restart the process with model, effort, context, and
   mode flags while preserving session state.
+- On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
+  terminal session, a change of the model alone, at what `/model` gives, MUST
+  be queued as the command `/model <id>`, idle or working. Without that
+  capability the dialog is unchanged. The switch happens in place without a
+  restart. `/model` gives the model's default effort and its long window when
+  it offers one (Copilot 1.0.129), and picking a model MUST preselect exactly
+  that: its default effort, or "This model's own default" when it advertises
+  none. It waits behind messages already queued and shows as the queue's own
+  row with Remove. Like any queued command it goes in when the session is idle,
+  and beside background shells only: the event log has the turn over with a
+  shell running and no background agent, and it is submitted with Enter after
+  the checks every queued command gets. Background agents hold it as they hold
+  everything else. It starts no turn, so the session's status stays what the
+  log says and what was queued after it follows without a further completion.
+- That switch MUST NOT be offered when the conversation's size or the model's
+  standard window is unknown, or the conversation is larger than the standard
+  window, the smallest `/model` can leave. The model's overall maximum prompt
+  size is not its standard window. Copilot would stop on its compact dialog. A
+  conversation that grows past the window after the change was queued makes
+  Copilot ask in the terminal, as a typed `/model` does.
+- Any other change (effort other than the default, context size, mode) keeps
+  the restart and applies only while idle. Model and context MUST say under
+  its fields, as a polite live region that describes Apply, what the current
+  choice does, when, and why, and MUST name a `/model` already waiting in the
+  queue (with several, their number and the last one, without promising that
+  removing one keeps the current model; a new switch then runs after them). Apply reads "Apply after the queue" when anything is queued, "Apply
+  after this turn" while the agent works, and is disabled when nothing changed
+  or the pick is the waiting switch (the last one, compared by model id). An
+  untouched form is no change, but a current model missing from the catalog
+  makes the shown model a change. The form MUST be the session's settings with
+  only the user's edits on top, each setting and the conversation's size taken
+  from the session once it moved since the options were asked for (even if it
+  moved back or was cleared), and from the options' answer until then. Picking
+  the session's own model undoes the model pick. Without the capability the
+  form keeps the old dialog's choices. After Apply it
+  announces "Model change queued: <model>." when the returned queue holds
+  the row this Apply added, nothing when the returned session reports a new
+  failure, refusal, or that row in error for the switch (its own failure
+  message speaks; a failure, refusal or row that was there before Apply does
+  not count), and "Switching to <model>."
+  otherwise.
+- What a queued model switch doesn't promise:
+  - When a turn starts at the last moment, the hub refuses the switch as an
+    uncertain delivery, as it does every queued command; it does not retry it
+    by itself.
+  - The hub does not check that the prompt holds exactly `/model <id>` before
+    Enter; the paste checks every queued command gets apply.
+  - A session whose event log can't be read takes the direct Queue path
+    (Copilot's own queue), like every queued command there.
+  - A restart change stays possible while idle with messages waiting; the
+    hub's own check decides when it applies.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false
   success.
 - Provider-specific capabilities MUST be derived from advertised runtime

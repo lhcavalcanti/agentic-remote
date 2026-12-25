@@ -5814,6 +5814,53 @@ describe('AgentService deletion', () => {
     }
   })
 
+  // The dialog says which effort Copilot's `/model` will give the new model.
+  it('advertises each model’s own default effort when it is one it supports', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [
+      configurableModel(),
+      { ...configurableModel(), id: 'fixture-unlisted-default', defaultReasoningEffort: 'low' } as ModelInfo,
+    ]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+
+    const { models } = await service.providerRuntimeOptions('copilot')
+    expect(models.find(({ id }) => id === 'fixture-configurable')?.defaultReasoningEffort).toBe('medium')
+    expect(models.find(({ id }) => id === 'fixture-unlisted-default')).not.toHaveProperty('defaultReasoningEffort')
+    await service.stop()
+  })
+
+  // The dialog weighs the conversation against the standard window before it
+  // offers /model; the model's overall maximum is not that window.
+  it('leaves the standard window unknown when the catalog gives only the overall maximum', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const model = configurableModel()
+    client.models = [{
+      ...model,
+      billing: { tokenPrices: { inputPrice: 0, outputPrice: 0, batchSize: 1 } },
+    } as ModelInfo]
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+
+    const { models } = await service.providerRuntimeOptions('copilot')
+    expect(models[0].contextTokenLimits?.default).toBeUndefined()
+    await service.stop()
+  })
+
   it('refreshes SDK models and omits effort for models without effort support', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
@@ -12429,6 +12476,67 @@ describe('AgentService deletion', () => {
       expect(queueStates).not.toContain('waiting')
     })
 
+    // Copilot's /model switches in place and leaves the shells running, so a
+    // queued model change goes in beside them as a queued prompt does.
+    const typedAsModelSwitch = (sessionId: string, command: string) => [
+      sessionId, command, false,
+      {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+      },
+    ]
+    it('types a queued /model with one model in beside the shells as soon as the turn ends', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+
+      await endTurn()
+
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)])
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // /model starts no turn, so the shells' busy row after it is not one, and
+    // what was queued behind it goes in without a further completion.
+    it('delivers what was queued after a /model beside a shell without a further completion', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]),
+        async (service, sessionId) => {
+          await service.executeCommand(sessionId, command, true)
+          await service.sendMessage(sessionId, prompt, true)
+        },
+      )
+
+      await endTurn()
+
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
+      expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // Background agents hold a /model as they hold everything else (#1104).
+    const agentsWait = ' ◉ Waiting for background agents ctrl+c stop agents'
+    it.each([prompt, '/usage', '/model gpt-6.2-sol'])('still holds %s behind background agents', async (head) => {
+      const { service, terminal, current, sessionId, log, endTurn, retry } = await queuedBehindTurn(
+        pane(work),
+        (service, sessionId) => head.startsWith('/')
+          ? service.executeCommand(sessionId, head, true)
+          : service.sendMessage(sessionId, head, true),
+        { shell: false },
+      )
+      log('subagent.started', { agentId: 'background-agent' })
+      current.pane = pane(agentsWait)
+
+      await endTurn()
+      await retry()
+
+      expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts).toMatchObject([{ content: head }])
+    })
+
     it('types in a prompt already waiting for the composer once only the shells are left', async () => {
       const { service, terminal, current, sessionId, queueStates, endTurn, retry } = await queuedBehindTurn(
         pane(noPrompt), (service, sessionId) => service.sendMessage(sessionId, prompt, true),
@@ -12471,6 +12579,8 @@ describe('AgentService deletion', () => {
       ['no shell still running', { shell: false }, pane(shellsWaits[0]), prompt],
       ['a row naming other work', {}, pane(work), prompt],
       ['a command at the head', {}, pane(shellsWaits[0]), '/usage'],
+      ['/model without a model, which opens its picker', {}, pane(shellsWaits[0]), '/model'],
+      ['/model with more than a model', {}, pane(shellsWaits[0]), '/model gpt-6.2-sol high'],
       [
         'a prompt holding unsent text',
         {},

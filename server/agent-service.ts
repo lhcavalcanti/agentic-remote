@@ -77,7 +77,7 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
-import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
+import { isAppOnlyQueuedCommand, isModelSwitchCommand } from '../shared/queued-commands.js'
 import {
   acceptanceReceipt,
   explicitlyRefused,
@@ -277,6 +277,8 @@ interface PendingTerminalQueueSettlement {
   // Input refused before anything was typed goes back to the head of the queue
   // and waits for the composer again, without an error.
   quiet?: boolean
+  // `/model <id>` starts no turn, whatever the background shells' footer shows.
+  startsNoTurn?: true
 }
 
 type UserInputHandler = NonNullable<SessionConfig['onUserInputRequest']>
@@ -2816,6 +2818,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsForkContextTier: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsModelSwitchCommand: true,
       },
     ]
   }
@@ -3958,16 +3961,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isRuntimeReasoningEffort,
           )
         : []
+      const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
+        ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
         contextTiers:
           Object.keys(longContext).length > 0
             ? ['default', 'long_context']
             : ['default'],
         contextTokenLimits: {
-          default: limits.default || limits.maximum,
+          // The overall maximum is not the standard window, which the dialog
+          // weighs a conversation against before it offers /model.
+          ...(limits.default ? { default: limits.default } : {}),
           long_context: limits.long || limits.maximum,
         },
       })
@@ -12984,10 +12991,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // row is cut to fit, often to a few letters or its spinner, and cannot
       // tell that wait from other work: the event log decides, finding the
       // turn over, a shell running and no background agent, and the pane only
-      // has to agree. A prompt already waiting for the composer goes in too.
-      // The pane, which costs less to read than the log, is asked first.
+      // has to agree. A prompt already waiting for the composer goes in too,
+      // and so does `/model <id>`, which switches in place and leaves the
+      // shells running; any other command waits for them to end. The pane,
+      // which costs less to read than the log, is asked first.
+      const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
       let besideBackgroundShells = false
-      if (!midTurnSteer && !next.command && stored.status === 'idle' &&
+      if (!midTurnSteer && (!next.command || modelSwitch) && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
         const log = await this.readBackgroundShellsEvidence(sessionId)
@@ -13098,6 +13108,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         retryAt: 0,
         retryDelay: 750,
         ...(quiet ? { quiet } : {}),
+        ...(modelSwitch ? { startsNoTurn: true as const } : {}),
       })
       return await this.settleTerminalQueue(sessionId)
     })
@@ -13491,7 +13502,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
         if (this.stopped) return false
         pending.outcome = {
-          kind: 'accepted', startedTurn: feedback.startedTurn, notice: feedback.notice, handedAt: pending.outcome.handedAt,
+          kind: 'accepted',
+          startedTurn: feedback.startedTurn && !pending.startsNoTurn,
+          notice: feedback.notice,
+          handedAt: pending.outcome.handedAt,
         }
         pending.overlayOpen = feedback.overlayOpen
       }
@@ -13499,6 +13513,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         pending.retryAt > 0 &&
         pending.outcome.kind === 'accepted' &&
         !pending.outcome.startedTurn &&
+        !pending.startsNoTurn &&
         this.terminalController.capture
       ) {
         const pane = await this.terminalController.capture(sessionId)

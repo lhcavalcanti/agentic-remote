@@ -6268,7 +6268,7 @@ test.describe('phone sheets and reading', () => {
       const fixture = await openScene(page, baseURL, 'runtime-dialog')
       try {
         const apply = page.getByRole('dialog', { name: 'Model and context' })
-          .getByRole('button', { name: 'Apply runtime settings', exact: true })
+          .getByRole('button', { name: 'Apply', exact: true })
         await apply.scrollIntoViewIfNeeded()
         const below = await apply.evaluate((button) => window.innerHeight - button.getBoundingClientRect().bottom)
         expect(below).toBeGreaterThanOrEqual(Math.max(12, bottom) - 0.5)
@@ -6767,7 +6767,7 @@ test.describe('browser interaction contracts', () => {
     await dialog.getByRole('combobox', { name: 'Reasoning effort', exact: true }).selectOption('high')
     await dialog.getByRole('combobox', { name: 'Agent mode', exact: true }).selectOption('interactive')
     const changed = page.waitForRequest((request) => request.method() === 'PATCH' && new URL(request.url()).pathname === `${sessionPath}/runtime`)
-    await dialog.getByRole('button', { name: 'Apply runtime settings', exact: true }).click()
+    await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     expect((await changed).postDataJSON()).toEqual({
       model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
     })

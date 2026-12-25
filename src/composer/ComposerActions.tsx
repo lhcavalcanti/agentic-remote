@@ -7,6 +7,7 @@ import { useDictationKeyboard } from '../dictation/use-dictation-keyboard'
 import { SessionActions } from '../SessionActions'
 import { ContextRing } from './ContextRing'
 import { RuntimeStatus } from './RuntimeStatus'
+import { switchesModelInPlace } from '../session-setup/runtime-presentation'
 import { SentMessages } from './SentMessages'
 import { SendControl } from './SendControl'
 import { composerSteeringUnavailableReason } from './composer-state'
@@ -228,7 +229,12 @@ export function ComposerActions({
             ))}
           </SessionActions>
           {/* The runtime summary takes the spacer's room rather than a line of its own. */}
-          <RuntimeStatus session={selected} compactTokens={compactTokens} onOpen={onOpenRuntime} />
+          <RuntimeStatus
+            session={selected}
+            modelSwitch={switchesModelInPlace(selected, providerCapability)}
+            compactTokens={compactTokens}
+            onOpen={onOpenRuntime}
+          />
         </>
       )}
       {selectedQueueAvailable ? (

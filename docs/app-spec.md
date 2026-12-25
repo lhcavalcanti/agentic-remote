@@ -2298,26 +2298,40 @@ its tooltip and accessible name; a question, permission, waiting or running
 state wins; a running turn reads Working, not Error. The composer says how many
 messages wait behind the held one (a failed head is not counted among them) and
 why, and offers "Send again" and "Skip it", at least 40
-px tall (44 px on phones) and wrapping at 320 px. Before either is pressed,
-Send again says that an unconfirmed message can arrive twice, and Skip it that
-the waiting messages go on and its text stays in the conversation. While an
+px tall (44 px on phones) and wrapping at 320 px. One visible sentence, which
+describes both buttons, says what each does: for an unconfirmed message
+"Sending it again may deliver it twice. Skipping it keeps its text in the
+conversation.", for one not sent "Send it again, or skip it. Its text stays in
+the conversation." The line sits above the composer's scrolling context, so a fork
+strip or the queue cannot push it out of sight; it waits while the on-screen
+keyboard is open, and in a short v2 window it takes the status row's place,
+with a fork strip back in the context below it, and Session actions then
+lists Background tasks. While it shows the same unconfirmed failure, the red
+"may still be in the terminal" banner is not raised as well, and one this tab
+already raised for it goes. While an
 answer is pending both stay focusable but refuse it, and a held Enter or Space
-(a repeat) does not answer again; a held Tab still moves on. Each hold MUST get
-buttons of its own, so a press, click or key that began on one hold cannot end
-on the next. The hold is announced politely once, when it starts, and a failed
+(a repeat) does not answer again; a held Tab still moves on. Each hold, keyed
+by its session and token, MUST get buttons of its own, and an answer belongs to
+the hold showing when the pointer went down: a tap that ends on a later hold's
+button, or another session's, answers nothing, while a key's click (on the
+focused button) or a click no pointer started (a screen reader) answers; a
+cancelled pointer leaves no press behind. The hold is announced politely once, when
+it starts, from beside the line rather than inside it, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
-receipt marked stopped, with a notice. Either one clears a failed status, then
+receipt marked stopped, with a notice. Text this tab restored from that
+failure is then spent: left untouched it goes, edited it stays as a new
+message without the failure's token. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with
-nothing to answer, otherwise to Session actions, but only while it is still
-lost when that frame comes; a refused answer keeps focus on its button while
-the line is still shown. A notice that quotes a message wraps the
+nothing to answer, otherwise (or when the message box then declines it) to
+Session actions, but only while it is still lost when that frame comes; that is the only rule, so a refused answer moves
+no focus. A notice that quotes a message wraps the
 quote rather than scrolling it sideways. A send that this request put in
 the queue while the queue is held answers 202 with `held` so its sender knows it
 waits; a send handed straight to the provider, or whose own message is the

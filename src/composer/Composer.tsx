@@ -1,4 +1,5 @@
 import { Pencil, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { SIDE_QUESTION_MAX_LENGTH } from '../../shared/side-question'
 import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
@@ -6,6 +7,7 @@ import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
 import { QueueHoldLine } from './QueueHoldLine'
 import { SlashCommandMenu } from './SlashCommandMenu'
+import { sessionKey } from '../session-presentation'
 import type { ComposerProps } from './types'
 
 export function Composer(props: ComposerProps) {
@@ -58,6 +60,36 @@ export function Composer(props: ComposerProps) {
     onRemoveHeldMessage,
     onRetryHeldMessages,
   } = props
+  // #1052: an answer belongs to the hold showing when the pointer went down.
+  // A tap is hit-tested where it ends, so it can click a button the next hold,
+  // or another session's, put in that place. Kept here, where it outlives the
+  // keyed line. A key's click (detail 0) goes to the focused button, which is
+  // its own hold's, so it answers whatever was recorded; so does a click with
+  // no press recorded (a screen reader).
+  const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
+  const currentHold = useRef(holdIdentity)
+  currentHold.current = holdIdentity
+  const pressedHold = useRef<{ identity: string | undefined } | undefined>(undefined)
+  useEffect(() => {
+    const pointerDown = (event: PointerEvent) => {
+      const onLine = event.target instanceof Element && event.target.closest('.queue-hold')
+      pressedHold.current = onLine ? { identity: currentHold.current } : undefined
+    }
+    const pointerCancel = () => { pressedHold.current = undefined }
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('pointercancel', pointerCancel, true)
+    return () => {
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('pointercancel', pointerCancel, true)
+    }
+  }, [])
+  const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
+  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean) => {
+    const pressed = pressedHold.current
+    pressedHold.current = undefined
+    if (queueHoldDisabled || (!fromKey && pressed && pressed.identity !== holdIdentity)) return
+    onResolveQueueHold(action)
+  }
   // The line below the composer only explains a live state or mode; an idle
   // composer keeps no line. Send and Queue name their shortcuts in tooltips.
   // Recording has none either, whatever else applies: its panel is the status
@@ -100,6 +132,16 @@ export function Composer(props: ComposerProps) {
             : null
   return (
     <footer className="composer-area">
+      {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
+      {selected.queueHold && holdIdentity ? (
+        <QueueHoldLine
+          disabled={queueHoldDisabled}
+          hold={selected.queueHold}
+          key={holdIdentity}
+          onFocusLost={onQueueHoldFocusLost}
+          onResolve={answerQueueHold}
+        />
+      ) : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (
@@ -128,15 +170,6 @@ export function Composer(props: ComposerProps) {
           >
             <span>{selected.queueState.message}</span>
           </div>
-        ) : null}
-        {selected.queueHold ? (
-          <QueueHoldLine
-            disabled={Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained}
-            hold={selected.queueHold}
-            key={selected.queueHold.acknowledges}
-            onFocusLost={onQueueHoldFocusLost}
-            onResolve={onResolveQueueHold}
-          />
         ) : null}
         {selected.queuedPrompts?.length ? <QueuedPromptList {...props} /> : null}
         {heldQueue && (heldQueue.messages.length > 0 || heldQueue.failure) ? (

@@ -9,18 +9,12 @@ export function queueHoldReason(hold: QueueHold): string {
   return `${waiting} waiting behind your earlier message, which ${fate}.`
 }
 
-export const queueHoldInstruction = 'Check the conversation, then send it again or skip it.'
-
-/** What Skip it does, said before it is pressed. */
-export function queueHoldSkipDescription(hold: QueueHold): string {
-  return hold.count < 1
-    ? 'Drops that message. Its text stays in the conversation.'
-    : 'Lets the waiting messages go on. Its text stays in the conversation.'
-}
-
-/** What Send again does, said before it is pressed. */
-export function queueHoldSendDescription(hold: QueueHold): string {
+/**
+ * What each answer does, said once and visibly, for touch as for everyone,
+ * in place of an instruction. Both buttons are described by it.
+ */
+export function queueHoldConsequences(hold: QueueHold): string {
   return hold.reason === 'unconfirmed'
-    ? 'Sends that message again. If it already arrived, it can arrive twice.'
-    : 'Tries that message again.'
+    ? 'Sending it again may deliver it twice. Skipping it keeps its text in the conversation.'
+    : 'Send it again, or skip it. Its text stays in the conversation.'
 }

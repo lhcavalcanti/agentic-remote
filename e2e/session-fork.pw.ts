@@ -705,6 +705,49 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      test(`${ui}: a held queue's line that hides the status row moves focus off its Tasks button`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        let revision = (session.revision ?? 1) + 100
+        const hold = (held: boolean) => fixture.emit({ type: 'session.upserted', session: {
+          ...structuredClone(session), status: 'idle', activity: undefined, revision: ++revision,
+          ...(held ? {
+            failedPrompt: { content: 'Synthetic held message', failedAt: `synthetic-hold-${revision}`, uncertain: true },
+            queueHold: { reason: 'unconfirmed', count: 1, acknowledges: `synthetic-hold-${revision}` },
+          } : {}),
+        } })
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        const line = page.getByRole('group', { name: 'Queue on hold' })
+        const sessionActions = page.getByRole('button', { name: 'Session actions', exact: true })
+        try {
+          // The line appears in a short window.
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          hold(true)
+          await expect(line).toBeVisible()
+          await expect(statusRow).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+
+          // The window becomes short while the line shows.
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
       test(`${ui}: in a short phone window, the strip fills each session’s own status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || !viewport.isMobile, 'The v2 phone status row, replaced per session')
         const state = createWorkspaceFixtureState()

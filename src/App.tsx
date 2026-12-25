@@ -478,7 +478,7 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { focusSessionActions } from './session-actions-focus'
+import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -568,15 +568,6 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   if (!strip || !conversation || typeof ResizeObserver !== 'function'
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
-  // That swap hides the row, so focus in it (its Tasks button) moves to Session
-  // actions first: as the window becomes short, whose change event comes before
-  // the new styles apply, and as the strip appears in a short window.
-  const short = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 420px)') : undefined
-  const keepFocusVisible = () => {
-    const active = document.activeElement
-    if (short?.matches && document.documentElement.dataset.ui === 'v2' &&
-      !strip.closest('.app-shell--keyboard-open') && active && row?.contains(active)) focusSessionActions()
-  }
   const sizes = new ResizeObserver(() => {
     if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
   })
@@ -591,12 +582,11 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
   followRow()
-  keepFocusVisible()
-  short?.addEventListener('change', keepFocusVisible)
+  const stopKeepingFocus = keepStatusRowFocus(strip)
   return () => {
     sizes.disconnect()
     rows.disconnect()
-    short?.removeEventListener('change', keepFocusVisible)
+    stopKeepingFocus?.()
   }
 }
 
@@ -4138,6 +4128,9 @@ const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
+const UNCERTAIN_DELIVERY_WARNING =
+  'This message may still be in the terminal. Check there before sending it again.'
+
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
   const uiV2 = usePreviewFeature('uiV2')
@@ -6774,6 +6767,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : undefined
   const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
   const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  // A v2 short window gives the status row's room to a fork strip or a held
+  // queue's line (#1052), so the row's tasks count is out of reach there.
+  const selectedHidesStatusRow = uiV2 && Boolean(selectedForking || selectedForkOutcome || selected?.queueHold)
   const selectedForkBlocked = selected ? forkBlockedReason(selected, {
     supported: (selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork === true,
     online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking,
@@ -9912,6 +9908,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // session cleared the banner, and this would not say it again.
         // A hold on this same failure says it in its own line (#1052).
         const heldHere = session.queueHold?.reason === 'unconfirmed' && session.queueHold.acknowledges === failed.failedAt
+        // The warning this tab already gave for it gives way to the line.
+        if (heldHere && warnedUncertain.current.get(key) === stamped) {
+          setError((current) => current === UNCERTAIN_DELIVERY_WARNING ? undefined : current)
+        }
         if (
           failed.uncertain &&
           !heldHere &&
@@ -9920,9 +9920,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           warnedUncertain.current.get(key) !== stamped
         ) {
           warnedUncertain.current.set(key, stamped)
-          setError(
-            'This message may still be in the terminal. Check there before sending it again.',
-          )
+          setError(UNCERTAIN_DELIVERY_WARNING)
         }
         continue
       }
@@ -14765,12 +14763,36 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
+      retireAnsweredRecovery(sessionKey(target), hold.acknowledges)
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setQueueHoldPending(false)
     }
+  }
+
+  // The text restored for the failure just answered is spent: sent again, it
+  // would be a second copy, and its token would be refused. Untouched, it
+  // goes; edited, it stays as a new message, no longer marked as uncertain.
+  function retireAnsweredRecovery(key: string, token: string) {
+    if (failedSubmissionBindings.current[key] !== token) return
+    const existing = composerDraftsRef.current[key]
+    if (existing?.pendingSubmission && !existing.pendingSubmission.accepted) return
+    if (existing?.deliveryUncertain) {
+      updateComposerDrafts([], (current) => {
+        const draft = current[key]
+        if (!draft?.deliveryUncertain) return current
+        const { deliveryUncertain: _answered, ...remaining } = draft
+        return { ...current, [key]: remaining }
+      })
+    }
+    const handed = restoredDraftContents.current[key]
+    if (handed !== undefined) removeUntouchedRecovery(key, handed)
+    forgetRestoredDraft(key)
+    handledFailures.current.delete(key)
+    restoredFailures.current.delete(key)
+    unshownFailures.current.delete(key)
   }
 
   // Focus the hold line no longer has, through an answer here or a change from
@@ -14787,7 +14809,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (!lost()) return
       const current = selectedRef.current
       const waiting = current?.pendingUserInput || current?.pendingPermission
-      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current), undefined, lost)) return
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current), undefined, lost)) {
+        // The message box can still decline in its own frame (a question
+        // arrived); this one runs right after it.
+        window.requestAnimationFrame(() => { if (lost()) focusSessionActions() })
+        return
+      }
       focusSessionActions()
     })
   }
@@ -17168,9 +17195,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, so the strip lists them here too. */}
+                  screen gives the status row to a fork strip or a held queue's line, so they're here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (selectedForking || selectedForkOutcome))) ? (
+                selectedHidesStatusRow) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>

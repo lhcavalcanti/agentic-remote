@@ -1,4 +1,5 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
+import { keepStatusRowFocus } from '../session-actions-focus'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
 import { queueHoldConsequences, queueHoldReason } from '../queue-hold'
 
@@ -19,7 +20,8 @@ import { queueHoldConsequences, queueHoldReason } from '../queue-hold'
 export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   hold: QueueHold
   disabled: boolean
-  onResolve: (action: QueueHoldAction) => void
+  /** fromKey: the click came from a key (detail 0), not a pointer. */
+  onResolve: (action: QueueHoldAction, fromKey: boolean) => void
   onFocusLost?: () => void
 }) {
   const id = useId()
@@ -31,7 +33,9 @@ export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   // button may still have focus.
   useLayoutEffect(() => {
     const line = root.current
+    const stopKeepingFocus = line ? keepStatusRowFocus(line) : undefined
     return () => {
+      stopKeepingFocus?.()
       if (line?.contains(document.activeElement)) focusLost.current?.()
     }
   }, [])
@@ -39,7 +43,7 @@ export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
   }
-  const answer = (action: QueueHoldAction) => () => onResolve(action)
+  const answer = (action: QueueHoldAction) => (event: MouseEvent<HTMLButtonElement>) => onResolve(action, event.detail === 0)
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
   // Only a new hold is announced, with the reason it started with; a later

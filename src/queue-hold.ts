@@ -15,6 +15,6 @@ export function queueHoldReason(hold: QueueHold): string {
  */
 export function queueHoldConsequences(hold: QueueHold): string {
   return hold.reason === 'unconfirmed'
-    ? 'Check the conversation: sent again, it can arrive twice. Skipped, its text stays there.'
+    ? 'Sending it again may deliver it twice. Skipping it keeps its text in the conversation.'
     : 'Send it again, or skip it. Its text stays in the conversation.'
 }

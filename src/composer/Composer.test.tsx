@@ -151,7 +151,7 @@ describe('a queue on hold (#1052)', () => {
     return { ...base, queueHold: { reason, count, acknowledges: 'synthetic-token' } }
   }
 
-  const unconfirmedSentence = 'Check the conversation: sent again, it can arrive twice. Skipped, its text stays there.'
+  const unconfirmedSentence = 'Sending it again may deliver it twice. Skipping it keeps its text in the conversation.'
   const failedSentence = 'Send it again, or skip it. Its text stays in the conversation.'
   it.each([
     { reason: 'unconfirmed' as const, count: 3, sentence: unconfirmedSentence,
@@ -218,13 +218,50 @@ describe('a queue on hold (#1052)', () => {
     fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }))
     view.rerender(<Composer {...props({ selected: next(first), onResolveQueueHold })} />)
     const skip = screen.getByRole('button', { name: 'Skip it' })
-    fireEvent.click(skip)
+    fireEvent.click(skip, { detail: 1 })
     expect(onResolveQueueHold).not.toHaveBeenCalled()
     fireEvent.pointerDown(skip)
-    fireEvent.click(skip)
+    fireEvent.click(skip, { detail: 1 })
     expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
     fireEvent.click(skip, { detail: 0 })
     expect(onResolveQueueHold.mock.calls).toEqual([['skip'], ['skip']])
+  })
+
+  // A key does not erase the press: the tap that started on A still must not
+  // answer B. A key's own click (detail 0) goes to the focused button.
+  it('keeps a press across a key and still answers a key on the new hold', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Send again' }))
+    fireEvent.keyDown(document.body, { key: 'Shift' })
+    view.rerender(<Composer {...props({
+      selected: { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } },
+      onResolveQueueHold,
+    })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    fireEvent.click(again, { detail: 1 })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    fireEvent.pointerDown(document.body)
+    fireEvent.pointerDown(again)
+    fireEvent.keyDown(again, { key: 'Enter' })
+    fireEvent.click(again, { detail: 0 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['send']])
+  })
+
+  it('forgets a press the browser cancelled', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('failed')
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    const skip = screen.getByRole('button', { name: 'Skip it' })
+    fireEvent.pointerDown(skip)
+    fireEvent.pointerCancel(skip)
+    view.rerender(<Composer {...props({
+      selected: { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } },
+      onResolveQueueHold,
+    })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Skip it' }), { detail: 1 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
   })
 
   it('answers a click no pointer started even after a press elsewhere', () => {

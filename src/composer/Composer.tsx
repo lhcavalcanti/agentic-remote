@@ -63,7 +63,9 @@ export function Composer(props: ComposerProps) {
   // #1052: an answer belongs to the hold showing when the pointer went down.
   // A tap is hit-tested where it ends, so it can click a button the next hold,
   // or another session's, put in that place. Kept here, where it outlives the
-  // keyed line. A click no pointer started (a key, a screen reader) answers.
+  // keyed line. A key's click (detail 0) goes to the focused button, which is
+  // its own hold's, so it answers whatever was recorded; so does a click with
+  // no press recorded (a screen reader).
   const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
   const currentHold = useRef(holdIdentity)
   currentHold.current = holdIdentity
@@ -73,19 +75,19 @@ export function Composer(props: ComposerProps) {
       const onLine = event.target instanceof Element && event.target.closest('.queue-hold')
       pressedHold.current = onLine ? { identity: currentHold.current } : undefined
     }
-    const keyDown = () => { pressedHold.current = undefined }
+    const pointerCancel = () => { pressedHold.current = undefined }
     document.addEventListener('pointerdown', pointerDown, true)
-    document.addEventListener('keydown', keyDown, true)
+    document.addEventListener('pointercancel', pointerCancel, true)
     return () => {
       document.removeEventListener('pointerdown', pointerDown, true)
-      document.removeEventListener('keydown', keyDown, true)
+      document.removeEventListener('pointercancel', pointerCancel, true)
     }
   }, [])
   const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
-  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0]) => {
+  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean) => {
     const pressed = pressedHold.current
     pressedHold.current = undefined
-    if (queueHoldDisabled || (pressed && pressed.identity !== holdIdentity)) return
+    if (queueHoldDisabled || (!fromKey && pressed && pressed.identity !== holdIdentity)) return
     onResolveQueueHold(action)
   }
   // The line below the composer only explains a live state or mode; an idle

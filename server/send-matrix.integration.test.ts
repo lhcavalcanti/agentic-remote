@@ -525,7 +525,7 @@ describe('send matrix with the app’s real send options', () => {
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: action === 'Queue' ? 'queue' : 'enter', text: message }],
       clears: expected.clears,
       keys: '',
       draft: '',
@@ -680,7 +680,7 @@ describe('send matrix with the app’s real send options', () => {
     expect(fixture.store.get(fixture.id)?.queuedPrompts ?? []).toEqual([])
     expect(await fixture.receipt()).toEqual({
       pastes: [message],
-      submits: [{ key: 'enter', text: message }],
+      submits: [{ key: 'queue', text: message }],
       clears: 0,
       keys: '',
       draft: '',

@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; submitKey?: 'Enter' | 'queue' }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; keyLogSize?: number; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -192,6 +192,11 @@ export interface TerminalHandoff {
   precedingDispatchAt?: string
   /** Taken right before a queue delivery's key; only a message logged after it confirms it. */
   keyAt?: string
+  /**
+   * The event log's size in bytes, read before a queue delivery's key: every
+   * event logged from that offset on came after the key.
+   */
+  keyLogSize?: number
   /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
   submitKey?: 'Enter' | 'queue'
   /**
@@ -3062,6 +3067,7 @@ export class SessionStore {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
           ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
+          ...(outcome.keyLogSize !== undefined ? { keyLogSize: outcome.keyLogSize } : {}),
           ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })
         stored.foregroundTurnActive = true

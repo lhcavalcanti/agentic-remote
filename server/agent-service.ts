@@ -131,8 +131,10 @@ import {
   contiguousLogStart,
   findFirstSessionEvent,
   forgetSessionEvents,
+  logWindowStart,
   readSessionEvents,
   readSessionWorkspaceMetadata,
+  sessionEventLogSize,
   sessionEventLogVersion,
   sessionWorkspaceVersion,
 } from './event-log.js'
@@ -193,6 +195,7 @@ import {
   isTerminalVisiblyIdle,
   terminalMayBeWaitingForBackgroundShells,
   terminalDraftMayBeBesideBackgroundShells,
+  terminalHoldsQueuedText,
   terminalCommandOutput,
   terminalFormReplyBudget,
   TmuxTerminalSessionController,
@@ -1193,12 +1196,10 @@ export class SessionEventProjection {
   private firstId?: string
   private lastId?: string
   private count = 0
-  // Whether the events taken in begin the log, and when the first event of
-  // their contiguous part (after any the reader carried from before its
-  // window) was logged.
-  private wholeLog = false
-  private firstAt = NaN
-  // The place of that first contiguous event.
+  // The byte offset in the log file where the window taken in begins, when known.
+  private windowStart?: number
+  // The place of the first event of the contiguous part, after any the
+  // reader carried from before its window.
   private contiguousStart?: number
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
   private readonly transcript = createTranscriptBuilder()
@@ -1255,14 +1256,14 @@ export class SessionEventProjection {
     if (start < events.length) this.apply(events.slice(start), start)
     if (this.count === 0) {
       this.firstId = events[0]?.id
-      this.wholeLog = events[0]?.type === 'session.start'
+      // Without an offset from the reader, only a log read from its own
+      // start is known to begin it; one behind a carried start is not.
+      this.windowStart = logWindowStart(events) ??
+        (contiguousLogStart(events) === 0 && events[0]?.type === 'session.start' ? 0 : undefined)
     }
     if (this.contiguousStart === undefined) {
       const start = contiguousLogStart(events)
-      if (start < events.length) {
-        this.contiguousStart = start
-        this.firstAt = Date.parse(events[start].timestamp)
-      }
+      if (start < events.length) this.contiguousStart = start
     }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
@@ -1388,13 +1389,14 @@ export class SessionEventProjection {
   }
 
   /**
-   * Whether the contiguous events taken in reach back to `time`. The log
-   * reader keeps only its newest part, which may begin after it, and carries
-   * a few lifecycle records from before it, which do not.
+   * Whether the events taken in hold everything logged from byte `size` of
+   * the log on. The log reader keeps only its newest part, which may begin
+   * past it; the few lifecycle records it carries from before do not count.
+   * By place in the file, never by time, which the clock can step back.
    */
-  reachesBack(time: number): boolean {
-    // By wall time: a backwards clock step after the window slid is not handled (#1113).
-    return this.wholeLog || this.firstAt <= time
+  reachesBack(size?: number): boolean {
+    return this.windowStart === 0 ||
+      (size !== undefined && this.windowStart !== undefined && this.windowStart <= size)
   }
 
   /** Whether a turn ended (completed, or Copilot shut down or resumed) after the log's `index`th event. */
@@ -1452,7 +1454,7 @@ function deliveryOutcome(
   const own = deliveredTextDigest(handoff.content)
   const keyAt = Date.parse(handoff.keyAt)
   const marks = projection.marksFrom(keyAt)
-  if (!projection.reachesBack(keyAt)) {
+  if (!projection.reachesBack(handoff.keyLogSize)) {
     // What came first after the key is no longer in the window: only our
     // own text, logged since, is evidence.
     const ran = marks.find((mark) => candidateMessage(mark, handoff) && mark.text === own)
@@ -1483,16 +1485,18 @@ function handoffStarted(projection: SessionEventProjection, handoff: TerminalHan
 /**
  * A queue delivery is finished by a root turn completion, or Copilot shutting
  * down or resuming, logged after the message that confirmed it, by place in
- * the log. A confirmed message no longer read as its outcome is found by its
- * kept time; once it has left the log's contiguous part, every event there
- * came after it, and the records carried in front of it never count.
+ * the log. A confirmed message is found by its kept time, never read again
+ * as an outcome a later repeat of its text could take; once it has left the
+ * log's contiguous part, every event there came after it, and the records
+ * carried in front of it never count.
  */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
+  if (handoff.startedAt !== undefined) {
+    const echo = projection.messageLoggedAt(Date.parse(handoff.startedAt))
+    return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
+  }
   const outcome = deliveryOutcome(projection, handoff)
-  if (outcome?.kind === 'started') return projection.endedAfter(outcome.index)
-  if (handoff.startedAt === undefined) return false
-  const echo = projection.messageLoggedAt(Date.parse(handoff.startedAt))
-  return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
+  return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -2994,6 +2998,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // source session loaded records the fork in that session's history.
     private readonly sideQuestionClientFactory: () => CopilotClientLike = () =>
       createCopilotSdkClient(),
+    private readonly sessionEventSize = sessionEventLogSize,
   ) {
     super()
     this.planApprovals = new SdkPlanApprovals(
@@ -11310,6 +11315,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     if (!this.terminalHandoffStartExpired(handoff, projection)) return settled()
+    if (handoff.keyAt !== undefined && outcome?.kind !== 'dropped') {
+      // Copilot can hold a queue delivery behind work the log no longer
+      // shows, as a background task whose start left its window. Before it
+      // expires by time, the pane is looked at once a start timeout.
+      const recheck = this.terminalHandoffRechecks.get(sessionId)
+      if (recheck !== undefined && Date.now() < recheck) return
+      const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
+      if (pane && terminalHoldsQueuedText(pane)) {
+        this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
+      }
+    }
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
@@ -13380,6 +13397,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let quiet = false
       let keyAt: string | undefined
       let submitKey: SubmitKey | undefined
+      let keyLogSize: number | undefined
       // Only the queue's own messages choose their key from the last reading.
       const delivery = next.command ? undefined : {
         queueDelivery: { shellEvidence: () => this.readBackgroundShellsEvidence(sessionId) },
@@ -13389,6 +13407,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         },
       }
       try {
+        // Read before anything is typed, so never past the key: every event
+        // logged from this offset on came after it.
+        if (delivery) keyLogSize = await this.sessionEventSize(sessionId).catch(() => undefined)
         const handedAt = Date.now()
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
@@ -13415,7 +13436,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         outcome = next.command
           ? { kind: 'feedback', command: next.content, before, handedAt: confirmedAt }
           // A steer joins the turn already running rather than starting one.
-          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(keyAt ? { keyAt, submitKey } : {}) }
+          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(keyAt ? { keyAt, submitKey, ...(keyLogSize !== undefined ? { keyLogSize } : {}) } : {}) }
       } catch (error) {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)

@@ -2025,7 +2025,7 @@
     "server/session-order-routes.test.ts": "93382ea523ac968c0f044746ed3ab4e157099a260b3c4572aef9cd5d06563e7c",
     "server/session-order-store.test.ts": "604048567f1bbf0d5b7fda1322762a1c47a9d3322d6a90471af17d9837edfe23",
     "server/session-order-store.ts": "37bfe18e97542fc60c57b78bc02dbec567df3eed0dc725371fb69753f20d15fc",
-    "server/session-patch-integration.test.ts": "9ed3b21239d86119a1b74d634121563d5e5c2595e7326e5da50fd17c8aa9dda8",
+    "server/session-patch-integration.test.ts": "cdcaf30d83551c7be9f0428b45df658627b49630fba60529a83c15c2a73ac2ba",
     "server/session-patch-routes.test.ts": "269a95ad48f7f0169850850ee1189132dcf1c8c2fe0d93286578ca517657a8b3",
     "server/session-patches.test.ts": "3f21ad178c69bd8744455fc8151a55a8ae3d059043329fbaca8cc8a96deaa746",
     "server/session-patches.ts": "633521f91df523724d866fbb30e3584b18261c5abc9511e42655265c2bd365f2",
@@ -2993,16 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4a0f9f34e2ed35116d198d6be70ec92a3b6312cda9b500f3bffdf9068bd1d256",
+    "GRAPH_REPORT.md": "f267c8897752ed8534a5f31c10bf063f41be3de0710704ab2512bdec6ad24528",
     "communities.json": "d3d8883f4642e29bee7f9441722967ebafab4223f630b303d24a05d3bf5a738f",
-    "graph.html": "56730f797c1bc9a1a606980234dda99938ab9ce9c2546c30eb6fcb1b64b203b0",
-    "graph.json": "8bc5c621dddc3cd1fe3a9e855eb3976655d55be2ffd84673d0835d80f0af0ff4"
+    "graph.html": "63ca5f281eda87f257470b763adc99dcd926321dabd956d53aee0c25855e727b",
+    "graph.json": "c8c05796ab206f1b56a5476d96300ad81b429d63d6c26c2f8c5e91898e2bcc86"
   },
   "schema_version": 1,
-  "source_commit": "724f2d212bde154c077f5d743d3394353720b289",
-  "source_fingerprint": "4e376ae45c9ff3b81e889077f43af84a55c0f900db86c911d98649bc0343fe24",
+  "source_commit": "57443c8324a1a7abcf223880e5c6fc8d5b5948b7",
+  "source_fingerprint": "9dc9777270467815102def31b2ec4d222252fb9ab3ba26b9fbb47ab3695f0502",
   "working_tree_changes": [
-    "server/terminal-question.test.ts",
-    "server/terminal-session.ts"
+    "server/session-patch-integration.test.ts"
   ]
 }

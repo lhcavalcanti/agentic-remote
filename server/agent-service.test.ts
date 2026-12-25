@@ -12674,6 +12674,8 @@ describe('AgentService deletion', () => {
         keyAt: undefined as number | undefined,
         key: 'queue' as 'Enter' | 'queue',
         afterKey: undefined as (() => Promise<void>) | undefined,
+        // When set, the log's version cannot be read.
+        versionUnread: false,
       }
       const terminal = {
         has: vi.fn(async () => true),
@@ -12714,7 +12716,7 @@ describe('AgentService deletion', () => {
           setLogWindowStart(events, windowFrom * eventBytes)
           return events
         },
-        async () => version,
+        async () => current.versionUnread ? undefined : version,
         terminal,
         async () => undefined,
         async () => undefined,
@@ -13203,6 +13205,24 @@ describe('AgentService deletion', () => {
         }
       })
 
+      it('is expired by a restart whose log cannot be read once the terminal was relaunched', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        await service.store.updateStatus(sessionId, 'idle')
+        Object.assign(service, { sessionEventReader: async () => { throw new Error('Synthetic unreadable log') } })
+
+        await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+
+        expect(service.getSession(sessionId)?.status).toBe('idle')
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
+        })])
+      })
+
       it('is finished when Copilot resumes in the middle of its turn', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
         log('assistant.turn_end', {}, keyAt + 500)
@@ -13644,6 +13664,8 @@ describe('AgentService deletion', () => {
       it.each([
         ['background shells', ' ● Waiting for background shells ctrl+c interrupt'],
         ['background agents', ' ◉ Waiting for background agents ctrl+c stop agents'],
+        ['background agents, the row clipped', ' ◉ Waiting for backgr ctrl+c stop'],
+        ['background agents beside a draft, the row clipped', ' ◉ Waiting for backgr ctrl+c clear input'],
       ])('is held past its start timeout while the pane shows Copilot waiting on %s', async (_case, row) => {
         const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
 
@@ -13687,6 +13709,44 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([expect.objectContaining({
           content: expect.stringContaining('did not start a recorded turn'),
         })])
+      })
+
+      it('does not expire on a read of a log whose version could not be read', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        current.versionUnread = true
+        // Its message is logged, and the version readable again, while the
+        // pane is looked at.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            current.versionUnread = false
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log at most once a start timeout while a turn holds it', async () => {
+        const { service, sessionId, wait } = await deliveredBehindTurn()
+
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
       })
 
       it('does not expire on a read the log has changed since', async () => {

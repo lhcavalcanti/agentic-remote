@@ -4959,7 +4959,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // The session may have gone idle before a poll took in the message
       // that started it: the log decides, as everywhere else.
       const observed = this.store.observeTranscript(id)
-      const events = await this.sessionEventReader(id)
+      // The terminal is already replaced: a log that can't be read shows no
+      // start, so the handoff expires and the session is still finalized.
+      const events = await this.sessionEventReader(id).catch((): SessionEvent[] => [])
       await this.settleTerminalHandoff(id, observed, pendingHandoff, this.eventProjection(id, events), events, {
         afterRestart: true,
       })
@@ -11006,7 +11008,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const handoff = this.store.terminalHandoff(sessionId)
       const recheck = this.terminalHandoffRechecks.get(sessionId)
       // A recheck set for later is honoured before the log is read again.
-      const due = handoff && (recheck !== undefined ? Date.now() >= recheck : this.terminalHandoffStartExpired(handoff))
+      const due = handoff && Date.now() >= (recheck ?? this.terminalHandoffStartDue(handoff))
       if (handoff && due) {
         const readAt = Date.now()
         const events = await this.sessionEventReader(sessionId)
@@ -11200,25 +11202,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Copilot holds a queue delivery while a turn runs or waits on a card, and a
-   * Ctrl+Q one while background work runs too; its start timeout counts from
-   * when the last of those ended.
+   * When a queue delivery's start timeout is due: never while Copilot holds
+   * it, behind a turn that runs or waits on a card, or for a Ctrl+Q one
+   * behind background work too; otherwise a start timeout after the last of
+   * those ended.
    */
-  private terminalHandoffStartExpired(handoff: TerminalHandoff, projection?: SessionEventProjection): boolean {
+  private terminalHandoffStartDue(handoff: TerminalHandoff, projection?: SessionEventProjection): number {
     let from = Date.parse(handoff.handedAt)
     if (handoff.keyAt !== undefined && projection) {
       const status = projection.status()
-      if (status === 'running' || status === 'waiting') return false
-      const tasks = projection.tasks(Infinity)
-      const work = backgroundShellsEvidence(tasks, 'idle')
-      if (!work.turnOver) return false
+      if (status === 'running' || status === 'waiting') return Infinity
       if (handoff.submitKey === 'queue') {
-        if (work.shellsRunning) return false
+        const tasks = projection.tasks(Infinity)
+        const work = backgroundShellsEvidence(tasks, 'idle')
+        if (!work.turnOver || work.shellsRunning) return Infinity
         for (const task of tasks) if (task.completedAt) from = Math.max(from, Date.parse(task.completedAt) || from)
       }
       from = Math.max(from, projection.lastCompletion() ?? from)
     }
-    return Date.now() >= from + TERMINAL_HANDOFF_START_TIMEOUT_MS
+    return from + TERMINAL_HANDOFF_START_TIMEOUT_MS
   }
 
   /**
@@ -11301,7 +11303,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.terminalHandoffRechecks.set(sessionId, outcome.at + TERMINAL_DROP_SETTLE_MS)
       return
     }
-    if (outcome?.kind !== 'dropped' && !this.terminalHandoffStartExpired(handoff, projection)) return settled()
+    if (outcome?.kind !== 'dropped') {
+      // Not due yet: an unchanged log is read again when it is, or a start
+      // timeout from now while Copilot holds it.
+      const due = this.terminalHandoffStartDue(handoff, projection)
+      if (Date.now() < due) {
+        this.terminalHandoffRechecks.set(sessionId, Math.min(due, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS))
+        return
+      }
+    }
     if (handoff.submitKey === 'queue' && outcome?.kind !== 'dropped') {
       // Copilot can hold a Ctrl+Q delivery behind work the log no longer
       // shows, as a background task whose start left its window. Before it
@@ -11316,7 +11326,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     // A log changed since `events` were read can hold its message: the next
     // pass reads it before anything expires.
-    if (version && (await this.sessionEventVersion(sessionId)) !== version) {
+    if ((await this.sessionEventVersion(sessionId)) !== version) {
       this.terminalHandoffRechecks.set(sessionId, Date.now())
       return
     }

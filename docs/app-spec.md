@@ -1944,19 +1944,21 @@ Questions and permissions are the highest-priority UI state.
   A delivery kept without a size reaches back only from the log's own start. Every way the log is read, live
   transcript or not, records these outcomes the same way, and an outcome
   whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
-  expires the handoff: a message that started there ends it without a notice
+  expires the handoff (a log it cannot read shows no start, and the restart still finishes): a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's
   turn), nor a Ctrl+Q one while background shells or agents run, as only a
   Ctrl+Q message waits for them; its start timeout counts from when the last
-  of them ended, and an Enter one expires a start timeout after its turn
-  ahead ended whatever runs in the background. Before a Ctrl+Q one expires by
+  of them ended. An Enter one is held only while the log shows the session
+  running or waiting, which it does while background agents work but not for
+  background shells alone. Until it is due, an unchanged log is read again at
+  most once a start timeout. Before a Ctrl+Q one expires by
   that timeout (not when dropped), the pane is read once: while it shows
-  Copilot working, background agents (their footer) or its wait for
+  Copilot working, background agents (their busy row, whole or cut) or its wait for
   background shells, which the log may no longer show once their start has
   left the reader's window, it is held, and the pane is read again a start
-  timeout later; no pane, or an idle one, expires it. When the log changed
-  after it was read, nothing expires before the next read. A steer sent while it
+  timeout later; no pane, or an idle one, expires it. When the log's version
+  differs from the one read, a version that could not be read included, nothing expires before the next read. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before
   the key; restoring flow control is best effort and never makes a sent key
@@ -1968,10 +1970,11 @@ Questions and permissions are the highest-priority UI state.
   empty, or the whole paste and anything more, even when the confirmation saw
   it so. A placeholder the paste does not quote is that paste only when the
   prompt is that one placeholder alone, drawn as the confirming reading drew
-  it. Otherwise a prompt drawn exactly as the confirming reading drew it, a
-  paste drawn differently, is that paste, and anything else must be a part of
-  the paste, scrolled, at least 32 characters long or the whole paste: a
-  draft typed over the paste or beside it, however short, is not. The confirmation takes a placeholder the message itself contains as
+  it. Otherwise only letters and digits count, as every drawing keeps them:
+  they must be a part of the paste's, scrolled, at least 32 of them or all of
+  the paste's, and a paste without any, only symbols or emoji, must be drawn
+  as the confirming reading drew it. A draft typed over the paste or beside
+  it, however short, is not the paste, nor an earlier line edited since. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message

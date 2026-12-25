@@ -4095,6 +4095,7 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
 // drop the interrupt key from this wait's row; see
 // parseBackgroundShellsWaitRow.
 const BACKGROUND_SHELLS_STATUS = 'Waiting for background shells'
+const BACKGROUND_AGENTS_STATUS = 'Waiting for background agents'
 // A cell after a busy row's status: the time spent, the output size, or a
 // count, such as `1m 06s`, `136 B`, `1.8 KiB` or `8`. Copilot cuts the last
 // one anywhere to fit, such as `5.3 Ki`, `5.` or `2m 5`.
@@ -4151,9 +4152,6 @@ function busyRowStatus(row: CopilotBusyRow): string {
   return cells.join(' · ').replace(/…$/u, '').trimEnd()
 }
 
-/** Background agents in the footer: their offer to stop them or, once the prompt holds text, their status. */
-const BACKGROUND_AGENTS_FOOTER = /\bstop\s+ag|Waiting for background a/i
-
 /**
  * How the footer reads when it names nothing running but, at most, Copilot's
  * wait for background shells: `shells` for a busy row that may be that wait,
@@ -4165,7 +4163,7 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
   const controls = terminalControlLines(pane).slice(-6)
   const footer = controls.join(' ')
   // An older Copilot's Esc key for work, and background agents.
-  if (/esc\s+(?:interrupt|edit\s+prompt)/i.test(footer) || BACKGROUND_AGENTS_FOOTER.test(footer)) {
+  if (/esc\s+(?:interrupt|edit\s+prompt)|\bstop\s+ag|Waiting for background a/i.test(footer)) {
     return undefined
   }
   let shells = false
@@ -4186,7 +4184,12 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
  */
 export function terminalHoldsQueuedText(pane: string): boolean {
   return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells' ||
-    BACKGROUND_AGENTS_FOOTER.test(terminalControlLines(pane).slice(-6).join(' '))
+    terminalControlLines(pane).slice(-6).some((line) => {
+      const row = parseCopilotBusyRow(line)
+      // The offer to stop them or, beside a draft, their status, cut or whole.
+      const status = row?.kind === 'clear' ? busyRowStatus(row) : ''
+      return row?.kind === 'background' || (status !== '' && BACKGROUND_AGENTS_STATUS.startsWith(status))
+    })
 }
 
 /**
@@ -6735,10 +6738,11 @@ export function queuedSubmitKey(
  * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
- * marker the confirmation drew. Drawn as the confirmation drew it, a paste
- * drawn differently stays what was confirmed. Anything else must be a part of
- * the paste long enough to be it, scrolled: at least 32 characters of it, or
- * all of a shorter paste.
+ * marker the confirmation drew. Otherwise its letters and digits, which every
+ * drawing keeps, decide: they must be a part of the paste's long enough to be
+ * it, scrolled (at least 32 of them, or all of a shorter paste's). A paste
+ * without any, only symbols or emoji, must be drawn as its confirmation drew
+ * it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6753,8 +6757,15 @@ export function composerContradictsPaste(
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
-  if (drawn === confirmed) return false
-  return !(own.includes(drawn) && drawn.length >= Math.min(own.length, 32))
+  const ownWords = letterAndDigits(own)
+  if (!ownWords) return drawn !== confirmed
+  const drawnWords = letterAndDigits(drawn)
+  return !(ownWords.includes(drawnWords) && drawnWords.length >= Math.min(ownWords.length, 32))
+}
+
+/** Only the letters and digits of a text, accents taken apart and dropped. */
+function letterAndDigits(value: string): string {
+  return value.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

@@ -115,13 +115,16 @@ async function terminalFormFixture() {
 type AdmittedSend = {
   sendAdmittedMessage(sessionId: string, content: string, enqueue: boolean): Promise<SessionDetail>
 }
+type ClearedSend = {
+  sendClearedAnswerOnce(sessionId: string, content: string, typing: { typed: boolean }): Promise<SessionDetail>
+}
 
 async function fallbackFormFixture() {
   const f = await terminalFormFixture()
   f.fill.mockResolvedValue(false)
   const wait = vi.fn(async () => false)
   f.service['waitForToolCompletion'] = wait
-  const send = vi.spyOn(f.service as never as AdmittedSend, 'sendAdmittedMessage')
+  const send = vi.spyOn(f.service as never as ClearedSend, 'sendClearedAnswerOnce')
     .mockImplementation(async () => f.store.get(sessionId)!)
   return { ...f, wait, send }
 }
@@ -465,7 +468,7 @@ describe('Reply durability regressions', () => {
       f.complete.mockResolvedValue(true)
       await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
       expect(f.send).toHaveBeenCalledExactlyOnceWith(
-        sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', false,
+        sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', expect.any(Object),
       )
       expect(f.dismiss).toHaveBeenCalledExactlyOnceWith(sessionId, {
         question: 'Confirm the full synthetic question?', fields: ['Confirm'],
@@ -810,7 +813,7 @@ describe('Reply durability regressions', () => {
       f.complete.mockResolvedValue(true)
       await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
       expect(f.send).toHaveBeenCalledExactlyOnceWith(
-        sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', false,
+        sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', expect.any(Object),
       )
       expect(f.dismiss).toHaveBeenCalledOnce()
       expect(f.fill).toHaveBeenCalledOnce()
@@ -841,7 +844,7 @@ describe('Reply durability regressions', () => {
     expect(f.send).toHaveBeenCalledExactlyOnceWith(
       sessionId,
       'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true\n- detail: **Literal** `payload` > 1\nkeep: false',
-      false,
+      expect.any(Object),
     )
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
@@ -849,7 +852,10 @@ describe('Reply durability regressions', () => {
   it.each([true, undefined])('retains fallback send uncertainty (%s) without using the earlier tool completion as delivery', async (uncertainDelivery) => {
     const f = await fallbackFormFixture()
     f.wait.mockResolvedValue(true)
-    f.send.mockRejectedValueOnce(Object.assign(new Error('Synthetic lost send receipt'), { uncertainDelivery }))
+    f.send.mockImplementationOnce(async (_session, _content, typing) => {
+      typing.typed = true
+      throw Object.assign(new Error('Synthetic lost send receipt'), { uncertainDelivery })
+    })
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
     f.complete.mockResolvedValue(true)
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
@@ -916,7 +922,7 @@ describe('Reply durability regressions', () => {
     f.complete.mockResolvedValue(true)
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
     expect(f.send).toHaveBeenCalledExactlyOnceWith(
-      sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', false,
+      sessionId, 'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true', expect.any(Object),
     )
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
@@ -2190,9 +2196,129 @@ describe('Answers whose card was cleared before a refused send', () => {
     expect(f.store.recoveryResend(sessionId)).toMatchObject({ accepted: false })
   })
 
+  it('queues the answer first when the automatic drain claims an older prompt before its send', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    const admitted = f.service as never as AdmittedSend
+    const send = admitted.sendAdmittedMessage.bind(f.service)
+    vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
+      // The drain's preflight refusal carries no mark that nothing was typed.
+      f.service['drainingSessions'].add(sessionId)
+      try {
+        return await send(...args)
+      } finally {
+        f.service['drainingSessions'].delete(sessionId)
+      }
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it.each(['interrupted', 'archived'] as const)(
+    'keeps the answer in the queue of a session %s during the reply, for its reopen', async (state) => {
+      const f = await clearedAnswerFixture('free-text')
+      await queueOlder(f)
+      stubWake(f)
+      const admitted = f.service as never as AdmittedSend
+      const send = admitted.sendAdmittedMessage.bind(f.service)
+      vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
+        await f.store.update(sessionId, (session) => {
+          if (state === 'interrupted') session.interruption = { previousStatus: 'running', cause: 'restart' } as never
+          else session.archivedAt = '2026-09-06T00:00:06.000Z'
+        })
+        return send(...args)
+      })
+
+      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+      expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+      expect(f.send).not.toHaveBeenCalled()
+    },
+  )
+
+  it('refuses the answer as retryable when its session is closed during the reply', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    const admitted = f.service as never as AdmittedSend
+    const send = admitted.sendAdmittedMessage.bind(f.service)
+    vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
+      await f.store.update(sessionId, (session) => { session.closedAt = '2026-09-06T00:00:06.000Z' })
+      return send(...args)
+    })
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+
+    expect(queuedContents(f)).toEqual(older.map((prompt) => prompt.content))
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('passes a form reply\'s deadline to the answer\'s queue write', async () => {
+    const f = await clearedAnswerFixture('form')
+    stubWake(f)
+    const cleared = vi.spyOn(f.service as never as { sendClearedAnswer: (...args: unknown[]) => unknown }, 'sendClearedAnswer')
+    const before = Date.now()
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(cleared).toHaveBeenCalledOnce()
+    const deadline = cleared.mock.calls[0]?.[2] as number
+    expect(deadline).toBeGreaterThan(before)
+    expect(Number.isFinite(deadline)).toBe(true)
+  })
+
+  it('refuses the answer as retryable when the reply deadline passes while its queue write waits', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    f.service['drainingSessions'].add(sessionId)
+    // A Send now holds the queue past the reply's deadline.
+    const held = holdCompletion()
+    const sendNow = f.service['serializeQueue'](sessionId, () => held.done)
+    const cleared = f.service as never as { sendClearedAnswer: (s: string, c: string, d: number) => Promise<SessionDetail> }
+
+    await expect(cleared.sendClearedAnswer(sessionId, f.content, Date.now() + 100)).rejects.toMatchObject({
+      message: expect.stringContaining('ran out of time'), statusCode: 409, uncertainDelivery: false,
+    })
+
+    held.finish()
+    await sendNow
+    await f.service['serializeQueue'](sessionId, async () => {})
+    expect(queuedContents(f)).toEqual(older.map((prompt) => prompt.content))
+  })
+
+  it('awaits a queue write that began before the reply deadline passed', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    f.service['drainingSessions'].add(sessionId)
+    const held = holdCompletion()
+    const enqueue = f.store.enqueuePrompt.bind(f.store)
+    vi.spyOn(f.store, 'enqueuePrompt').mockImplementationOnce(async (...args) => {
+      await held.done
+      return enqueue(...args)
+    })
+    const cleared = f.service as never as { sendClearedAnswer: (s: string, c: string, d: number) => Promise<SessionDetail> }
+
+    const reply = cleared.sendClearedAnswer(sessionId, f.content, Date.now() + 50)
+    await new Promise((resolve) => setTimeout(resolve, 150))
+    held.finish()
+
+    await expect(reply).resolves.toBeDefined()
+    expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+  })
+
   it('does not queue an answer whose send may have been typed', async () => {
     const f = await clearedAnswerFixture('free-text')
-    f.send.mockRejectedValueOnce(Object.assign(new Error('Synthetic lost paste'), { uncertainDelivery: true }))
+    // The controller confirms right before the paste, so this send may have typed.
+    f.send.mockImplementationOnce(async (_session, _content, _enqueue, options) => {
+      options?.confirm?.()
+      throw Object.assign(new Error('Synthetic lost paste'), { uncertainDelivery: true })
+    })
 
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
 

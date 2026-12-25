@@ -260,6 +260,22 @@ type TerminalRecoveryResult = 'created' | 'existing' | 'skipped' | 'deferred'
 interface DeliveryBoundary {
   accepted: boolean
   ordered?: () => void
+  // Set right before any of the send can reach the agent: before the paste,
+  // or before the prompt is written for the SDK. A send refused earlier typed
+  // nothing (#1083).
+  typing?: { typed: boolean }
+  // A queue write still waiting at this time is not made (#1083).
+  deadline?: number
+}
+
+/** A reply's deadline passed before its answer's queue write began; nothing was written. */
+class QueueDeadlineError extends Error {
+  readonly statusCode = 409
+  readonly uncertainDelivery = false
+}
+
+function markTyped(delivery?: DeliveryBoundary | QueuedDelivery): void {
+  if (delivery && !(delivery instanceof QueuedDelivery) && delivery.typing) delivery.typing.typed = true
 }
 
 interface RecoveryResendClaim extends DeliveryBoundary {
@@ -539,12 +555,6 @@ const TERMINAL_COMPOSER_RETRY_MAX_MS = 5_000
 const TERMINAL_COMPOSER_UNREADABLE_GRACE_MS = 30_000
 
 const QUEUE_REOPEN_MESSAGE = 'Reopen the session to resume queued delivery.'
-
-/**
- * A send refused because a recovery attempt awaits its receipt. Its mark is the
- * recovery's; nothing of the refused text was typed (#1083).
- */
-class RecoveryAttemptPendingError extends SubmissionError {}
 const TERMINAL_QUEUE_OVERLAY_MESSAGE =
   'Close the full-screen view in the terminal to deliver queued messages.'
 const TERMINAL_QUEUE_UNREADABLE_MESSAGE =
@@ -5395,16 +5405,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     replaceTerminalDraft = false,
     answerDelivery?: TerminalAnswerDelivery,
     releaseTerminalImmediate?: () => void,
+    typing?: { typed: boolean },
   ): Promise<SessionDetail> {
     const content = rawContent.trim()
     if (this.stopped) throw queueConflict('The session service is stopping.')
     if (this.store.get(sessionId)?.queuedDispatch && (!enqueue || acknowledgedFailure)) {
-      try {
-        this.queuedDispatches.assertAvailable(sessionId)
-      } catch (error) {
-        // Refused before anything is typed (#1083).
-        throw Object.assign(error as Error, { uncertainDelivery: false })
-      }
+      this.queuedDispatches.assertAvailable(sessionId)
     }
     if (!content) {
       throw new Error('Message cannot be empty')
@@ -5435,6 +5441,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           replaceTerminalDraft,
           answerDelivery,
           releaseOrder,
+          typing,
         ))
     }
     await this.store.readAfterWrites(sessionId)
@@ -5453,6 +5460,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const claim = await this.claimFailure(sessionId, content, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
+    delivery.typing = typing
     delivery.ordered = releaseTerminalImmediate
     let sent: SessionDetail
     try {
@@ -5601,7 +5609,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
-    throw new RecoveryAttemptPendingError(
+    throw new SubmissionError(
       'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
       409,
       { sessionId, failedAt: attempt.failedAt, accepted: false },
@@ -6151,13 +6159,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         : replaceTerminalDraft
           ? { replaceExistingInput: true }
           : undefined
+    // The controller calls it right before the paste: a refusal before then typed nothing.
+    const confirmTyping = confirm || delivery?.typing
+      ? () => { confirm?.(); markTyped(delivery) }
+      : undefined
     let terminalSent: boolean
     try {
       terminalSent = await this.sendTerminalInput(
         sessionId,
         content,
         nativeEnqueue,
-        confirm ? { ...sendOptions, confirm } : sendOptions,
+        confirmTyping ? { ...sendOptions, confirm: confirmTyping } : sendOptions,
       )
     } catch (error) {
       // A steer the busy terminal could not take yet goes on the queue, just
@@ -6344,6 +6356,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const assistantId = randomUUID()
     let prepared: SessionDetail
+    markTyped(delivery)
     try {
       prepared = await this.store.beginSdkFollowUp(
         sessionId,
@@ -6798,11 +6811,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(command ? { command: true } : {}),
       ...(steer ? { steer: true } : {}),
     }
-    return this.serializeQueue(sessionId, async () => {
+    const deadline = delivery?.deadline ?? Infinity
+    const outOfTime = () => new QueueDeadlineError('The reply ran out of time before its answer could be queued. Try again.')
+    let started = false
+    let abandoned = false
+    const write = this.serializeQueue(sessionId, async () => {
       // Stop's in-memory fence holds even when its durable write failed.
       if (this.admissions.launchBlocked(sessionId)) {
         throw Object.assign(queueConflict('The launch is stopping; no new work can be queued.'), { uncertainDelivery: false })
       }
+      // A reply's deadline ends the wait for the queue, not a write that started.
+      if (abandoned || Date.now() >= deadline) throw outOfTime()
+      started = true
       // Right before the write, where a move to tmux that began meanwhile shows.
       this.assertFitsTerminal(sessionId, content)
       // One write when this is the answer to a failure. Queued first and the
@@ -6827,6 +6847,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       delivery?.ordered?.()
       return queued
     })
+    if (deadline === Infinity) return write
+    let timer: NodeJS.Timeout | undefined
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        if (started) return
+        abandoned = true
+        write.catch(() => undefined)
+        reject(outOfTime())
+      }, Math.max(0, deadline - Date.now()))
+    })
+    try {
+      return await Promise.race([write, expired])
+    } finally {
+      clearTimeout(timer)
+    }
   }
 
   private async enqueueTerminalPrompt(
@@ -7039,6 +7074,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw queueConflict('This SDK cannot confirm prompt acceptance. Update the runtime before dispatching queued work.')
     }
     const assistantMessageId = randomUUID()
+    markTyped(delivery)
     const updated = queuedDelivery
       ? await preparePrompt(
           this.store, sessionId, content, randomUUID(), assistantMessageId,
@@ -9271,43 +9307,58 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Types an answer whose question card is already cleared, so the card can no
-   * longer hold it (#1083). A refusal that typed none of it (a definite one, or
-   * one because a recovery attempt awaits its receipt) queues it first; the
-   * store's write keeps a failed queue head in front. Send and queue share one
-   * admission, and the queue wakes only once the answer is in it. A send that
-   * may have been typed is reported as it is, so the answer is never both sent
-   * and queued. If the queue refuses it too, the send's refusal is reported as
-   * definite, so the answer can be retried.
+   * longer hold it (#1083). The send reports whether any of it can have reached
+   * the agent. Refused before that point, the answer goes first in the queue,
+   * whatever the refusal says; the store's write keeps a failed queue head in
+   * front. A send that got that far, or whose receipt says accepted, is
+   * reported as it is, so the answer is never both sent and queued. Send and
+   * queue share one admission, and the queue wakes only once the answer is in
+   * it. A queue write still waiting at `deadline` is not made. A refusal that
+   * typed nothing and queued nothing is reported as definite, so the reply can
+   * be retried.
    */
-  private async sendClearedAnswer(sessionId: string, content: string): Promise<SessionDetail> {
+  private async sendClearedAnswer(sessionId: string, content: string, deadline = Infinity): Promise<SessionDetail> {
+    const typing = { typed: false }
+    const untyped = (error: unknown) => !typing.typed && !submissionReceiptFromError(error)?.accepted
+    let committed = false
     let queued: SessionDetail | undefined
     try {
       return await this.admissions.run(sessionId, async () => {
         try {
-          return this.publicSession(await this.sendAdmittedMessage(sessionId, content, false))
+          return this.publicSession(await this.sendClearedAnswerOnce(sessionId, content, typing))
         } catch (error) {
-          const refused = error instanceof RecoveryAttemptPendingError ||
-            (deliveryUncertaintyFromError(error) === false && !submissionReceiptFromError(error))
-          if (!refused) throw error
-          const boundary: DeliveryBoundary = { accepted: false }
+          if (!untyped(error)) throw error
+          const boundary: DeliveryBoundary = { accepted: false, deadline }
           try {
             queued = await this.enqueuePrompt(sessionId, content.trim(), false, undefined, boundary, false, true)
-          } catch {
-            if (!boundary.accepted) throw Object.assign(error as Error, { uncertainDelivery: false })
+            committed = true
+          } catch (queueError) {
+            if (!boundary.accepted) throw queueError instanceof QueueDeadlineError ? queueError : error
             // Queued, but publishing it failed: a retry must not queue it again.
+            committed = true
             queued = await this.store.readAfterWrites(sessionId)
           }
           return this.publicSession(queued)
         }
       })
+    } catch (error) {
+      if (!committed && untyped(error) && error instanceof Error) Object.assign(error, { uncertainDelivery: false })
+      throw error
     } finally {
       if (queued) this.resumeQueueAfterMutation(sessionId, queued)
       this.wakeDeferredQueue(sessionId)
     }
   }
 
+  /** One send of a cleared answer; `typing` learns when any of it can reach the agent. */
+  private sendClearedAnswerOnce(
+    sessionId: string, content: string, typing: { typed: boolean },
+  ): Promise<SessionDetail> {
+    return this.sendAdmittedMessage(sessionId, content, false, undefined, false, undefined, undefined, typing)
+  }
+
   private async continueTerminalFormReply(
-    sessionId: string, requestId: string, input: UserInputReplyInput,
+    sessionId: string, requestId: string, input: UserInputReplyInput, deadline = Infinity,
   ): Promise<SessionDetail> {
     const key = JSON.stringify([sessionId, requestId])
     const receipt = this.terminalFormContinuations.get(key)!
@@ -9354,7 +9405,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.publish(cleared)
     let sent: SessionDetail
     try {
-      sent = await this.sendClearedAnswer(sessionId, receipt.content)
+      sent = await this.sendClearedAnswer(sessionId, receipt.content, deadline)
     } catch (error) {
       if (error instanceof SubmissionError && error.submission?.accepted) {
         receipt.sendError = error
@@ -9545,7 +9596,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           'uncertain', { cause: error },
         )
       }
-      if (!dismissed) return this.continueTerminalFormReply(sessionId, requestId, input)
+      if (!dismissed) return this.continueTerminalFormReply(sessionId, requestId, input, deadline)
     }
     if (!dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)) {
       return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
@@ -9561,7 +9612,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     receipt.dismissed = await this.waitForToolCompletion(
       sessionId, requestId.slice('persisted-user-input:'.length), deadline,
     )
-    return this.continueTerminalFormReply(sessionId, requestId, input)
+    return this.continueTerminalFormReply(sessionId, requestId, input, deadline)
   }
 
   private async replyUserInputInternal(
@@ -9574,8 +9625,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.stopped || this.deletingSessions.has(sessionId) || !this.store.get(sessionId)) {
       throw new Error('Session is no longer available')
     }
-    if (this.terminalFormContinuations.has(JSON.stringify([sessionId, requestId]))) {
-      return this.continueTerminalFormReply(sessionId, requestId, input)
+    const retained = this.terminalFormContinuations.get(JSON.stringify([sessionId, requestId]))
+    if (retained) {
+      const fields = retained.request.form?.fields.length
+      return this.continueTerminalFormReply(
+        sessionId, requestId, input, fields === undefined ? Infinity : started + terminalFormReplyBudget(fields),
+      )
     }
     const accepted = this.acceptedSdkReplies.get(requestId)
     if (accepted) {
@@ -9800,6 +9855,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         request.form
           ? persistedFormAnswer(request, input.values || {})
           : answer,
+        formDeadline,
       )
     } else {
       if (!this.terminalController.replyUserInput) {

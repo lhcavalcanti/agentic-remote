@@ -2399,6 +2399,9 @@ export class SessionStore {
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
+      // An interrupted or archived session keeps what is queued for its
+      // reopen; that is where an answer whose card was cleared waits when its
+      // send was refused (#1083). A closed session takes nothing.
       if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })

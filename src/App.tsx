@@ -9537,6 +9537,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       !autoScrollRef.current && pendingActionArrived
     let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
+      // A reader who left the end since this frame was asked for stays where
+      // they went; one who came back to it is following again (#1089).
+      if (!preserveDisabledAutoScroll && !autoScrollRef.current) return
       requiredActionScrollRef.current = preserveDisabledAutoScroll
       bottomRef.current?.scrollIntoView({ block: 'end' })
       if (preserveDisabledAutoScroll) {

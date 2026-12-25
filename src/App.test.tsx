@@ -681,6 +681,51 @@ function holdingRenderer(held: string) {
   return { renderer, release: () => releaseHeld(waiting) }
 }
 
+/**
+ * Holds animation frames until the test runs them, as a busy browser might,
+ * and drops the ones cancelled meanwhile.
+ */
+function holdAnimationFrames() {
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 0
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    frames.set(++next, callback)
+    return next
+  })
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id)
+  })
+  return {
+    run: () => act(() => {
+      for (let ran = 0; frames.size && ran < 100; ran++) {
+        const [id, callback] = frames.entries().next().value!
+        frames.delete(id)
+        callback(performance.now())
+      }
+    }),
+    restore: () => {
+      request.mockRestore()
+      cancel.mockRestore()
+    },
+  }
+}
+
+/** The session timeline as a 500px view over content that scrolls as a browser's does. */
+function sizedTimeline(height = 2_000) {
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  let top = 0
+  Object.defineProperties(timeline, {
+    clientHeight: { configurable: true, value: 500 },
+    scrollHeight: { configurable: true, get: () => height },
+    scrollTop: {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => { top = Math.max(0, Math.min(value, height - 500)) },
+    },
+  })
+  return { timeline, grow: (by: number) => { height += by } }
+}
+
 async function openSessionActions() {
   const trigger = await screen.findByRole('button', { name: 'Session actions' })
   if (trigger.getAttribute('aria-expanded') !== 'true') {
@@ -19435,38 +19480,94 @@ describe('App', () => {
   })
 
   it('leaves a reader who just scrolled up where they are when an update lands before the scroll event', async () => {
-    render(<App />)
-    await screen.findByLabelText('Message')
-    await screen.findByText('Ready.')
-    const timeline = document.querySelector<HTMLElement>('.timeline')!
-    let top = 0
-    Object.defineProperties(timeline, {
-      clientHeight: { configurable: true, value: 500 },
-      scrollHeight: { configurable: true, value: 2_000 },
-      scrollTop: {
-        configurable: true,
-        get: () => top,
-        set: (value: number) => { top = Math.max(0, Math.min(value, 1_500)) },
-      },
-    })
-    timeline.scrollTop = timeline.scrollHeight
-    fireEvent.scroll(timeline)
+    // The setup's follow frame still waits when the reader scrolls, as on a
+    // busy machine or a busy browser.
+    const frames = holdAnimationFrames()
+    try {
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await screen.findByText('Ready.')
+      const { timeline } = sizedTimeline()
+      timeline.scrollTop = timeline.scrollHeight
+      fireEvent.scroll(timeline)
 
-    // A wheel moves the view; its scroll event is still queued when the
-    // session changes under the conversation.
-    top = 900
-    act(() => {
-      MockWebSocket.instances.at(-1)?.onmessage?.({
-        data: JSON.stringify({
-          type: 'session.upserted',
-          session: { ...session, status: 'running', activity: 'Reading the plan' },
-        }),
-      } as MessageEvent)
-    })
-    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+      // A wheel moves the view; its scroll event is still queued when the
+      // session changes under the conversation.
+      timeline.scrollTop = 900
+      upsertSession({ ...session, status: 'running', activity: 'Reading the plan' })
+      frames.run()
 
-    expect(timeline.scrollTop).toBe(900)
-    expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      expect(timeline.scrollTop).toBe(900)
+      expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+    } finally {
+      frames.restore()
+    }
+  })
+
+  describe('with a frame asked for by new text still to run', () => {
+    const streamed = {
+      ...session,
+      status: 'running' as const,
+      messages: [
+        ...session.messages,
+        {
+          id: 'message-4',
+          role: 'assistant' as const,
+          content: 'Still writing',
+          createdAt: '2026-07-22T00:00:02.000Z',
+        },
+      ],
+    }
+
+    /** Follows the end, then streams text whose follow frame waits. */
+    async function streamWhileFollowing() {
+      const frames = holdAnimationFrames()
+      try {
+        render(<App />)
+        await screen.findByText('Ready.')
+        const sized = sizedTimeline()
+        sized.timeline.scrollTop = sized.timeline.scrollHeight
+        fireEvent.scroll(sized.timeline)
+        frames.run()
+        upsertSession(streamed)
+        await screen.findByText('Still writing')
+        return { ...sized, frames }
+      } catch (error) {
+        frames.restore()
+        throw error
+      }
+    }
+
+    it('leaves a reader who scrolls up before it runs', async () => {
+      const { timeline, frames } = await streamWhileFollowing()
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(900)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('keeps following a reader who scrolls up and back to the end before it runs', async () => {
+      const { timeline, grow, frames } = await streamWhileFollowing()
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        timeline.scrollTop = timeline.scrollHeight
+        fireEvent.scroll(timeline)
+        grow(300)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(1_800)
+        expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
   })
 
   it('keeps a reader who sent a message at the end as the timeline grows under them', async () => {

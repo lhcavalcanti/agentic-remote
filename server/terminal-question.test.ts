@@ -4,6 +4,8 @@ import { parseTerminalUserInput, TmuxTerminalSessionController } from './termina
 const terminal = vi.hoisted(() => ({
   pane: '', afterNavigation: '', keys: [] as string[], pastes: 0, loaded: [] as string[], refuseLoad: false,
   buffers: [] as string[], deleted: [] as string[], refusePaste: false,
+  // What the pane shows once a load has finished, if it changed meanwhile.
+  paneAfterLoad: '',
 }))
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -37,6 +39,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     } else if (args[0] === 'load-buffer' && args.at(-1) === '-') {
       terminal.loaded.push(await input())
       terminal.buffers.push(args[args.indexOf('-b') + 1]!)
+      if (terminal.paneAfterLoad) terminal.pane = terminal.paneAfterLoad
       if (terminal.refuseLoad) throw new Error(`Command failed: tmux ${args.join(' ')}`)
     } else if (args[0] === 'delete-buffer') {
       terminal.deleted.push(args[args.indexOf('-b') + 1]!)
@@ -67,6 +70,7 @@ function controllerFor(pane: string, afterNavigation = '') {
   terminal.buffers = []
   terminal.deleted = []
   terminal.refusePaste = false
+  terminal.paneAfterLoad = ''
   const controller = new TmuxTerminalSessionController()
   controller['boundOwner'] = vi.fn(async () => ({ pid: 4242, target: '%1', rootPid: 4242 }))
   controller['boundTarget'] = vi.fn(async () => '%1')
@@ -110,6 +114,25 @@ describe('legacy terminal questions', () => {
     expect(terminal.loaded).toEqual(wasFreeform ? [answer] : [])
     // paste-buffer -d already deleted it, so nothing delays Enter.
     expect(terminal.deleted).toEqual([])
+  })
+
+  it('presses nothing when another question with the same title replaces the choices during the load', async () => {
+    vi.useFakeTimers()
+    const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)', '  3. Preview')
+    const editor = questionPane('❯ Type your answer...')
+      .replace('↑/↓ to select · enter to confirm · esc cancel', 'enter to submit · esc cancel')
+    const controller = controllerFor(pane, editor)
+    terminal.paneAfterLoad = questionPane('❯ 1. Stable', '  2. Nightly', '  3. Other (type your answer)')
+    const reply = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'My channel', true)
+      .then(() => undefined, (error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await reply).toMatchObject({
+      message: 'The terminal text field could not be verified. Answer in the terminal.',
+    })
+    expect(terminal.keys).toEqual([])
+    expect(terminal.pastes).toBe(0)
+    expect(terminal.buffers).toHaveLength(1)
+    expect(terminal.deleted).toEqual(terminal.buffers)
   })
 
   it('refuses a free-text answer tmux will not load with a fixed error, leaving the question as it was for a retry', async () => {

@@ -1566,10 +1566,23 @@ export class TmuxTerminalSessionController
       if (row < 0) {
         throw new Error('The selected answer is not available')
       }
+      // The pane again, as long as the same process still owns it.
+      const reread = async () => {
+        const latestOwner = await this.boundOwner(sessionId)
+        return latestOwner?.target === owner.target &&
+          latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
+          ? parseTerminalQuestion(await captureQuestion(), reference)
+          : undefined
+      }
       return await withTmuxBuffers(tmuxTargetSocket(owner.target), async (buffers) => {
         // Loaded before the first key: a refusal leaves the choices showing,
         // so the answer can be tried again.
         const buffer = wasFreeform ? await buffers.load('agentic-remote-answer', answer) : undefined
+        // Another question with the same title can have replaced the choices
+        // while the text loaded.
+        if (buffer !== undefined && !sameTerminalQuestion(await reread(), current)) {
+          throw new Error('The terminal text field could not be verified. Answer in the terminal.')
+        }
         for (let index = 0; index < rows.length; index += 1) {
           await execTmux(['send-keys', '-t', owner.target, 'Up'])
           await new Promise((resolve) => setTimeout(resolve, 30))
@@ -1578,11 +1591,7 @@ export class TmuxTerminalSessionController
           await execTmux(['send-keys', '-t', owner.target, 'Down'])
           await new Promise((resolve) => setTimeout(resolve, 40))
         }
-        const latestOwner = await this.boundOwner(sessionId)
-        const verified = latestOwner?.target === owner.target &&
-          latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
-          ? parseTerminalQuestion(await captureQuestion(), reference)
-          : undefined
+        const verified = await reread()
         if (buffer !== undefined) {
           if (!verified?.editable || verified.visibleQuestion !== current.visibleQuestion ||
               (verified.paneRows.length !== 1 && (verified.paneRequest?.requestId !== current.paneRequest?.requestId ||
@@ -1599,8 +1608,7 @@ export class TmuxTerminalSessionController
             owner.target,
           ])
           buffers.pasted(buffer)
-        } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
-            verified.focusedRow !== row || verified.editable) {
+        } else if (!sameTerminalQuestion(verified, current) || verified.focusedRow !== row || verified.editable) {
           throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
         }
         await execTmux(['send-keys', '-t', owner.target, 'Enter'])
@@ -5213,6 +5221,21 @@ function terminalQuestionFrame(pane: string) {
   const hints = activeLines.slice(footer).join(' ')
   if (!/\benter\s+(?:to\s+)?(?:confirm|submit|accept)\b/iu.test(hints)) return undefined
   return { activeLines, activeHeader, footer, hints, margin, columnAt, isFocused, choiceAt }
+}
+
+/** The same question, request IDs and choice rows; focus may differ. */
+function sameTerminalQuestion(
+  read: ReturnType<typeof parseTerminalQuestion>,
+  expected: NonNullable<ReturnType<typeof parseTerminalQuestion>>,
+): read is NonNullable<ReturnType<typeof parseTerminalQuestion>> {
+  const sameRows = (a: (string | undefined)[], b: (string | undefined)[]) =>
+    a.length === b.length && a.every((row, index) => row === b[index])
+  return read !== undefined &&
+    read.request.requestId === expected.request.requestId &&
+    read.paneRequest?.requestId === expected.paneRequest?.requestId &&
+    read.visibleQuestion === expected.visibleQuestion &&
+    sameRows(read.rows, expected.rows) &&
+    sameRows(read.paneRows, expected.paneRows)
 }
 
 function parseTerminalQuestion(pane: string, reference?: PendingUserInput): {

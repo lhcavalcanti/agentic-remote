@@ -2095,7 +2095,7 @@
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "118076263d27f1412296e5f82cf8b20d690f3af5e39de15eb5efec3717ea4a64",
-    "server/terminal-send-uncertainty.test.ts": "d2f8517fc0cf0b1fca2c6baf642f5c66c62123e2d65018a78ac1432d7dae965b",
+    "server/terminal-send-uncertainty.test.ts": "252f17f0fab6ab79a13900e4c50e8cd0273e83f8004aefdcd04d8571b3339c2f",
     "server/terminal-session.test.ts": "e897af3d393294823b1e94daab33a96b7e4da6aedaf96cf2600700d2aecaed43",
     "server/terminal-session.ts": "6f9daaf44de28aec0c8626cf22eedc363c5b255592cc8c2e773d955ef9ae557c",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
@@ -2993,20 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1b93809a5af092380834349e02eb681cd92f417d91c349299df474fa0fbee1ed",
+    "GRAPH_REPORT.md": "813439116402f5e2b51793a45f3778b1128c93bed388a9e923b5a14618d240b9",
     "communities.json": "d07a85196bca51fca27698b5ea20e0ce7a767c60b526089ca215843babec45c8",
-    "graph.html": "dd1e5c49a0d0092b1d2e2b6e5429963f88999700a06cbe56946487e75a48f6db",
-    "graph.json": "c803bbf9556d44be2bf485a7822cbbd4cd3749dfd685bc2614246cb5bacd124d"
+    "graph.html": "9bbe59a19fe58d4dd470629698b791da83ab455518c6eb376bf9767c78ae4c9b",
+    "graph.json": "9a08265b143d60c7e5af3fb799ef5546704b888d6d372fa3d637d901f28fbcd6"
   },
   "schema_version": 1,
-  "source_commit": "86935e5c3b92859eb87f48f72d3fb2850e42587a",
-  "source_fingerprint": "632e37ff640acb7cfb671abb2c41d4cb6a7e8511ed6044e334d4c30881edcebc",
+  "source_commit": "c451ff4cee927c1769f2ad73cb370e85ef0b95f9",
+  "source_fingerprint": "419a8c4a21517c1e921489903c9ed3f7bd4924f13d7e3b56473bb9ebee4d75d6",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "server/session-store.ts",
-    "server/terminal-send-uncertainty.test.ts",
-    "server/terminal-session.ts"
+    "server/terminal-send-uncertainty.test.ts"
   ]
 }

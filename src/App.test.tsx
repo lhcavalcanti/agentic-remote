@@ -7320,6 +7320,79 @@ describe('App', () => {
     expect(box()).toHaveValue(expected)
   })
 
+  // #1069: a hold on a refused head names no failure. A copy of that head
+  // the box kept because its enqueue reply was lost goes all the same, by
+  // either text, and stays gone after Send again; an edited one stays.
+  const refusedHeads = [
+    { label: 'an alias command', head: { content: '/allow-all on', submitted: '/yolo on', command: true }, draft: '/yolo on' },
+    { label: 'a plain message', head: { content: 'Synthetic queued text' }, draft: 'Synthetic queued text' },
+  ]
+  it.each(refusedHeads.flatMap((entry) => [
+    { ...entry, typed: undefined, expected: '' },
+    { ...entry, label: `${entry.label}, edited`, typed: `${entry.draft} please`, expected: `${entry.draft} please` },
+  ]))('clears the untouched copy of a refused head whose enqueue reply was lost: $label', async ({ head, draft, typed, expected }) => {
+    vi.mocked(listCommands).mockResolvedValue([])
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: draft, pastes: [], deliveryUncertain: true },
+    }))
+    let current: ManagedSession = { ...session, status: 'idle', revision: 80, messages: [] }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const upsert = async (next: ManagedSession) => {
+      current = next
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: current }),
+        } as MessageEvent)
+      })
+    }
+    await waitFor(() => expect(box()).toHaveValue(draft))
+    if (typed) fireEvent.change(box(), { target: { value: typed } })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    await upsert({
+      ...current,
+      revision: 81,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', createdAt: '2026-07-25T01:00:00.000Z', ...head }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    })
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    await upsert({ ...current, revision: 82, queueState: undefined, queueHold: undefined })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue(expected)
+  })
+
+  // A failed head and a separate failure whose copy is in the box: that
+  // failure's token and untouched text leave it, as they do for a held one.
+  it('clears a separate failure\'s copy and token behind a failed head', async () => {
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: 'Synthetic separate failure', pastes: [] },
+    }))
+    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': 'resend:synthetic' }))
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 85,
+      messages: [],
+      failedPrompt: { content: 'Synthetic separate failure', failedAt: 'resend:synthetic', uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic failed head', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+    expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') ?? '{}'))
+      .not.toHaveProperty('computer-1:session-1')
+  })
+
   // Equal words the user wrote themselves are not the failure's copy.
   it('keeps equal text in the box that is not the held failure\'s copy', async () => {
     localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({

@@ -2363,7 +2363,10 @@ message MUST be only in the line: it is never restored into the message box,
 and the box gives up that failure's token, what was remembered of it, and its
 text while that still equals the held message (pastes expanded, ends trimmed),
 with its attachment rows; any other text stays as an ordinary draft without the
-token. While any hold shows, no failure is restored to the box, a separate
+token. A held failed head has no failure to restore, but a copy of it the box
+kept because the reply to its enqueue was lost goes the same way, once per
+hold. Only a copy the box restored, bound or marked as possibly delivered goes;
+the same words typed by the user stay. While any hold shows, no failure is restored to the box, a separate
 failure behind a failed head included, so it is never sent again without its
 token. When the hold goes and the failure stays (its waiting messages were
 removed), the failure is restored to the box as without a hold. The red "may

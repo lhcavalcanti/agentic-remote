@@ -2,13 +2,24 @@ import type { ManagedSession, QueueHold } from '../shared/contracts'
 
 type HeldSession = Pick<ManagedSession, 'queueHold'> & Partial<Pick<ManagedSession, 'failedPrompt' | 'queuedPrompts'>>
 
-/** The message a hold (#1052) waits behind: the failure it names, or the failed head. */
-export function heldMessageText(session: HeldSession): string | undefined {
+/**
+ * The message a hold (#1052) waits behind: the failure it names, or the failed
+ * head. A command also carries the text it was sent as, when the hub wrote
+ * its name out differently (#1069).
+ */
+export function heldMessage(session: HeldSession): { content: string, submitted?: string } | undefined {
   const hold = session.queueHold
   if (!hold) return undefined
-  if (session.failedPrompt?.failedAt === hold.acknowledges) return session.failedPrompt.content
+  const failed = session.failedPrompt
   const head = session.queuedPrompts?.[0]
-  return head && hold.acknowledges.startsWith(`${head.id}@`) ? head.content : undefined
+  const held = failed?.failedAt === hold.acknowledges
+    ? failed
+    : head && hold.acknowledges.startsWith(`${head.id}@`) ? head : undefined
+  return held && { content: held.content, ...(held.command && held.submitted ? { submitted: held.submitted } : {}) }
+}
+
+export function heldMessageText(session: HeldSession): string | undefined {
+  return heldMessage(session)?.content
 }
 
 const quoteLength = 30

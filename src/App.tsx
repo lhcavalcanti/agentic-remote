@@ -247,6 +247,7 @@ import {
   taskSnapshot,
 } from './session-presentation'
 import type { SessionSort } from './session-presentation'
+import { heldMessage } from './queue-hold'
 import { MermaidDiagram } from './MermaidDiagram.js'
 import {
   breadcrumbSegments,
@@ -4732,6 +4733,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [selectedKey])
   // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
+  // The separate failure behind a failed head whose untouched text it last cleared.
+  const releasedFailures = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -9893,36 +9896,34 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
-  // A held message's token and what was remembered about it leave the message
-  // box (#1052), on every pass, so a token bound again meanwhile goes too.
-  // Once per hold (clearText), text still equal to the held message, pastes
-  // expanded and ends trimmed, goes with them: the line names it, and sending
-  // it would be a second copy; so is a command as the user typed it, before
-  // the hub wrote out its name (#1069). Anything else stays as an ordinary
-  // draft, with no token and with any warning it carries.
-  function releaseHeldRecovery(
-    key: string,
-    held: { content: string, failedAt: string, submitted?: string },
-    clearText: boolean,
-  ) {
+  // A held message's copy, or a failure's behind a failed head, leaves the
+  // message box (#1052): the line names it, and sending it would be a second
+  // copy. Only a delivery copy, restored or bound for that token or marked as
+  // possibly delivered, never a queued rewrite, and only while its text, pastes
+  // expanded and ends trimmed, is still the held message or a command as the
+  // user typed it before the hub wrote out its name (#1069). Equal words
+  // otherwise are the user's own and stay.
+  function clearHeldCopy(key: string, held: { content: string, submitted?: string, token: string }) {
     const existing = composerDraftsRef.current[key]
     const draft = existing ? durableComposerDraft(key, existing) : undefined
-    // Only this failure's copy: not a queued rewrite, and restored for this
-    // failure or marked as possibly delivered. Equal words otherwise are the
-    // user's own.
-    const failureCopy = Boolean(draft) && !draft?.queuedEdit && (
-      restoredDraftStamps.current[key] === held.failedAt ||
-      failedSubmissionBindings.current[key] === held.failedAt ||
+    const deliveryCopy = Boolean(draft) && !draft?.queuedEdit && (
+      restoredDraftStamps.current[key] === held.token ||
+      failedSubmissionBindings.current[key] === held.token ||
       Boolean(draft?.deliveryUncertain)
     )
     const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
-    if (clearText && failureCopy && written &&
-        (written === held.content.trim() || written === held.submitted?.trim())) {
+    if (deliveryCopy && written && (written === held.content.trim() || written === held.submitted?.trim())) {
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
       reconcileComposerAttachmentRows(key)
     }
+  }
+
+  // A failure's token and what was remembered about it leave the message box
+  // while a hold shows (#1052), on every pass, so a token bound again
+  // meanwhile goes too. The draft stays, with any warning it carries.
+  function releaseHeldRecovery(key: string) {
     forgetRestoredDraft(key)
     handledFailures.current.delete(key)
     restoredFailures.current.delete(key)
@@ -9953,15 +9954,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         failedSubmissionBindings.current[key] === restoredDraftStamps.current[key] &&
         failedSubmissionBindings.current[key] !== undefined,
       )
-      // While a hold shows, a failure is not in the box (#1052, #1069): a
-      // held one is only in the line, and a separate one behind a failed head
-      // would be sent again without its token. The box gives up the failure's
-      // token, and its untouched text. The text once per hold: the same words
-      // typed again afterwards are the user's. The token every time.
-      if (failed?.content && session.queueHold) {
-        const firstPass = releasedHolds.current.get(key) !== stamped
-        if (firstPass) releasedHolds.current.set(key, stamped)
-        releaseHeldRecovery(key, { content: failed.content, failedAt: stamped, submitted: failed.submitted }, firstPass)
+      // While a hold shows, the held message, a failure or the failed head,
+      // is only in the line (#1052, #1069). Its untouched copy leaves the box
+      // once per hold; the same words typed again afterwards are the user's.
+      const hold = session.queueHold
+      const held = hold && heldMessage(session)
+      if (hold && held && releasedHolds.current.get(key) !== hold.acknowledges) {
+        releasedHolds.current.set(key, hold.acknowledges)
+        clearHeldCopy(key, { ...held, token: hold.acknowledges })
+      }
+      if (!hold) releasedHolds.current.delete(key)
+      // Nor is any failure in the box while a hold shows: a separate one
+      // behind a failed head would be sent again without its token. The box
+      // gives up its token every pass, and its untouched text once per that
+      // failure, apart from the hold's own once (for the held failure itself
+      // the same check twice in one pass).
+      if (failed?.content && hold) {
+        if (releasedFailures.current.get(key) !== stamped) {
+          releasedFailures.current.set(key, stamped)
+          clearHeldCopy(key, { content: failed.content, submitted: failed.submitted, token: stamped })
+        }
+        releaseHeldRecovery(key)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&
@@ -9972,7 +9985,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }
         continue
       }
-      releasedHolds.current.delete(key)
+      releasedFailures.current.delete(key)
+      // A hold without a failure (a refused head) goes on below as any
+      // session without one: nothing is restored, a failed request's draft
+      // keeps its token (it joins the queue without it while the hold shows),
+      // and a copy handed for a failure that is gone leaves if untouched.
       if (failed?.content) {
         // A different failure from the one this client is holding. The one it
         // was handed has been answered by somebody, and leaving that text on

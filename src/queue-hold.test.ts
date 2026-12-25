@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { heldMessageText, queueHoldQuote, queueHoldReason } from './queue-hold'
+import { heldMessage, heldMessageText, queueHoldQuote, queueHoldReason } from './queue-hold'
 
 const hold = { reason: 'unconfirmed' as const, count: 2, acknowledges: 'synthetic-token' }
 
@@ -17,6 +17,23 @@ describe('the held message named in a hold (#1052)', () => {
       queuedPrompts: [{ id: 'head', content: 'Synthetic head text', createdAt: 'synthetic' }],
     }
     expect(queueHoldQuote(session)).toBe('Synthetic head text')
+  })
+
+  // #1069: one place for the held message, from either source, with the
+  // text a command was sent as.
+  it('names the held command and the text it was sent as, from a failure or the head', () => {
+    const typed = { content: '/allow-all on', submitted: '/yolo on', command: true }
+    expect(heldMessage({ queueHold: hold, failedPrompt: { ...typed, failedAt: 'synthetic-token' } }))
+      .toEqual({ content: '/allow-all on', submitted: '/yolo on' })
+    expect(heldMessage({
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'head@synthetic' },
+      queuedPrompts: [{ id: 'head', createdAt: 'synthetic', ...typed }],
+    })).toEqual({ content: '/allow-all on', submitted: '/yolo on' })
+    expect(heldMessage({
+      queueHold: hold, failedPrompt: { content: 'Synthetic text', submitted: 'other', failedAt: 'synthetic-token' },
+    })).toEqual({ content: 'Synthetic text' })
+    expect(heldMessage({ queueHold: hold, failedPrompt: { content: 'Synthetic text', failedAt: 'other-token' } }))
+      .toBeUndefined()
   })
 
   it('cuts at about 30 characters without halving an emoji or a joined sequence', () => {

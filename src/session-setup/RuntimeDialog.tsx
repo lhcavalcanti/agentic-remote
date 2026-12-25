@@ -138,13 +138,15 @@ export function RuntimeDialog({
     (model) => model.id === configuration?.model,
   )
   const queued = session.queuedPrompts || []
+  const currentModelId = options?.current.model
+  const currentModel = options?.models.find((model) => model.id === currentModelId)
   const plan =
     switchable && options && configuration && initial && selectedModel
       ? changePlan({
           configuration,
           initial,
-          currentKnown: options.models.some((model) => model.id === options.current.model),
-          current: options.models.find((model) => model.id === initial.model)?.name ?? initial.model,
+          currentKnown: Boolean(currentModel),
+          current: currentModel?.name ?? currentModelId,
           model: selectedModel,
           working: runtimeStatus !== 'idle',
           queued: queued.filter(
@@ -178,7 +180,7 @@ export function RuntimeDialog({
             enqueue: true,
           }),
           plan.queued
-            ? `Model change queued: ${selectedModel.name}`
+            ? `Model change queued: ${selectedModel.name}.`
             : `Switching to ${selectedModel.name}.`,
         )
         return
@@ -385,7 +387,14 @@ function slashModelContextTier(model: RuntimeModelOption): 'default' | 'long_con
 }
 
 /** How a terminal Copilot session takes the chosen settings, and the line that says so. */
-function changePlan({
+function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
+  const plan = settingsPlan(input)
+  return input.currentKnown || !input.current
+    ? plan
+    : { ...plan, line: `Now on ${input.current}, which this list doesn’t offer. ${plan.line}` }
+}
+
+function settingsPlan({
   configuration,
   initial,
   currentKnown,
@@ -399,8 +408,8 @@ function changePlan({
   configuration: ConfigureRuntimeInput
   initial: ConfigureRuntimeInput
   currentKnown: boolean
-  /** The current model's name. */
-  current: string
+  /** The current model's name, or its id when the catalog lacks it. */
+  current?: string
   model: RuntimeModelOption
   working: boolean
   /** Queued messages, not counting a waiting `/model`. */
@@ -417,7 +426,7 @@ function changePlan({
     configuration.mode !== initial.mode && 'the agent mode',
   ].filter((entry): entry is string => Boolean(entry))
   const stay = waitingSwitch
-    ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current}.`
+    ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`
     : undefined
   if ((!modelChanged && restarts.length === 0) ||
       (restarts.length === 0 && waitingSwitch === `/model ${configuration.model}`)) {
@@ -435,7 +444,9 @@ function changePlan({
       line:
         `Changing ${restarts[0]} ${restart}` +
         (modelChanged
-          ? ` Change only the model to switch ${working ? 'after this turn' : 'without a restart'}.`
+          ? ` Change only the model to switch ${
+            queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
+          }.`
           : '') +
         (stay ? ` ${stay}` : ''),
     }
@@ -457,12 +468,12 @@ function changePlan({
         : working
           ? 'after this turn, '
           : ''
-  const long = slashModelContextTier(model) === 'long_context' ? ', and context its long window' : ''
+  const long = slashModelContextTier(model) === 'long_context' ? ', and the context becomes its long window' : ''
   const effort = model.defaultReasoningEffort
     ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default${long}.`
     : model.reasoningEfforts.length > 0
       ? ` Effort becomes this model’s own default${long}.`
-      : long ? ` Context becomes its long window.` : ''
+      : long ? ' The context becomes its long window.' : ''
   const waiting = waitingSwitch
     ? ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
     : ''

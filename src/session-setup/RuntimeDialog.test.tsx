@@ -79,7 +79,7 @@ it('queues a model-only change as /model, with what /model gives, while idle', a
   expect(effort()).toHaveValue('medium')
   expect(context()).toHaveValue('long_context')
   expect(line()).toHaveTextContent(
-    'Switches without a restart. Effort becomes medium, this model’s default, and context its long window.',
+    'Switches without a restart. Effort becomes medium, this model’s default, and the context becomes its long window.',
   )
   const apply = dialog.getByRole('button', { name: 'Apply' })
   expect(apply).toHaveAccessibleDescription(line().textContent!)
@@ -96,7 +96,7 @@ it('queues a model-only change after the turn while the agent works, and announc
 
   expect(line()).toHaveTextContent('Switches after this turn, without a restart. Effort becomes medium, this model’s default')
   fireEvent.click(dialog.getByRole('button', { name: 'Apply after this turn' }))
-  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Model change queued: GPT 6.2 Sol'))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Model change queued: GPT 6.2 Sol.'))
   expect(executeCommand).toHaveBeenCalledWith('computer-1', 'session-1', { command: '/model gpt-6.2-sol', enqueue: true })
 })
 
@@ -150,6 +150,19 @@ it('keeps effort, context and mode changes to idle restarts, and says why while 
     'Change only the model to switch after this turn.',
   )
   expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+it('says a model-only change would wait for the queue when an effort change cannot', async () => {
+  const { pick, effort, line } = await show({
+    ...terminal, status: 'running', queuedPrompts: [message('q1', 'Run the tests')],
+  })
+
+  pick('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent(
+    'Changing effort restarts Copilot, so it applies only while idle. The conversation is kept. ' +
+    'Change only the model to switch after the queue.',
+  )
 })
 
 it('restarts as today for an effort change while idle, and says so', async () => {
@@ -314,8 +327,23 @@ it('counts the shown model as a change when the current one is not in the catalo
   }))
   const { dialog, line } = await show({ ...terminal, runtime: { ...runtime, model: 'retired-model' } })
 
-  expect(line()).toHaveTextContent('Switches without a restart.')
+  expect(line()).toHaveTextContent('Now on retired-model, which this list doesn’t offer. Switches without a restart.')
   expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('names the current model by its id when a waiting /model could be removed to stay on it', async () => {
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({
+    current: { ...runtime, model: 'retired-model' }, models,
+  }))
+  const { pick, line } = await show({
+    ...terminal, runtime: { ...runtime, model: 'retired-model' }, queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
+  })
+
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent(
+    'Now on retired-model, which this list doesn’t offer. ' +
+    '/model gpt-6.2-sol is waiting in the queue. Remove it there to stay on retired-model.',
+  )
 })
 
 it('restores the current model’s effort and context but keeps an edited mode when it is picked again', async () => {

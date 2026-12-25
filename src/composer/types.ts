@@ -93,6 +93,8 @@ export type ComposerProps = {
   queueHoldPending?: boolean
   /** The session's computer can skip a failed message. */
   queueHoldSkip?: boolean
+  /** The message box holds this failure's copy, edited: Send again sends it. */
+  queueHoldEditedCopy?: boolean
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void
   onDragOver: DragEventHandler<HTMLDivElement>

@@ -471,6 +471,16 @@ function quotedText(text: string): string {
   return `${fence}text\n${text}\n${fence}`
 }
 
+/**
+ * Work still being delivered or recovered, which settles by itself: a
+ * recovery brief, a claimed terminal head, an SDK admission or a dispatch
+ * intent. src/queue-hold.ts names the same list as the client sees it, and
+ * server/session-store.test.ts pairs the two.
+ */
+function deliveringOrRecovering(session: Readonly<StoredSession>): boolean {
+  return Boolean(session.recoverySeed || session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch)
+}
+
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
   if (previous && previous.id !== handoff.id) {
@@ -741,6 +751,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     messages: [...(archivedMessages || []), ...detail.messages],
     executionMode: backend === 'terminal' ? 'tmux' : 'sdk',
     ...(terminalQueueDispatch ? { terminalQueueDispatchPending: true } : {}),
+    ...(sdkQueueAdmission ? { sdkQueueAdmissionPending: true } : {}),
     ...(recoverySeed ? { recoverySeedState: recoverySeed.state } : {}),
     ...(restartRecovery ? { restartRecovery } : {}),
   }
@@ -3323,7 +3334,12 @@ export class SessionStore {
 
   async clearFailedPrompt(sessionId: string, expected?: string): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
-      this.assertFailureClearable(stored)
+      if (stored.recoverySeed) {
+        throw Object.assign(new Error('The recovery brief must be admitted before its queue barrier can be cleared'), { statusCode: 409 })
+      }
+      if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
+        throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
+      }
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined
     }, expected === undefined ? undefined : (stored) => stored.failedPrompt?.failedAt === expected)
@@ -3331,16 +3347,20 @@ export class SessionStore {
 
   /**
    * Skip it (#1052): drops the failure that `failedAt` names, leaving its text
-   * quoted in the conversation. Refused once somebody else has answered it,
-   * and where clearing the failure is refused.
+   * quoted in the conversation, and settles an error status so the queue
+   * behind it can drain. Refused once somebody else has answered it, on a
+   * retained record, and while anything is still being delivered or recovered.
    */
-  async skipFailedPrompt(sessionId: string, failedAt: string, now = Date.now()): Promise<SessionDetail> {
+  async skipFailedPrompt(sessionId: string, failedAt: string, running = false, now = Date.now()): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
+      assertSessionNotRetained(stored, 'skipping a held message')
       const failed = stored.failedPrompt
       if (failed?.failedAt !== failedAt) {
         throw Object.assign(new Error('That message was already answered, here or in another window.'), { statusCode: 409 })
       }
-      this.assertFailureClearable(stored)
+      if (deliveringOrRecovering(stored)) {
+        throw Object.assign(new Error('A message is still being delivered or recovered. Wait for it to settle.'), { statusCode: 409 })
+      }
       const createdAt = new Date(now).toISOString()
       const lead = failed.uncertain
         ? 'You skipped a message that may already have arrived.'
@@ -3351,17 +3371,14 @@ export class SessionStore {
       })
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined
+      if (stored.status === 'error') {
+        // A turn still going on stays running, so nothing offered for an idle
+        // session appears beside it.
+        stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : running ? 'running' : 'idle'
+        stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
+      }
       stored.updatedAt = createdAt
     })
-  }
-
-  private assertFailureClearable(stored: Readonly<StoredSession>): void {
-    if (stored.recoverySeed) {
-      throw Object.assign(new Error('The recovery brief must be admitted before its queue barrier can be cleared'), { statusCode: 409 })
-    }
-    if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
-      throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
-    }
   }
 
   async shiftQueuedPrompt(

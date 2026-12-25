@@ -2678,7 +2678,7 @@ export class ClaudeAgentService
 
   /** Skip it on a held queue (#1052): drops the failure and lets the queue go on. */
   async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
-    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt)
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, this.active.has(sessionId))
     this.publish(skipped)
     if (skipped.queuedPrompts?.length) this.wakeQueue(sessionId)
     return skipped

@@ -17,6 +17,7 @@ import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
 import type { QueueHoldAction } from './composer/QueueHoldLine'
+import { queueHold } from './queue-hold'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -682,6 +683,8 @@ function recordingDuration(seconds: number): string {
   const minutes = Math.floor(seconds / 60)
   return `${minutes}:${String(seconds % 60).padStart(2, '0')}`
 }
+
+const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
 
 const pendingSessionPrefix = 'pending-session-'
 // Unique to this page, so nothing a previous page kept under a starting
@@ -9910,16 +9913,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Only for the conversation the reader is looking at. Said for one
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
-        if (
-          failed.uncertain &&
-          selectedRef.current &&
-          sessionKey(selectedRef.current) === key &&
-          warnedUncertain.current.get(key) !== stamped
-        ) {
+        const reading = Boolean(selectedRef.current && sessionKey(selectedRef.current) === key)
+        if (failed.uncertain && reading && queueHold(session)) {
+          // The hold's line says it instead (#1052), for as long as it shows.
+          setError((current) => current === uncertainDeliveryWarning ? undefined : current)
+        } else if (failed.uncertain && reading && warnedUncertain.current.get(key) !== stamped) {
           warnedUncertain.current.set(key, stamped)
-          setError(
-            'This message may still be in the terminal. Check there before sending it again.',
-          )
+          setError(uncertainDeliveryWarning)
         }
         continue
       }
@@ -13093,11 +13093,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A pasted command longer than the threshold is shown as a placeholder, so
     // reading the display meant it was never recognised as a command and went
     // as an ordinary message.
-    const trimmedContent = content.trim()
-    const isCommand = trimmedContent.startsWith('/')
-    const commandName = isCommand
-      ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase()
-      : ''
+    const {
+      trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal: appLocalCommand,
+    } = readSend(content, Boolean(held))
     const resourceCommand = sessionResourceCommand(content)
     if (resourceCommand) {
       consumeLocalCommand()
@@ -13138,15 +13136,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       await control.ask(oraclePrompt.prompt, { answerOnly: true })
       return
     }
-    const command = isCommand && !held ? sessionCommandNamed(commandName) : undefined
-    const effectiveCommandName = command?.name || commandName
-    const appLocalCommand =
-      Boolean(resourceCommand) ||
-      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
-      (
-        commandName === 'cwd' &&
-        !trimmedContent.slice(commandName.length + 1).trim()
-      )
     if (effectiveCommandName === 'statusline') {
       const input = trimmedContent.slice(commandName.length + 1).trim().toLowerCase()
       if (input === 'off') {
@@ -14748,16 +14737,52 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
+  // How the message box reads the text it sends. `appLocal` is a command this
+  // app answers itself, which is never handed to the session.
+  function readSend(content: string, held = false) {
+    const trimmedContent = content.trim()
+    const isCommand = trimmedContent.startsWith('/')
+    const commandName = isCommand ? trimmedContent.slice(1).split(/\s+/, 1)[0].toLowerCase() : ''
+    const command = isCommand && !held ? sessionCommandNamed(commandName) : undefined
+    const effectiveCommandName = command?.name || commandName
+    const appLocal = Boolean(sessionResourceCommand(content)) ||
+      Boolean(selectedSupportsSideQuestions && sideQuestionCommand(content)) ||
+      Boolean(oracleCommand(content)) ||
+      ['statusline', 'clear', 'restart'].includes(effectiveCommandName) ||
+      (commandName === 'cwd' && !trimmedContent.slice(commandName.length + 1).trim())
+    return { trimmedContent, isCommand, commandName, command, effectiveCommandName, appLocal }
+  }
+
+  // Whether the message box holds the copy of the failure a queue is held by
+  // (#1052): restored there or bound to its token, with no history preview or
+  // queued edit over it. Edited when its text is no longer the failure's.
+  function queueHoldBoxCopy(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
+    const failed = session?.failedPrompt
+    if (!session || !failed || editingQueuedPromptId || !composer.trim()) return undefined
+    const key = sessionKey(session)
+    if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failed.failedAt) return undefined
+    const history = composerHistoryRef.current[key]
+    if (history && history.index < history.messages.length) return undefined
+    const text = expandComposerPastes(composer, activeComposerPastes(composer, composerDrafts[key]?.pastes || []))
+    return text.trim() === failed.content.trim() ? 'untouched' : 'edited'
+  }
+
   // #1052: answer the failure a queue waits behind, from its line. It is the
   // same answer as from another tab: Send again is the send the message box
   // makes for that failure, and Skip it drops it; either names the failure, so
-  // the hub refuses it once somebody else has answered. The box is left as it
-  // is. Focus moves only through the line's own report that it went away
+  // the hub refuses it once somebody else has answered. One failure, one
+  // text: while the box holds its copy, Send again is the box's Send, with
+  // what the box holds now; otherwise the original goes, and the box is left
+  // as it is. Focus moves only through the line's own report that it went away
   // holding focus; a refused answer moves nothing.
   async function answerQueueHold(action: QueueHoldAction, failedAt: string) {
     const target = selected
     const failed = target?.failedPrompt
     if (!target || failed?.failedAt !== failedAt || selectedRetained) return
+    if (action === 'send' && queueHoldBoxCopy(target)) {
+      await submitMessage(false)
+      return
+    }
     const key = sessionKey(target)
     if (queueHoldAnswering.current.has(key)) return
     answeringQueueHold(key, true)
@@ -14768,15 +14793,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
       } else {
         const content = failed.content
-        const trimmed = content.trim()
-        const isCommand = trimmed.startsWith('/')
-        const commandName = isCommand ? trimmed.slice(1).split(/\s+/, 1)[0].toLowerCase() : ''
+        const { isCommand, command, appLocal } = readSend(content)
+        if (appLocal) {
+          throw new Error('This message is a command for this app, not for the session. Run it from the message box.')
+        }
         const sendOptions = terminalSendOptions({
           status: target.status,
           provider: target.provider,
           executionMode: target.executionMode,
-          enqueue: target.status === 'running' && isCommand &&
-            !sessionCommandNamed(commandName)?.allowDuringAgentExecution,
+          enqueue: target.status === 'running' && isCommand && !command?.allowDuringAgentExecution,
           appLocalCommand: false,
         })
         updated = await (isCommand
@@ -17682,6 +17707,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onQueueHoldFocusLost={refocusLostQueueHold}
             queueHoldPending={selectedKey !== undefined && queueHoldPending.has(selectedKey)}
             queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
+            queueHoldEditedCopy={queueHoldBoxCopy(selected) === 'edited'}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

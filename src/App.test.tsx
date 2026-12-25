@@ -9100,30 +9100,91 @@ describe('App', () => {
       failedPrompt: { content: 'Ship the synthetic report', failedAt: 'failure-1', uncertain: true },
       queuedPrompts: [{ id: 'queued-1', content: 'Synthetic behind', createdAt: '2026-07-22T00:00:00.000Z' }],
     }
+    // The session's own read answers with the same held session.
+    const holding = (held: ManagedSession) => {
+      vi.mocked(listSessions).mockResolvedValue([held])
+      vi.mocked(getSession).mockResolvedValue(held)
+    }
     const withSkip = (supportsSkipFailedPrompt: boolean) => ({
       ...computer,
       providers: computer.providers?.map((provider) => ({ ...provider, supportsSkipFailedPrompt })),
     })
 
-    it('sends the failed message again as the message box would, naming the failure', async () => {
-      vi.mocked(listSessions).mockResolvedValue([heldSession])
+    const ownWords = () => localStorage.setItem('agentic-remote:composer-drafts', JSON.stringify({
+      'computer-1:session-1': 'Synthetic words of my own',
+    }))
+
+    it('sends the untouched copy in the message box once, naming the failure, in place of the red warning', async () => {
+      holding(heldSession)
       render(<App />)
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       expect(line).toHaveTextContent('1 message is waiting behind “Ship the synthetic report”, which may not have arrived.')
-      // An older computer cannot skip it.
+      // An older computer cannot skip it, and the line does not say it can.
       expect(within(line).queryByRole('button', { name: 'Skip it' })).not.toBeInTheDocument()
+      expect(line).toHaveTextContent('Sending it again may deliver it twice.')
+      expect(line).not.toHaveTextContent(/skip/i)
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      expect(screen.queryByText(/may still be in the terminal/)).not.toBeInTheDocument()
       fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
-      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith('computer-1', 'session-1', {
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', {
         content: 'Ship the synthetic report',
         enqueue: false,
         acknowledgesFailure: 'failure-1',
       }))
+      await waitFor(() => expect(box).toHaveValue(''))
       expect(skipFailedPrompt).not.toHaveBeenCalled()
+    })
+
+    it('sends the edited copy in the message box instead of the original, once, and says so first', async () => {
+      holding(heldSession)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: 'Ship the edited synthetic report' } })
+      expect(line).toHaveTextContent('Send again sends the edited text in the message box.')
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', {
+        content: 'Ship the edited synthetic report',
+        enqueue: false,
+        acknowledgesFailure: 'failure-1',
+      }))
+      await waitFor(() => expect(box).toHaveValue(''))
+    })
+
+    it('sends the original when the message box holds other words, and leaves them there', async () => {
+      ownWords()
+      holding(heldSession)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      expect(line).not.toHaveTextContent('Send again sends the edited text')
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', {
+        content: 'Ship the synthetic report',
+        enqueue: false,
+        acknowledgesFailure: 'failure-1',
+      }))
+      expect(screen.getByLabelText('Message')).toHaveValue('Synthetic words of my own')
+    })
+
+    it('never hands an original the message box would answer in this app to the session', async () => {
+      ownWords()
+      holding({ ...heldSession, failedPrompt: { content: '/statusline', failedAt: 'failure-1' } })
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      expect(line).toHaveTextContent('Send it again to let the queue go on.')
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      // The hidden knowledge panel repeats the error; the alert is the shown one.
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+        .toHaveTextContent(/a command for this app, not for the session/))
+      expect(sendMessage).not.toHaveBeenCalled()
+      expect(executeCommand).not.toHaveBeenCalled()
     })
 
     it('skips it on a computer that can, and goes once answered anywhere', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
-      vi.mocked(listSessions).mockResolvedValue([heldSession])
+      holding(heldSession)
       vi.mocked(skipFailedPrompt).mockResolvedValue({ ...heldSession, failedPrompt: undefined })
       render(<App />)
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
@@ -9135,20 +9196,21 @@ describe('App', () => {
 
     it('keeps the line and says why when the answer is refused', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
-      vi.mocked(listSessions).mockResolvedValue([heldSession])
+      holding(heldSession)
       vi.mocked(skipFailedPrompt).mockRejectedValue(new SubmissionError('Somebody has already answered it.', 409))
       render(<App />)
       const line = await screen.findByRole('group', { name: 'Queue on hold' })
       const skip = await within(line).findByRole('button', { name: 'Skip it' })
       skip.focus()
       fireEvent.click(skip)
-      expect(await screen.findByText('Somebody has already answered it.')).toBeInTheDocument()
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+        .toHaveTextContent('Somebody has already answered it.'))
       expect(screen.getByRole('group', { name: 'Queue on hold' })).toBe(line)
       expect(skip).toHaveFocus()
     })
 
     it('is not shown while the hub is still delivering the queue', async () => {
-      vi.mocked(listSessions).mockResolvedValue([{ ...heldSession, terminalQueueDispatchPending: true }])
+      holding({ ...heldSession, terminalQueueDispatchPending: true })
       render(<App />)
       await screen.findByLabelText('Message')
       expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()

@@ -17,13 +17,15 @@ export type QueueHoldAction = 'send' | 'skip'
  * buttons of its own. When the line goes away while holding focus, it says
  * so, so focus can be put somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, quote, disabled, skipAvailable, onResolve, onFocusLost }: {
+export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy, onResolve, onFocusLost }: {
   hold: QueueHold
   /** The start of the held message, which names it. */
   quote?: string
   disabled: boolean
   /** Skip needs a computer that knows it; an older one only offers Send again. */
   skipAvailable: boolean
+  /** The message box holds an edited copy, which Send again sends. */
+  editedCopy?: boolean
   onResolve: (action: QueueHoldAction) => void
   onFocusLost?: () => void
 }) {
@@ -71,7 +73,7 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, onResolve,
     <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" ref={root} role="group">
       {/* The quote is isolated, so right-to-left text in it cannot move the
           quote marks or the comma around it. */}
-      <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold)}</span></span>
+      <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold, { skip: skipAvailable, editedCopy })}</span></span>
       <div className="queue-hold__actions">
         <button
           aria-describedby={`${id}-consequences`}

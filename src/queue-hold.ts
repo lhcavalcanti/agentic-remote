@@ -15,18 +15,20 @@ export interface QueueHold {
 type HeldSession = Partial<Pick<
   ManagedSession,
   | 'failedPrompt' | 'queuedPrompts' | 'queuedCount' | 'interruption' | 'archivedAt' | 'closedAt'
-  | 'terminalQueueDispatchPending' | 'recoveryAcknowledgementPending' | 'queuedDispatch' | 'recoverySeedState'
+  | 'terminalQueueDispatchPending' | 'sdkQueueAdmissionPending' | 'queuedDispatch' | 'recoverySeedState'
 >>
 
 /**
  * Work the hub is still delivering or recovering, which settles by itself: a
- * claimed queue head, an accepted resend clearing its marker, a dispatch
- * intent, or a recovery brief. None of them is a hold.
+ * claimed terminal queue head, an SDK admission, a dispatch intent, or a
+ * recovery brief. None of them is a hold. The hub refuses Skip for the same
+ * list (`deliveringOrRecovering` in server/session-store.ts), and
+ * server/session-store.test.ts pairs the two.
  */
 function deliveringOrRecovering(session: HeldSession): boolean {
   return Boolean(
     session.terminalQueueDispatchPending ||
-    session.recoveryAcknowledgementPending ||
+    session.sdkQueueAdmissionPending ||
     session.queuedDispatch ||
     session.recoverySeedState,
   )
@@ -48,21 +50,35 @@ export function queueHold(session: HeldSession): QueueHold | undefined {
 const quoteLength = 30
 const attachmentLine = /^Attached file: `[^`\n]*`[ \t]*$/gm
 const pasteLabel = /\[Paste #\d+ - \d+ lines\]/g
-const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+let graphemes: Intl.Segmenter | undefined
+
+/** The first `limit` graphemes, or code points where Intl.Segmenter is missing. */
+function leadingGraphemes(text: string, limit: number): string[] {
+  if (!graphemes && typeof Intl.Segmenter === 'function') graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' })
+  const parts: string[] = []
+  for (const part of graphemes ? graphemes.segment(text) : text) {
+    parts.push(typeof part === 'string' ? part : part.segment)
+    if (parts.length === limit) break
+  }
+  return parts
+}
 
 /**
  * The start of the held message, as the line names it: the words the user
  * wrote (not an upload's line or a collapsed paste's label), whitespace
- * collapsed, the first 30 characters as drawn, so an emoji, a flag or an
- * accent goes whole or not at all.
+ * collapsed, the first 30 characters as drawn (at the last space among the
+ * final 10, if there is one), so an emoji, a flag or an accent goes whole or
+ * not at all.
  */
 export function queueHoldQuote(session: HeldSession): string | undefined {
   const content = queueHold(session) && session.failedPrompt?.content
   if (!content) return undefined
   const words = content.replace(attachmentLine, ' ').replace(pasteLabel, ' ').replace(/\s+/g, ' ').trim()
   if (!words) return undefined
-  const characters = Array.from(graphemes.segment(words), (part) => part.segment)
-  return characters.length <= quoteLength ? words : `${characters.slice(0, quoteLength).join('').trimEnd()}…`
+  const characters = leadingGraphemes(words, quoteLength + 1)
+  if (characters.length <= quoteLength) return words
+  const space = characters.lastIndexOf(' ', quoteLength - 1)
+  return `${characters.slice(0, space >= quoteLength - 10 ? space : quoteLength).join('').trimEnd()}…`
 }
 
 /**
@@ -85,10 +101,16 @@ export function queueHoldReason(hold: QueueHold, quote?: string): string {
 
 /**
  * What each answer does, said once and visibly, for touch as for everyone,
- * in place of an instruction. Both buttons are described by it.
+ * in place of an instruction. Both buttons are described by it. Without
+ * Skip (an older computer) it names only sending again. When the message
+ * box holds an edited copy of the failure, Send again sends that copy.
  */
-export function queueHoldConsequences(hold: QueueHold): string {
-  return hold.reason === 'unconfirmed'
-    ? 'Sending it again may deliver it twice. Skipping it keeps its text in the conversation.'
-    : 'Send it again, or skip it. Its text stays in the conversation.'
+export function queueHoldConsequences(hold: QueueHold, { skip, editedCopy }: { skip: boolean, editedCopy?: boolean }): string {
+  const unconfirmed = hold.reason === 'unconfirmed'
+  const answers = skip
+    ? unconfirmed
+      ? 'Sending it again may deliver it twice. Skipping it keeps its text in the conversation.'
+      : 'Send it again, or skip it. Its text stays in the conversation.'
+    : unconfirmed ? 'Sending it again may deliver it twice.' : 'Send it again to let the queue go on.'
+  return editedCopy ? `${answers} Send again sends the edited text in the message box.` : answers
 }

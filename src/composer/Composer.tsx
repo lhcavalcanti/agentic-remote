@@ -45,6 +45,7 @@ export function Composer(props: ComposerProps) {
     onQueueHoldFocusLost,
     queueHoldPending,
     queueHoldSkip,
+    queueHoldEditedCopy,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -108,6 +109,7 @@ export function Composer(props: ComposerProps) {
       {hold ? (
         <QueueHoldLine
           disabled={Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained}
+          editedCopy={queueHoldEditedCopy}
           hold={hold}
           key={`${sessionKey(selected)}\n${hold.acknowledges}`}
           onFocusLost={onQueueHoldFocusLost}

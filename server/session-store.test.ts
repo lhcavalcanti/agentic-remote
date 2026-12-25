@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
+import { queueHold } from '../src/queue-hold.js'
 
 const temporaryDirectories: string[] = []
 
@@ -2310,6 +2311,46 @@ describe('SessionStore', () => {
       expect(store.get('held')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
     })
 
+    it('settles an error status so the queue can drain, and keeps a running turn running', async () => {
+      for (const running of [false, true]) {
+        const { store, failedAt } = await held()
+        await store.update('held', (session) => { session.status = 'error' })
+        expect((await store.skipFailedPrompt('held', failedAt, running)).status).toBe(running ? 'running' : 'idle')
+      }
+    })
+
+    it.each(['interrupted', 'archived', 'closed'] as const)('refuses on a retained record (%s)', async (state) => {
+      const { store, failedAt } = await held()
+      if (state === 'interrupted') await store.markInterrupted('held', 'terminal-stopped')
+      else await store.update('held', (session) => {
+        if (state === 'archived') session.archivedAt = '2026-07-26T00:00:00.000Z'
+        else session.closedAt = '2026-07-26T00:00:00.000Z'
+      })
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/Reopen/) })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
+    // The hub's list and the client's (src/queue-hold.ts) are the same: the
+    // line never offers a Skip the hub refuses as still delivering.
+    it.each([
+      ['a recovery brief', () => ({ recoverySeed: { prompt: 'Brief', state: 'pending' } })],
+      ['a claimed terminal head', (startedAt: string, prompt: object) => ({ terminalQueueDispatch: { id: 'claim', startedAt, prompt } })],
+      ['an SDK admission', (startedAt: string, prompt: object) => ({ sdkQueueAdmission: { assistantId: 'a', userId: 'u', startedAt, prompt } })],
+      ['a dispatch intent', (startedAt: string) => ({
+        queuedDispatch: { promptId: 'behind', attemptId: 'attempt', state: 'uncertain', content: 'behind text', startedAt },
+      })],
+    ] as const)('refuses while %s is still settling, and the client shows no hold', async (_, delivering) => {
+      const { store, failedAt } = await held()
+      expect(queueHold(store.get('held')!)).toMatchObject({ acknowledges: failedAt })
+      const prompt = store.get('held')!.queuedPrompts![0]
+      // Started after the failure, so the projection keeps it and the client's list decides.
+      await store.update('held', (session) => { Object.assign(session, delivering('2026-07-22T00:00:09.000Z', prompt)) })
+      expect(store.get('held')!.failedPrompt?.failedAt).toBe(failedAt)
+      expect(queueHold(store.get('held')!)).toBeUndefined()
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
     it('refuses while the queue head it names is still being delivered, as clearing it is', async () => {
       const { store } = await createStore()
       await store.create({
@@ -2323,7 +2364,7 @@ describe('SessionStore', () => {
         'delivering', store.get('delivering')!.queuedPrompts![0], () => true,
       )
       await expect(store.skipFailedPrompt('delivering', dispatch.startedAt)).rejects.toMatchObject({ statusCode: 409 })
-      expect(store.get('delivering')?.failedPrompt?.failedAt).toBe(dispatch.startedAt)
+      expect(store['state'].sessions.delivering?.failedPrompt?.failedAt).toBe(dispatch.startedAt)
       expect(store.get('delivering')?.messages).toEqual([])
     })
   })

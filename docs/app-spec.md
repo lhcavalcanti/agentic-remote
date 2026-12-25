@@ -2322,13 +2322,22 @@ MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 
 A failed prompt with messages queued behind it, and no delivery or recovery in
 progress, MUST show as a held queue: a line above the message box quoting the
-failed message's first 30 graphemes and how many messages wait, with Send again
-and Skip it, and the session row's status "Queue held". Answering from that
-line MUST be the same as answering from another tab: Send again is the message
-box's send of that failure with its token, and Skip it MUST be refused with 409
-unless the token still matches, then clear the failure, leave a notice quoting
-its text and wake the queue. Skip it MUST be hidden on a computer that does not
-advertise it, and the line MUST NOT change the message box.
+failed message's first 30 graphemes (cut at a space among the last 10 when
+there is one) and how many messages wait, with Send again and Skip it. The
+session row's status MUST be "Queue held", or Working while a turn runs. While
+the line shows, the red "may still be in the terminal" warning for the same
+failure MUST NOT show. Answering from the line MUST be the same as answering from
+another tab, with one text per failure: while the message box holds that
+failure's copy, restored or bound to its token, Send again MUST be the box's
+Send with what the box holds now, and the line MUST say so once that copy is
+edited. Otherwise Send again MUST send the original with the failure's token,
+classified as the box classifies it, refuse one this app would answer itself,
+and leave the box as it is. Skip it MUST be refused with 409 unless the token
+still matches, while the session is retained, and while a delivery or recovery
+is pending; otherwise it clears the failure, settles an error status, leaves a
+notice quoting its text and wakes the queue. A computer
+that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
+mention skipping.
 
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused

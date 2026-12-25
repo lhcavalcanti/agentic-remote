@@ -503,6 +503,8 @@ export interface SessionSummary {
   queuedPrompts?: QueuedPrompt[]
   /** A claimed terminal queue head is still awaiting a safe delivery outcome. */
   terminalQueueDispatchPending?: boolean
+  /** A queued message is being admitted to the SDK session. */
+  sdkQueueAdmissionPending?: boolean
   /**
    * An accepted recovery resend is still clearing its marker. The marker stays
    * hidden so it cannot be sent twice, but queued work waits until it clears.

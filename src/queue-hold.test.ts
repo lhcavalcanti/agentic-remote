@@ -1,6 +1,6 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ManagedSession } from '../shared/contracts'
-import { queueHold, queueHoldQuote, queueHoldReason } from './queue-hold'
+import { queueHold, queueHoldConsequences, queueHoldQuote, queueHoldReason } from './queue-hold'
 
 const queued = (count: number) => Array.from({ length: count }, (_, index) => ({
   id: `queued-${index}`, content: `Synthetic queued ${index}`, createdAt: '2026-09-05T00:00:00Z',
@@ -25,7 +25,7 @@ describe('queue hold (#1052)', () => {
     ['no failure', { failedPrompt: undefined }],
     ['nothing queued', { queuedPrompts: [] }],
     ['a claimed queue head', { terminalQueueDispatchPending: true }],
-    ['an accepted resend clearing its marker', { recoveryAcknowledgementPending: true }],
+    ['an SDK admission', { sdkQueueAdmissionPending: true }],
     ['a dispatch intent', {
       queuedDispatch: {
         promptId: 'queued-0', attemptId: 'attempt-1', state: 'uncertain', content: 'Synthetic', startedAt: '2026-09-05T00:00:00Z',
@@ -46,6 +46,34 @@ describe('queue hold (#1052)', () => {
     const quote = queueHoldQuote(held(`${'a'.repeat(28)}é${flag}👍🏽 beyond the cut`))
     expect(quote).toBe(`${'a'.repeat(28)}é${flag}…`)
     expect(queueHoldQuote(held(`${'b'.repeat(29)} tail`))).toBe(`${'b'.repeat(29)}…`)
+  })
+
+  it('cuts at a space among the last 10 of the 30, otherwise hard', () => {
+    expect(queueHoldQuote(held('one two three four five six seven eight'))).toBe('one two three four five six…')
+    expect(queueHoldQuote(held(`ab ${'c'.repeat(40)}`))).toBe(`ab ${'c'.repeat(27)}…`)
+  })
+
+  describe('without Intl.Segmenter', () => {
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      vi.resetModules()
+    })
+
+    it('loads, and cuts by code points', async () => {
+      vi.stubGlobal('Intl', Object.create(Intl, { Segmenter: { value: undefined } }))
+      vi.resetModules()
+      const fallback = await import('./queue-hold')
+      expect(fallback.queueHoldQuote(held(`${'d'.repeat(29)}👍${'e'.repeat(10)}`))).toBe(`${'d'.repeat(29)}👍…`)
+    })
+  })
+
+  it('names only the answers the computer offers, and an edited copy', () => {
+    const failed = queueHold(held())!
+    const unconfirmed = { ...failed, reason: 'unconfirmed' as const }
+    expect(queueHoldConsequences(failed, { skip: false })).toBe('Send it again to let the queue go on.')
+    expect(queueHoldConsequences(unconfirmed, { skip: false })).toBe('Sending it again may deliver it twice.')
+    expect(queueHoldConsequences(failed, { skip: true, editedCopy: true }))
+      .toBe('Send it again, or skip it. Its text stays in the conversation. Send again sends the edited text in the message box.')
   })
 
   it('says how many wait behind what, with or without a quote', () => {

@@ -7425,14 +7425,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.recoveryClaims.has(failedAt)) {
       throw Object.assign(new Error('That message is being sent again. Wait for the answer.'), { statusCode: 409 })
     }
-    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt)
+    const terminal = this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal'
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, !terminal && this.activePrompts.has(sessionId))
     this.publish(skipped)
     if (skipped.queuedPrompts?.length) {
-      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
-        this.wakeTerminalQueue(sessionId)
-      } else {
-        this.wakeSdkQueue(sessionId)
-      }
+      if (terminal) this.wakeTerminalQueue(sessionId)
+      else this.wakeSdkQueue(sessionId)
     }
     return skipped
   }

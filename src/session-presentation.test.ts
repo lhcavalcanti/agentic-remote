@@ -370,7 +370,7 @@ describe('session presentation', () => {
       ...held,
       queueState: { state: 'error', promptId: 'queued-1', message: 'Synthetic refusal', updatedAt: '2026-09-05T00:00:00Z' },
     }, tasks)).toMatchObject({ label: 'Error', description: 'Synthetic refusal' })
-    expect(sessionPresentation({ ...held, status: 'running' }, tasks)).not.toMatchObject({ label: 'Queue held' })
+    expect(sessionPresentation({ ...held, status: 'running' }, tasks)).toMatchObject({ state: 'running', label: 'Working' })
   })
 
   it('labels failed restart recovery distinctly from an interrupted session', () => {

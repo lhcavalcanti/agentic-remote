@@ -111,7 +111,8 @@ export function sessionPresentation(
   snapshot?: BackgroundTaskSnapshot,
   online = true,
 ): SessionPresentation {
-  // A held queue (#1052) is the row's status only while nothing else is going on.
+  // A held queue (#1052) is the row's status only while nothing else is going
+  // on; a running turn shows Working until it ends.
   const hold = session.status === 'running' ? undefined : queueHold(session)
   // A pending answer wins even if a provider's passive status is stale.
   const state: SessionState = session.pendingUserInput?.planApproval
@@ -132,7 +133,8 @@ export function sessionPresentation(
           ? 'unconfirmed'
           : hold
             ? hold.reason === 'unconfirmed' ? 'unconfirmed' : 'error'
-          : session.status === 'error' || session.failedPrompt || session.interruption
+          : session.status === 'error' || session.interruption ||
+              (session.failedPrompt && !(session.status === 'running' && queueHold(session)))
             ? 'error'
             : session.status === 'running'
               ? 'running'

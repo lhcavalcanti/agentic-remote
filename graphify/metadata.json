@@ -1053,9 +1053,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 371,
+  "communities": 363,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46256,
+  "edges": 46258,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1306,7 +1306,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "3932db8efd1c3ca232a6967d54d37ed449d29476d7fb6e260189c0c72682e956",
+    "docs/app-spec.md": "2c9e410feed9716ef1cbc51ab82c2ea138b24fc66ef8c56b3aa0f7cc831ea7b3",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1757,8 +1757,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "27d044a2377f0a237ad02160dc6aa45cc0cc4e184da4ed6bd2a363d12b490c44",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "0cf78ad04e72357a572edd22c3d793cf496f9f8c768475b475088b24ebd5475e",
-    "server/agent-service.ts": "d0c3f0ba6e116b24db5cc30e832e0e570c6db7417c48468c9d67df75cb7af1a5",
+    "server/agent-service.test.ts": "e23c53f77e688c7ea2dffc27592a7af04395130bb50c228e92c7e56f81dccbe2",
+    "server/agent-service.ts": "ca6994a3b69f365dc4d962a8ebcc67bf3dfc5894061aa313483bf24798d214d1",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2553,7 +2553,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15986,
+  "nodes": 15987,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2997,13 +2997,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "9aa3db66624900d5979ba41307094232f33fae7bd3e353a1acf065a26f9dee63",
-    "communities.json": "f3ee8fadd19ffbe4d04f00c0b67b8fcfc3c57fcd7c880fd8a2ab813eb2815a61",
-    "graph.html": "df1d80bd637b22fd232fb2c31caea43e3196cfeca5ee1fb3d09372d9bebeffa5",
-    "graph.json": "de8d4c27a7d48986c95e57512520dd5369610fe2761adbad2fe518d1e5bcbe23"
+    "GRAPH_REPORT.md": "2d68933bc96d112f8dc1cd6f5571d2d3f2f42a501e4ac61c11e74762867f5110",
+    "communities.json": "53a5c1639ee724d1acabfea6e6988c589be8eae262691d253577074ca8e97300",
+    "graph.html": "a21134c385b6f1140cfa9715104ecc01c3cb0412d507a6e785acf0872f94cb3e",
+    "graph.json": "badee41fa6a93572013a820f819ef484c72112946aeb162bdca734a47ae608a9"
   },
   "schema_version": 1,
-  "source_commit": "a69b483ab7f37bb2d90eb745184abcac824bc301",
-  "source_fingerprint": "2514cf29de2752dd01f5785395e1a9259de1fe92d8515e1b8af5c6c0cc14d6bd",
+  "source_commit": "58176224fb8512491c1e90b0bb9135c32254f775",
+  "source_fingerprint": "6afbcb0250534d70ce5eff1f713e0309f27fccd714247783441c3a983381446e",
   "working_tree_changes": []
 }

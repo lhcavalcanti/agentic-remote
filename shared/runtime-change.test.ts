@@ -8,6 +8,7 @@ const target: RuntimeModelOption = {
   reasoningEfforts: ['low', 'medium', 'high'],
   defaultReasoningEffort: 'medium',
   contextTiers: ['default', 'long_context'],
+  contextTokenLimits: { default: 128_000, long_context: 1_000_000 },
 }
 const current: SessionRuntimeInfo = {
   model: 'current', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', contextTokens: 20_000,
@@ -42,13 +43,19 @@ describe('terminalRuntimeChangeKind', () => {
   })
 
   // Copilot asks before switching to a window the conversation outgrew, and
-  // the app never answers that dialog, so an unchecked switch restarts (#1072).
+  // the app never answers that dialog, so a switch not known to fit restarts (#1072).
   it.each([
-    ['an unknown current runtime', undefined],
-    ['an unknown conversation size', { ...current, contextTokens: undefined }],
-  ])('restarts a model change over %s', (_name, from) => {
-    expect(terminalRuntimeChangeKind(from, target, change({}))).toBe('restart')
-    expect(restartReason(from, target, change({}))).toBe('')
+    ['an unknown current runtime', undefined, target],
+    ['an unknown conversation size', { ...current, contextTokens: undefined }, target],
+    ['a conversation over every window', { ...current, contextTokens: 1_200_000 }, target],
+    ['a model whose windows are unknown', current, { ...target, contextTokenLimits: undefined }],
+  ])('restarts a model change over %s', (_name, from, to) => {
+    expect(terminalRuntimeChangeKind(from, to, change({}))).toBe('restart')
+    expect(restartReason(from, to, change({}))).toBe('')
+  })
+
+  it('switches in place when the conversation fits a window the new model offers', () => {
+    expect(terminalRuntimeChangeKind({ ...current, contextTokens: 200_000 }, target, change({}))).toBe('in-place')
   })
 
   it('switches in place over an empty conversation, whose size is known', () => {

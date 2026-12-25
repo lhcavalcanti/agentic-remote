@@ -23687,6 +23687,7 @@ describe('App', () => {
           reasoningEfforts: ['medium', 'high', 'xhigh'] as RuntimeReasoningEffort[],
           defaultReasoningEffort: 'medium' as const,
           contextTiers: ['default', 'long_context'] as Array<'default' | 'long_context'>,
+          contextTokenLimits: { default: 128_000, long_context: 1_000_000 },
         },
         {
           id: 'other-model',
@@ -23694,18 +23695,21 @@ describe('App', () => {
           reasoningEfforts: ['low', 'medium', 'high', 'xhigh'] as RuntimeReasoningEffort[],
           defaultReasoningEffort: 'medium' as const,
           contextTiers: ['default'] as Array<'default' | 'long_context'>,
+          contextTokenLimits: { default: 128_000 },
         },
         {
           id: 'plain-model',
           name: 'Plain Model',
           reasoningEfforts: ['low', 'high'] as RuntimeReasoningEffort[],
           contextTiers: ['default'] as Array<'default' | 'long_context'>,
+          contextTokenLimits: { default: 128_000 },
         },
         {
           id: 'effortless-model',
           name: 'Effortless Model',
           reasoningEfforts: [] as RuntimeReasoningEffort[],
           contextTiers: ['default'] as Array<'default' | 'long_context'>,
+          contextTokenLimits: { default: 128_000 },
         },
       ],
     }

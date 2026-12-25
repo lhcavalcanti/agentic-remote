@@ -3,10 +3,9 @@ import type { ConfigureRuntimeInput, RuntimeModelOption, SessionRuntimeInfo } fr
 /**
  * How a terminal session takes a runtime change: `in-place` switches the
  * model in its running Copilot, `restart` relaunches it. A model change is
- * made in place only while the conversation's size is known, so the switch
- * can be checked against the new model's window before /model is typed;
- * otherwise Copilot could stop on a compact-before-switching dialog, which
- * the app never answers.
+ * made in place only while the conversation's size is known and fits the new
+ * model's window; otherwise Copilot could stop on a compact-before-switching
+ * dialog, which the app never answers.
  */
 export type RuntimeChangeKind = 'none' | 'in-place' | 'restart'
 
@@ -27,6 +26,13 @@ function predictedTier(current: SessionRuntimeInfo | undefined, target: RuntimeM
     : 'default'
 }
 
+/** Whether the conversation is known to fit a window `target` offers. */
+function fitsWindow(current: SessionRuntimeInfo | undefined, target: RuntimeModelOption): boolean {
+  const used = current?.contextTokens
+  const windows = target.contextTiers.map((tier) => target.contextTokenLimits?.[tier] ?? 0)
+  return typeof used === 'number' && windows.some((limit) => limit > 0 && used <= limit)
+}
+
 function defaultEffort(target: RuntimeModelOption, input: ConfigureRuntimeInput): boolean {
   return input.reasoningEffort === undefined || target.reasoningEfforts.length === 0 ||
     input.reasoningEffort === target.defaultReasoningEffort
@@ -45,7 +51,7 @@ export function terminalRuntimeChangeKind(
       : 'restart'
   }
   return defaultEffort(target, input) && mode === currentMode(current) &&
-    input.contextTier === predictedTier(current, target) && typeof current?.contextTokens === 'number'
+    input.contextTier === predictedTier(current, target) && fitsWindow(current, target)
     ? 'in-place'
     : 'restart'
 }

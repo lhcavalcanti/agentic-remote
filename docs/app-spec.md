@@ -3012,11 +3012,11 @@ computer. See [the design](design/speech-to-text-models.md).
   waits for background shells. While background agents run the session stays
   working, so the change waits for that point. Model-only means the mode stays,
   the context size is the one Copilot keeps, the effort is the new model's
-  default, and the conversation's size is known (zero tokens is known): with an
-  unknown token count Copilot could stop on its compact-before-switching dialog, so the change
-  restarts instead and its waiting row says **Restarts when idle**. A known
-  size over every window the new model offers fails the change before anything
-  is typed.
+  default, and the conversation's size is known (zero tokens is known) and fits
+  a window the new model offers. Otherwise, with an unknown token count, an
+  unknown window, or a conversation over every window, Copilot could stop on
+  its compact-before-switching dialog, so the change restarts instead and its
+  waiting row says **Restarts when idle**.
 - One place acts on a kept terminal change, and Copilot's event log decides its
   outcome. The owner stores the time it types `/model` (`typedAt`) before the
   first key, so a stop or restart from then on never types it again. The switch
@@ -3070,8 +3070,8 @@ computer. See [the design](design/speech-to-text-models.md).
   was read and does not list its model.
 - A queued change that fails MUST NOT hold the queue: it is dropped with a
   notice, `Couldn't switch to <New>: <reason>. Still on <Old>.`, for example
-  because the model is no longer available, the conversation is over the new
-  model's limit, or Copilot didn't confirm the switch; the queue then
+  because the model is no longer available or Copilot didn't confirm the
+  switch; the queue then
   continues.
 - A queued change MUST survive owner and hub restarts; the hub keeps no copy and
   reads it from the owner. After an owner restart, a terminal change that

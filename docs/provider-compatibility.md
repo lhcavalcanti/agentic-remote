@@ -77,10 +77,10 @@ history is not transferred between providers.
   session RPCs; Claude applies it to the next turn. A Copilot tmux session
   types `/model <id>` for a model-only change (the mode kept, the context size
   Copilot keeps, the new model's default effort, the conversation's size
-  known) where its queue would send next: at an empty,
-  ready prompt, or while Copilot only waits for background shells. Running
-  background agents keep the session working, so the change waits for them.
-  With an unknown token count `/model` could stop on Copilot's
+  known and within a window the new model offers) where its queue would send
+  next: at an empty, ready prompt, or while Copilot only waits for background
+  shells. Running background agents keep the session working, so the change
+  waits for them. Otherwise `/model` could stop on Copilot's
   compact-before-switching dialog, so that change restarts instead
   (**Restarts when idle**). The event log decides the outcome: a
   `session.model_change` for the model after the request switched it; one to

@@ -8300,21 +8300,6 @@ describe('AgentService deletion', () => {
       ])
     })
 
-    it('types nothing for a model whose every window the conversation already exceeds', async () => {
-      const { service, terminal } = await terminalSession()
-      await service.store.update('working', (session) => {
-        session.runtime = { ...session.runtime, contextTokens: 120_400 }
-      })
-
-      await service.configureRuntime('working', { model: 'fixture-configurable', contextTier: 'default' })
-
-      expect(terminal.send).not.toHaveBeenCalled()
-      expect(service.store.get('working')).not.toHaveProperty('pendingRuntime')
-      expect(notices(service.store.get('working'))).toEqual([
-        "Couldn't switch to Configurable Model: the conversation (~120k tokens) is over its 100k limit. Still on fixture-default.",
-      ])
-    })
-
     it('waits for the turn to end, then switches before sending the queue', async () => {
       vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
       let eventVersion = 'events-v0'

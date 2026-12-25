@@ -159,14 +159,3 @@ export function pendingSwitchOutcome(
   }
   return { kind: 'waiting' }
 }
-
-/** The largest window `model` offers, in tokens. */
-export function largestContextWindow(model: RuntimeModelOption): number | undefined {
-  const limits = model.contextTiers.map((tier) => model.contextTokenLimits?.[tier] ?? 0).filter((limit) => limit > 0)
-  return limits.length ? Math.max(...limits) : undefined
-}
-
-/** Tokens as the notice states them: 170,291 is "170k". */
-export function thousands(tokens: number): string {
-  return `${Math.round(tokens / 1_000)}k`
-}

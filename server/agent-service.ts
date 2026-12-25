@@ -6,13 +6,7 @@ import { defaultForkTitle, forkSessionSchema, type ForkSessionInput } from '../s
 import { contextSizeLabel } from '../shared/context-size.js'
 import { terminalRuntimeChangeKind } from '../shared/runtime-change.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
-import {
-  largestContextWindow,
-  type LoggedRuntime,
-  pendingSwitchOutcome,
-  runtimeFromLog,
-  thousands,
-} from './terminal-model-switch.js'
+import { type LoggedRuntime, pendingSwitchOutcome, runtimeFromLog } from './terminal-model-switch.js'
 import {
   deliveryUncertaintyFromError,
   SubmissionError,
@@ -4860,7 +4854,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     return restart
       ? this.relaunchForPendingRuntime(id, stored, pending, target, work.attachedTasks, { withinAdmission, answered })
-      : this.typePendingModelSwitch(id, stored, pending, target, withinAdmission)
+      : this.typePendingModelSwitch(id, stored, pending, withinAdmission)
   }
 
   private async setPendingTerminalRestart(id: string, requestedAt: string, restart: boolean): Promise<boolean> {
@@ -4883,18 +4877,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     stored: SessionDetail,
     pending: PendingRuntimeChange,
-    target: RuntimeModelOption,
     withinAdmission: boolean,
   ): Promise<boolean> {
-    // Copilot would ask to compact a conversation the new model cannot hold.
-    const used = stored.runtime?.contextTokens
-    const largest = largestContextWindow(target)
-    if (used && largest && used > largest) {
-      await this.failPendingTerminalRuntime(
-        id, pending, `the conversation (~${thousands(used)} tokens) is over its ${thousands(largest)} limit`,
-      )
-      return true
-    }
     // The catalog read awaited: the queue may have sent meanwhile.
     if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
       this.retryPendingTerminalRuntime(id)

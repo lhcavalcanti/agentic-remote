@@ -443,16 +443,20 @@ interface ContextTierState {
   tier?: ContextTier
   /** A tier no event named, until a window reported after it answers. */
   open: boolean
-  /** The model changed since the last measured limit. */
+  /** The measured limit belongs to another model or tier. */
   limitStale: boolean
+  /** The stored runtime the log is read onto; its tier is a choice for its model. */
+  saved: { model?: string; tier?: ContextTier }
 }
 
 /**
  * What the log names wins. A model change without a tier opens the question
- * with a provisional tier, what `/model` gives: the long tier where the model
- * offers it. A start or resume of another model without one opens it with the
- * standard tier; of the same model it says nothing, so the stored tier stays.
- * The first positive window reported after it answers it.
+ * with a provisional tier, what `/model` gives: the long tier where the
+ * loaded catalog offers it, otherwise the standard one. A start or resume of
+ * another model without one opens it with the standard tier; of the same model
+ * with the stored tier when the stored runtime is that model's, otherwise the
+ * tier it had. A change of model or tier drops the measured limit, and the
+ * first positive window reported after it answers both.
  */
 function reduceContextTier(
   state: ContextTierState,
@@ -473,16 +477,24 @@ function reduceContextTier(
   }
   const model = step.model ?? state.model
   const otherModel = Boolean(step.model && state.model && step.model !== state.model)
-  const limitStale =
-    state.limitStale || step.kind === 'session.model_change' || otherModel
-  if (step.tier) return { model, tier: step.tier, open: false, limitStale }
+  const { saved } = state
   const limits = model ? modelLimits.get(model) : undefined
   // A restart leaves the tier out for the standard one.
   const tier =
-    step.kind === 'session.model_change'
-      ? limits ? (limits.longContext ? 'long_context' : 'default') : state.tier
-      : otherModel ? 'default' : undefined
-  return { model, tier, open: true, limitStale }
+    step.tier ??
+    (step.kind === 'session.model_change'
+      ? modelLimits.size === 0
+        ? state.tier
+        : limits?.longContext ? 'long_context' : 'default'
+      : otherModel
+        ? 'default'
+        : saved.model === model && saved.tier ? saved.tier : state.tier)
+  const limitStale =
+    state.limitStale ||
+    step.kind === 'session.model_change' ||
+    otherModel ||
+    tier !== state.tier
+  return { model, tier, open: !step.tier, limitStale, saved }
 }
 
 interface CreationRuntime {
@@ -2384,6 +2396,10 @@ export function createRuntimeTracker(): RuntimeTracker {
             tier: previousTier === 'default' || previousTier === 'long_context' ? previousTier : undefined,
             open: false,
             limitStale: false,
+            saved: {
+              model: previous?.model,
+              tier: previousTier === 'default' || previousTier === 'long_context' ? previousTier : undefined,
+            },
           } as ContextTierState,
         )
         if (tierState.tier) runtime.contextTier = tierState.tier

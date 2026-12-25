@@ -4556,9 +4556,17 @@ describe('AgentService deletion', () => {
       ['a resume naming another model without a tier forgets the old window and tier', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model')], 'default', 1_000],
       ['the first window after such a resume answers', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model'), usage(2_000)], 'long_context', 2_000],
       ['a plain resume keeps the tier it had', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('fixture-test'), usage(128_000)], 'long_context', 128_000],
-    ] as const)('%s', (_, events, contextTier, contextTokenLimit) => {
-      expect(runtimeInfoFromEvents(events() as unknown as SessionEvent[], undefined, limits))
-        .toMatchObject({ contextTier, contextTokenLimit })
+      // The stored tier is a choice for the stored model only.
+      ['a resume read with the switch before it keeps the switch’s tier', () => [change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'fixture-test', contextTier: 'default' }],
+      ['a resume of the stored model without a stored tier keeps the switch’s tier', () => [resume('fixture-test', 'default'), change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'long-model' }],
+      ['a restart to standard drops the long window reported before it', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model')], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
+      ['a standard window after that restart answers', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
+      ['a switch to a model the loaded catalog doesn’t list takes the standard tier', () => [change('unknown-model')], 'default', undefined, { model: 'long-model', contextTier: 'long_context' }],
+      ['without a catalog a switch keeps the tier', () => [change('unknown-model')], 'long_context', undefined, { model: 'long-model', contextTier: 'long_context' }, new Map()],
+    ] as Array<[string, () => unknown[], string, number | undefined, Parameters<typeof runtimeInfoFromEvents>[1]?, Parameters<typeof runtimeInfoFromEvents>[2]?]>)('%s', (_, events, contextTier, contextTokenLimit, saved, catalog) => {
+      const runtime = runtimeInfoFromEvents(events() as unknown as SessionEvent[], saved, catalog ?? limits)
+      expect(runtime?.contextTier).toBe(contextTier)
+      expect(runtime?.contextTokenLimit).toBe(contextTokenLimit)
     })
 
     // A start or resume of the same model without a tier says nothing about

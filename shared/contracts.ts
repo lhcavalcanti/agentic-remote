@@ -322,6 +322,8 @@ export interface SessionRuntimeInfo {
   mode?: string
   allowAllPermissions?: boolean
   updateAvailable?: string
+  /** When the hub last relaunched with these settings; older log events don't override them. */
+  configuredAt?: string
 }
 
 export type BackgroundTaskStatus =

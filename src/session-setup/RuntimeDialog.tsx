@@ -520,7 +520,7 @@ function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
   const lead = !input.blocked
     ? ''
     : plan.kind === 'switch'
-      ? `${failed}; this switches after ${input.queued > 0 ? 'the queue' : 'it'}, without a restart. `
+      ? `${failed}; this switches after ${input.queued > 0 || input.waitingModel ? 'the queue' : 'it'}, without a restart. `
       : `${failed}. `
   return { ...plan, line: `${lead}${unknown}${plan.line}`.trim() }
 }

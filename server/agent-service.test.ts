@@ -4519,72 +4519,53 @@ describe('AgentService deletion', () => {
     })
   })
 
-  // One rule for the tier: what the log names wins; a model change, start or
-  // resume without one opens the question with a provisional tier, and the
-  // first positive window reported after it answers it.
+  // Copilot names the tier on every start, resume and model change: the one
+  // chosen, or null where nobody chose one (`/model`, a launch without
+  // `--context`). Its logs carry no usage reports with a window.
   describe('context tier after runtime events', () => {
     let at = 0
     const event = (type: string, data: Record<string, unknown>) => {
       at += 1
-      return { type, id: `e${at}`, parentId: at > 1 ? `e${at - 1}` : null, timestamp: `2026-07-22T00:00:${String(at).padStart(2, '0')}.000Z`, data }
+      return { type, id: `e${at}`, parentId: at > 1 ? `e${at - 1}` : null, timestamp: new Date(Date.UTC(2026, 6, 22) + at * 1_000).toISOString(), data }
     }
-    const resume = (model: string, contextTier?: string | null) =>
-      event('session.resume', { selectedModel: model, reasoningEffort: 'medium', ...(contextTier !== undefined ? { contextTier } : {}) })
-    const change = (model: string, contextTier?: string | null) =>
-      event('session.model_change', { newModel: model, reasoningEffort: 'high', ...(contextTier !== undefined ? { contextTier } : {}) })
-    const usage = (tokenLimit: number) => event('session.usage_info', { currentTokens: 400, tokenLimit })
+    const resume = (model: string, contextTier: string | null) =>
+      event('session.resume', { selectedModel: model, reasoningEffort: 'medium', contextTier })
+    const change = (model: string, contextTier: string | null) =>
+      event('session.model_change', { newModel: model, reasoningEffort: 'high', contextTier })
     const limits = new Map([
       ['long-model', { default: 1_000, long: 2_000, maximum: 3_000, longContext: true }],
       ['short-model', { default: 500, maximum: 500 }],
       ['tier-only', { default: 1_000, maximum: 3_000, longContext: true }],
+      ['one-window', { maximum: 800 }],
     ])
+    const before = '2026-07-21T00:00:00.000Z'
+    const after = '2026-07-23T00:00:00.000Z'
 
     it.each([
-      ['a switch without a tier reads the long window', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000)], 'long_context', 2_000],
-      ['a switch clearing the tier reads the long window', () => [resume('fixture-test', 'default'), change('long-model', null), usage(2_000)], 'long_context', 2_000],
-      ['a switch reads the standard window', () => [resume('fixture-test', 'long_context'), change('long-model'), usage(1_000)], 'default', 1_000],
-      ['a standard-only model after a long one', () => [resume('fixture-test', 'long_context'), change('short-model'), usage(500)], 'default', 500],
-      ['before any usage, /model’s tier and the catalog limit, not the old model’s', () => [resume('fixture-test', 'default'), usage(128_000), change('long-model')], 'long_context', 2_000],
-      ['before any usage, a standard-only model', () => [resume('fixture-test', 'long_context'), change('short-model')], 'default', 500],
-      ['a restart to standard after a long switch', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000],
-      ['a restart that names its tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(1_000), resume('long-model', 'long_context'), usage(1_000)], 'long_context', 1_000],
-      ['a model with a long tier but no long limit', () => [resume('fixture-test', 'default'), change('tier-only')], 'long_context', 3_000],
-      ['a zero limit is no answer', () => [resume('fixture-test', 'long_context'), usage(128_000), change('short-model'), usage(0)], 'default', 500],
-      ['two switches in a row', () => [resume('fixture-test', 'default'), change('long-model'), change('short-model'), usage(500)], 'default', 500],
-      ['a window matching neither limit keeps the provisional tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(1_500)], 'long_context', 1_500],
-      ['only the first window after the switch answers', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), usage(1_000)], 'long_context', 1_000],
-      ['a resume naming another model without a tier forgets the old window and tier', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model')], 'default', 1_000],
-      ['the first window after such a resume answers', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model'), usage(2_000)], 'long_context', 2_000],
-      ['a plain resume keeps the tier it had', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('fixture-test'), usage(128_000)], 'long_context', 128_000],
-      // The stored tier is a choice for the stored model only.
-      ['a resume read with the switch before it keeps the switch’s tier', () => [change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'fixture-test', contextTier: 'default' }],
-      ['a resume of the stored model without a stored tier keeps the switch’s tier', () => [resume('fixture-test', 'default'), change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'long-model' }],
-      ['a restart to standard drops the long window reported before it', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model')], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
-      ['a standard window after that restart answers', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
-      ['a switch to a model the loaded catalog doesn’t list takes the standard tier', () => [change('unknown-model')], 'default', undefined, { model: 'long-model', contextTier: 'long_context' }],
-      ['without a catalog a switch keeps the tier', () => [change('unknown-model')], 'long_context', undefined, { model: 'long-model', contextTier: 'long_context' }, new Map()],
+      ['/model to a model with a long tier', () => [resume('fixture-test', 'default'), change('long-model', null)], 'long_context', 2_000],
+      ['/model to a standard-only model', () => [resume('fixture-test', 'long_context'), change('short-model', null)], 'default', 500],
+      ['/model to a model with a long tier but no long limit', () => [change('tier-only', null)], 'long_context', 3_000],
+      ['/model to a model with one window', () => [change('one-window', null)], 'default', 800],
+      ['a model change that names its tier', () => [change('long-model', 'default')], 'default', 1_000],
+      ['two switches in a row', () => [change('long-model', null), change('short-model', null)], 'default', 500],
+      ['a plain resume after a switch keeps its tier', () => [change('long-model', null), resume('long-model', null)], 'long_context', 2_000],
+      ['a restart that names its tier', () => [change('long-model', null), resume('long-model', 'default')], 'default', 1_000],
+      ['a resume of another model without a tier keeps the tier', () => [resume('fixture-test', 'long_context'), resume('long-model', null)], 'long_context', 2_000],
+      ['a switch to a model the loaded catalog doesn’t list', () => [change('unknown-model', null)], 'default', undefined, { model: 'long-model', contextTier: 'long_context', contextTokenLimit: 2_000 }],
+      ['without a catalog a switch keeps the tier and limit', () => [change('unknown-model', null)], 'long_context', 2_000, { model: 'long-model', contextTier: 'long_context', contextTokenLimit: 2_000 }, new Map()],
+      ['events before the hub’s relaunch don’t override it', () => [change('long-model', null), resume('long-model', 'long_context')], 'default', 500, { model: 'short-model', contextTier: 'default', configuredAt: after }],
+      ['events after it apply', () => [change('long-model', null)], 'long_context', 2_000, { model: 'short-model', contextTier: 'default', configuredAt: before }],
     ] as Array<[string, () => unknown[], string, number | undefined, Parameters<typeof runtimeInfoFromEvents>[1]?, Parameters<typeof runtimeInfoFromEvents>[2]?]>)('%s', (_, events, contextTier, contextTokenLimit, saved, catalog) => {
       const runtime = runtimeInfoFromEvents(events() as unknown as SessionEvent[], saved, catalog ?? limits)
       expect(runtime?.contextTier).toBe(contextTier)
       expect(runtime?.contextTokenLimit).toBe(contextTokenLimit)
     })
 
-    // A start or resume of the same model without a tier says nothing about
-    // it: the stored tier stays, the hub's restart choice or what was learned.
-    it.each([
-      ['a restart to standard after a long switch, before any usage', 'default'],
-      ['a plain resume after a long switch', 'long_context'],
-    ] as const)('%s', (_, stored) => {
-      const events = [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model')]
-      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { model: 'long-model', contextTier: stored }, limits)?.contextTier)
-        .toBe(stored)
-    })
-
-    it('a switch to a model the catalog doesn’t know forgets the old measured limit', () => {
-      const events = [resume('fixture-test', 'default'), usage(128_000), change('unknown-model')]
-      const runtime = runtimeInfoFromEvents(events as unknown as SessionEvent[], undefined, limits)
-      expect(runtime?.model).toBe('unknown-model')
-      expect(runtime?.contextTokenLimit).toBeUndefined()
+    it('a resume without an effort keeps it, and one before the relaunch doesn’t set it', () => {
+      expect(runtimeInfoFromEvents([event('session.resume', { selectedModel: 'long-model', contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBe('low')
+      expect(runtimeInfoFromEvents([resume('long-model', 'default')] as unknown as SessionEvent[], { reasoningEffort: 'low', configuredAt: after }, limits)?.reasoningEffort)
+        .toBe('low')
     })
   })
 
@@ -6639,14 +6620,39 @@ describe('AgentService deletion', () => {
     // No mode was logged: the command line's own stays.
     expect(terminal.restart.mock.calls[0]).not.toHaveProperty('2.mode')
 
-    // A model the catalog offers no effort for: the old effort flag goes.
+    // Another model without an effort: the command line's effort flag goes.
     log({
       type: 'session.model_change', id: 'plain', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
       data: { previousModel: 'fixture-switched', newModel: 'fixture-plain', reasoningEffort: null, contextTier: 'default' },
     })
     await service.restartSession('switched')
     expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
-      model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
+      model: 'fixture-plain', contextTier: 'default',
+    })
+    await service.stop()
+  })
+
+  it('refuses to restart over a turn logged since the last sync', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
+
+    await expect(service.restartSession('switched')).rejects.toThrow('Session can only restart while idle')
+    expect(terminal.restart).not.toHaveBeenCalled()
+  })
+
+  // Copilot's log after a relaunch still holds what it said before; the
+  // settings the hub relaunched with stand over it.
+  it('keeps configured settings over the log’s older events', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+    log({ type: 'session.mode_changed', id: 'mode', parentId: 'model', timestamp: new Date().toISOString(), data: { newMode: 'interactive' } })
+
+    await service.refreshTranscripts()
+
+    expect(service.getSession('switched')?.runtime).toMatchObject({
+      model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', configuredAt: expect.any(String),
     })
     await service.stop()
   })
@@ -12772,20 +12778,55 @@ describe('AgentService deletion', () => {
       await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
     })
 
-    // Restart reads the log without taking it in, so a turn end it finds there
-    // doesn't start the queue: the /model stays queued for after the restart.
-    it('does not deliver a queued /model by restarting', async () => {
+    // The drain's pane checks hold in error too: a pane at work keeps it queued.
+    it('keeps a /model queued in a session in error while the pane shows a turn', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, current, sessionId, endTurn, retry } =
+        await queuedBehindTurn(pane(work), async () => {})
+      await endTurn()
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+      await retry()
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+
+      current.pane = pane(shellsWaits[0])
+      await retry()
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
+    })
+
+    // Restart takes in the log with the queue held: the turn end it finds
+    // there doesn't type the /model before the relaunch, which it follows.
+    it('types a queued /model after a restart, not during it', async () => {
       const command = '/model gpt-6.2-sol'
       const { service, terminal, sessionId, log } = await queuedBehindTurn(
         pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
       )
+      const order: string[] = []
+      terminal.send.mockImplementation(async () => { order.push('send'); return true })
+      Object.assign(terminal, { restart: vi.fn(async () => { order.push('restart'); return true }) })
       log('assistant.turn_end')
       log('session.idle')
 
-      await service.restartSession(sessionId).catch(() => undefined)
+      await service.restartSession(sessionId)
 
-      expect(terminal.send).not.toHaveBeenCalled()
-      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
+      expect(order).toEqual(['restart', 'send'])
+    })
+
+    // In error with nothing queued, a /model still goes through the queue.
+    it('delivers a /model in a session in error with nothing queued', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
     })
 
     // The shells' busy row after a /model is no turn, so Copilot's refusal

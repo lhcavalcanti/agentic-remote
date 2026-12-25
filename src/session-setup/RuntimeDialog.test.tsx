@@ -789,7 +789,7 @@ it('leaves the effort out when a blocked queue, a waiting /model and an unknown 
 
   pick('gpt-6.2-sol')
   expect(line()).toHaveTextContent(
-    'The queue is waiting on a message that failed; this switches after it, without a restart. ' +
+    'The queue is waiting on a message that failed; this switches after the queue, without a restart. ' +
     'The current model isn’t known; this sets GPT 6.2 Sol. ' +
     '/model small-model is waiting in the queue; this one runs after it.',
     { normalizeWhitespace: true },

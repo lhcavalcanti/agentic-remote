@@ -31,6 +31,7 @@ import {
   launchIdentitySchema, promptAcceptanceReceiptSchema, terminationAcknowledgementSchema,
   type LaunchReconciliation, type PromptAcceptanceReceipt, type TerminationAcknowledgement,
 } from '../shared/launch-identity.js'
+import { isModelSwitchCommand } from '../shared/queued-commands.js'
 
 export interface DiscoveredSession {
   id: string
@@ -2942,7 +2943,11 @@ export class SessionStore {
       const head = stored.queuedPrompts?.[0]
       if (
         !isCurrent() || stored.launchStopping ||
-        (midTurnSteer ? stored.status !== 'running' || head?.steer !== true : stored.status !== 'idle') ||
+        (midTurnSteer
+          ? stored.status !== 'running' || head?.steer !== true
+          // A /model goes in at the prompt an errored session shows too.
+          : stored.status !== 'idle' &&
+            !(stored.status === 'error' && head?.command === true && isModelSwitchCommand(head.content))) ||
         (requireManagedTerminal && (!stored.isOpen || stored.managedOpen !== true || stored.backend !== 'terminal')) ||
         stored.pendingPermission || stored.pendingUserInput || stored.recoverySeed ||
         stored.terminalQueueDispatch || stored.failedPrompt ||

@@ -1188,8 +1188,8 @@ export class SessionEventProjection {
   private changedFolder = false
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
-  private latestUserMessageAt = -Infinity
-  private latestAbortAt = -Infinity
+  // The last user messages and aborts, in log order, for a queue delivery's key.
+  private keyMarks: Array<{ at: number; kind: 'message' | 'abort' }> = []
 
   constructor(readonly metadataStart = 0) {}
 
@@ -1249,10 +1249,9 @@ export class SessionEventProjection {
         const time = Date.parse(event.timestamp)
         if (Number.isFinite(time)) this.latestTurnEvidence = Math.max(this.latestTurnEvidence, time)
       }
-      const time = Date.parse(event.timestamp)
-      if (event.type === 'user.message' && visibleUserContent(event.data.content) && time > this.latestUserMessageAt) {
-        this.latestUserMessageAt = time
-      } else if (event.type === 'abort' && time > this.latestAbortAt) this.latestAbortAt = time
+      const kind = event.type === 'abort' ? 'abort'
+        : event.type === 'user.message' && visibleUserContent(event.data.content) ? 'message' : undefined
+      if (kind) this.keyMarks = [...this.keyMarks.slice(-31), { at: Date.parse(event.timestamp), kind }]
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1309,12 +1308,9 @@ export class SessionEventProjection {
     return this.latestTurnEvidence >= time
   }
 
-  userMessageAfter(time: number): boolean {
-    return this.latestUserMessageAt > time
-  }
-
-  abortedAfter(time: number): boolean {
-    return this.latestAbortAt > time
+  /** The first user message or abort logged after `time`. */
+  firstAfter(time: number): 'message' | 'abort' | undefined {
+    return this.keyMarks.find((mark) => mark.at > time)?.kind
   }
 
   lastCompletion(): number | undefined {
@@ -1329,7 +1325,7 @@ export class SessionEventProjection {
 function handoffStarted(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   return handoff.keyAt === undefined
     ? projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))
-    : projection.userMessageAfter(Date.parse(handoff.keyAt))
+    : projection.firstAfter(Date.parse(handoff.keyAt)) === 'message'
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -2765,6 +2761,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
+  private readonly terminalQueueSettlements = new Map<string, number>()
   // Each tmux session's event log as projected so far, least recently used
   // first. Shared by the transcript refresh and the background task list.
   private readonly eventProjections = new Map<string, SessionEventProjection>()
@@ -5167,6 +5164,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.terminalQueueSettlements.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -10838,6 +10836,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     version: string,
     takeIn: { endedAt?: number },
   ): Promise<void> {
+    // A pass that began before a delivery settled must not cache this read:
+    // settling makes the next pass take the log in again.
+    const settlements = this.terminalQueueSettlements.get(sessionId)
+    const cacheable = () => this.terminalQueueSettlements.get(sessionId) === settlements
     const events = await this.sessionEventReader(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
@@ -10885,7 +10887,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (handoff && projection && handoffStarted(projection, handoff)) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
       }
-      this.eventLogVersions.set(sessionId, version)
+      if (cacheable()) this.eventLogVersions.set(sessionId, version)
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10910,7 +10912,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const completion = queueDispatchAt && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
       : foregroundCompletedSince(metadata, dispatchTime))
-    const recordedTurn = projection && (handoff?.dispatchedAt === queueDispatchAt
+    const recordedTurn = projection && (handoff && handoff.dispatchedAt === queueDispatchAt
       ? handoffStarted(projection, handoff)
       : projection.foregroundTurnRecordedSince(dispatchTime))
     const expired = projection && handoff
@@ -10970,8 +10972,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       foregroundTurnActive,
     )
     if (!updated || !this.store.isCurrentTranscript(sessionId, observed)) return
-    this.eventLogFingerprints.set(sessionId, fingerprint)
-    this.eventLogVersions.set(sessionId, version)
+    if (cacheable()) {
+      this.eventLogFingerprints.set(sessionId, fingerprint)
+      this.eventLogVersions.set(sessionId, version)
+    }
     if (this.liveTranscriptWatermarks.get(sessionId) === watermark) {
       this.liveTranscriptWatermarks.delete(sessionId)
     }
@@ -11000,7 +11004,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private terminalHandoffStartExpired(handoff: TerminalHandoff, projection?: SessionEventProjection): boolean {
     let from = Date.parse(handoff.handedAt)
     if (handoff.keyAt !== undefined && projection) {
-      if (projection.abortedAfter(Date.parse(handoff.keyAt))) return true
+      if (projection.firstAfter(Date.parse(handoff.keyAt)) === 'abort') return true
       if (projection.status() === 'running') return false
       from = Math.max(from, projection.lastCompletion() ?? from)
     }
@@ -11024,7 +11028,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
       (handoff.precedingDispatchAt === undefined ||
         projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
-    const dropped = handoff.keyAt !== undefined && projection.abortedAfter(Date.parse(handoff.keyAt))
+    const dropped = handoff.keyAt !== undefined && projection.firstAfter(Date.parse(handoff.keyAt)) === 'abort'
     const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped })
     if (expired) this.publish(expired)
     // Copilot dropped it with the turn it waited behind: nothing holds the queue.
@@ -13577,6 +13581,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.pendingTerminalQueueSettlements.delete(sessionId)
     // What was held while it was unsettled is decided on the next pass.
+    this.terminalQueueSettlements.set(sessionId, (this.terminalQueueSettlements.get(sessionId) ?? 0) + 1)
     this.eventLogVersions.delete(sessionId)
     this.eventLogFingerprints.delete(sessionId)
     if ((pending.outcome.kind === 'failed' && !pending.quiet) ||

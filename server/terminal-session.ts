@@ -4392,6 +4392,11 @@ function flatComposerFrame(
       // Text inside the prompt is indented and its edge is a rule at column
       // 0, so the first such rule closes it; a divider drawn below follows.
       const edge = lines.findIndex((line, index) => index > top && index <= bottom && FLAT_COMPOSER_RULE.test(line))
+      // Everything below the true edge is footer, save the divider itself.
+      if (requireLive && edge >= 0 && edge < bottom &&
+          !isTerminalComposerFooter([...lines.slice(edge + 1, bottom), ...lines.slice(bottom + 1)], tolerateUnknownFooter)) {
+        continue
+      }
       const frame = { top, bottom: edge < 0 ? bottom : edge, flat: true }
       const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
       if (promptMarker) {
@@ -4624,8 +4629,8 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
 }
 
 // A picker's or confirmation's own selection hint, as Copilot draws it, whole
-// or cut at or after its Enter key.
-const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter(?:\s+to\b|\s*$)/iu
+// or cut anywhere after its Enter key.
+const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter\b/iu
 
 function nothingOpenOverPrompt(pane: string): boolean {
   return (

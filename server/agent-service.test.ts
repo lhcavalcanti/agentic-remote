@@ -12652,7 +12652,7 @@ describe('AgentService deletion', () => {
 
     // Queues `prompt` while a turn runs, then shows `paneAfterTurn` once the
     // turn ends.
-    async function queuedForPrompt(paneAfterTurn: string) {
+    async function queuedForPrompt(paneAfterTurn: string, queue = true) {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
@@ -12715,7 +12715,7 @@ describe('AgentService deletion', () => {
       })
       await service.start()
       await service.store.updateStatus(sessionId, 'running')
-      await service.sendMessage(sessionId, prompt, true)
+      if (queue) await service.sendMessage(sessionId, prompt, true)
       current.pane = paneAfterTurn
       const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000) => {
         events = JSON.parse(JSON.stringify([...events, {
@@ -13027,6 +13027,66 @@ describe('AgentService deletion', () => {
         expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
         await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
           .toEqual([prompt, 'Next queued message']))
+      })
+
+      it('takes in a session with no delivery and no handoff', async () => {
+        const { service, sessionId, log } = await queuedForPrompt(ready, false)
+
+        log('user.message', { content: 'Typed at the terminal' })
+        await service.refreshTranscripts()
+
+        expect(service.getSession(sessionId)?.messages)
+          .toContainEqual(expect.objectContaining({ role: 'user', content: 'Typed at the terminal' }))
+      })
+
+      it('is dropped by a stop logged before another message, both taken in at once', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        log('user.message', { content: 'Typed at the terminal afterwards' }, keyAt + 2_000)
+        log('assistant.turn_start', {}, keyAt + 2_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is not hidden by a pass that began before the delivery was settled', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        const keyAt = Date.now() + 2_000
+        current.keyAt = keyAt
+        let release!: () => void
+        const held = new Promise<void>((resolve) => { release = resolve })
+        let pass: Promise<void> | undefined
+        current.afterKey = async () => {
+          current.afterKey = undefined
+          log('user.message', { content: 'Typed at the terminal' }, keyAt - 500)
+          log('assistant.turn_start', {}, keyAt - 499)
+          log('abort', {}, keyAt + 10)
+          log('session.idle', {}, keyAt + 11)
+          // A pass beside the delivery sees it unsettled, then waits to write.
+          let entered!: () => void
+          const reached = new Promise<void>((resolve) => { entered = resolve })
+          const replace = service.store.replaceTranscript.bind(service.store)
+          vi.spyOn(service.store, 'replaceTranscript').mockImplementationOnce(async (...args: Parameters<typeof replace>) => {
+            entered()
+            await held
+            return replace(...args)
+          })
+          pass = (service as unknown as { syncTranscriptFor: (id: string) => Promise<void> }).syncTranscriptFor(sessionId)
+          await reached
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        release()
+        await pass
+
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
       it('sees a stop taken in before the delivery was settled', async () => {

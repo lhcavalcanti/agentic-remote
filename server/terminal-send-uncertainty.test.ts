@@ -328,6 +328,7 @@ describe('queuedSubmitKey', () => {
     ['the clear-input footer below a scrolled paste', footer(tail, agentsRow), undefined, scrolled, 'queue'],
     // A flat prompt's bottom edge is the first rule at column 0 after it.
     ['a divider drawn below a flat prompt', marked(text, `${'─'.repeat(40)}\n${agentsRow}`), undefined, text, 'queue'],
+    ['a confirmation between a flat prompt and a divider below it', marked(text, `Run this synthetic command? (y/n)\n${'─'.repeat(40)}\n${agentsRow}`), undefined, text, undefined],
     ['a line of dashes typed inside a flat prompt', marked(`${text}\n  ${'─'.repeat(20)}`, agentsRow), undefined, `${text}\n${'─'.repeat(20)}`, 'queue'],
     // Enter needs both the log and the pane to show only shells.
     ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],
@@ -361,6 +362,7 @@ describe('queuedSubmitKey', () => {
     ['a question below the clear-input footer', `${marked(text, agentsRow)}\n${question}`, undefined, text, undefined],
     ['a clipped picker\'s hint below the prompt', footer(text, ' ↑/↓ to select · enter to confirm'), undefined, text, undefined],
     ['a picker\'s hint cut after its Enter key', footer(text, ' ↑/↓ to select · enter'), undefined, text, undefined],
+    ['a picker\'s hint cut inside the word after its Enter key', footer(text, ' ↑/↓ to select · enter t'), undefined, text, undefined],
     ['the prompt quoting a picker\'s hint', composer('↑/↓ to select · enter to confirm'), undefined, '↑/↓ to select · enter to confirm', 'queue'],
     ['no prompt drawn', ' ◉ Working ctrl+c interrupt\n', undefined, text, undefined],
     ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],

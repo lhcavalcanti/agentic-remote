@@ -1913,12 +1913,11 @@ Questions and permissions are the highest-priority UI state.
   refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
-  deleted. Such a delivery is confirmed only by the first user message logged
-  after its key, whatever its text, and is not confirmed, cleared or expired
-  before its delivery is settled; a stop logged after the key with no such
-  message expires it at once with the notice quoting its text, and the queue
-  goes on, and otherwise its start timeout counts from the end of the turn it
-  waits behind. Ctrl+Q MUST NOT be pressed, and the send is
+  deleted. The first user message or stop logged after its key decides it,
+  and nothing is decided before its delivery is settled: a message, whatever
+  its text, confirms it; a stop expires it at once with the notice quoting its
+  text, and the queue goes on. Otherwise its start timeout counts from the end
+  of the turn it waits behind. Ctrl+Q MUST NOT be pressed, and the send is
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
@@ -1934,7 +1933,7 @@ Questions and permissions are the highest-priority UI state.
   unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
   alone or before its queue key, whole or cut down to `ctrl+c clear`) is such
   a footer, over text, for every composer. A selection hint (`↑/↓ to select ·
-  enter to confirm`, whole or cut at or after its Enter key) among the lines below
+  enter to confirm`, whole or cut anywhere after its Enter key) among the lines below
   the prompt means something is open over it, for both readings; the same
   words in the transcript or the prompt's own text do not. A divider row is
   not a footer, and a flat prompt ends at the first rule drawn at column 0

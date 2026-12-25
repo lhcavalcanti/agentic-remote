@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 349,
+  "communities": 346,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45835,
+  "edges": 45842,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2217,8 +2217,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "e586234552eea325d1b3b4bd6913208010012863bc59558242dae13818ff17e1",
-    "src/App.tsx": "2dc2b496090453559f28acb7eb5ccd385bbb8a13cf87f3bba984342f58288480",
+    "src/App.test.tsx": "e90f6dd657e01d646dd34c1637096e3d6834b30a67ea2e477b1dc956a8145979",
+    "src/App.tsx": "c2b407026e637d89c099f5828c6548710721d1ae5ea6b9abdf84edae3806e0cb",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2549,7 +2549,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15862,
+  "nodes": 15865,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2993,13 +2993,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b8e002c1ebde48b32daea8af1f2ef159a424c8d8af6e92adb2d288685cad9e3b",
-    "communities.json": "0b1b4e523305974a1d4ad1e32a95dcfc8827961e8ca00743aacdfefabbb01665",
-    "graph.html": "74209aa1acf9e6ab52b1b5afe8fd10bfeaa74aa90e9cac01ceb00b1b73721ded",
-    "graph.json": "dd1a25d163e84c266714145d6503488c502f8f626426eda119006c383fb97b65"
+    "GRAPH_REPORT.md": "a2fa8610a506cd31afb4b709d3b65b3aeb796ba150126c52c546abe86cc114dd",
+    "communities.json": "c9cdb66f2430167017418e9535c48fbea9abeb3a08d1e1a3f1b9337319beabe5",
+    "graph.html": "4651891348773d0fa6dce353776027491cb072843270504772c1da80f1563952",
+    "graph.json": "4be4d21230eaacc9a37093ae7cd37878044b8aca796c4eb097631c8c332e1e77"
   },
   "schema_version": 1,
-  "source_commit": "cbd093a4e08d6c5fd311426f91c4d1edd39efcec",
-  "source_fingerprint": "f910b5d60a71440335c2838613fb9e24a9771fba6e5332e658f5bc6c496b15ce",
+  "source_commit": "73c3ba18429eb4e67500c1577ecd14683097081b",
+  "source_fingerprint": "9eaa44792dbbbcc6cfcc7d565a2ac848c07b8cb9ff50adb0305756c21862489a",
   "working_tree_changes": []
 }

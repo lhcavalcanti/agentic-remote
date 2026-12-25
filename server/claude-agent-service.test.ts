@@ -448,6 +448,72 @@ describe('ClaudeAgentService', () => {
       .toEqual(['Keep working', 'Next'])
   })
 
+  it('sends no queued Claude prompt while a change asked for as the turn ended is still checked', async () => {
+    const f = await workingClaudeSession()
+    await f.service.sendMessage(f.id, 'Next', true)
+    let releaseCatalog!: () => void
+    const catalogHeld = new Promise<void>((resolve) => { releaseCatalog = resolve })
+    const catalog = f.service.providerRuntimeOptions.bind(f.service)
+    const refresh = vi.spyOn(f.service, 'providerRuntimeOptions').mockImplementationOnce(async (provider) => {
+      await catalogHeld
+      return catalog(provider)
+    })
+    const configured = f.service.configureRuntime(f.id, {
+      model: 'provider-model', reasoningEffort: 'high', contextTier: 'default', mode: 'plan',
+    })
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+
+    f.release()
+    await vi.waitFor(() => expect(f.service.getSession(f.id)?.status).toBe('idle'))
+    releaseCatalog()
+    await configured
+
+    await vi.waitFor(() => {
+      expect(f.service.getSession(f.id)?.queuedPrompts ?? []).toEqual([])
+      expect(f.service.getSession(f.id)?.status).toBe('idle')
+    })
+    expect(f.queryCalls.at(-1)).toMatchObject({ model: 'provider-model', effort: 'high', permissionMode: 'plan' })
+  })
+
+  it('keeps a queued Claude change for the next drain when a turn starts during the catalog read', async () => {
+    let id = ''
+    const holds = [0, 1].map(() => {
+      let resolve!: () => void
+      const promise = new Promise<void>((done) => { resolve = done })
+      return { promise, resolve }
+    })
+    let runs = 0
+    const f = await fixture(async function* () {
+      runs += 1
+      await holds[runs - 1]?.promise
+      for (const message of textResult(id)) yield message
+    })
+    id = (await f.service.createSession(f.directory, false, true, 'claude')).id
+    await f.service.sendMessage(id, 'Keep working')
+    await vi.waitFor(() => expect(f.service.getSession(id)?.status).toBe('running'))
+    await f.service.configureRuntime(id, { model: 'provider-model', reasoningEffort: 'high', contextTier: 'default' })
+    let releaseCatalog!: () => void
+    const catalogHeld = new Promise<void>((resolve) => { releaseCatalog = resolve })
+    const catalog = f.service.providerRuntimeOptions.bind(f.service)
+    const refresh = vi.spyOn(f.service, 'providerRuntimeOptions').mockImplementationOnce(async (provider) => {
+      await catalogHeld
+      return catalog(provider)
+    })
+
+    holds[0]!.resolve()
+    await vi.waitFor(() => expect(refresh).toHaveBeenCalled())
+    await f.service.sendMessage(id, 'Interject')
+    await vi.waitFor(() => expect(f.service.getSession(id)?.status).toBe('running'))
+    releaseCatalog()
+    await vi.waitFor(() => expect(f.service['lifecycleLocks'].has(id)).toBe(false))
+
+    expect(f.service.store.get(id)?.pendingRuntime).toMatchObject({ model: 'provider-model', reasoningEffort: 'high' })
+    expect(f.service.store.get(id)?.runtime?.model).toBeUndefined()
+    holds[1]!.resolve()
+    await vi.waitFor(() => expect(f.service.store.get(id)).not.toHaveProperty('pendingRuntime'))
+    expect(f.service.store.get(id)?.runtime).toMatchObject({ model: 'provider-model', reasoningEffort: 'high' })
+  })
+
   it('keeps a direct Claude runtime change made before the drain applies the queued one', async () => {
     const f = await workingClaudeSession()
     await f.service.configureRuntime(f.id, {

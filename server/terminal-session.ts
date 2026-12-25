@@ -2962,7 +2962,7 @@ export class TmuxTerminalSessionController
       if (queued) {
         // The log first, then the pane, so the key follows the capture.
         const log = await shellEvidence?.()
-        const read = queuedSubmitKey(await capturePane(target), log, content)
+        const read = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
         if (!read) throw new Error('The terminal changed before queued submission')
         key = read
       }
@@ -4371,7 +4371,10 @@ function flatComposerFrame(
       if (!FLAT_COMPOSER_EDGE.test(lines[top])) {
         continue
       }
-      const frame = { top, bottom, flat: true }
+      // The first rule after the prompt is its edge; a divider drawn below
+      // it is not part of the prompt.
+      const edge = lines.findIndex((line, index) => index > top && FLAT_COMPOSER_EDGE.test(line))
+      const frame = { top, bottom: edge, flat: true }
       const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
       if (promptMarker) {
         return { ...frame, promptMarker }
@@ -4603,8 +4606,8 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
 }
 
 // A picker's or confirmation's own selection hint, as Copilot draws it, whole
-// or cut after its Enter key.
-const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter\s+to\b/iu
+// or cut at or after its Enter key.
+const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter(?:\s+to\b|\s*$)/iu
 
 function nothingOpenOverPrompt(pane: string): boolean {
   return (
@@ -6427,19 +6430,22 @@ function pasteCouldCollapse(pasted: string): boolean {
 }
 
 function qualifyingPasteCount(text: string, pasted: string): number {
+  return drawnPlaceholders(text, pasted).filter((match) => markerCountsPaste(match, pasted)).length
+}
+
+/** Whether this collapse marker, its line count included, can be `pasted`'s. */
+function markerCountsPaste(match: RegExpExecArray, pasted: string): boolean {
   if (!pasteCouldCollapse(pasted)) {
-    return 0
+    return false
   }
   const lineCounts = new Set([
     pasted.split('\n').length,
     pasted.trimEnd().split('\n').length,
     pasted.trim().split('\n').length,
   ])
-  return drawnPlaceholders(text, pasted).filter(
-    (match) => match[2] !== undefined
-      ? lineCounts.has(Number(match[2]))
-      : pasted.length > PASTE_ECHO_LIMIT && (match[1] === undefined || lineCounts.has(Number(match[1]))),
-  ).length
+  return match[2] !== undefined
+    ? lineCounts.has(Number(match[2]))
+    : pasted.length > PASTE_ECHO_LIMIT && (match[1] === undefined || lineCounts.has(Number(match[1])))
 }
 
 function occurrences(text: string, needle: string): number {
@@ -6545,10 +6551,20 @@ export function composerTookPaste(
   expected: string,
   pasted = expected,
 ): boolean {
+  return composerShowsPaste(paneBefore, paneAfter, expected, pasted) !== undefined
+}
+
+/** How the composer shows the paste: as text, as one collapse marker, or not. */
+function composerShowsPaste(
+  paneBefore: string,
+  paneAfter: string,
+  expected: string,
+  pasted: string,
+): 'text' | 'collapsed' | undefined {
   const compact = (value: string) => value.replace(/\s+/gu, '')
   const wanted = compact(expected)
   if (!wanted) {
-    return true
+    return 'text'
   }
   const drawnAfter = composerText(paneAfter)
   const drawnBefore = composerText(paneBefore)
@@ -6562,24 +6578,24 @@ export function composerTookPaste(
       pastedPlaceholderCount(compactAfter, pasted) -
       pastedPlaceholderCount(compactBefore, pasted)
     if (allAdded > 0) {
-      return (
-        allAdded === 1 &&
+      return allAdded === 1 &&
         qualifyingPasteCount(compactAfter, pasted) -
           qualifyingPasteCount(compactBefore, pasted) ===
           1
-      )
+        ? 'collapsed'
+        : undefined
     }
-    return (
-      paneEvidenceCount(paneAfter, expected, pasted) >
+    return paneEvidenceCount(paneAfter, expected, pasted) >
       paneEvidenceCount(paneBefore, expected, pasted)
-    )
+      ? 'text'
+      : undefined
   }
   // The CLI's own hint is not anybody's text, on either side of the paste.
   // Read as content it made a composer that is empty look like one holding
   // the very words being waited for.
   const after = composerHoldsText(paneAfter) ? compact(drawnAfter || '') : ''
   if (!after) {
-    return false
+    return undefined
   }
   // A composer holding only the CLI's own hint is holding nothing of anyone's,
   // and the hint names files and commands. Counted as text that was already
@@ -6595,6 +6611,8 @@ export function composerTookPaste(
     return newPlaceholders === 1 &&
       qualifyingPasteCount(after, pasted) - qualifyingPasteCount(before, pasted) === 1 &&
       plainAfter === plainBefore
+      ? 'collapsed'
+      : undefined
   }
   const occurrences = (haystack: string, needle: string) => {
     let found = 0
@@ -6611,7 +6629,7 @@ export function composerTookPaste(
   // One more than the composer already held. The same text may have been
   // typed there and left, and its mere presence would prove nothing.
   if (occurrences(plainAfter, wanted) > occurrences(plainBefore, wanted)) {
-    return true
+    return 'text'
   }
   // Long logical lines scroll within the CLI's bounded composer. An empty
   // composer gaining a substantial suffix of the paste is still evidence;
@@ -6621,6 +6639,8 @@ export function composerTookPaste(
     plainAfter.length >= 64 &&
     plainAfter.length < wanted.length &&
     wanted.endsWith(plainAfter)
+    ? 'text'
+    : undefined
 }
 
 /**
@@ -6664,8 +6684,9 @@ export function queuedSubmitKey(
   pane: string,
   log: BackgroundShellsEvidence | undefined,
   pasted: string,
+  collapsed = false,
 ): SubmitKey | undefined {
-  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted)) {
+  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, collapsed)) {
     return undefined
   }
   const reading = idleButForBackgroundShells(pane)
@@ -6678,22 +6699,31 @@ export function queuedSubmitKey(
 }
 
 /**
- * Whether the prompt, read without its own marker, visibly is not this paste:
- * empty, or holding all of it and something else, or a paste placeholder this
- * paste cannot have produced or with something else. A paste not wholly
- * visible -- scrolled, wrapped or drawn differently -- proves nothing, and
- * must not hold a queue.
+ * Whether the prompt, read without its own marker, visibly is not this paste
+ * as its confirmation saw it. Empty contradicts either way. A paste confirmed
+ * as one collapse marker must still be exactly one marker with its line
+ * count. A paste confirmed as text contradicts with all of it and something
+ * else, or with a marker it does not itself contain; one not wholly visible
+ * -- scrolled, wrapped or drawn differently -- proves nothing, and must not
+ * hold a queue.
  */
-export function composerContradictsPaste(composer: string | undefined, pasted: string): boolean {
+export function composerContradictsPaste(
+  composer: string | undefined,
+  pasted: string,
+  collapsed = false,
+): boolean {
   if (composer === undefined) return false
   const bare = composer.trim()
   if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
   const compact = (value: string) => value.replace(/\s+/gu, '')
   const drawn = compact(composer)
+  if (collapsed) {
+    const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
+    return markers.length !== 1 || markers[0][0] !== drawn || !markerCountsPaste(markers[0], pasted)
+  }
   const own = compact(pasted)
   if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
-  if (!pastedPlaceholderCount(drawn, pasted)) return false
-  return qualifyingPasteCount(drawn, pasted) !== 1 || withoutPlaceholders(drawn, pasted).length > 0
+  return [...drawn.matchAll(PASTED_PLACEHOLDERS)].some((marker) => !own.includes(marker[0]))
 }
 
 /**
@@ -6772,21 +6802,33 @@ async function waitForComposerPaste(
   pasted: string,
   timeoutMs: number,
   observeWorking: boolean,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
+): Promise<{
+  confirmed: boolean
+  elapsedMs: number
+  composerReadable: boolean
+  working?: boolean
+  /** Shown as one collapse marker rather than as its text. */
+  collapsed?: boolean
+}> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
     const pane = await capturePane(target)
     const drawn = composerText(pane)
-    if (
-      composerTookPaste(paneBefore, pane, expected, pasted)
-    ) {
+    const shown = composerShowsPaste(paneBefore, pane, expected, pasted)
+    if (shown) {
       const rendered = drawn ?? pane
       if (rendered === previousMatch) {
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
+        return {
+          confirmed: true,
+          elapsedMs: Date.now() - started,
+          composerReadable: drawn !== undefined,
+          working,
+          collapsed: shown === 'collapsed',
+        }
       }
       previousMatch = rendered
     } else {

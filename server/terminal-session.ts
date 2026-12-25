@@ -4609,6 +4609,12 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
   return (
     hasLiveTerminalComposer(pane) &&
     (allowWorking || !isTerminalAgentWorking(pane)) &&
+    nothingOpenOverPrompt(pane)
+  )
+}
+
+function nothingOpenOverPrompt(pane: string): boolean {
+  return (
     !isTerminalOverlay(pane) &&
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
@@ -6623,12 +6629,37 @@ async function queuedSubmitKey(
 ): Promise<SubmitKey | undefined> {
   const log = await shellEvidence?.()
   const pane = await capturePane(target)
-  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted)) {
+  const composer = readComposer(pane)
+  if (!(terminalInputReady(pane, true) || promptShowsPaste(pane, composer, pasted)) ||
+    composerContradictsPaste(composer?.body, pasted)) {
     return undefined
   }
   const besideShells = log?.turnOver === true && log.shellsRunning &&
     idleButForBackgroundShells(pane) !== undefined
   return besideShells ? 'Enter' : 'queue'
+}
+
+/**
+ * Whether the prompt is live by its own evidence rather than its footer: its
+ * marker over exactly the paste, or its placeholder, with no more than a
+ * footer below it and nothing open over it. Copilot words the row below a draft beside
+ * background agents as an offer to clear it, whole or cut short, and that
+ * must not hold a queue. Shell mode, where the key runs the text as a
+ * command, is refused by its marker or its row.
+ */
+function promptShowsPaste(
+  pane: string,
+  composer: ReturnType<typeof readComposer>,
+  pasted: string,
+): boolean {
+  if (!composer?.marker || !nothingOpenOverPrompt(pane)) return false
+  const lines = pane.split('\n').map((line) => line.trimEnd())
+  const frame = terminalComposerFrame(lines, false, composerFocusWitnessed(pane))
+  const below = frame ? lines.slice(frame.bottom + 1).filter(Boolean) : []
+  if (!frame || below.length > 2 || below.some((row) => /^\s*Shell\s*·|shell mode/iu.test(row))) return false
+  const drawn = composer.body.replace(/\s+/gu, '')
+  const own = pasted.replace(/\s+/gu, '')
+  return (own !== '' && drawn === own) || (PASTED_PLACEHOLDER.test(drawn) && drawn.replace(PASTED_PLACEHOLDER, '') === '')
 }
 
 /**

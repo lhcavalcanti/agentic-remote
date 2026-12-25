@@ -1913,10 +1913,13 @@ Questions and permissions are the highest-priority UI state.
   view or no live prompt, or a prompt visibly empty or holding other text
   beside the paste (read without the prompt's own marker, so a `>` somebody
   typed counts as text); a paste the prompt does not show whole proves nothing
-  and is pressed. The key is chosen from that last reading and the event log,
-  read for every such send, not from how the send was admitted: Enter while
-  both show only background shells running, since Copilot holds Ctrl+Q until
-  they finish, and Ctrl+Q otherwise.
+  and is pressed. The prompt's own marker over exactly the paste, with only a
+  footer below and nothing open over it, is a live prompt outside shell mode,
+  whatever else the footer says, such as Copilot's offer to clear a draft
+  beside background agents. The key is chosen from that last reading and the
+  event log, read for every such send, not from how the send was admitted:
+  Enter while both show only background shells running, since Copilot holds
+  Ctrl+Q until they finish, and Ctrl+Q otherwise.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

@@ -1914,8 +1914,8 @@ Questions and permissions are the highest-priority UI state.
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
   deleted. Enter is used instead only when the log shows the turn over with
-  background shells running and no agent and the pane shows their wait or an
-  idle footer, as Copilot holds Ctrl+Q until shells finish.
+  background shells running and no agent and the pane shows the row naming
+  their wait, as Copilot holds Ctrl+Q until shells finish.
 - The root session's log decides such a delivery, by the events logged after
   the last one read right before its key, never by clock time or file size;
   once that event has left the part of the log the hub still reads, only its
@@ -1949,8 +1949,9 @@ Questions and permissions are the highest-priority UI state.
   it, opening finds no owner, or recovery's probe finds none, and a fresh
   look agrees), the log decides before the session is marked interrupted: its
   own message ends it without a notice, a stop or the process ending logged
-  after its key drops it with the notice, and otherwise it is uncertain. An
-  open question or permission card stays up. Closing, clearing
+  after its key drops it with the notice, and otherwise it is uncertain; with
+  the log unreadable, one whose start was already seen ends without a notice.
+  An open question or permission card stays up. Closing, clearing
   or deleting the session discards it without a notice.
 - Ctrl+Q MUST NOT be pressed, and the send is uncertain with nothing cleared,
   when the last reading right before the key finds a question, another view,
@@ -1959,8 +1960,9 @@ Questions and permissions are the highest-priority UI state.
   over or beside it however short, or an earlier line edited since, a changed
   sign, symbol, accent or emoji included. A blank repaint is not a refusal:
   the log and the pane are read again, briefly, before the send is refused.
-  The prompt may show the paste's end scrolled into view, or a placeholder for
-  it, drawn as its confirmation drew it. A message is compared, on the screen
+  The prompt may show the paste's end scrolled into view, unless its
+  confirmation saw all of it, or a placeholder for it, drawn as its
+  confirmation drew it. A message is compared, on the screen
   and in the log, as Copilot draws it: escape codes as what they draw,
   control characters as nothing, a broken character as the replacement
   character. What it doesn't promise: a change of

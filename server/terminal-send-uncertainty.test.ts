@@ -210,7 +210,7 @@ async function submitQueued(
   }))
   const queueDelivery = { shellEvidence: shellEvidence ?? (async () => ({ turnOver: false, shellsRunning: false })) }
   const submitted: string[] = []
-  const onSubmitted = (_working: boolean | undefined, _keyAt: number, key: string) => { submitted.push(key) }
+  const onSubmitted = (_working: boolean | undefined, key: string) => { submitted.push(key) }
   const result = await controller.sendWhenIdle('owned', content, { queueDelivery, onSubmitted })
     .then((value) => ({ value }), (error: unknown) => ({ error }))
   return { result, keys, stty, readsAfterPaste, pasted, lastReadWithoutFlowControl, submitted }
@@ -406,13 +406,17 @@ describe('queuedSubmitKey', () => {
     ['a line of dashes typed inside a flat prompt', marked(`${text}\n  ${'─'.repeat(20)}`, agentsRow), undefined, `${text}\n${'─'.repeat(20)}`, 'queue'],
     // Enter needs both the log and the pane to show only shells.
     ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],
-    ['the log and an idle footer', composer(text), shells, text, 'Enter'],
     ['the log, the shells row cut short', footer(text, ' ● Waiting for backgr ctrl+c interrupt'), shells, text, 'Enter'],
+    ['the log and the keyless shells row', footer(text, ' ● Waiting for background shells · 1m 06s'), shells, text, 'Enter'],
+    // Without its row Copilot is idle, and Ctrl+Q at an idle prompt sends at once.
+    ['the log and an idle footer', composer(text), shells, text, 'queue'],
+    ['the log, the busy row cut to its key', footer(text, '  ctrl+c interrupt'), shells, text, 'queue'],
+    ['the log, the busy row cut to its spinner', footer(text, ' ● ctrl+c interrupt'), shells, text, 'queue'],
     ['the log and a clear-input footer', marked(text, idleDraftRow), shells, text, 'queue'],
     ['the log and background agents', marked(text, agentsRow), shells, text, 'queue'],
     ['the log and a turn running', footer(text, ' ◉ Working ctrl+c interrupt'), shells, text, 'queue'],
     ['the shells row without the log', footer(text, shellsRow), undefined, text, 'queue'],
-    // Main's admission takes this pane as idle; Enter needs the pane's own sign.
+    // Main's admission takes this pane as idle.
     ['the log, no footer drawn', unfooted(text), shells, text, 'queue'],
     ['the log, only a divider below the prompt', composer(text).replace(' / commands', '─'.repeat(40)), shells, text, 'queue'],
     ['the shells row with the turn not over', footer(text, shellsRow), { turnOver: false, shellsRunning: true }, text, 'queue'],
@@ -434,6 +438,7 @@ describe('queuedSubmitKey', () => {
     ['a draft beside the paste since before its confirmation', composer(`${text} and my own words`), undefined, text, undefined, seen(`${text} and my own words`)],
     ['a draft beside its marker since before its confirmation', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined, seen('[Paste #1 - 12 lines] and my own words')],
     ['a short scrolled tail the confirmation did not draw', composer('Synthetic line 12'), undefined, lines, undefined],
+    ['the first line deleted after a confirmation that saw it all', composer('Synthetic second line of the queued check message'), undefined, 'Synthetic first line\nSynthetic second line of the queued check message', undefined, seen('Synthetic first line\nSynthetic second line of the queued check message')],
     // A paste leaves the cursor at its end, so the prompt shows its end.
     ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, undefined, seen(lines.split('\n').slice(-3).join(''))],
     ['a middle part of the paste, as its confirmation drew it', composer('Synthetic line 6'), undefined, lines, undefined, seen('Synthetic line 6')],
@@ -482,6 +487,8 @@ describe('composerTookPaste with a message quoting a placeholder', () => {
   it.each([
     ['colour codes, drawn as their colours', 'Synthetic \u001b[1;31mred\u001b[0m check', 'Synthetic red check'],
     ['a lone surrogate, drawn as the replacement character', 'Synthetic \ud800 check', 'Synthetic \ufffd check'],
+    ['a NUL, drawn as nothing', 'Synthetic\0null check', 'Syntheticnull check'],
+    ['a next-line control, drawn as a space', 'Synthetic\u0085next check', 'Synthetic next check'],
   ])('confirms %s', (_, content, drawn) => {
     expect(composerTookPaste(composer(), composer(drawn), content)).toBe(true)
   })

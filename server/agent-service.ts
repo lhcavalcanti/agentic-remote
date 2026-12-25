@@ -1223,6 +1223,7 @@ export class SessionEventProjection {
   private lastEndIndex = -1
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
+  private readonly messageIndexById = new Map<string, number>()
   // Where the event a queue delivery is placed after was found, searched once
   // through what was taken in, as events are only appended.
   private keyPlace?: { id: string; searched: number; index?: number }
@@ -1329,6 +1330,7 @@ export class SessionEventProjection {
             text: deliveredTextDigest(event.data.content),
             steering: data.delivery === 'steering', continuation: data.isAutopilotContinuation === true,
           })
+          if (event.id) this.messageIndexById.set(event.id, index)
         }
       }
       if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
@@ -1431,7 +1433,7 @@ export class SessionEventProjection {
 
   /** The place in the log of the user message with the event ID `id`, if it is still there. */
   messageLoggedAs(id: string): number | undefined {
-    return this.keyMarks.find((mark) => mark.kind === 'message' && mark.id === id)?.index
+    return this.messageIndexById.get(id)
   }
 
   /**
@@ -11445,9 +11447,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.terminalHandoffRechecks.delete(sessionId)
       this.terminalDropsSeen.delete(sessionId)
       this.terminalHandoffQuiet.delete(sessionId)
-      const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { ownerGone: true })
-        .catch((error: unknown) => this.publishError(sessionId, error))
-      if (expired) this.publish(expired)
+      // Its start was seen: it ran, whatever ended it.
+      const settled = handoff.startedEventId !== undefined
+        ? this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, { endDispatch: true })
+        : this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { ownerGone: true })
+      const detail = await settled.catch((error: unknown) => this.publishError(sessionId, error))
+      if (detail) this.publish(detail)
       return
     }
     await this.settleTerminalHandoff(sessionId, observed, handoff, this.eventProjection(sessionId, events), events, {
@@ -13521,7 +13526,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             keyAfter = events === undefined ? undefined : events.length === 0 ? '' : events.at(-1)?.id || undefined
           }),
         },
-        onSubmitted: (_working: boolean | undefined, _at: number, key: SubmitKey) => {
+        onSubmitted: (_working: boolean | undefined, key: SubmitKey) => {
           submitKey = key
         },
       }

@@ -113,9 +113,9 @@ export interface TerminalSendOptions {
   confirm?: () => void
   /**
    * Reports the last confirmed composer frame only after submission succeeds,
-   * with the time taken right before the key was sent.
+   * with the key that was sent.
    */
-  onSubmitted?: (working: boolean | undefined, keyAt: number, key: SubmitKey) => void
+  onSubmitted?: (working: boolean | undefined, key: SubmitKey) => void
 }
 
 export interface TerminalCancelOptions {
@@ -2973,18 +2973,21 @@ export class TmuxTerminalSessionController
         // Flow control goes off first, so the last reading is the one right
         // before the key: the log, then the pane, then the owner. It does no
         // harm if that reading picks Enter.
-        const { keyAt, key } = await withoutFlowControl(target, async () => {
+        const pressed = await withoutFlowControl(target, async () => {
           // One blank repaint must not leave the message in the prompt: a
           // refusal is read again, the log and the pane, a few times first.
           for (let reading = 0; ; reading += 1) {
             const log = await queueDelivery.shellEvidence()
             const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
-            if (key) return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+            if (key) {
+              await pressSubmitKey(target, key, sameOwner)
+              return key
+            }
             if (reading >= LAST_READING_RETRIES) throw new Error('The terminal changed before queued submission')
             await new Promise((resolve) => setTimeout(resolve, LAST_READING_RETRY_MS))
           }
         })
-        onSubmitted?.(paste.working, keyAt, key)
+        onSubmitted?.(paste.working, pressed)
         return true
       }
       if (backgroundShellsOnly) {
@@ -3000,10 +3003,9 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal changed before queued submission')
         }
       }
-      const keyAt = enqueue
-        ? await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
-        : await pressSubmitKey(target, 'Enter', sameOwner)
-      onSubmitted?.(paste.working, keyAt, enqueue ? 'queue' : 'Enter')
+      if (enqueue) await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
+      else await pressSubmitKey(target, 'Enter', sameOwner)
+      onSubmitted?.(paste.working, enqueue ? 'queue' : 'Enter')
       return true
   }
 
@@ -6622,7 +6624,8 @@ export function composerTookPaste(
 ): boolean {
   const expected = asDrawn(expectedText)
   const pasted = asDrawn(pastedText)
-  const compact = (value: string) => value.replace(/\s+/gu, '')
+  // What every drawing keeps, as the last reading and the log compare it.
+  const compact = visible
   const wanted = compact(expected)
   if (!wanted) {
     return true
@@ -6727,11 +6730,11 @@ export type SubmitKey = 'Enter' | 'queue'
  * The key that submits a confirmed queued paste, from the last reading, the
  * event log read before the pane: Enter only when both show background shells
  * as all that runs -- the log's turn over with a shell running and no agent,
- * and the pane's own sign, its shells row or a drawn idle footer -- since
- * Copilot would hold Ctrl+Q until they end. Otherwise Ctrl+Q, which sends
- * from an idle prompt and waits behind a turn started since, so no reading
- * can be outrun. Nothing when no live prompt has the keyboard, or the prompt
- * visibly is not this paste.
+ * and the pane's shells row naming its wait -- since Copilot would hold Ctrl+Q
+ * until they end. Without that row Copilot is idle, or the row cannot tell the
+ * wait from a turn started since; Ctrl+Q sends from an idle prompt and waits
+ * behind a turn, so no reading can be outrun. Nothing when no live prompt has
+ * the keyboard, or the prompt visibly is not this paste.
  *
  * The last reading takes a live prompt by the same rule as the reading before
  * the paste, a prompt without a footer included: a stricter one would leave a
@@ -6747,12 +6750,13 @@ export function queuedSubmitKey(
   if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, confirmed)) {
     return undefined
   }
-  const reading = idleButForBackgroundShells(pane)
-  const controls = terminalControlLines(pane)
-  const footerDrawn = controls.some((line, index) =>
-    /[^\s\u2500-\u259f]/u.test(line) && isKnownTerminalFooterRow(controls, index, undefined))
   const besideShells = log?.turnOver === true && log.shellsRunning &&
-    (reading === 'shells' || (reading === 'idle' && footerDrawn))
+    idleButForBackgroundShells(pane) === 'shells' &&
+    // Cut to its spinner or its key, a busy row may be a turn's.
+    terminalControlLines(pane).slice(-6).some((line) => {
+      const row = parseCopilotBusyRow(line)
+      return row !== undefined && (row.keyless === true || busyRowStatus(row) !== '')
+    })
   return besideShells ? 'Enter' : 'queue'
 }
 
@@ -6764,10 +6768,11 @@ export function queuedSubmitKey(
  * that way. A collapse marker our text doesn't quote is ours only as the one
  * marker the confirmation drew. Otherwise what every drawing keeps, all a
  * person sees but whitespace and variation selectors, decides: it must be the
- * paste's, or its end scrolled into view (a paste leaves the cursor there),
- * long enough to be it (at least 32 characters, or all of a shorter paste's)
- * or unchanged since the confirmation drew it. A paste without any must be
- * drawn as its confirmation drew it.
+ * paste's, or, unless the confirmation saw all of it, its end scrolled into
+ * view (a paste leaves the cursor there), long enough to be it (at least 32
+ * characters, or all of a shorter paste's) or unchanged since the
+ * confirmation drew it. A paste without any must be drawn as its confirmation
+ * drew it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6787,6 +6792,8 @@ export function composerContradictsPaste(
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn)
   if (drawnVisible === ownVisible) return false
+  // Seen whole, the paste fitted the prompt; only a part seen may stay a part.
+  if (confirmed !== undefined && visible(confirmed) === ownVisible) return true
   return !(ownVisible.endsWith(drawnVisible) &&
     (drawnVisible.length >= Math.min(ownVisible.length, 32) || drawn === confirmed))
 }
@@ -6846,22 +6853,19 @@ function compactComposer(value: string): string {
 
 /**
  * Presses Enter, or Copilot's queue key Ctrl+Q, checking the owner right
- * before it, and returns the time taken right before the key. A terminal with
- * flow control on takes Ctrl+Q as XON before Copilot sees it, so it is off for
- * that key.
+ * before it. A terminal with flow control on takes Ctrl+Q as XON before
+ * Copilot sees it, so it is off for that key.
  */
 async function pressSubmitKey(
   target: string,
   key: SubmitKey,
   sameOwner: () => Promise<boolean>,
-): Promise<number> {
+): Promise<void> {
   const press = async (keys: string[]) => {
     if (!(await sameOwner())) {
       throw new Error('The terminal owner changed before the message was submitted')
     }
-    const keyAt = Date.now()
     await execTmux(['send-keys', '-t', target, ...keys])
-    return keyAt
   }
   // Ctrl+Q needs flow control off: see `withoutFlowControl`.
   return press(key === 'Enter' ? ['Enter'] : ['-H', '11'])

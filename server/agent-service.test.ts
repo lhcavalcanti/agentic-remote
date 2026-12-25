@@ -12694,7 +12694,7 @@ describe('AgentService deletion', () => {
           _content: string,
           options?: {
             queueDelivery?: { shellEvidence: () => Promise<unknown> }
-            onSubmitted?: (working: boolean | undefined, keyAt: number, key: 'Enter' | 'queue') => void
+            onSubmitted?: (working: boolean | undefined, key: 'Enter' | 'queue') => void
           },
         ) => {
           current.beforeReady?.()
@@ -12706,7 +12706,7 @@ describe('AgentService deletion', () => {
           // The last reading: the log, then the pane, then the key.
           await options?.queueDelivery?.shellEvidence()
           current.beforeKey?.()
-          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.keyAt, current.key)
+          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.key)
           await current.afterKey?.()
           return true
         }),
@@ -13390,7 +13390,7 @@ describe('AgentService deletion', () => {
         const { service, sessionId, current, endTurn } = await queuedForPrompt(ready)
         await endTurn()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
-        expect(service.store.terminalHandoff(sessionId)?.keyAt).toBeUndefined()
+        expect(service.store.terminalHandoff(sessionId)?.submitKey).toBeUndefined()
         current.listed = false
 
         await service['settleOwnerlessHandoff'](sessionId)
@@ -13461,6 +13461,23 @@ describe('AgentService deletion', () => {
         log('user.message', { content: prompt }, keyAt + 1_000)
         log('assistant.turn_start', {}, keyAt + 1_001)
         log('session.shutdown', {}, keyAt + 2_000)
+        current.listed = false
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is finished without a notice when its terminal goes after its start was seen and its log cannot be read', async () => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)?.startedEventId).toEqual(expect.any(String))
+        current.logUnread = true
         current.listed = false
 
         await service.refreshDiscovery()

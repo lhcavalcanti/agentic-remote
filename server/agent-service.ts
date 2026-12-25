@@ -2217,8 +2217,14 @@ export function createRuntimeTracker(): RuntimeTracker {
           last.reasoningEffort =
             stringValue(data.reasoningEffort) || last.reasoningEffort
           last.contextTier = stringValue(data.contextTier) || last.contextTier
-          tierUnknown = event.type === 'session.model_change' && !stringValue(data.contextTier)
-          windowAfterSwitch = undefined
+          // Only a model change opens the question; a named tier closes it.
+          if (stringValue(data.contextTier)) {
+            tierUnknown = false
+            windowAfterSwitch = undefined
+          } else if (event.type === 'session.model_change') {
+            tierUnknown = true
+            windowAfterSwitch = undefined
+          }
           set.model = true
           set.reasoningEffort = true
           set.contextTier = true
@@ -2251,6 +2257,7 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const afterSwitch = tierUnknown
       const switchWindow = tierUnknown ? windowAfterSwitch : undefined
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
@@ -2273,8 +2280,12 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.contextEstimated = false
         }
         const limits = runtime.model ? modelLimits.get(runtime.model) : undefined
-        if (switchWindow !== undefined && limits?.long !== undefined) {
-          if (switchWindow === limits.long) runtime.contextTier = 'long_context'
+        if (afterSwitch && limits) {
+          // Until Copilot reports the window, /model's own choice: the long
+          // window where the model has one.
+          if (switchWindow === undefined) {
+            runtime.contextTier = limits.long !== undefined ? 'long_context' : 'default'
+          } else if (switchWindow === limits.long) runtime.contextTier = 'long_context'
           else if (switchWindow === limits.default) runtime.contextTier = 'default'
         }
         if (

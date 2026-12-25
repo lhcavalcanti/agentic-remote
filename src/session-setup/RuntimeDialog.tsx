@@ -153,8 +153,9 @@ export function RuntimeDialog({
           command: `/model ${selectedModel.id}`,
           enqueue: true,
         })
-        // Said as the hub did it: still in the queue, or sent. A failure
-        // speaks through the session's own message.
+        // Said as the hub did it: still in the queue, or sent. Copilot's own
+        // answer, a refusal too, is in the conversation, and a failure speaks
+        // through the session's own message.
         const isThis = (content?: string) =>
           content !== undefined && modelSwitchTarget(content) === selectedModel.id
         const row = returned.queuedPrompts?.find(
@@ -177,7 +178,7 @@ export function RuntimeDialog({
             returned,
             waits
               ? `Model change queued: ${selectedModel.name}.`
-              : `Switching to ${selectedModel.name}.`,
+              : `Model change sent: ${selectedModel.name}.`,
           )
         }
         return

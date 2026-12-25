@@ -87,7 +87,7 @@ it('queues a model-only change as /model, with what /model gives, while idle', a
   const apply = dialog.getByRole('button', { name: 'Apply' })
   expect(apply).toHaveAccessibleDescription(line().textContent!)
   fireEvent.click(apply)
-  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Switching to GPT 6.2 Sol.'))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Model change sent: GPT 6.2 Sol.'))
   expect(executeCommand).toHaveBeenCalledWith('computer-1', 'session-1', { command: '/model gpt-6.2-sol', enqueue: true })
   expect(configureRuntime).not.toHaveBeenCalled()
 })

@@ -6789,6 +6789,7 @@ describe('AgentService deletion', () => {
   it('keeps configured settings over the log’s older events', async () => {
     const terminal = { configure: vi.fn(async () => true) }
     const { service, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
     await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
     log({ type: 'session.mode_changed', id: 'mode', parentId: 'model', timestamp: new Date().toISOString(), data: { newMode: 'interactive' } })
 

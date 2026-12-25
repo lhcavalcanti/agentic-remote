@@ -1920,7 +1920,9 @@ Questions and permissions are the highest-priority UI state.
   an autopilot continuation, or, behind Ctrl+Q, a steer (Copilot logs a
   Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
   Copilot shutting down or resuming, drops it with Copilot's own queue, unless
-  a later message with exactly its text would confirm it: the notice quotes it ("This message
+  a later message with exactly its text would confirm it; a stop decides only
+  on a read begun at least 2 seconds after it, and until then the delivery is
+  undecided and the log is read again then: the notice quotes it ("This message
   was waiting behind the agent's turn when that turn was stopped, so it was
   not sent."), the session takes the status its log shows unless a question
   or permission is up, which stays as it is, and the queue goes on when the
@@ -1932,7 +1934,8 @@ Questions and permissions are the highest-priority UI state.
   records these outcomes the same way. A restart reads the log by the same rule before it
   expires the handoff: a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
-  waiting on a card, or background shells or agents running; its start
+  waiting on a card (an agent's own start or resume does not end the root's
+  turn), or background shells or agents running; its start
   timeout counts from when the last of them ended. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before

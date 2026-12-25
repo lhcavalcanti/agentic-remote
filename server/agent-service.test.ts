@@ -12985,7 +12985,7 @@ describe('AgentService deletion', () => {
       // `startedBeforeKey` ms before the key runs.
       async function deliveredBehindTurn(turnMessage = 'Typed at the terminal', startedBeforeKey = 500) {
         const harness = await queuedForPrompt(ready)
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         harness.current.keyAt = keyAt
         await harness.endTurn()
         expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
@@ -13075,7 +13075,7 @@ describe('AgentService deletion', () => {
 
       it('is confirmed by a steer when Enter sent it', async () => {
         const harness = await queuedForPrompt(ready)
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         harness.current.keyAt = keyAt
         harness.current.key = 'Enter'
         await harness.endTurn()
@@ -13247,7 +13247,7 @@ describe('AgentService deletion', () => {
 
       it('is held without a notice while a background shell runs, then counts from its end', async () => {
         const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         current.keyAt = keyAt
         log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
         await endTurn()
@@ -13412,10 +13412,52 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it('is not dropped by a stop read before its own message, which follows it', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        log('user.message', { content: prompt }, stopAt + 300)
+        log('assistant.turn_start', {}, stopAt + 301)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a stop read too early on the pass 2 s after it, the log unchanged', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        await wait(1_000)
+        expect(notices(service, sessionId)).toEqual([])
+
+        await wait(1_500)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is held while the turn ahead runs though an agent resumes', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('session.resume', { agentId: 'synthetic-agent' }, Date.now())
+        await wait(90_000)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
       it('is not hidden by a pass that began before the delivery was settled', async () => {
         const harness = await queuedForPrompt(ready)
         const { service, sessionId, current, log } = harness
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         current.keyAt = keyAt
         let release!: () => void
         const held = new Promise<void>((resolve) => { release = resolve })
@@ -13452,7 +13494,7 @@ describe('AgentService deletion', () => {
       it('sees a stop taken in before the delivery was settled', async () => {
         const harness = await queuedForPrompt(ready)
         const { service, sessionId, current, log } = harness
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         current.keyAt = keyAt
         current.afterKey = async () => {
           current.afterKey = undefined
@@ -13491,7 +13533,7 @@ describe('AgentService deletion', () => {
 
       it('is confirmed at an idle prompt by its message logged right after the key', async () => {
         const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready)
-        const keyAt = Date.now() + 2_000
+        const keyAt = Date.now() - 5_000
         current.keyAt = keyAt
         await endTurn()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })

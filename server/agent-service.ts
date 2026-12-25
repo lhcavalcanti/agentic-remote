@@ -521,6 +521,10 @@ const TRANSCRIPT_PACE_COST_FACTOR = 8
 // How long a message handed to a terminal is watched for in its event log.
 const TRANSCRIPT_ECHO_WAIT_MS = 5_000
 const TERMINAL_HANDOFF_START_TIMEOUT_MS = 60_000
+// A message sent at an idle prompt is logged within a second of its key, and
+// a stop can be logged between the key's time and the key: a stop drops a
+// queue delivery only on a read begun this long after it.
+const TERMINAL_DROP_SETTLE_MS = 2_000
 const SDK_ROSTER_RETRY_MS = 250
 const SDK_ROSTER_RETRY_MAX_MS = 5_000
 const TERMINAL_STEER_RETRY_MS = 250
@@ -1206,6 +1210,8 @@ export class SessionEventProjection {
   private lastEndIndex = -1
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
+  // Where the marks from a key time start: found once, as marks are only appended.
+  private markStart: { time: number; start?: number; read: number } = { time: NaN, read: 0 }
 
   constructor(readonly metadataStart = 0) {}
 
@@ -1344,8 +1350,13 @@ export class SessionEventProjection {
    * after `time`. A clock step can put later events before earlier ones.
    */
   marksFrom(time: number): KeyMark[] {
-    const start = this.keyMarks.findIndex((mark) => mark.at >= time)
-    return start < 0 ? [] : this.keyMarks.slice(start)
+    if (this.markStart.time !== time) this.markStart = { time, read: 0 }
+    const found = this.markStart
+    while (found.start === undefined && found.read < this.keyMarks.length) {
+      if (this.keyMarks[found.read].at >= time) found.start = found.read
+      found.read += 1
+    }
+    return found.start === undefined ? [] : this.keyMarks.slice(found.start)
   }
 
   lastCompletion(): number | undefined {
@@ -1389,16 +1400,16 @@ function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
 function deliveryOutcome(
   projection: SessionEventProjection,
   handoff: TerminalHandoff,
-): { kind: 'started' | 'dropped'; index: number } | undefined {
+): { kind: 'started' | 'dropped'; index: number; at: number } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
   const marks = projection.marksFrom(Date.parse(handoff.keyAt))
   for (const [index, mark] of marks.entries()) {
     const outcome = afterKey(mark, handoff, own)
-    if (outcome === 'started') return { kind: 'started', index: mark.index }
+    if (outcome === 'started') return { kind: 'started', index: mark.index, at: mark.at }
     if (outcome === 'dropped') {
       const ran = marks.slice(index + 1).find((later) => candidateMessage(later, handoff) && later.text === own)
-      return { kind: ran ? 'started' : 'dropped', index: (ran ?? mark).index }
+      return { kind: ran ? 'started' : 'dropped', index: (ran ?? mark).index, at: (ran ?? mark).at }
     }
   }
   return undefined
@@ -1993,7 +2004,7 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
       for (const event of events) {
         const index = applied
         applied += 1
-        if (event.type === 'session.start' || event.type === 'session.resume') {
+        if ((event.type === 'session.start' || event.type === 'session.resume') && !eventAgentId(event)) {
           workingAgents.clear()
           status = 'idle'
           emptyResponse = undefined
@@ -2860,6 +2871,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // Sessions just handed a message, and when: their changes are taken in at
   // once, even inside the watcher's interval, until that message is logged.
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
+  // When a stop read too early can decide a queue delivery.
+  private readonly terminalDropChecks = new Map<string, number>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -5277,6 +5290,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
+      this.terminalDropChecks.delete(id)
       this.workspaceVersions.delete(id)
       this.backgroundTaskSyncs.delete(id)
       this.backgroundTaskTracker.remove(id)
@@ -10914,10 +10928,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (!version || this.eventLogVersions.get(sessionId) === version) {
       const handoff = this.store.terminalHandoff(sessionId)
-      if (handoff && this.terminalHandoffStartExpired(handoff)) {
+      const dropCheck = this.terminalDropChecks.get(sessionId)
+      if (handoff && (this.terminalHandoffStartExpired(handoff) || (dropCheck !== undefined && Date.now() >= dropCheck))) {
+        const readAt = Date.now()
         const events = await this.sessionEventReader(sessionId)
         const projection = this.eventProjection(sessionId, events)
-        if (await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)) return
+        if (await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt })) return
       }
       await this.recoverHiddenUserInput(sessionId)
       return
@@ -10946,6 +10962,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     version: string,
     takeIn: { endedAt?: number },
   ): Promise<void> {
+    const readAt = Date.now()
     const events = await this.sessionEventReader(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
@@ -10973,7 +10990,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const handoff = projection && !unsettled ? this.store.terminalHandoff(sessionId) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
-      if (projection && handoff) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)
+      if (projection && handoff) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt })
       await this.recoverHiddenUserInput(sessionId, events)
       return
     }
@@ -10990,7 +11007,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         Date.parse(lastEventTimestamp) < Date.parse(watermark))
     ) {
       // The watermark protects the live transcript, not the fact that a turn started.
-      if (handoff && projection) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events)
+      if (handoff && projection) await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt })
       if (!unsettled) this.eventLogVersions.set(sessionId, version)
       await this.recoverHiddenUserInput(sessionId, events)
       return
@@ -11022,7 +11039,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ? handoffStarted(projection, tracked)
       : projection.foregroundTurnRecordedSince(dispatchTime))
     const settled = projection && handoff
-      ? await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events) : undefined
+      ? await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt }) : undefined
     let status = settled?.status ?? loggedStatus
     let foregroundTurnActive = settled?.foregroundTurnActive ?? loggedForeground
     if (queueDispatchAt && this.store.queueDispatchAt(sessionId) === queueDispatchAt) {
@@ -11141,9 +11158,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-    { afterRestart = false }: { afterRestart?: boolean } = {},
+    // `readAt`: when the read of `events` began.
+    { afterRestart = false, readAt = Date.now() }: { afterRestart?: boolean; readAt?: number } = {},
   ): Promise<SessionDetail | undefined> {
     if (this.store.terminalQueueDispatch(sessionId)) return
+    this.terminalDropChecks.delete(sessionId)
     if (handoffStarted(projection, handoff)) {
       if (handoff.keyAt === undefined && !afterRestart) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
@@ -11166,6 +11185,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (afterRestart) {
       return this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true })
     }
+    const outcome = deliveryOutcome(projection, handoff)
+    if (outcome?.kind === 'dropped' && readAt < outcome.at + TERMINAL_DROP_SETTLE_MS) {
+      // Undecided: the next pass reads the log again then.
+      this.terminalDropChecks.set(sessionId, outcome.at + TERMINAL_DROP_SETTLE_MS)
+      return
+    }
     if (!this.terminalHandoffStartExpired(handoff, projection)) return
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
@@ -11173,7 +11198,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       (handoff.precedingDispatchAt === undefined ||
         projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
     // Dropped: the session is what the log says now.
-    const dropped = deliveryOutcome(projection, handoff)?.kind === 'dropped'
+    const dropped = outcome?.kind === 'dropped'
       ? { status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart) }
       : undefined
     const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped })

@@ -30,12 +30,21 @@ import type {
   SteerMessageInput,
   SideQuestionAnswer,
   SideQuestionExchange,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import type { SessionKnowledgeBaseLocation } from './session-directory.js'
 import type { SessionReadOptions, TranscriptPage, TranscriptPageQuery } from '../shared/transcript-window.js'
 import type { StartupPhases } from './startup-phases.js'
 import type { LaunchReconciliation, TerminationAcknowledgement } from '../shared/launch-identity.js'
 import type { SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
+
+/** A computer whose service predates #1052 cannot release a held queue. */
+export function queueHoldUnavailable(): Error {
+  return Object.assign(
+    new Error('This computer cannot release a held queue yet. Update Agentic Remote on it, or send the message again yourself.'),
+    { statusCode: 409 },
+  )
+}
 
 export const retainedDeleteQuerySchema = z.object({ closedAt: z.iso.datetime({ offset: true }) })
 
@@ -132,6 +141,8 @@ export interface SessionService {
     sessionId: string,
     order: string[],
   ): Promise<SessionDetail>
+  /** Send again or Skip it on the message holding the queue (#1052). */
+  resolveQueueHold?(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail>
   dispatchQueuedPrompt?(
     sessionId: string,
     promptId: string,

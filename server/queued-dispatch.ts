@@ -375,7 +375,10 @@ export class QueuedDispatches {
             previousQueueState = structuredClone(session.queueState)
             session.queueState = undefined
           }
-          session.failedPrompt = { content, failedAt: recoveryFailedAt, uncertain: true }
+          session.failedPrompt = {
+            content, failedAt: recoveryFailedAt, uncertain: true,
+            ...(original.command ? { command: true } : {}),
+          }
         })
       } catch (error) {
         if (error && typeof error === 'object' && Reflect.get(error, 'statusCode') === 409) {

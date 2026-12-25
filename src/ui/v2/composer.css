@@ -552,4 +552,16 @@
     margin: 0;
     padding-block: var(--space-1);
   }
+
+  /* A held queue's line (#1052) takes the status row's room, and a fork
+     strip goes back into the context below it rather than over that row. */
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) > :is(.phone-statusline, .web-statusline) {
+    display: none;
+  }
+
+  :root[data-ui="v2"] .app-shell:not(.app-shell--keyboard-open) .conversation:has(.composer-area > .queue-hold) .composer-context > .fork-status {
+    position: static;
+    block-size: auto;
+    margin: 0 0 8px;
+  }
 }

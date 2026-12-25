@@ -556,6 +556,69 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      // #1052: a held queue's line sits outside the context's scroll, so
+      // neither a fork strip nor the queue can push it out of sight; in a
+      // short window it takes the status row's room.
+      for (const [width, height] of [[844, 390], [320, 568]] as const) {
+        test(`${ui}: at ${width}x${height} a held queue keeps both answers in reach, also beside a failed fork`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.hasTouch, 'The v2 phone layouts the hold line was measured in')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          Object.assign(held, {
+            status: 'idle',
+            activity: undefined,
+            // The longest quote: an unbroken URL, cut at about 30 characters.
+            failedPrompt: { content: 'https://synthetic.example.invalid/a/long/unbroken/path', failedAt: 'synthetic-hold', uncertain: true },
+            queueHold: { reason: 'unconfirmed', count: 2, acknowledges: 'synthetic-hold' },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+              { id: 'synthetic-q2', content: 'Synthetic queued message two', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 2,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+          })
+          await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+            route.fulfill({ status: 409, json: { error: 'The parent folder is busy with another checkout.' } }))
+          const line = page.getByRole('group', { name: 'Queue on hold' })
+          // Every corner of each, not just its centre, reaches it rather than
+          // something drawn over it: the point nearest each corner that lies
+          // inside the rounded shape, since hit testing follows the radius.
+          const fully = (target: Locator) => target.evaluate((element) => {
+            const { left, right, top, bottom } = element.getBoundingClientRect()
+            const inset = parseFloat(getComputedStyle(element).borderTopLeftRadius) * (1 - Math.SQRT1_2) + 2
+            return [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]]
+              .every(([x, y]) => { const hit = document.elementFromPoint(x, y); return Boolean(hit && element.contains(hit)) })
+          })
+          const inReach = async () => {
+            await afterPaint(page)
+            for (const name of ['Send again', 'Skip it']) {
+              const button = line.getByRole('button', { name, exact: true })
+              expect(await fully(button), name).toBe(true)
+              expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            }
+            expect(await tappable(page.getByRole('button', { name: 'Send message', exact: true }).first())).toBe(true)
+            // The quote wraps inside the line; it never widens it.
+            expect(await line.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true)
+          }
+          try {
+            await page.setViewportSize({ width, height })
+            await page.goto(fixture.url)
+            await expect(line).toBeVisible()
+            await expect(line.locator('bdi')).toHaveText('https://synthetic.example.inva…')
+            await inReach()
+            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+            await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+            await page.getByRole('dialog', { name: 'Fork session', exact: true })
+              .getByRole('button', { name: 'Fork', exact: true }).click()
+            await expect(page.locator('.fork-status')).toContainText('busy with another checkout')
+            await inReach()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
         const state = createWorkspaceFixtureState()
@@ -642,6 +705,49 @@ for (const viewport of [
           await expect(statusRow).toBeHidden()
           await page.keyboard.press('Escape')
           await expect(dialog).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+        } finally { fixture.assertHealthy() }
+      })
+
+      test(`${ui}: a held queue's line that hides the status row moves focus off its Tasks button`, async ({ page, baseURL }) => {
+        test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row and its Tasks button')
+        const state = createWorkspaceFixtureState()
+        state.settings.values.previewFeatures = { uiV2: true }
+        const session = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+        const fixture = await setupWorkspaceFixture(page, {
+          baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+        })
+        let revision = (session.revision ?? 1) + 100
+        const hold = (held: boolean) => fixture.emit({ type: 'session.upserted', session: {
+          ...structuredClone(session), status: 'idle', activity: undefined, revision: ++revision,
+          ...(held ? {
+            failedPrompt: { content: 'Synthetic held message', failedAt: `synthetic-hold-${revision}`, uncertain: true },
+            queueHold: { reason: 'unconfirmed', count: 1, acknowledges: `synthetic-hold-${revision}` },
+          } : {}),
+        } })
+        const statusRow = page.locator('.conversation > .web-statusline')
+        const tasks = statusRow.locator('.web-statusline__tasks')
+        const line = page.getByRole('group', { name: 'Queue on hold' })
+        const sessionActions = page.getByRole('button', { name: 'Session actions', exact: true })
+        try {
+          // The line appears in a short window.
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await page.goto(fixture.url)
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          hold(true)
+          await expect(line).toBeVisible()
+          await expect(statusRow).toBeHidden()
+          await expect(sessionActions).toBeFocused()
+
+          // The window becomes short while the line shows.
+          await page.setViewportSize({ width: 1200, height: 700 })
+          await expect(statusRow).toBeVisible()
+          await tasks.focus()
+          await expect(tasks).toBeFocused()
+          await page.setViewportSize({ width: 1200, height: 400 })
+          await expect(statusRow).toBeHidden()
           await expect(sessionActions).toBeFocused()
         } finally { fixture.assertHealthy() }
       })

@@ -355,17 +355,28 @@ interface FormViewport {
 }
 
 export class TerminalFormReplyError extends Error {
-  readonly statusCode = 409
   readonly uncertainDelivery: boolean
 
   constructor(
     message: string,
     readonly outcome: 'not-submitted' | 'uncertain' | 'submitted',
     options?: ErrorOptions,
+    readonly statusCode = 409,
   ) {
     super(message, options)
     this.name = 'TerminalFormReplyError'
     this.uncertainDelivery = outcome !== 'not-submitted'
+  }
+}
+
+/** tmux refused to load text into a paste buffer, so nothing was typed. */
+class TerminalPasteRefusedError extends Error {
+  readonly statusCode = 422
+  readonly uncertainDelivery = false
+
+  constructor() {
+    super('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.')
+    this.name = 'TerminalPasteRefusedError'
   }
 }
 
@@ -377,6 +388,11 @@ interface FormReplyProgress {
   committed: boolean
   /** The form was seen to close, so only cleanup can still be running. */
   closed: boolean
+  /**
+   * tmux refused a value before any key was sent. Recorded before cleanup
+   * starts, so neither cleanup nor the deadline can replace it.
+   */
+  refused?: TerminalPasteRefusedError
 }
 
 class FormReplyDeadlineError extends Error {
@@ -388,6 +404,14 @@ class FormReplyDeadlineError extends Error {
 
 const FORM_REPLY_NOT_SUBMITTED_TIMEOUT =
   'The terminal form reply timed out before it could be submitted. Nothing was submitted; try again.'
+
+/**
+ * Its fixed text says what to change; a cause would carry tmux's command line.
+ * Nothing was typed, whatever happened while cleaning up.
+ */
+function formReplyRefused(refusal: TerminalPasteRefusedError): TerminalFormReplyError {
+  return new TerminalFormReplyError(refusal.message, 'not-submitted', undefined, refusal.statusCode)
+}
 
 /** What a caller is told when a form reply's deadline passes first. */
 function formReplyExpired(progress: FormReplyProgress): TerminalFormReplyError {
@@ -403,6 +427,7 @@ function formReplyExpired(progress: FormReplyProgress): TerminalFormReplyError {
       'uncertain',
     )
   }
+  if (progress.refused) return formReplyRefused(progress.refused)
   return new TerminalFormReplyError(
     progress.started
       ? FORM_REPLY_NOT_SUBMITTED_TIMEOUT
@@ -450,6 +475,29 @@ function terminalSessionInUseError(pane: string): Error {
 }
 
 /**
+ * How a send ended once its paste may have reached the prompt (#1052): logged
+ * by category alone, never with what was pasted.
+ */
+type PastedDeliveryCategory =
+  | 'paste-unacknowledged'
+  | 'paste-unconfirmed'
+  | 'changed-before-submit'
+  | 'owner-changed-before-submit'
+  | 'submit-failed'
+
+const pastedDeliveryCategory = Symbol('pastedDeliveryCategory')
+
+function categorized<T extends Error>(error: T, category: PastedDeliveryCategory): T {
+  return Object.assign(error, { [pastedDeliveryCategory]: category })
+}
+
+function categoryOf(error: unknown): PastedDeliveryCategory | undefined {
+  return error && typeof error === 'object' && pastedDeliveryCategory in error
+    ? (error as { [pastedDeliveryCategory]: PastedDeliveryCategory })[pastedDeliveryCategory]
+    : undefined
+}
+
+/**
  * Marks a refusal made before anything was typed as one a queued prompt waits
  * out at the head of its queue, to be tried again once the prompt is free.
  */
@@ -475,6 +523,20 @@ const REPLACEMENT_COMPOSER_TIMEOUT_MS = 30_000
 const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 // Polling slows down, and a confirmation is logged as slow, after this long.
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
+// Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
+// only a reference to it, which cannot be confirmed as this message (#1073).
+// It counts UTF-8 bytes after turning each tab into four spaces.
+const MAX_TERMINAL_MESSAGE_BYTES = 20 * 1024
+
+export function assertTerminalMessageFits(content: string): void {
+  const tabs = content.split('\t').length - 1
+  if (Buffer.byteLength(content) + 3 * tabs > MAX_TERMINAL_MESSAGE_BYTES) {
+    throw Object.assign(
+      new Error('This message is too long for the terminal (limit 20 KB). Attach it as a file instead.'),
+      { statusCode: 413, uncertainDelivery: false },
+    )
+  }
+}
 // Copilot holds its session until it has finished shutting down, a second or
 // two after it is hung up on, and a Copilot started on a session still held
 // asks whether to resume one "in use by another CLI or application".
@@ -1547,22 +1609,26 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal text field could not be verified. Answer in the terminal.')
         }
         const buffer = `agentic-remote-answer-${randomUUID()}`
-        await execTmux([
-          'set-buffer',
-          '-b',
-          buffer,
-          '--',
-          answer,
-        ], { socket: tmuxTargetSocket(owner.target) })
-        await execTmux([
-          'paste-buffer',
-          '-p',
-          '-d',
-          '-b',
-          buffer,
-          '-t',
-          owner.target,
-        ])
+        const socket = tmuxTargetSocket(owner.target)
+        try {
+          await loadTmuxBuffer(buffer, answer, { socket })
+          await execTmux([
+            'paste-buffer',
+            '-p',
+            '-d',
+            '-b',
+            buffer,
+            '-t',
+            owner.target,
+          ])
+        } finally {
+          // A failed paste leaves the answer in tmux; -d only deletes on success.
+          await execTmux([
+            'delete-buffer',
+            '-b',
+            buffer,
+          ], { timeout: 2_000, socket }).catch(() => undefined)
+        }
       } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
           verified.focusedRow !== row || verified.editable) {
         throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
@@ -1715,7 +1781,12 @@ export class TmuxTerminalSessionController
       ) {
         return false
       }
-      return this.withFormViewport(sessionId, owner, form, progress, async ({ capture, press, paste }) => {
+      return this.withFormViewport(sessionId, owner, form, progress, async ({ capture, press, load, paste }) => {
+        // Loaded before the first key, so a refused value leaves the form as it was.
+        const buffers = new Map<number, string>()
+        for (const [position, step] of steps.entries()) {
+          if (step.kind === 'text' && step.value) buffers.set(position, await load(step.value))
+        }
         let pane = await capture()
         // A form being open says nothing about which request it belongs to. The
         // request that was answered may have closed and another opened in its
@@ -1794,8 +1865,9 @@ export class TmuxTerminalSessionController
             // Ctrl+U removes a prefilled default before the new text is pasted.
             await press('C-u', position)
             await new Promise((resolve) => setTimeout(resolve, 35))
-            if (step.value) {
-              await paste(step.value, position)
+            const buffer = buffers.get(position)
+            if (buffer) {
+              await paste(buffer, position)
               await new Promise((resolve) => setTimeout(resolve, 45))
             }
           }
@@ -1967,7 +2039,9 @@ export class TmuxTerminalSessionController
     operation: (controls: {
       capture: () => Promise<string>
       press: (key: string, field?: number) => Promise<void>
-      paste: (value: string, field: number) => Promise<void>
+      /** Puts a value in a paste buffer; deleted once the operation ends. */
+      load: (value: string) => Promise<string>
+      paste: (buffer: string, field: number) => Promise<void>
     }) => Promise<boolean>,
   ): Promise<boolean> {
     let original: FormViewport | undefined
@@ -2151,30 +2225,50 @@ export class TmuxTerminalSessionController
         }
       }
       if (terminalFormShowsFields(pane, form)) {
-        result = await operation({
-          capture,
-          press: async (key, field) => {
-            await validateInput(field)
-            await sendInput(
-              `send-keys -t ${tmuxTargetId(owner.target)} ${key}`,
-              key === 'Escape' || key === 'C-d' ||
-                (key === 'Enter' && (field === undefined || field === form.fields.length - 1)),
-            )
-          },
-          paste: async (value, field) => {
-            live()
-            const buffer = `agentic-remote-form-${randomUUID()}`
-            const socket = tmuxTargetSocket(owner.target)
-            await execTmux(['set-buffer', '-b', buffer, '--', value], { timeout: 2_000, socket })
-            try {
+        const socket = tmuxTargetSocket(owner.target)
+        const loaded: string[] = []
+        let operationFailed = false
+        let operationError: unknown
+        try {
+          result = await operation({
+            capture,
+            press: async (key, field) => {
               await validateInput(field)
-              await sendInput(`paste-buffer -p -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
-            } finally {
-              await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket })
-            }
-          },
-        })
-        progress.closed = result
+              await sendInput(
+                `send-keys -t ${tmuxTargetId(owner.target)} ${key}`,
+                key === 'Escape' || key === 'C-d' ||
+                  (key === 'Enter' && (field === undefined || field === form.fields.length - 1)),
+              )
+            },
+            load: async (value) => {
+              live()
+              const buffer = `agentic-remote-form-${randomUUID()}`
+              await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket }).catch((error: unknown) => {
+                if (error instanceof TerminalPasteRefusedError && !attempted) progress.refused = error
+                throw error
+              })
+              loaded.push(buffer)
+              return buffer
+            },
+            paste: async (buffer, field) => {
+              await validateInput(field)
+              // -d: tmux deletes the text as it pastes it.
+              await sendInput(`paste-buffer -p -d -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
+              loaded.splice(loaded.indexOf(buffer), 1)
+            },
+          })
+          progress.closed = result
+        } catch (error) {
+          operationFailed = true
+          operationError = error
+        }
+        // Only text a failure left unpasted remains. Deleting it is best
+        // effort and must not replace the operation's outcome, such as a
+        // confirmed reply or a fixed paste refusal.
+        for (const buffer of loaded) {
+          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
+        }
+        if (operationFailed) throw operationError
       }
     } catch (error) {
       failure = error
@@ -2189,6 +2283,7 @@ export class TmuxTerminalSessionController
         }
       }
     }
+    if (progress.refused && !attempted && !result) throw formReplyRefused(progress.refused)
     if (failure || (attempted && !result)) {
       const outcome = result ? 'submitted' : attempted ? 'uncertain' : 'not-submitted'
       throw new TerminalFormReplyError(
@@ -2700,15 +2795,10 @@ export class TmuxTerminalSessionController
         rootPid: currentOwner.rootPid,
       })
       this.automaticStartupSessions.delete(sessionId)
+      assertTerminalMessageFits(content)
       const buffer = `agentic-remote-${randomUUID()}`
       const socket = tmuxTargetSocket(currentOwner.target)
-      await execTmux([
-        'set-buffer',
-        '-b',
-        buffer,
-        '--',
-        content,
-      ], { socket })
+      await loadTmuxBuffer(buffer, content, { socket })
       try {
         if (existingInput) {
           paneBeforePaste = await this.clearComposerForReplacement(
@@ -2811,6 +2901,8 @@ export class TmuxTerminalSessionController
               /^spawn(?: |$)/.test(error.syscall)) {
             throw error
           }
+          const category = categoryOf(error) ?? (pasteAcknowledged ? 'submit-failed' : 'paste-unacknowledged')
+          console.warn(`A paste in session ${sessionId} ended without a confirmed submission (${category})`)
           if (
             error &&
             typeof error === 'object' &&
@@ -2878,7 +2970,7 @@ export class TmuxTerminalSessionController
         // text may well be sitting in the prompt. That is said plainly instead:
         // a message left behind is recoverable by the person looking at it,
         // and their own unsent writing destroyed by us is not.
-        throw Object.assign(
+        throw categorized(Object.assign(
           new Error(
             'The terminal did not receive the message, and the text may still be in the prompt. Check the terminal before sending it again.',
           ),
@@ -2886,7 +2978,7 @@ export class TmuxTerminalSessionController
           // Every failure after the buffer was accepted is uncertain in the
           // same way, and matching on the message recognised only this one.
           { statusCode: 409, uncertainDelivery: true },
-        )
+        ), 'paste-unconfirmed')
       }
       if (paste.elapsedMs > SLOW_PASTE_CONFIRMATION_MS) {
         console.warn(
@@ -2921,18 +3013,21 @@ export class TmuxTerminalSessionController
           // with nothing open over it, captured once the event log has been
           // read, is pressed.
           if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-            throw new Error('The terminal changed before queued submission')
+            throw categorized(new Error('The terminal changed before queued submission'), 'changed-before-submit')
           }
         } else if (idleOnly) {
           const current = await capturePane(target)
           if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
-            throw new Error('The terminal changed before queued submission')
+            throw categorized(new Error('The terminal changed before queued submission'), 'changed-before-submit')
           }
         }
         // The paste may have been awaited for many seconds, and the event
         // log read since: Enter goes only to the owner the paste was typed in.
         if (!(await this.sameOwner(sessionId, owner))) {
-          throw new Error('The terminal owner changed before the message was submitted')
+          throw categorized(
+            new Error('The terminal owner changed before the message was submitted'),
+            'owner-changed-before-submit',
+          )
         }
         await execTmux(enqueue
             ? ['send-keys', '-t', target, '-H', '11']
@@ -6527,6 +6622,27 @@ export function composerTookPaste(
     plainAfter.length >= 64 &&
     plainAfter.length < wanted.length &&
     wanted.endsWith(plainAfter)
+}
+
+/**
+ * Puts text in a tmux paste buffer from stdin. As an argument it was refused
+ * past tmux's 16 KiB command limit, and the failure quoted the whole message.
+ */
+async function loadTmuxBuffer(
+  buffer: string,
+  text: string,
+  options: { socket?: string; timeout?: number } = {},
+): Promise<void> {
+  try {
+    const command = execTmux(['load-buffer', '-b', buffer, '-'], options)
+    command.child.stdin?.on('error', () => undefined)
+    command.child.stdin?.end(text)
+    await command
+  } catch {
+    // Nothing was pasted. tmux's own error repeats its command line, so it
+    // is not passed on, as the cause or otherwise.
+    throw new TerminalPasteRefusedError()
+  }
 }
 
 /**

@@ -513,6 +513,31 @@ export async function eventually<T>(
   return value
 }
 
+type SubmitReceipt = { submits: unknown[] | number }
+
+/**
+ * send() resolves once tmux has written Enter to the pane, which can be before
+ * the fake terminal has read it: wait until the receipt (its JSON text or the
+ * parsed object) records `count` submits, and fail if it records more.
+ */
+export async function receiptWithSubmits<T extends string | SubmitReceipt | undefined>(
+  read: () => Promise<T>,
+  count: number,
+  timeoutMs = 10_000,
+): Promise<T> {
+  const submitted = (receipt: string | SubmitReceipt | undefined) => {
+    const parsed = typeof receipt === 'string'
+      ? receipt ? JSON.parse(receipt) as SubmitReceipt : undefined
+      : receipt
+    const submits = parsed?.submits ?? 0
+    return typeof submits === 'number' ? submits : submits.length
+  }
+  const receipt = await eventually<T>(read, (value) => submitted(value) >= count, timeoutMs)
+  const recorded = submitted(receipt)
+  if (recorded !== count) throw new Error(`Expected ${count} submit(s) in the receipt, found ${recorded}`)
+  return receipt
+}
+
 /** A fake CLI acknowledges Ctrl-] after consuming earlier input on the same PTY. */
 export async function readAfterPaneInput<T extends { checkpoints: number }>(
   target: string,

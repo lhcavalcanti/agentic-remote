@@ -4,6 +4,8 @@ import { parseTerminalUserInput, TmuxTerminalSessionController } from './termina
 const terminal = vi.hoisted(() => ({
   pane: '', afterNavigation: '', keys: [] as string[], pastes: 0, loaded: [] as string[], refuseLoad: false,
   buffers: [] as string[], deleted: [] as string[], refusePaste: false,
+  // What the pane shows once a load has finished, if it changed meanwhile.
+  paneAfterLoad: '',
 }))
 
 vi.mock('node:child_process', async (importOriginal) => {
@@ -37,6 +39,7 @@ vi.mock('node:child_process', async (importOriginal) => {
     } else if (args[0] === 'load-buffer' && args.at(-1) === '-') {
       terminal.loaded.push(await input())
       terminal.buffers.push(args[args.indexOf('-b') + 1]!)
+      if (terminal.paneAfterLoad) terminal.pane = terminal.paneAfterLoad
       if (terminal.refuseLoad) throw new Error(`Command failed: tmux ${args.join(' ')}`)
     } else if (args[0] === 'delete-buffer') {
       terminal.deleted.push(args[args.indexOf('-b') + 1]!)
@@ -67,6 +70,7 @@ function controllerFor(pane: string, afterNavigation = '') {
   terminal.buffers = []
   terminal.deleted = []
   terminal.refusePaste = false
+  terminal.paneAfterLoad = ''
   const controller = new TmuxTerminalSessionController()
   controller['boundOwner'] = vi.fn(async () => ({ pid: 4242, target: '%1', rootPid: 4242 }))
   controller['boundTarget'] = vi.fn(async () => '%1')
@@ -112,7 +116,26 @@ describe('legacy terminal questions', () => {
     expect(terminal.deleted).toEqual([])
   })
 
-  it('refuses a free-text answer tmux will not load with a fixed error, typing nothing', async () => {
+  it('presses nothing when another question with the same title replaces the choices during the load', async () => {
+    vi.useFakeTimers()
+    const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)', '  3. Preview')
+    const editor = questionPane('❯ Type your answer...')
+      .replace('↑/↓ to select · enter to confirm · esc cancel', 'enter to submit · esc cancel')
+    const controller = controllerFor(pane, editor)
+    terminal.paneAfterLoad = questionPane('❯ 1. Stable', '  2. Nightly', '  3. Other (type your answer)')
+    const reply = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'My channel', true)
+      .then(() => undefined, (error: unknown) => error)
+    await vi.runAllTimersAsync()
+    expect(await reply).toMatchObject({
+      message: 'The terminal text field could not be verified. Answer in the terminal.',
+    })
+    expect(terminal.keys).toEqual([])
+    expect(terminal.pastes).toBe(0)
+    expect(terminal.buffers).toHaveLength(1)
+    expect(terminal.deleted).toEqual(terminal.buffers)
+  })
+
+  it('refuses a free-text answer tmux will not load with a fixed error, leaving the question as it was for a retry', async () => {
     vi.useFakeTimers()
     const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)', '  3. Preview')
     const editor = questionPane('❯ Type your answer...')
@@ -128,7 +151,16 @@ describe('legacy terminal questions', () => {
     expect(error instanceof Error && `${error.message}\n${error.stack}`).not.toContain('Confidential')
     expect(terminal.loaded).toEqual([secret])
     expect(terminal.pastes).toBe(0)
-    expect(terminal.keys).not.toContain('Enter')
+    // Refused before the first key: the choices are still showing.
+    expect(terminal.keys).toEqual([])
+    expect(terminal.deleted).toEqual(terminal.buffers)
+
+    terminal.refuseLoad = false
+    const retry = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'Short channel', true)
+    await vi.runAllTimersAsync()
+    await expect(retry).resolves.toBe(true)
+    expect(terminal.keys).toEqual(['Up', 'Up', 'Up', 'Down', 'Enter'])
+    expect(terminal.pastes).toBe(1)
   })
 
   it('deletes a free-text answer\'s buffer from tmux when the paste fails, submitting nothing', async () => {
@@ -277,6 +309,8 @@ describe('legacy terminal questions', () => {
     expect(await attempted).toMatchObject({ message: expect.stringMatching(/answer in the terminal/i) })
     expect(terminal.pastes).toBe(0)
     expect(terminal.keys).not.toContain('Enter')
+    // The answer was loaded before the keys; nothing of it stays in tmux.
+    expect(terminal.deleted).toEqual(terminal.buffers)
   })
 
   it('does not submit if navigation leaves a different choice highlighted', async () => {

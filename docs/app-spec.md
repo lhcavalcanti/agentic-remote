@@ -1893,7 +1893,11 @@ Questions and permissions are the highest-priority UI state.
   newer questions, permissions, and their waiting status.
 - Multi-question flows MUST commit the next question card before advancing
   their private request identity or collected answers.
-- A newly arriving question or permission MUST scroll into view.
+- A newly arriving question or permission MUST scroll into view, also when
+  the transcript changes before it has been shown. It is brought into view
+  once: a wheel or touch scroll that still moves the view after that decides
+  where the view ends. The session's status in the header and list, and
+  "Scroll to latest", then point to it.
 - Entering a session that is already waiting MUST scroll to the action card.
 
 ## 6. Composer and prompt delivery

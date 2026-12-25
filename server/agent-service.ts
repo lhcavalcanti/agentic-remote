@@ -5608,6 +5608,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
     const content = await this.normalizeQueuedContent(sessionId, raw, command)
+    // Checked as it will be typed: a command reaches dispatchCommand's own
+    // check only when sent, so nothing oversized may wait behind the hold.
+    // A command is typed as its name, one space, and the argument.
+    const parts = command ? slashCommandParts(content) : undefined
+    this.assertFitsTerminal(sessionId, parts ? typedSlashCommand(parts.name, parts.argument) : content)
     const failed = this.store.get(sessionId)?.failedPrompt
     // claimFailure would take this as the resend of a failure without a token.
     if (failed && failed.failedAt === undefined && failed.content.trim() === content.trim()) return undefined

@@ -1055,9 +1055,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 361,
+  "communities": 365,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46139,
+  "edges": 46142,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1758,8 +1758,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "02f3920a60dade03f7df8aa1c851a889f0311f5d99beeff0d078c6fb363a9f75",
-    "server/agent-service.ts": "7bb1ca2ce61f0b11280264d5be011ddbefb271902ee133a46056aacc70e936a8",
+    "server/agent-service.test.ts": "7ce1f97632a4b3ff2f34357220b9d1aaa542bbabe7b159c41e262dca011a3b08",
+    "server/agent-service.ts": "3b5b91ed7517cb4b4e18f64703b0ea70eff0312ca50f8039ef2e5e7233436010",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -3001,18 +3001,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "c273afd8698932615538300173c2cf4f2989eecdb3fd52d006945cc2e74cb8ce",
-    "communities.json": "32a8402ed7c975262d9bd764d71c1cd776150f13b45844e34dc3e74f769494c1",
-    "graph.html": "e8468e464d578be0fb8a643d22af6a939fb3816498858ab4a1ec0d2550eb9e10",
-    "graph.json": "6e61c793d4530c7c7d89aa1cd402b4bcafdb7083e7f0c834dc8f24d663ef741c"
+    "GRAPH_REPORT.md": "46c2cae7d3051336a88c0bb5017101c99436199d5451c5d1e29e99c00a04c0d3",
+    "communities.json": "07607fe177553202a277bce7b07baec7336b960f93304b4a1553eef890c72713",
+    "graph.html": "d154b6b08579dc0455cd284e5218f64df7694e65b97888d6b05286560940a76a",
+    "graph.json": "6cc6457d503ba7e67fe6aa65390bb10fb1b1f84ccb3f7a0beb6af83e490261d8"
   },
   "schema_version": 1,
-  "source_commit": "78d244921d053926c4d5cd3831651831db9d4763",
-  "source_fingerprint": "844dd3d72e7af6ad5b4202669000681ef7219880ec3a564f5479b01e7e68050b",
+  "source_commit": "9f788a462dad694a9c09c11fde66db22112f6a76",
+  "source_fingerprint": "8ceccb7298582d11267fa5663c0638416aa76be9d3ca1cc83b01cf06f25c3381",
   "working_tree_changes": [
-    "package.json",
-    "shell/package.json",
-    "shell/src-tauri/Cargo.toml",
-    "shell/src-tauri/tauri.conf.json"
+    "server/agent-service.test.ts",
+    "server/agent-service.ts"
   ]
 }

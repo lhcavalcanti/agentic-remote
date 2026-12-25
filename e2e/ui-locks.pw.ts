@@ -6769,7 +6769,7 @@ test.describe('browser interaction contracts', () => {
     const changed = page.waitForRequest((request) => request.method() === 'PATCH' && new URL(request.url()).pathname === `${sessionPath}/runtime`)
     await dialog.getByRole('button', { name: 'Apply', exact: true }).click()
     expect((await changed).postDataJSON()).toEqual({
-      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', baseModel: 'fixture-model',
     })
     await expect(dialog).toBeHidden()
     await expect(page.getByRole('button', { name: 'Configure model, effort, and context', exact: true })).toContainText('effort high')

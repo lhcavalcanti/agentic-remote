@@ -5607,11 +5607,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.admissionClosed.has(sessionId)) {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
-    const content = await this.normalizeQueuedContent(sessionId, raw, command)
+    const normalized = await this.normalizeQueuedContent(sessionId, raw, command)
+    // Stored as it will be typed, a command as its name, one space, and the
+    // argument, and checked as stored: dispatchCommand checks a command only
+    // when it is sent, so nothing oversized may wait behind the hold.
+    const parts = command ? slashCommandParts(normalized) : undefined
+    const content = parts ? typedSlashCommand(parts.name, parts.argument) : normalized
+    // A failed or unresolved prompt may have been stored in either form.
+    const forms = content === normalized ? [normalized] : [normalized, content]
     const failed = this.store.get(sessionId)?.failedPrompt
     // claimFailure would take this as the resend of a failure without a token.
-    if (failed && failed.failedAt === undefined && failed.content.trim() === content.trim()) return undefined
-    this.assertNotUnresolvedRecoveryText(sessionId, content)
+    if (failed && failed.failedAt === undefined && forms.some((form) => failed.content.trim() === form.trim())) return undefined
+    for (const form of forms) this.assertNotUnresolvedRecoveryText(sessionId, form)
+    this.assertFitsTerminal(sessionId, content)
     const queued = await this.store.appendBehindHold(sessionId, {
       id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
     })

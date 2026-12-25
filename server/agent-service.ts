@@ -6688,10 +6688,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A catalog that cannot be read is not permission to store anything: an
       // invalid command goes back to the head of the queue after every failed
       // drain, and nothing behind it ever moves again. Better to refuse a
-      // rewrite now, which the reader can repeat, than to wedge the queue.
-      const known = await this.knownQueueCommand(sessionId, name).catch(
-        () => undefined,
-      )
+      // rewrite now, with the lookup's own error, which the reader can
+      // repeat, than to wedge the queue.
+      const known = await this.knownQueueCommand(sessionId, name)
       if (!known) {
         throw Object.assign(
           new Error(`This session has no /${name}`),
@@ -9696,10 +9695,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.queuedDispatches.assertAvailable(sessionId)
       // The answer is typed only after the question is dismissed, so its
       // length is checked first, trimmed as delivery types it; a refusal
-      // afterwards would lose the card.
-      if (terminalBacked) {
-        assertTerminalMessageFits((request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim())
-      }
+      // afterwards would lose the card. A tmux session whose owner is briefly
+      // not found is still checked: the send below would refuse it.
+      const typedAnswer = (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim()
+      if (terminalBacked) assertTerminalMessageFits(typedAnswer)
+      else this.assertFitsTerminal(sessionId, typedAnswer)
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }

@@ -13245,10 +13245,10 @@ describe('AgentService deletion', () => {
 
   it.each([
     ['too long', 'a retry'],
-    ['catalog timeout', 'a retry'],
+    ['catalog error', 'a retry'],
     ['refused by tmux', 'a retry'],
     ['too long', 'a new message'],
-    ['catalog timeout', 'a new message'],
+    ['catalog error', 'a new message'],
     ['refused by tmux', 'a new message'],
   ] as const)(
     'changes nothing when a Send now is refused (%s), and %s meanwhile still sends the original in its turn',
@@ -13336,16 +13336,19 @@ describe('AgentService deletion', () => {
           const normalize = internals.normalizeQueuedContent.bind(service)
           vi.spyOn(internals, 'normalizeQueuedContent').mockImplementationOnce(async (id, content, command) => {
             await meanwhile()
-            if (refusal === 'catalog timeout') {
-              throw Object.assign(new Error('The command list is not available.'), { statusCode: 409 })
-            }
             return normalize(id, content, command)
           })
+          if (refusal === 'catalog error') {
+            // The lookup's own error, not "This session has no /yolo".
+            vi.spyOn(service, 'listCommands').mockRejectedValueOnce(
+              Object.assign(new Error('The command list is not available.'), { statusCode: 503 }),
+            )
+          }
           // Written out as /allow-all, this is 20,483 bytes.
           rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
           status = refusal === 'too long'
             ? { statusCode: 413, uncertainDelivery: false }
-            : { statusCode: 409, message: 'The command list is not available.' }
+            : { statusCode: 503, message: 'The command list is not available.' }
         }
         if (meanwhileWake === 'a retry') {
           expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)
@@ -15896,6 +15899,21 @@ describe('AgentService deletion', () => {
       input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
       fits: false,
     },
+    // Still a tmux session while its owner is briefly not found.
+    {
+      name: 'native question with its tmux owner briefly absent,',
+      args: { question: 'Which goal matters most?', choices: ['Growth'] },
+      input: { answer: '\u20ac'.repeat(7_000), wasFreeform: true },
+      fits: false,
+      ownerAbsent: true,
+    },
+    {
+      name: 'form with its tmux owner briefly absent,',
+      args: { message: 'Write the note', requestedSchema: { properties: { note: { type: 'string', title: 'Note' } } } },
+      input: { answer: 'note', wasFreeform: false, values: { note: '\u20ac'.repeat(7_000) } },
+      fits: false,
+      ownerAbsent: true,
+    },
     // Trailing tabs count 24,000 bytes untrimmed, but delivery trims them away.
     {
       name: 'tab-padded form',
@@ -15909,7 +15927,7 @@ describe('AgentService deletion', () => {
       input: { answer: `short${'\t'.repeat(6_000)}`, wasFreeform: true },
       fits: true,
     },
-  ])('counts a $name fallback answer as typed before dismissing its question', async ({ args, input, fits }) => {
+  ] as { name: string, args: unknown, input: { answer: string, wasFreeform: boolean, values?: Record<string, string> }, fits: boolean, ownerAbsent?: boolean }[])('counts a $name fallback answer as typed before dismissing its question', async ({ args, input, fits, ownerAbsent }) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -15947,6 +15965,7 @@ describe('AgentService deletion', () => {
     try {
       await service.start()
       const sessionId = client.session.sessionId
+      if (ownerAbsent) terminal.has.mockResolvedValue(false)
       if (fits) {
         const reply = service.replyUserInput(sessionId, 'persisted-user-input:ask-call', input)
           .catch((error: unknown) => error)

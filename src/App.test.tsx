@@ -19504,23 +19504,19 @@ describe('App', () => {
     }
   })
 
-  describe('with a frame asked for by new text still to run', () => {
-    const streamed = {
+  describe('with a follow frame still to run', () => {
+    // Text streaming into the last message: only its content changes.
+    const streamed: ManagedSession = {
       ...session,
-      status: 'running' as const,
+      status: 'running',
       messages: [
-        ...session.messages,
-        {
-          id: 'message-4',
-          role: 'assistant' as const,
-          content: 'Still writing',
-          createdAt: '2026-07-22T00:00:02.000Z',
-        },
+        ...session.messages.slice(0, -1),
+        { ...session.messages.at(-1)!, content: 'Ready. Still writing' },
       ],
     }
 
-    /** Follows the end, then streams text whose follow frame waits. */
-    async function streamWhileFollowing() {
+    /** Follows the end, then lands `next`, whose follow frame waits. */
+    async function updateWhileFollowing(next: ManagedSession, shown: string) {
       const frames = holdAnimationFrames()
       try {
         render(<App />)
@@ -19529,8 +19525,8 @@ describe('App', () => {
         sized.timeline.scrollTop = sized.timeline.scrollHeight
         fireEvent.scroll(sized.timeline)
         frames.run()
-        upsertSession(streamed)
-        await screen.findByText('Still writing')
+        upsertSession(next)
+        await screen.findByText(shown)
         return { ...sized, frames }
       } catch (error) {
         frames.restore()
@@ -19539,7 +19535,7 @@ describe('App', () => {
     }
 
     it('leaves a reader who scrolls up before it runs', async () => {
-      const { timeline, frames } = await streamWhileFollowing()
+      const { timeline, frames } = await updateWhileFollowing(streamed, 'Ready. Still writing')
       try {
         timeline.scrollTop = 900
         fireEvent.scroll(timeline)
@@ -19553,7 +19549,7 @@ describe('App', () => {
     })
 
     it('keeps following a reader who scrolls up and back to the end before it runs', async () => {
-      const { timeline, grow, frames } = await streamWhileFollowing()
+      const { timeline, grow, frames } = await updateWhileFollowing(streamed, 'Ready. Still writing')
       try {
         timeline.scrollTop = 900
         fireEvent.scroll(timeline)
@@ -19564,6 +19560,39 @@ describe('App', () => {
 
         expect(timeline.scrollTop).toBe(1_800)
         expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('still brings a new question into view for a reader who scrolls up before it runs, who stays paused', async () => {
+      const asking: ManagedSession = {
+        ...session,
+        status: 'waiting',
+        pendingUserInput: {
+          requestId: 'new-question',
+          question: 'Choose the deployment target',
+          choices: ['Development', 'Production'],
+          allowFreeform: false,
+        },
+      }
+      const { timeline, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        // The card sits at the end, so revealing it scrolls the view there.
+        const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+        scrollIntoView.mockClear()
+        scrollIntoView.mockImplementation((options) => {
+          if (typeof options !== 'object' || options.block !== 'end') return
+          timeline.scrollTop = timeline.scrollHeight
+          fireEvent.scroll(timeline)
+        })
+        frames.run()
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
+        expect(timeline.scrollTop).toBe(1_500)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
       } finally {
         frames.restore()
       }

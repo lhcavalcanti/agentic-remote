@@ -927,58 +927,58 @@
     ]
   },
   "100": {
-    "label": "session-prefetch.ts",
+    "label": "schedules.ts",
     "nodes": [
-      "shared_transcript_window_transcript_carried_limit",
-      "src_session_prefetch",
-      "src_session_prefetch_answersize",
-      "src_session_prefetch_browserconnection",
-      "src_session_prefetch_connectionhints",
-      "src_session_prefetch_connectionsparesdata",
-      "src_session_prefetch_idlescheduler",
-      "src_session_prefetch_passive_reads_since",
-      "src_session_prefetch_prefetch_pass_bytes",
-      "src_session_prefetch_prefetch_sidebar_rows",
-      "src_session_prefetch_prefetchcandidates",
-      "src_session_prefetch_readspassively",
-      "src_session_prefetch_sessionprefetcher",
-      "src_session_prefetch_sessionprefetcher_constructor",
-      "src_session_prefetch_sessionprefetcher_next",
-      "src_session_prefetch_sessionprefetcher_readnext",
-      "src_session_prefetch_sessionprefetcher_schedule",
-      "src_session_prefetch_sessionprefetcher_start",
-      "src_session_prefetch_sessionprefetcher_stop",
-      "src_session_prefetch_sessionprefetcheroptions",
-      "src_session_prefetch_test",
-      "src_session_prefetch_test_harness",
-      "src_session_prefetch_test_hub",
-      "src_session_prefetch_test_ids",
-      "src_session_prefetch_test_listed",
-      "src_session_prefetch_test_message",
-      "src_session_prefetch_test_node",
-      "src_session_prefetch_test_read",
-      "src_session_prefetch_test_rows",
-      "src_session_prefetch_test_settle",
-      "src_session_prefetch_test_skips",
-      "src_session_prefetch_whenidle",
-      "src_session_transcript",
-      "src_session_transcript_isrunning",
-      "src_session_transcript_latercopy",
-      "src_session_transcript_mergetranscriptwindow",
-      "src_session_transcript_prependtranscriptpage",
-      "src_session_transcript_progress",
-      "src_session_transcript_reconcileearlier",
-      "src_session_transcript_stillcarried",
-      "src_session_transcript_test",
-      "src_session_transcript_test_ids",
-      "src_session_transcript_test_line",
-      "src_session_transcript_test_range",
-      "src_session_transcript_test_windowed",
-      "src_use_session_prefetch",
-      "src_use_session_prefetch_allowed",
-      "src_use_session_prefetch_pagevisible",
-      "src_use_session_prefetch_sessionprefetchoptions",
-      "src_use_session_prefetch_usesessionprefetch"
+      "server_schedule_notification_service",
+      "server_schedule_notification_service_test",
+      "server_schedule_notification_service_test_createsender",
+      "server_schedule_notification_service_test_input",
+      "server_schedule_notification_service_test_now",
+      "server_schedule_notification_service_test_persist",
+      "server_schedule_notification_service_test_run",
+      "server_schedule_notification_service_test_settled",
+      "server_scheduler_routes",
+      "server_scheduler_store",
+      "server_scheduler_store_empty",
+      "server_scheduler_store_pairingmetadata",
+      "server_scheduler_store_pairingpins",
+      "server_scheduler_store_pairingsnapshot",
+      "server_scheduler_store_proposaltargets",
+      "server_scheduler_store_restorepairingpins",
+      "server_scheduler_store_state",
+      "server_scheduler_store_stateschema",
+      "server_scheduler_store_timestamp",
+      "shared_schedules",
+      "shared_schedules_cronexpression",
+      "shared_schedules_default_schedule_timezone",
+      "shared_schedules_identifier",
+      "shared_schedules_schedule_min_spacing_minutes",
+      "shared_schedules_schedule_prompt_max_length",
+      "shared_schedules_scheduleabandonschema",
+      "shared_schedules_scheduleactionschema",
+      "shared_schedules_schedulearchivedschema",
+      "shared_schedules_schedulecreateschema",
+      "shared_schedules_scheduleenabledschema",
+      "shared_schedules_scheduleidparamsschema",
+      "shared_schedules_schedulelistschema",
+      "shared_schedules_schedulerchanged",
+      "shared_schedules_schedulerecurrenceschema",
+      "shared_schedules_schedulerevisionschema",
+      "shared_schedules_schedulerunlistschema",
+      "shared_schedules_schedulerunpage",
+      "shared_schedules_schedulerunschema",
+      "shared_schedules_schedulerunstatus",
+      "shared_schedules_schedulerunstatusschema",
+      "shared_schedules_scheduleschema",
+      "shared_schedules_scheduletargetschema",
+      "shared_schedules_scheduletimezoneschema",
+      "shared_schedules_scheduleupdate",
+      "shared_schedules_scheduleupdateschema",
+      "shared_schedules_test",
+      "shared_schedules_test_schedule",
+      "shared_schedules_time",
+      "shared_schedules_timestamp",
+      "shared_schedules_windowend"
     ]
   },
   "101": {
@@ -12986,7 +12986,6 @@
       "src_app_createsettingsprofileclient",
       "src_app_renamesessionform",
       "src_app_renamesessionform_submit",
-      "src_app_sortsessions",
       "src_app_test",
       "src_app_test_answeras",
       "src_app_test_backscrolltop",
@@ -13056,25 +13055,14 @@
       "src_app_test_started",
       "src_app_test_startfork",
       "src_app_test_startsession",
-      "src_app_test_streamwhilefollowing",
       "src_app_test_submitcomposermessage",
       "src_app_test_taskcomputer",
       "src_app_test_toolrow",
+      "src_app_test_updatewhilefollowing",
       "src_app_test_upsertsession",
-      "src_app_upsertsessionsnapshot",
       "src_session_navigation_view_categorizedsessions",
       "src_session_navigation_view_sessioncategorysection",
-      "src_session_response_order",
-      "src_session_response_order_carrysnapshottranscripts",
       "src_session_response_order_currentsessioneventsequence",
-      "src_session_response_order_projectsessionresponse",
-      "src_session_response_order_remembersessionresponse",
-      "src_session_response_order_responsesequences",
-      "src_session_response_order_sessionresponsestartedat",
-      "src_session_response_order_test",
-      "src_session_response_order_test_failure",
-      "src_session_response_order_test_session",
-      "src_session_transcript_holdstranscript",
       "src_sessionresources",
       "src_sessionresources_catalog",
       "src_sessionresources_catalogresult",
@@ -15825,6 +15813,73 @@
     ]
   },
   "78": {
+    "label": "session-prefetch.ts",
+    "nodes": [
+      "shared_transcript_window_transcript_carried_limit",
+      "src_app_sortsessions",
+      "src_app_upsertsessionsnapshot",
+      "src_session_prefetch",
+      "src_session_prefetch_answersize",
+      "src_session_prefetch_browserconnection",
+      "src_session_prefetch_connectionhints",
+      "src_session_prefetch_connectionsparesdata",
+      "src_session_prefetch_idlescheduler",
+      "src_session_prefetch_passive_reads_since",
+      "src_session_prefetch_prefetch_pass_bytes",
+      "src_session_prefetch_prefetch_sidebar_rows",
+      "src_session_prefetch_prefetchcandidates",
+      "src_session_prefetch_readspassively",
+      "src_session_prefetch_sessionprefetcher",
+      "src_session_prefetch_sessionprefetcher_constructor",
+      "src_session_prefetch_sessionprefetcher_next",
+      "src_session_prefetch_sessionprefetcher_readnext",
+      "src_session_prefetch_sessionprefetcher_schedule",
+      "src_session_prefetch_sessionprefetcher_start",
+      "src_session_prefetch_sessionprefetcher_stop",
+      "src_session_prefetch_sessionprefetcheroptions",
+      "src_session_prefetch_test",
+      "src_session_prefetch_test_harness",
+      "src_session_prefetch_test_hub",
+      "src_session_prefetch_test_ids",
+      "src_session_prefetch_test_listed",
+      "src_session_prefetch_test_message",
+      "src_session_prefetch_test_node",
+      "src_session_prefetch_test_read",
+      "src_session_prefetch_test_rows",
+      "src_session_prefetch_test_settle",
+      "src_session_prefetch_test_skips",
+      "src_session_prefetch_whenidle",
+      "src_session_response_order",
+      "src_session_response_order_carrysnapshottranscripts",
+      "src_session_response_order_projectsessionresponse",
+      "src_session_response_order_remembersessionresponse",
+      "src_session_response_order_responsesequences",
+      "src_session_response_order_sessionresponsestartedat",
+      "src_session_response_order_test",
+      "src_session_response_order_test_failure",
+      "src_session_response_order_test_session",
+      "src_session_transcript",
+      "src_session_transcript_holdstranscript",
+      "src_session_transcript_isrunning",
+      "src_session_transcript_latercopy",
+      "src_session_transcript_mergetranscriptwindow",
+      "src_session_transcript_prependtranscriptpage",
+      "src_session_transcript_progress",
+      "src_session_transcript_reconcileearlier",
+      "src_session_transcript_stillcarried",
+      "src_session_transcript_test",
+      "src_session_transcript_test_ids",
+      "src_session_transcript_test_line",
+      "src_session_transcript_test_range",
+      "src_session_transcript_test_windowed",
+      "src_use_session_prefetch",
+      "src_use_session_prefetch_allowed",
+      "src_use_session_prefetch_pagevisible",
+      "src_use_session_prefetch_sessionprefetchoptions",
+      "src_use_session_prefetch_usesessionprefetch"
+    ]
+  },
+  "79": {
     "label": "session-resource-clear.test.ts",
     "nodes": [
       "server_claude_agent_service_claudesdk",
@@ -15888,72 +15943,6 @@
       "server_startup_phases_startupphases_run",
       "server_startup_phases_startupphases_snapshot",
       "shared_contracts_userinputfieldvalue"
-    ]
-  },
-  "79": {
-    "label": "dreamer-progress.ts",
-    "nodes": [
-      "server_dreamer_progress",
-      "server_dreamer_progress_default_dreamer_progress_limits",
-      "server_dreamer_progress_dreamerprogress",
-      "server_dreamer_progress_dreamerprogress_applyevent",
-      "server_dreamer_progress_dreamerprogress_applylisting",
-      "server_dreamer_progress_dreamerprogress_clear",
-      "server_dreamer_progress_dreamerprogress_close",
-      "server_dreamer_progress_dreamerprogress_closedat",
-      "server_dreamer_progress_dreamerprogress_constructor",
-      "server_dreamer_progress_dreamerprogress_drop",
-      "server_dreamer_progress_dreamerprogress_dropoldest",
-      "server_dreamer_progress_dreamerprogress_merge",
-      "server_dreamer_progress_dreamerprogress_prune",
-      "server_dreamer_progress_dreamerprogress_readstaletranscripts",
-      "server_dreamer_progress_dreamerprogress_refresh",
-      "server_dreamer_progress_dreamerprogress_runrefresh",
-      "server_dreamer_progress_dreamerprogress_snapshot",
-      "server_dreamer_progress_dreamerprogress_touch",
-      "server_dreamer_progress_dreamerprogresslimits",
-      "server_dreamer_progress_dreamerprogressoptions",
-      "server_dreamer_progress_dreamerprogressrefresh",
-      "server_dreamer_progress_dreamerprogressreply",
-      "server_dreamer_progress_dreamerprogressrequest",
-      "server_dreamer_progress_dreamerprogresssnapshot",
-      "server_dreamer_progress_dreamerprogresssource",
-      "server_dreamer_progress_dreamerprogresssource_listcomputers",
-      "server_dreamer_progress_dreamerprogresssource_listsessionswithauthority",
-      "server_dreamer_progress_dreamerprogresssource_readsession",
-      "server_dreamer_progress_keyof",
-      "server_dreamer_progress_notolder",
-      "server_dreamer_progress_progressexcerpt",
-      "server_dreamer_progress_read_priority",
-      "server_dreamer_progress_test",
-      "server_dreamer_progress_test_detail",
-      "server_dreamer_progress_test_fakesource",
-      "server_dreamer_progress_test_fakesource_listcomputers",
-      "server_dreamer_progress_test_fakesource_listsessionswithauthority",
-      "server_dreamer_progress_test_fakesource_readsession",
-      "server_dreamer_progress_test_reply",
-      "server_dreamer_progress_test_session",
-      "server_dreamer_progress_test_setup",
-      "server_dreamer_progress_timeof",
-      "server_dreamer_progress_transcriptprogress",
-      "server_dreamer_progress_versioned",
-      "server_dreamer_progress_withtimeout",
-      "server_dreamer_service_dreamerservice_handlehubevent",
-      "server_dreamer_service_dreamerservice_progressstatus",
-      "server_dreamer_service_dreamerservice_progressview",
-      "server_dreamer_service_dreamerserviceoptions",
-      "server_dreamer_service_test",
-      "server_dreamer_service_test_activememory",
-      "server_dreamer_service_test_completionsession",
-      "server_dreamer_service_test_directories",
-      "server_dreamer_service_test_enabledsettings",
-      "server_dreamer_service_test_fakeintervals",
-      "server_dreamer_service_test_gate",
-      "server_dreamer_service_test_options",
-      "server_dreamer_service_test_progressnow",
-      "server_dreamer_service_test_progresssession",
-      "server_dreamer_service_test_progresssource",
-      "server_dreamer_service_test_root"
     ]
   },
   "8": {
@@ -16174,6 +16163,72 @@
     ]
   },
   "80": {
+    "label": "dreamer-progress.ts",
+    "nodes": [
+      "server_dreamer_progress",
+      "server_dreamer_progress_default_dreamer_progress_limits",
+      "server_dreamer_progress_dreamerprogress",
+      "server_dreamer_progress_dreamerprogress_applyevent",
+      "server_dreamer_progress_dreamerprogress_applylisting",
+      "server_dreamer_progress_dreamerprogress_clear",
+      "server_dreamer_progress_dreamerprogress_close",
+      "server_dreamer_progress_dreamerprogress_closedat",
+      "server_dreamer_progress_dreamerprogress_constructor",
+      "server_dreamer_progress_dreamerprogress_drop",
+      "server_dreamer_progress_dreamerprogress_dropoldest",
+      "server_dreamer_progress_dreamerprogress_merge",
+      "server_dreamer_progress_dreamerprogress_prune",
+      "server_dreamer_progress_dreamerprogress_readstaletranscripts",
+      "server_dreamer_progress_dreamerprogress_refresh",
+      "server_dreamer_progress_dreamerprogress_runrefresh",
+      "server_dreamer_progress_dreamerprogress_snapshot",
+      "server_dreamer_progress_dreamerprogress_touch",
+      "server_dreamer_progress_dreamerprogresslimits",
+      "server_dreamer_progress_dreamerprogressoptions",
+      "server_dreamer_progress_dreamerprogressrefresh",
+      "server_dreamer_progress_dreamerprogressreply",
+      "server_dreamer_progress_dreamerprogressrequest",
+      "server_dreamer_progress_dreamerprogresssnapshot",
+      "server_dreamer_progress_dreamerprogresssource",
+      "server_dreamer_progress_dreamerprogresssource_listcomputers",
+      "server_dreamer_progress_dreamerprogresssource_listsessionswithauthority",
+      "server_dreamer_progress_dreamerprogresssource_readsession",
+      "server_dreamer_progress_keyof",
+      "server_dreamer_progress_notolder",
+      "server_dreamer_progress_progressexcerpt",
+      "server_dreamer_progress_read_priority",
+      "server_dreamer_progress_test",
+      "server_dreamer_progress_test_detail",
+      "server_dreamer_progress_test_fakesource",
+      "server_dreamer_progress_test_fakesource_listcomputers",
+      "server_dreamer_progress_test_fakesource_listsessionswithauthority",
+      "server_dreamer_progress_test_fakesource_readsession",
+      "server_dreamer_progress_test_reply",
+      "server_dreamer_progress_test_session",
+      "server_dreamer_progress_test_setup",
+      "server_dreamer_progress_timeof",
+      "server_dreamer_progress_transcriptprogress",
+      "server_dreamer_progress_versioned",
+      "server_dreamer_progress_withtimeout",
+      "server_dreamer_service_dreamerservice_handlehubevent",
+      "server_dreamer_service_dreamerservice_progressstatus",
+      "server_dreamer_service_dreamerservice_progressview",
+      "server_dreamer_service_dreamerserviceoptions",
+      "server_dreamer_service_test",
+      "server_dreamer_service_test_activememory",
+      "server_dreamer_service_test_completionsession",
+      "server_dreamer_service_test_directories",
+      "server_dreamer_service_test_enabledsettings",
+      "server_dreamer_service_test_fakeintervals",
+      "server_dreamer_service_test_gate",
+      "server_dreamer_service_test_options",
+      "server_dreamer_service_test_progressnow",
+      "server_dreamer_service_test_progresssession",
+      "server_dreamer_service_test_progresssource",
+      "server_dreamer_service_test_root"
+    ]
+  },
+  "81": {
     "label": "HubEvent",
     "nodes": [
       "e2e_oracle_automatic_turns_pw",
@@ -16238,7 +16293,7 @@
       "shared_manager_managerproactiveoutcome"
     ]
   },
-  "81": {
+  "82": {
     "label": "queued-dispatch.test.ts",
     "nodes": [
       "server_agent_service_agentservice_dispatchtargetedterminalprompt",
@@ -16303,7 +16358,7 @@
       "shared_contracts_queuestate"
     ]
   },
-  "82": {
+  "83": {
     "label": "dreamer-service.ts",
     "nodes": [
       "server_dreamer_service",
@@ -16368,7 +16423,7 @@
       "shared_oracle_task_oracletaskview"
     ]
   },
-  "83": {
+  "84": {
     "label": "AdminResourceOwner",
     "nodes": [
       "apple_sources_agentickit_computeradminresources",
@@ -16432,7 +16487,7 @@
       "viewmodifier"
     ]
   },
-  "84": {
+  "85": {
     "label": "fake-voice.ts",
     "nodes": [
       "e2e_fixtures_fake_voice",
@@ -16496,7 +16551,7 @@
       "test"
     ]
   },
-  "85": {
+  "86": {
     "label": "ProviderSessionService",
     "nodes": [
       "server_provider_session_service_owns",
@@ -16560,7 +16615,7 @@
       "server_session_service_sessionservice_stop"
     ]
   },
-  "86": {
+  "87": {
     "label": "SchedulerStore",
     "nodes": [
       "server_schedule_launcher_test_fixture",
@@ -16624,7 +16679,7 @@
       "shared_schedules_schedule"
     ]
   },
-  "87": {
+  "88": {
     "label": "VoiceDraft",
     "nodes": [
       "apple_sources_agentickit_voicedraft",
@@ -16687,7 +16742,7 @@
       "apple_sources_phoneui_dictationpanel_dictationpanel_body"
     ]
   },
-  "88": {
+  "89": {
     "label": "sampler.ts",
     "nodes": [
       "server_host_telemetry_parsers",
@@ -16747,67 +16802,6 @@
       "shared_host_telemetry_host_telemetry_max_live_samples",
       "shared_host_telemetry_host_telemetry_max_minutes",
       "shared_host_telemetry_hostinfo"
-    ]
-  },
-  "89": {
-    "label": "ASRAsset",
-    "nodes": [
-      "apple_sources_agentickit_asrdecoder_session_init",
-      "apple_sources_agentickit_asrmodels_asrasset",
-      "apple_sources_agentickit_asrmodels_asrasset_archivename",
-      "apple_sources_agentickit_asrmodels_asrasset_english",
-      "apple_sources_agentickit_asrmodels_asrasset_files",
-      "apple_sources_agentickit_asrmodels_asrasset_installedbytes",
-      "apple_sources_agentickit_asrmodels_asrasset_locale",
-      "apple_sources_agentickit_asrmodels_asrasset_streaming",
-      "apple_sources_agentickit_asrmodels_asrasset_url",
-      "apple_sources_agentickit_asrmodels_file",
-      "apple_sources_agentickit_asrmodels_file_init",
-      "apple_sources_agentickit_asrmodels_swift_bool",
-      "apple_sources_agentickit_asrmodels_swift_int",
-      "apple_sources_agentickit_asrmodels_swift_int64",
-      "apple_sources_agentickit_asrmodels_swift_locale",
-      "apple_sources_agentickit_asrmodels_swift_url",
-      "apple_sources_agentickit_asrstore_asrstore",
-      "apple_sources_agentickit_asrstore_asrstore_directory",
-      "apple_sources_agentickit_asrstore_asrstore_download",
-      "apple_sources_agentickit_asrstore_asrstore_extract",
-      "apple_sources_agentickit_asrstore_asrstore_fm",
-      "apple_sources_agentickit_asrstore_asrstore_init",
-      "apple_sources_agentickit_asrstore_asrstore_install",
-      "apple_sources_agentickit_asrstore_asrstore_isdirectory",
-      "apple_sources_agentickit_asrstore_asrstore_prepare",
-      "apple_sources_agentickit_asrstore_asrstore_present",
-      "apple_sources_agentickit_asrstore_asrstore_regular",
-      "apple_sources_agentickit_asrstore_asrstore_remove",
-      "apple_sources_agentickit_asrstore_asrstore_verify",
-      "apple_sources_agentickit_asrstore_asrstore_verifyfiles",
-      "apple_sources_agentickit_asrstore_asrtransfer",
-      "apple_sources_agentickit_asrstore_asrtransfer_allowed",
-      "apple_sources_agentickit_asrstore_asrtransfer_init",
-      "apple_sources_agentickit_asrstore_asrtransfer_urlsession",
-      "apple_sources_agentickit_asrstore_swift_asyncthrowingstream",
-      "apple_sources_agentickit_asrstore_swift_bool",
-      "apple_sources_agentickit_asrstore_swift_httpurlresponse",
-      "apple_sources_agentickit_asrstore_swift_int64",
-      "apple_sources_agentickit_asrstore_swift_mainactor",
-      "apple_sources_agentickit_asrstore_swift_url",
-      "apple_sources_agentickit_asrstore_swift_urlrequest",
-      "apple_sources_agentickit_asrstore_swift_urlsession",
-      "apple_sources_agentickit_asrstore_swift_urlsessiontask",
-      "apple_tests_asrproof_proof_failure",
-      "apple_tests_asrproof_proof_failure_unexpected",
-      "apple_tests_asrproof_proof_proof",
-      "apple_tests_asrproof_proof_proof_main",
-      "apple_tests_asrproof_proof_proof_negativechecks",
-      "apple_tests_asrproof_proof_proof_run",
-      "apple_tests_asrproof_proof_swift_url",
-      "error",
-      "filehandle",
-      "filemanager",
-      "urlresponse",
-      "urlsessiondatadelegate",
-      "urlsessiondatatask"
     ]
   },
   "9": {
@@ -17019,6 +17013,67 @@
     ]
   },
   "90": {
+    "label": "ASRAsset",
+    "nodes": [
+      "apple_sources_agentickit_asrdecoder_session_init",
+      "apple_sources_agentickit_asrmodels_asrasset",
+      "apple_sources_agentickit_asrmodels_asrasset_archivename",
+      "apple_sources_agentickit_asrmodels_asrasset_english",
+      "apple_sources_agentickit_asrmodels_asrasset_files",
+      "apple_sources_agentickit_asrmodels_asrasset_installedbytes",
+      "apple_sources_agentickit_asrmodels_asrasset_locale",
+      "apple_sources_agentickit_asrmodels_asrasset_streaming",
+      "apple_sources_agentickit_asrmodels_asrasset_url",
+      "apple_sources_agentickit_asrmodels_file",
+      "apple_sources_agentickit_asrmodels_file_init",
+      "apple_sources_agentickit_asrmodels_swift_bool",
+      "apple_sources_agentickit_asrmodels_swift_int",
+      "apple_sources_agentickit_asrmodels_swift_int64",
+      "apple_sources_agentickit_asrmodels_swift_locale",
+      "apple_sources_agentickit_asrmodels_swift_url",
+      "apple_sources_agentickit_asrstore_asrstore",
+      "apple_sources_agentickit_asrstore_asrstore_directory",
+      "apple_sources_agentickit_asrstore_asrstore_download",
+      "apple_sources_agentickit_asrstore_asrstore_extract",
+      "apple_sources_agentickit_asrstore_asrstore_fm",
+      "apple_sources_agentickit_asrstore_asrstore_init",
+      "apple_sources_agentickit_asrstore_asrstore_install",
+      "apple_sources_agentickit_asrstore_asrstore_isdirectory",
+      "apple_sources_agentickit_asrstore_asrstore_prepare",
+      "apple_sources_agentickit_asrstore_asrstore_present",
+      "apple_sources_agentickit_asrstore_asrstore_regular",
+      "apple_sources_agentickit_asrstore_asrstore_remove",
+      "apple_sources_agentickit_asrstore_asrstore_verify",
+      "apple_sources_agentickit_asrstore_asrstore_verifyfiles",
+      "apple_sources_agentickit_asrstore_asrtransfer",
+      "apple_sources_agentickit_asrstore_asrtransfer_allowed",
+      "apple_sources_agentickit_asrstore_asrtransfer_init",
+      "apple_sources_agentickit_asrstore_asrtransfer_urlsession",
+      "apple_sources_agentickit_asrstore_swift_asyncthrowingstream",
+      "apple_sources_agentickit_asrstore_swift_bool",
+      "apple_sources_agentickit_asrstore_swift_httpurlresponse",
+      "apple_sources_agentickit_asrstore_swift_int64",
+      "apple_sources_agentickit_asrstore_swift_mainactor",
+      "apple_sources_agentickit_asrstore_swift_url",
+      "apple_sources_agentickit_asrstore_swift_urlrequest",
+      "apple_sources_agentickit_asrstore_swift_urlsession",
+      "apple_sources_agentickit_asrstore_swift_urlsessiontask",
+      "apple_tests_asrproof_proof_failure",
+      "apple_tests_asrproof_proof_failure_unexpected",
+      "apple_tests_asrproof_proof_proof",
+      "apple_tests_asrproof_proof_proof_main",
+      "apple_tests_asrproof_proof_proof_negativechecks",
+      "apple_tests_asrproof_proof_proof_run",
+      "apple_tests_asrproof_proof_swift_url",
+      "error",
+      "filehandle",
+      "filemanager",
+      "urlresponse",
+      "urlsessiondatadelegate",
+      "urlsessiondatatask"
+    ]
+  },
+  "91": {
     "label": "PhoneRoot",
     "nodes": [
       "app",
@@ -17078,7 +17133,7 @@
       "apple_tests_phonecomposition_agenticphoneapp_swift_uitextview"
     ]
   },
-  "91": {
+  "92": {
     "label": "PhoneUITests",
     "nodes": [
       "apple_iphone_phoneuitests",
@@ -17138,7 +17193,7 @@
       "xctestcase"
     ]
   },
-  "92": {
+  "93": {
     "label": "V2Accent",
     "nodes": [
       "apple_sources_agentickit_appearancepreferences",
@@ -17198,7 +17253,7 @@
       "apple_sources_agenticremote_style_v2accent_colors"
     ]
   },
-  "93": {
+  "94": {
     "label": "background-task-adapter.ts",
     "nodes": [
       "server_background_task_adapter",
@@ -17257,7 +17312,7 @@
       "shared_contracts_backgroundtaskstatus"
     ]
   },
-  "94": {
+  "95": {
     "label": "transcript-window.ts",
     "nodes": [
       "server_agent_service_agentservice_readmessages",
@@ -17315,7 +17370,7 @@
       "shared_transcript_window_windowtranscript"
     ]
   },
-  "95": {
+  "96": {
     "label": "ComposerActions.tsx",
     "nodes": [
       "shared_model_family",
@@ -17372,7 +17427,7 @@
       "src_sessionactions_test_navigation"
     ]
   },
-  "96": {
+  "97": {
     "label": "terminal-startup-queue.test.ts",
     "nodes": [
       "server_event_log",
@@ -17428,7 +17483,7 @@
       "server_terminal_startup_queue_test_waketerminalqueue"
     ]
   },
-  "97": {
+  "98": {
     "label": "notification-classifier.ts",
     "nodes": [
       "server_notification_center_integration_test",
@@ -17484,7 +17539,7 @@
       "shared_notifications_test_message"
     ]
   },
-  "98": {
+  "99": {
     "label": "normalizeKnowledgeRelativePath",
     "nodes": [
       "server_hub_routes_knowledgefileschema",
@@ -17537,61 +17592,6 @@
       "src_use_session_knowledge_root_test_root",
       "src_use_session_knowledge_root_test_second",
       "src_use_session_knowledge_root_usesessionknowledgeroot"
-    ]
-  },
-  "99": {
-    "label": "schedules.ts",
-    "nodes": [
-      "server_schedule_notification_service",
-      "server_schedule_notification_service_test",
-      "server_schedule_notification_service_test_createsender",
-      "server_schedule_notification_service_test_input",
-      "server_schedule_notification_service_test_now",
-      "server_schedule_notification_service_test_persist",
-      "server_schedule_notification_service_test_run",
-      "server_schedule_notification_service_test_settled",
-      "server_scheduler_routes",
-      "server_scheduler_store",
-      "server_scheduler_store_empty",
-      "server_scheduler_store_pairingmetadata",
-      "server_scheduler_store_pairingpins",
-      "server_scheduler_store_pairingsnapshot",
-      "server_scheduler_store_proposaltargets",
-      "server_scheduler_store_restorepairingpins",
-      "server_scheduler_store_state",
-      "server_scheduler_store_stateschema",
-      "server_scheduler_store_timestamp",
-      "shared_schedules",
-      "shared_schedules_cronexpression",
-      "shared_schedules_default_schedule_timezone",
-      "shared_schedules_identifier",
-      "shared_schedules_schedule_min_spacing_minutes",
-      "shared_schedules_schedule_prompt_max_length",
-      "shared_schedules_scheduleabandonschema",
-      "shared_schedules_scheduleactionschema",
-      "shared_schedules_schedulearchivedschema",
-      "shared_schedules_schedulecreateschema",
-      "shared_schedules_scheduleenabledschema",
-      "shared_schedules_scheduleidparamsschema",
-      "shared_schedules_schedulelistschema",
-      "shared_schedules_schedulerchanged",
-      "shared_schedules_schedulerecurrenceschema",
-      "shared_schedules_schedulerevisionschema",
-      "shared_schedules_schedulerunlistschema",
-      "shared_schedules_schedulerunpage",
-      "shared_schedules_schedulerunschema",
-      "shared_schedules_schedulerunstatus",
-      "shared_schedules_schedulerunstatusschema",
-      "shared_schedules_scheduleschema",
-      "shared_schedules_scheduletargetschema",
-      "shared_schedules_scheduletimezoneschema",
-      "shared_schedules_scheduleupdate",
-      "shared_schedules_scheduleupdateschema",
-      "shared_schedules_test",
-      "shared_schedules_test_schedule",
-      "shared_schedules_time",
-      "shared_schedules_timestamp",
-      "shared_schedules_windowend"
     ]
   }
 }

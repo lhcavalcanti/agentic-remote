@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `9eaa44792dbbbcc6cfcc7d565a2ac848c07b8cb9ff50adb0305756c21862489a`
+Snapshot: `b6a9e581293aeff1cb635b591adeeb0240f6999d0429e85d8c5fbb983fbc65ea`
 
-Source checkout: `73c3ba18429eb4e67500c1577ecd14683097081b`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `72aa80a886232832a2b19a29b2a9f2ca3d50e512`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 1050 files · ~1,749,926 words
+- 1050 files · ~1,750,065 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -99,6 +99,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 - setupWorkspaceFixture
 - SessionService
 - agentic-remote
+- session-prefetch.ts
 - session-resource-clear.test.ts
 - dreamer-progress.ts
 - HubEvent
@@ -121,7 +122,6 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 - notification-classifier.ts
 - normalizeKnowledgeRelativePath
 - schedules.ts
-- session-prefetch.ts
 - WebWorkspace
 - agentic-remote-gate
 - oracle-voice-benchmark.ts
@@ -401,7 +401,7 @@ Nodes (23): agentMode(), AgentService, commandShortcut(), isRuntimeReasoningEffo
 
 ### Community 5 - "api.ts"
 Cohesion: 0.02
-Nodes (204): CategoryState, SessionMcpServerSummary, SessionResourceSource, SessionSkillSummary, CollapsedCategoryShows, DEFAULT_COLLAPSED_CATEGORY_SHOWS, SessionCategory, httpDeliveryUncertain() (+196 more)
+Nodes (194): CategoryState, SessionMcpServerSummary, SessionResourceSource, SessionSkillSummary, CollapsedCategoryShows, DEFAULT_COLLAPSED_CATEGORY_SHOWS, SessionCategory, httpDeliveryUncertain() (+186 more)
 
 ### Community 6 - "KnowledgeBrowser"
 Cohesion: 0.02
@@ -691,93 +691,93 @@ Nodes (13): ActiveClaudeQuery, closeReason(), closeVoiceSocket(), registerNodeRo
 Cohesion: 0.08
 Nodes (58): agentic-remote script, acquire_release_lock(), activate_voice_profile(), append_preserved_voice_configuration(), clear_pending_stable_release(), COMMAND_LINK, CONFIG_DIR, config_value() (+50 more)
 
-### Community 78 - "session-resource-clear.test.ts"
+### Community 78 - "session-prefetch.ts"
+Cohesion: 0.06
+Nodes (44): TRANSCRIPT_CARRIED_LIMIT, sortSessions(), upsertSessionSnapshot(), browserConnection, ConnectionHints, connectionSparesData(), IdleScheduler, PASSIVE_READS_SINCE (+36 more)
+
+### Community 79 - "session-resource-clear.test.ts"
 Cohesion: 0.04
 Nodes (49): ClaudeSdk, cleanupFixtures(), directories, fixture(), queryHandle(), services, waitForIdle(), deferred() (+41 more)
 
-### Community 79 - "dreamer-progress.ts"
+### Community 80 - "dreamer-progress.ts"
 Cohesion: 0.06
 Nodes (23): DEFAULT_DREAMER_PROGRESS_LIMITS, DreamerProgress, DreamerProgressLimits, DreamerProgressOptions, DreamerProgressRefresh, DreamerProgressReply, DreamerProgressRequest, DreamerProgressSnapshot (+15 more)
 
-### Community 80 - "HubEvent"
+### Community 81 - "HubEvent"
 Cohesion: 0.07
 Nodes (24): automaticTurns(), event(), ComputerManagerEvents, batchMessageId(), ComputerGenerations, isTerminal(), lifecycles(), ManagerProactiveCoordinator (+16 more)
 
-### Community 81 - "queued-dispatch.test.ts"
+### Community 82 - "queued-dispatch.test.ts"
 Cohesion: 0.05
 Nodes (30): acceptanceReceipt(), errorMessage(), explicitlyRefused(), hasUncertainDelivery(), ownsDispatchRecovery(), preflight(), QueuedDelivery, QueuedDispatches (+22 more)
 
-### Community 82 - "dreamer-service.ts"
+### Community 83 - "dreamer-service.ts"
 Cohesion: 0.06
 Nodes (49): planWithFingerprints(), publicSnapshot(), safeRunError(), unavailableSnapshot(), assertInteger(), DREAMER_LEASE_MS, DREAMER_MAX_HISTORY, DREAMER_MAX_ITEMS (+41 more)
 
-### Community 83 - "AdminResourceOwner"
+### Community 84 - "AdminResourceOwner"
 Cohesion: 0.05
 Nodes (42): AdminResourceOwner, AdminResources, Item, Kind, mcp, skills, Bool, Int (+34 more)
 
-### Community 84 - "fake-voice.ts"
+### Community 85 - "fake-voice.ts"
 Cohesion: 0.06
 Nodes (12): beginSpeech(), endSpeech(), expectOk(), FakeVoiceBackend, FakeVoiceController, FakeVoiceState, installFakeBrowserVoice(), ScriptedUtterance (+4 more)
 
-### Community 86 - "SchedulerStore"
+### Community 87 - "SchedulerStore"
 Cohesion: 0.10
 Nodes (12): fixture(), pairingGeneration(), session(), deferUnboundWorktree(), encodeState(), failure(), occurrenceKey(), SchedulerStore (+4 more)
 
-### Community 87 - "VoiceDraft"
+### Community 88 - "VoiceDraft"
 Cohesion: 0.09
 Nodes (36): LocalSpeechEvent, failed, text, LocalSpeechSource, .needsPermission, .streamingOnly, Bool, Duration (+28 more)
 
-### Community 88 - "sampler.ts"
+### Community 89 - "sampler.ts"
 Cohesion: 0.08
 Nodes (45): counter(), counterDelta(), CpuCounters, cpuUtilization(), detectWsl(), DeviceByteCounters, DeviceCounters, deviceRates() (+37 more)
 
-### Community 89 - "ASRAsset"
+### Community 90 - "ASRAsset"
 Cohesion: 0.08
 Nodes (36): ASRAsset, .archiveName, .english, .files, .installedBytes, .locale, .streaming, .url (+28 more)
 
-### Community 90 - "PhoneRoot"
+### Community 91 - "PhoneRoot"
 Cohesion: 0.05
 Nodes (49): App, AgenticPhoneApp, .body, Scene, AgenticRemoteApp, Scene, ConnectionIssue, Launch (+41 more)
 
-### Community 91 - "PhoneUITests"
+### Community 92 - "PhoneUITests"
 Cohesion: 0.08
 Nodes (11): PhoneUITests, Bool, CGFloat, XCUIApplication, CompositionTests, Bool, XCUIApplication, Network (+3 more)
 
-### Community 92 - "V2Accent"
+### Community 93 - "V2Accent"
 Cohesion: 0.05
 Nodes (41): AppearancePreferences, .accent, .avatar, .density, OracleAvatar, orbit, pixel, CGFloat (+33 more)
 
-### Community 93 - "background-task-adapter.ts"
+### Community 94 - "background-task-adapter.ts"
 Cohesion: 0.11
 Nodes (53): addActivity(), attachmentModeValue(), backgroundHandoff(), booleanValue(), boundedText(), CopilotClientTaskInfo, CopilotClientTaskProgress, CopilotTasksApi (+45 more)
 
-### Community 94 - "transcript-window.ts"
+### Community 95 - "transcript-window.ts"
 Cohesion: 0.08
 Nodes (26): changedInPlace(), diffMessages(), Publication, sameField(), sameMessage(), sameOrder(), sessionKey(), SessionPublications (+18 more)
 
-### Community 95 - "ComposerActions.tsx"
+### Community 96 - "ComposerActions.tsx"
 Cohesion: 0.07
 Nodes (24): families, modelFamily, shortModelName(), repositoryModels, AttachmentStrip(), Composer(), composerSteeringUnavailableReason(), ComposerActions() (+16 more)
 
-### Community 96 - "terminal-startup-queue.test.ts"
+### Community 97 - "terminal-startup-queue.test.ts"
 Cohesion: 0.07
 Nodes (40): appendLines(), cacheKey(), copilotHome(), eventLogPath(), findFirstSessionEvent(), foregroundLifecycleResetTypes, foregroundLifecycleTypes, forgetSessionEvents() (+32 more)
 
-### Community 97 - "notification-classifier.ts"
+### Community 98 - "notification-classifier.ts"
 Cohesion: 0.08
 Nodes (36): center(), directories, directory(), hub(), now, runtimes, trusted, attentionClosed() (+28 more)
 
-### Community 98 - "normalizeKnowledgeRelativePath"
+### Community 99 - "normalizeKnowledgeRelativePath"
 Cohesion: 0.08
 Nodes (35): knowledgeFileSchema, knowledgeRelativePathSchema, scopedKnowledgePath(), SessionKnowledgeBinding, joinKnowledgeRelativePath(), knowledgeAbsolutePath(), knowledgeRelativePathFromAbsolute(), normalizeKnowledgeRelativePath() (+27 more)
 
-### Community 99 - "schedules.ts"
+### Community 100 - "schedules.ts"
 Cohesion: 0.07
 Nodes (40): input(), now, run(), pairingMetadata, pairingPins, pairingSnapshot, proposalTargets(), restorePairingPins() (+32 more)
-
-### Community 100 - "session-prefetch.ts"
-Cohesion: 0.07
-Nodes (34): TRANSCRIPT_CARRIED_LIMIT, browserConnection, ConnectionHints, connectionSparesData(), IdleScheduler, PASSIVE_READS_SINCE, PREFETCH_PASS_BYTES, PREFETCH_SIDEBAR_ROWS (+26 more)
 
 ### Community 101 - "WebWorkspace"
 Cohesion: 0.07

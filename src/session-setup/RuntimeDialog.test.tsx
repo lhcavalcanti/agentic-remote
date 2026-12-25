@@ -471,6 +471,23 @@ it('follows a model that went away and came back over an older answer', async ()
   })
 })
 
+// The hub reads the long window /model left from the window Copilot reports.
+it('keeps the long window a landed switch left when only the effort is edited', async () => {
+  const { dialog, model, effort, again, onConfigured } = await show()
+
+  again({
+    ...terminal,
+    runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium', contextTier: 'long_context', contextTokenLimit: 1_000_000 },
+  })
+  expect(model).toHaveValue('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'long_context', mode: 'interactive',
+  })
+})
+
 // Another client cleared it: that is news too, though there is no value left.
 it('follows a live effort that was cleared over an older answer', async () => {
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({

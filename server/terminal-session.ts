@@ -4164,6 +4164,11 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
   return shells ? 'shells' : 'idle'
 }
 
+/** Whether the only work the pane's footer shows is the wait for background shells. */
+export function terminalWorkIsOnlyBackgroundShells(pane: string): boolean {
+  return idleButForBackgroundShells(pane) === 'shells'
+}
+
 /**
  * Whether the pane agrees with Copilot's prompt being free while it waits only
  * for background shells that outlived its turn: a busy row that may be that

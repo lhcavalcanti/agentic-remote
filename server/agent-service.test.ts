@@ -4541,7 +4541,6 @@ describe('AgentService deletion', () => {
       ['a switch clearing the tier reads the long window', () => [resume('fixture-test', 'default'), change('long-model', null), usage(2_000)], 'long_context', 2_000],
       ['a switch reads the standard window', () => [resume('fixture-test', 'long_context'), change('long-model'), usage(1_000)], 'default', 1_000],
       ['a standard-only model after a long one', () => [resume('fixture-test', 'long_context'), change('short-model'), usage(500)], 'default', 500],
-      ['a plain resume after an answered switch keeps its tier', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model')], 'long_context', 2_000],
       ['before any usage, /model’s tier and the catalog limit, not the old model’s', () => [resume('fixture-test', 'default'), usage(128_000), change('long-model')], 'long_context', 2_000],
       ['before any usage, a standard-only model', () => [resume('fixture-test', 'long_context'), change('short-model')], 'default', 500],
       ['a restart to standard after a long switch', () => [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000],
@@ -4557,6 +4556,24 @@ describe('AgentService deletion', () => {
     ] as const)('%s', (_, events, contextTier, contextTokenLimit) => {
       expect(runtimeInfoFromEvents(events() as unknown as SessionEvent[], undefined, limits))
         .toMatchObject({ contextTier, contextTokenLimit })
+    })
+
+    // A start or resume of the same model without a tier says nothing about
+    // it: the stored tier stays, the hub's restart choice or what was learned.
+    it.each([
+      ['a restart to standard after a long switch, before any usage', 'default'],
+      ['a plain resume after a long switch', 'long_context'],
+    ] as const)('%s', (_, stored) => {
+      const events = [resume('fixture-test', 'default'), change('long-model'), usage(2_000), resume('long-model')]
+      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { model: 'long-model', contextTier: stored }, limits)?.contextTier)
+        .toBe(stored)
+    })
+
+    it('a switch to a model the catalog doesn’t know forgets the old measured limit', () => {
+      const events = [resume('fixture-test', 'default'), usage(128_000), change('unknown-model')]
+      const runtime = runtimeInfoFromEvents(events as unknown as SessionEvent[], undefined, limits)
+      expect(runtime?.model).toBe('unknown-model')
+      expect(runtime?.contextTokenLimit).toBeUndefined()
     })
   })
 
@@ -6552,6 +6569,71 @@ describe('AgentService deletion', () => {
     expect(cleared.id).not.toBe(created.id)
     expect(cleared.messages).toEqual([])
     expect(client.deletedSessionIds).toContain(created.id)
+    await service.stop()
+  })
+
+  // A `/model` that has just finished may not be taken in yet; a restart
+  // reads the log first, so it relaunches what the session runs now.
+  it('restarts on a model change logged since the last sync', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const plain = configurableModel()
+    client.models = [configurableModel(), {
+      ...plain,
+      id: 'fixture-plain',
+      name: 'Plain Model',
+      capabilities: { ...plain.capabilities, supports: { ...plain.capabilities.supports, reasoningEffort: false } },
+      supportedReasoningEfforts: undefined,
+      defaultReasoningEffort: undefined,
+    }]
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+      restart: vi.fn(async () => true),
+    }
+    const events = [{
+      type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+      data: { sessionId: 'switched', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
+    }] as unknown as SessionEvent[]
+    let version = 'v1'
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'switched', cwd: directory, title: 'switched', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => events,
+      async () => version,
+      terminal,
+    )
+    await service.start()
+    await service.refreshTranscripts()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
+
+    events.push({
+      type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
+      data: { previousModel: 'fixture-configurable', newModel: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context' },
+    } as unknown as SessionEvent)
+    version = 'v2'
+    await service.restartSession('switched')
+
+    expect(terminal.restart).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }))
+    // No mode was logged: the command line's own stays.
+    expect(terminal.restart.mock.calls[0]).not.toHaveProperty('2.mode')
+
+    // A model the catalog offers no effort for: the old effort flag goes.
+    events.push({
+      type: 'session.model_change', id: 'plain', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-plain', reasoningEffort: null, contextTier: 'default' },
+    } as unknown as SessionEvent)
+    version = 'v3'
+    await service.restartSession('switched')
+    expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
+      model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
+    })
     await service.stop()
   })
 
@@ -12611,6 +12693,21 @@ describe('AgentService deletion', () => {
 
       expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // A session in error types an enqueued command at once; a /model would
+    // then pass the messages queued before it.
+    it('queues a /model behind older messages in a session in error', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.sendMessage(sessionId, prompt, true),
+      )
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send.mock.calls.some((call) => call[1] === command)).toBe(false)
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
     })
 
     // The shells' busy row after a /model is no turn, so Copilot's refusal

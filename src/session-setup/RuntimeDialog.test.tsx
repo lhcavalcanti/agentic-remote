@@ -754,18 +754,56 @@ it('applies settings to a session in error on a computer that cannot queue /mode
   expect(dialog.getByRole('button', { name: 'Apply runtime settings' })).toBeEnabled()
 })
 
+const failedMessage = { failedPrompt: { content: 'Run the tests', failedAt: '2026-12-23T00:00:01.000Z' } }
+
+// First, once, on every plan; a switch folds it into its timing.
 it.each([
-  ['a failed message', { failedPrompt: { content: 'Run the tests', failedAt: '2026-12-23T00:00:01.000Z' } }],
+  ['a failed message', failedMessage, 'it'],
   ['a queue error on its head', {
     queuedPrompts: [message('q1', 'Run the tests')],
     queueState: { state: 'error' as const, promptId: 'q1', message: 'Delivery failed.', updatedAt: '2026-12-23T00:00:01.000Z' },
-  }],
-])('says the queue waits on a failed message when it is blocked by %s', async (_, blocked) => {
-  const { dialog, pick, line } = await show({ ...terminal, ...blocked })
+  }, 'the queue'],
+])('says the queue waits on a failed message when it is blocked by %s', async (_, blocked, after) => {
+  const { dialog, pick, effort, line } = await show({ ...terminal, ...blocked })
+  const said = () => line().textContent?.split('The queue is waiting on a message that failed').length ?? 0
+
+  expect(line().textContent).toMatch(/^The queue is waiting on a message that failed\. /)
+  expect(said()).toBe(2)
+  pick('gpt-6.2-sol')
+  expect(line().textContent).toMatch(new RegExp(
+    `^The queue is waiting on a message that failed; this switches after ${after}, without a restart\\. Effort becomes`,
+  ))
+  expect(said()).toBe(2)
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line().textContent).toMatch(/^The queue is waiting on a message that failed\. Changing effort restarts Copilot/)
+  expect(said()).toBe(2)
+})
+
+it('leaves the effort out when a blocked queue, a waiting /model and an unknown model come together', async () => {
+  const unknown = { ...runtime, model: undefined }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...unknown }, models }))
+  const { pick, line } = await show({
+    ...terminal, ...failedMessage, runtime: unknown, queuedPrompts: [waitingSwitch('small-model')],
+  })
 
   pick('gpt-6.2-sol')
-  expect(line()).toHaveTextContent('The queue is waiting on a message that failed.')
-  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
+  expect(line()).toHaveTextContent(
+    'The queue is waiting on a message that failed; this switches after it, without a restart. ' +
+    'The current model isn’t known; this sets GPT 6.2 Sol. ' +
+    '/model small-model is waiting in the queue; this one runs after it.',
+    { normalizeWhitespace: true },
+  )
+  expect(line()).not.toHaveTextContent('Effort becomes')
+})
+
+it('doesn’t offer a model-only switch to the model the waiting /model already switches to', async () => {
+  const { pick, effort, line } = await show({ ...terminal, queuedPrompts: [waitingSwitch('gpt-6.2-sol')] })
+
+  pick('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent('Changing effort restarts Copilot now.')
+  expect(line()).not.toHaveTextContent('Change only the model')
 })
 
 it('says a waiting /model changes the model again after a restart change', async () => {

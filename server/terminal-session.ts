@@ -24,10 +24,12 @@ import {
   sessionScopeAvailable,
 } from './session-scope.js'
 import type {
+  AgentMode,
   ConfigureRuntimeInput,
   PendingPermission,
   PendingUserInput,
   PlanApproval,
+  RuntimeReasoningEffort,
   SessionRuntimeInfo,
 } from '../shared/contracts.js'
 
@@ -187,6 +189,17 @@ export class TerminalApprovalDeliveryUncertain extends Error {
   }
 }
 
+/**
+ * What a relaunched Copilot starts on. A field given replaces the command
+ * line's flag, `null` removes it, and one left out keeps the flag it had.
+ */
+export interface RelaunchRuntime {
+  model?: string
+  reasoningEffort?: RuntimeReasoningEffort | null
+  contextTier?: 'default' | 'long_context'
+  mode?: AgentMode | null
+}
+
 export interface TerminalSessionController {
   listSessionPaneRoots?(): Promise<SessionPaneRoot[]>
   create?(
@@ -210,17 +223,17 @@ export interface TerminalSessionController {
     cwd: string,
     input: ConfigureRuntimeInput,
     /** What a failed change rolls back to; the command line otherwise. */
-    current?: ConfigureRuntimeInput,
+    current?: RelaunchRuntime,
   ): Promise<boolean>
   reset?(
     sessionId: string,
     replacementId: string,
     cwd: string,
-    input: ConfigureRuntimeInput | undefined,
+    input: RelaunchRuntime | undefined,
     commitReplacement: () => Promise<void>,
   ): Promise<boolean>
   /** Starts `runtime` where given, the command line it was started with otherwise. */
-  restart?(sessionId: string, cwd: string, runtime?: ConfigureRuntimeInput): Promise<boolean>
+  restart?(sessionId: string, cwd: string, runtime?: RelaunchRuntime): Promise<boolean>
   /** True only when a previously identified owner is confirmed gone. */
   ownerStopped?(sessionId: string): Promise<boolean>
   pendingPermission?(sessionId: string, readApprovals?: ReadTerminalApprovals): Promise<PendingPermission | undefined>
@@ -940,7 +953,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
-    current?: ConfigureRuntimeInput,
+    current?: RelaunchRuntime,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const resolvedCwd = await realpath(cwd)
@@ -956,7 +969,7 @@ export class TmuxTerminalSessionController
         ? await copilotCommand(owner.pid, sessionId, current)
         : await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
-      const command = await copilotCommand(owner.pid, sessionId, input)
+      const command = await copilotCommand(owner.pid, sessionId, configuredRuntime(input))
       this.inputReadySessions.delete(sessionId)
       this.automaticStartupSessions.delete(sessionId)
       try {
@@ -1005,7 +1018,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     replacementId: string,
     cwd: string,
-    input: ConfigureRuntimeInput | undefined,
+    input: RelaunchRuntime | undefined,
     commitReplacement: () => Promise<void>,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
@@ -1097,7 +1110,7 @@ export class TmuxTerminalSessionController
   async restart(
     sessionId: string,
     cwd: string,
-    runtime?: ConfigureRuntimeInput,
+    runtime?: RelaunchRuntime,
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const owner = await this.boundOwner(sessionId)
@@ -6183,25 +6196,38 @@ async function processCommand(pid: number): Promise<string[]> {
 async function copilotCommand(
   pid: number,
   sessionId: string,
-  runtime?: ConfigureRuntimeInput,
+  runtime?: RelaunchRuntime,
 ): Promise<string[]> {
-  const original = await processCommand(pid)
+  return relaunchArguments(await processCommand(pid), sessionId, runtime)
+}
+
+/** A configured runtime replaces every runtime flag, an effort or mode it leaves out included. */
+function configuredRuntime(input: ConfigureRuntimeInput): RelaunchRuntime {
+  return { ...input, reasoningEffort: input.reasoningEffort ?? null, mode: input.mode ?? null }
+}
+
+/**
+ * The command line a relaunch runs: `original` on `sessionId`, with each
+ * runtime flag replaced where `runtime` names its field and kept where it
+ * doesn't. A field given as `null` is known to be empty, and its flag goes.
+ */
+export function relaunchArguments(
+  original: readonly string[],
+  sessionId: string,
+  runtime?: RelaunchRuntime,
+): string[] {
   const result = [original[0]]
-  const optionsWithValues = new Set([
-    '--session-id',
-    '--model',
-    '--effort',
-    '--reasoning-effort',
-    '--context',
-    '--mode',
-  ])
-  const runtimeOptions = new Set([
-    '--model',
-    '--effort',
-    '--reasoning-effort',
-    '--context',
-    '--mode',
-  ])
+  const fieldFlags: Record<keyof RelaunchRuntime, readonly string[]> = {
+    model: ['--model'],
+    reasoningEffort: ['--effort', '--reasoning-effort'],
+    contextTier: ['--context'],
+    mode: ['--mode'],
+  }
+  const replaced = new Set(
+    (Object.keys(fieldFlags) as Array<keyof RelaunchRuntime>)
+      .filter((field) => runtime?.[field] !== undefined)
+      .flatMap((field) => fieldFlags[field]),
+  )
   for (let index = 1; index < original.length; index += 1) {
     const argument = original[index]
     const option = argument.split('=', 1)[0]
@@ -6222,27 +6248,17 @@ async function copilotCommand(
       }
       continue
     }
-    if (runtime && runtimeOptions.has(option)) {
-      if (!argument.includes('=') && optionsWithValues.has(option)) {
-        index += 1
-      }
+    if (replaced.has(option)) {
+      if (!argument.includes('=')) index += 1
       continue
     }
     result.push(argument)
   }
   result.push('--session-id', sessionId)
-  if (runtime) {
-    result.push(
-      '--model',
-      runtime.model,
-      '--context',
-      runtime.contextTier,
-      ...(runtime.reasoningEffort
-        ? ['--effort', runtime.reasoningEffort]
-        : []),
-      ...(runtime.mode ? ['--mode', runtime.mode] : []),
-    )
-  }
+  if (runtime?.model) result.push('--model', runtime.model)
+  if (runtime?.contextTier) result.push('--context', runtime.contextTier)
+  if (runtime?.reasoningEffort) result.push('--effort', runtime.reasoningEffort)
+  if (runtime?.mode) result.push('--mode', runtime.mode)
   return result
 }
 

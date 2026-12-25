@@ -3040,7 +3040,12 @@ computer. See [the design](design/speech-to-text-models.md).
 - tmux runtime changes MAY restart the process with model, effort, context, and
   mode flags while preserving session state. A restart, and the rollback of a
   change that failed, MUST relaunch with the runtime the session runs now (a
-  `/model` switch included), not the command line it was started with.
+  `/model` switch included), not the command line it was started with: each
+  of model, effort, context tier and mode the session's runtime knows
+  replaces its flag, and one it doesn't know keeps the command line's flag
+  (none if it had none). A model the catalog offers no effort for has none.
+  A restart takes in the session's event log first, so a `/model` that has
+  just finished counts.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3048,8 +3053,9 @@ computer. See [the design](design/speech-to-text-models.md).
   restart. `/model` gives the model's default effort and its long window when
   it offers one (Copilot 1.0.129), and picking a model MUST preselect exactly
   that: its default effort, or "This model's own default" when it advertises
-  none. It waits behind messages already queued and shows as the queue's own
-  row with Remove. Like any queued command it goes in when the session is idle,
+  none. It waits behind messages already queued, whatever the session's
+  status (a session in error included), and shows as the queue's own row with
+  Remove. Like any queued command it goes in when the session is idle,
   and beside background shells only: the event log has the turn over with a
   shell running and no background agent, and it is submitted with Enter after
   the checks every queued command gets. Background agents hold it as they hold
@@ -3063,13 +3069,15 @@ computer. See [the design](design/speech-to-text-models.md).
   provisional tier: after a model change what `/model` gives, `long_context`
   where the model offers that tier (even without a long limit in the catalog)
   and `default` otherwise; after a start or resume of another model
-  `default`, as a restart leaves the tier out for the standard one; otherwise
-  the tier it had. The first positive window Copilot reports after it answers:
+  `default`, as a restart leaves the tier out for the standard one. A start or
+  resume of the same model that names none says nothing about it, so the
+  stored tier stays (the hub's own restart choice, or what was learned
+  before). The first positive window Copilot reports after it answers:
   the model's long limit is `long_context`, its standard limit `default`, any
   other keeps the provisional tier; a zero limit is no answer. A model change,
   or a start or resume of another model, forgets the old model's measured
-  limit, so the context size shows the catalog's limit for the tier until
-  usage is reported again. A model change gives its effort as it is, a
+  limit, so the context size shows the catalog's limit for the tier (none
+  for a model the catalog doesn't know) until usage is reported again. A model change gives its effort as it is, a
   cleared one included.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
@@ -3087,10 +3095,16 @@ computer. See [the design](design/speech-to-text-models.md).
   queue (with several, their number and the last one, without promising that
   removing one keeps the current model; a new switch then runs after them).
   For a restart change it says that the waiting `/model` runs after it and
-  changes the model again. When the queue waits on a failed message (a failed
-  send, or an error on its head) the line says "The queue is waiting on a
-  message that failed." When the current model is unknown the line begins
-  "The current model isn't known; this sets <model>." Apply reads "Apply
+  changes the model again, and it doesn't suggest changing only the model
+  when the pick is the model the last waiting `/model` switches to. When the
+  queue waits on a failed message (a failed send, or an error on its head)
+  every line begins, once, with "The queue is waiting on a message that
+  failed."; a switch folds it into its timing: "The queue is waiting on a
+  message that failed; this switches after it, without a restart." When the
+  current model is unknown the line says "The current model isn't known; this
+  sets <model>." next. The effort sentence is left out when a blocked queue, a
+  waiting switch and an unknown current model come together, so the line
+  stays at about three sentences. Apply reads "Apply
   after the queue" when anything is queued or the queue waits on a failed
   message, "Apply after this turn" while a turn is in progress (running or
   waiting; a session in error is treated as idle, restart changes included),

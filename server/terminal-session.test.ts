@@ -22,6 +22,8 @@ import {
   paneEvidenceCount,
   paneShowsText,
   parseTerminalFormActiveField,
+  relaunchArguments,
+  type RelaunchRuntime,
   parseTerminalFormPrompt,
   parseTerminalPermission,
   terminalChecklistState,
@@ -4336,6 +4338,41 @@ Permission request (1 remaining)
     expect(configured[3]).toBe(`exit ${restarted[2].split(' ')[1]}`)
     expect(configured[4]).toMatch(/^start \d+$/)
   }, 30_000)
+
+  // A relaunch replaces a flag only where the session's runtime is known;
+  // a field it doesn't know keeps what the command line was started with.
+  describe('relaunch arguments', () => {
+    const original = ['copilot', '--model', 'boot', '--effort=medium', '--context', 'long_context', '--mode', 'plan', '--resume', 'old-id', '--allow-all-tools']
+    const flags = (args: string[], names: string[]) => args.flatMap((argument, index) => {
+      const [name, value] = argument.split('=', 2)
+      if (!names.includes(name)) return []
+      return [value ?? args[index + 1]]
+    })
+    const without = (args: string[], names: string[]) => args.filter((argument, index) =>
+      !names.includes(argument.split('=', 1)[0]) && !(names.includes(args[index - 1]) && !args[index - 1].includes('=')))
+    const rows: Array<[string, RelaunchRuntime, string[], string, string]> = [
+      ['model', { model: 'next' }, ['--model'], 'boot', 'next'],
+      ['effort', { reasoningEffort: 'high' }, ['--effort', '--reasoning-effort'], 'medium', 'high'],
+      ['context tier', { contextTier: 'default' }, ['--context'], 'long_context', 'default'],
+      ['mode', { mode: 'autopilot' }, ['--mode'], 'plan', 'autopilot'],
+    ]
+
+    it.each(rows)('%s: known replaces the flag, unknown keeps it, unknown without a flag adds none', (_, known, names, kept, replaced) => {
+      expect(flags(relaunchArguments(original, 'next-id', known), names)).toEqual([replaced])
+      expect(flags(relaunchArguments(original, 'next-id', {}), names)).toEqual([kept])
+      expect(flags(relaunchArguments(without(original, names), 'next-id', {}), names)).toEqual([])
+    })
+
+    it('drops a flag the runtime knows is empty and always names the session', () => {
+      const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, mode: null })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual([])
+      expect(flags(args, ['--mode'])).toEqual([])
+      expect(flags(args, ['--model'])).toEqual(['boot'])
+      expect(flags(args, ['--session-id'])).toEqual(['next-id'])
+      expect(args).not.toContain('--resume')
+      expect(args).toContain('--allow-all-tools')
+    })
+  })
 
   it('restarts and rolls back to the runtime the session runs now, not its command line', async () => {
     // A `/model` typed in Copilot leaves the command line on the old model.

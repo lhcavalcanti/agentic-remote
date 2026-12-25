@@ -191,6 +191,7 @@ import {
   isTerminalSessionInUsePrompt,
   isTerminalVisiblyIdle,
   terminalMayBeWaitingForBackgroundShells,
+  terminalWorkIsOnlyBackgroundShells,
   terminalDraftMayBeBesideBackgroundShells,
   terminalCommandOutput,
   terminalFormReplyBudget,
@@ -2189,6 +2190,9 @@ export function createRuntimeTracker(): RuntimeTracker {
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
+  // After a model change that names no tier, the window reported after it.
+  let tierUnknown = false
+  let windowAfterSwitch: number | undefined
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2213,6 +2217,8 @@ export function createRuntimeTracker(): RuntimeTracker {
           last.reasoningEffort =
             stringValue(data.reasoningEffort) || last.reasoningEffort
           last.contextTier = stringValue(data.contextTier) || last.contextTier
+          tierUnknown = event.type === 'session.model_change' && !stringValue(data.contextTier)
+          windowAfterSwitch = undefined
           set.model = true
           set.reasoningEffort = true
           set.contextTier = true
@@ -2236,6 +2242,7 @@ export function createRuntimeTracker(): RuntimeTracker {
             numberValue(data.currentTokens) || last.contextTokens
           last.contextTokenLimit =
             numberValue(data.tokenLimit) || last.contextTokenLimit
+          if (tierUnknown) windowAfterSwitch ??= numberValue(data.tokenLimit)
           exactContext = true
         }
       }
@@ -2244,6 +2251,7 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const switchWindow = tierUnknown ? windowAfterSwitch : undefined
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
@@ -2265,6 +2273,10 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.contextEstimated = false
         }
         const limits = runtime.model ? modelLimits.get(runtime.model) : undefined
+        if (switchWindow !== undefined && limits?.long !== undefined) {
+          if (switchWindow === limits.long) runtime.contextTier = 'long_context'
+          else if (switchWindow === limits.default) runtime.contextTier = 'default'
+        }
         if (
           !exact &&
           limits &&
@@ -8048,6 +8060,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     command: string,
     before: string | undefined,
     requireObservation = false,
+    startsNoTurn = false,
   ): Promise<{ notice: string; startedTurn: boolean; overlayOpen: boolean; responseObserved: boolean }> {
     if (before === undefined || !this.terminalController.capture) {
       if (requireObservation) {
@@ -8077,8 +8090,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       // The command started a turn, so anything appearing now is the agent
-      // writing rather than the command answering.
-      if (isTerminalAgentWorking(after)) {
+      // writing rather than the command answering. For a command that starts
+      // none, the shells' wait is no turn, and its response is read as at an
+      // idle prompt.
+      if (isTerminalAgentWorking(after) &&
+          !(startsNoTurn && terminalWorkIsOnlyBackgroundShells(after))) {
         return { notice: command, startedTurn: true, overlayOpen: false, responseObserved: false }
       }
       const output = terminalCommandOutput(before, after, command)
@@ -13498,12 +13514,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       if (pending.outcome.kind === 'feedback') {
         const feedback = await this.terminalCommandFeedback(
-          sessionId, pending.outcome.command, pending.outcome.before, true,
+          sessionId, pending.outcome.command, pending.outcome.before, true, pending.startsNoTurn,
         )
         if (this.stopped) return false
         pending.outcome = {
           kind: 'accepted',
-          startedTurn: feedback.startedTurn && !pending.startsNoTurn,
+          startedTurn: feedback.startedTurn,
           notice: feedback.notice,
           handedAt: pending.outcome.handedAt,
         }

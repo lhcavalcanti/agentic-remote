@@ -4516,6 +4516,33 @@ describe('AgentService deletion', () => {
     })
   })
 
+  // A switch that doesn't name its tier leaves it to the window Copilot
+  // reports after it, as /model gives a long window where the model has one.
+  it.each([
+    ['without a tier', 'default', {}, 2_000, 'long_context'],
+    ['clearing the tier', 'default', { contextTier: null }, 2_000, 'long_context'],
+    ['without a tier, to the standard window', 'long_context', {}, 1_000, 'default'],
+  ] as const)('reads the tier after a model change %s from the window reported after it', (_, before, tier, tokenLimit, expected) => {
+    const events = [
+      {
+        type: 'session.resume', id: 'resume', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+        data: { selectedModel: 'fixture-test', reasoningEffort: 'medium', contextTier: before },
+      },
+      {
+        type: 'session.model_change', id: 'model', parentId: 'resume', timestamp: '2026-07-22T00:00:01.000Z',
+        data: { newModel: 'long-model', reasoningEffort: 'high', ...tier },
+      },
+      {
+        type: 'session.usage_info', id: 'usage', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+        data: { currentTokens: 500, tokenLimit },
+      },
+    ] as unknown as SessionEvent[]
+
+    expect(runtimeInfoFromEvents(events, undefined, new Map([
+      ['long-model', { default: 1_000, long: 2_000, maximum: 3_000 }],
+    ]))).toMatchObject({ model: 'long-model', contextTier: expected, contextTokenLimit: tokenLimit })
+  })
+
   it('preserves exact usage limits across later runtime events', () => {
       const previous = {
         model: 'fixture-test',
@@ -12514,6 +12541,34 @@ describe('AgentService deletion', () => {
 
       expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
+    })
+
+    // The shells' busy row after a /model is no turn, so Copilot's refusal
+    // beneath it is read and reported, and the queue goes on.
+    it('reports a /model Copilot refuses beside a shell, and delivers what was queued after it', async () => {
+      const command = '/model no-such-model'
+      const refusal = '✗ Model "no-such-model" is not available.'
+      const { service, terminal, current, sessionId, endTurn } = await queuedBehindTurn(
+        pane(shellsWaits[0]),
+        async (service, sessionId) => {
+          await service.executeCommand(sessionId, command, true)
+          await service.sendMessage(sessionId, prompt, true)
+        },
+      )
+      terminal.send.mockImplementationOnce(async () => {
+        current.pane = [
+          '● STARTED', '', `❯ ${command}`, '', `  ${refusal}`, '', rule, '❯', rule, shellsWaits[0],
+        ].join('\n')
+        return true
+      })
+
+      await endTurn()
+
+      await vi.waitFor(() => expect(terminal.send).toHaveBeenCalledTimes(2), { timeout: 10_000 })
+      expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command), typedBesideShells(sessionId)])
+      expect(service.getSession(sessionId)?.messages.find(
+        (message) => message.role === 'notice' && message.content.startsWith(command),
+      )?.content).toContain(refusal)
     })
 
     // Background agents hold a /model as they hold everything else (#1104).

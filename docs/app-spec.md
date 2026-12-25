@@ -3053,6 +3053,11 @@ computer. See [the design](design/speech-to-text-models.md).
   the checks every queued command gets. Background agents hold it as they hold
   everything else. It starts no turn, so the session's status stays what the
   log says and what was queued after it follows without a further completion.
+  The shells' busy row after it is no turn either: its response is read as at
+  an idle prompt, so a refusal (an unknown model) is reported as for every
+  queued command, and the queue goes on. A model change that names no context
+  tier (or clears it) takes its tier from the window Copilot reports after it:
+  the model's long window is `long_context`, its standard window `default`.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave. The model's overall maximum prompt

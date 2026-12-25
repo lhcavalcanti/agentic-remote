@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { keepStatusRowFocus } from '../session-actions-focus'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
-import { queueHoldConsequences, queueHoldReason, queueHoldReasonParts } from '../queue-hold'
+import { queueHoldConsequences, queueHoldOwnSendNews, queueHoldReason, queueHoldReasonParts } from '../queue-hold'
 
 /**
  * The queue waits behind a message that may not have arrived or was not sent
@@ -17,14 +17,17 @@ import { queueHoldConsequences, queueHoldReason, queueHoldReasonParts } from '..
  * press began on this hold. When the line goes away while holding focus, it
  * says so, so focus can be put somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost }: {
+export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, ownSend }: {
   hold: QueueHold
   /** The start of the held message, which names it (#1052). */
   quote?: string
   disabled: boolean
-  /** fromKey: the click came from a key (detail 0), not a pointer. */
-  onResolve: (action: QueueHoldAction, fromKey: boolean) => void
+  /** fromKey: the click came from a key (detail 0), not a pointer.
+   *  pointerId: the click's own pointer, where the browser gives one. */
+  onResolve: (action: QueueHoldAction, fromKey: boolean, pointerId?: number) => void
   onFocusLost?: () => void
+  /** This tab's latest send that came back held; each new one is said once. */
+  ownSend?: { id: number, count: number }
 }) {
   const id = useId()
   const reason = queueHoldReason(hold, quote)
@@ -46,7 +49,10 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost }:
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
   }
-  const answer = (action: QueueHoldAction) => (event: MouseEvent<HTMLButtonElement>) => onResolve(action, event.detail === 0)
+  const answer = (action: QueueHoldAction) => (event: MouseEvent<HTMLButtonElement>) => {
+    const native = event.nativeEvent
+    onResolve(action, event.detail === 0, typeof PointerEvent !== 'undefined' && native instanceof PointerEvent ? native.pointerId : undefined)
+  }
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
   // Only a new hold is announced, with the reason it started with; a later
@@ -61,6 +67,19 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost }:
     }, 100)
     return () => window.clearTimeout(timer)
   }, [hold.acknowledges, reason])
+  // A send of this tab's that came back held is said once, politely; one
+  // already there when the line appears is not news, and neither is a count
+  // someone else changed.
+  const ownAnnounced = useRef(ownSend?.id)
+  useEffect(() => {
+    if (!ownSend || ownAnnounced.current === ownSend.id) return
+    const timer = window.setTimeout(() => {
+      ownAnnounced.current = ownSend.id
+      announced.current = hold.acknowledges
+      setAnnouncement(queueHoldOwnSendNews(ownSend.count))
+    }, 100)
+    return () => window.clearTimeout(timer)
+  }, [ownSend, hold.acknowledges])
   // The announcement sits beside the line, not in it: the line waits while
   // the on-screen keyboard is open, and the news does not.
   return (

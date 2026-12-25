@@ -6,6 +6,7 @@ import {
   createSession,
   dispatchQueuedPrompt,
   executeCommand,
+  heldReply,
   fetchSettingsProfile,
   fetchHubFeatureFlags,
   fetchLastOpenedSession,
@@ -85,6 +86,14 @@ describe('API request headers', () => {
       ['/api/computers/node/sessions/session/commands', generation, command],
       ['/api/computers/node/sessions/session/messages', null, message],
     ])
+  })
+
+  it('says when a send came back waiting behind a held queue (#1052)', async () => {
+    const held = { reason: 'unconfirmed', count: 2, acknowledges: 'synthetic-token' }
+    vi.stubGlobal('fetch', vi.fn(async (path: string) => Response.json(
+      path.endsWith('/commands') ? { session: { id: 'session' } } : { session: { id: 'session' }, held })))
+    expect(heldReply(await sendMessage('node', 'session', { content: 'Synthetic text', enqueue: true }))).toEqual(held)
+    expect(heldReply(await executeCommand('node', 'session', { command: '/usage', enqueue: true }))).toBeUndefined()
   })
 
   it('reads authoritative hub feature booleans without caching', async () => {

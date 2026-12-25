@@ -77,6 +77,11 @@ export function queueHoldReasonParts(hold: QueueHold, quote?: string): { before:
     : { before: `${waiting} waiting behind your earlier message, which ${fate}.`, after: '' }
 }
 
+/** Said when this tab's own send comes back waiting behind the hold. */
+export function queueHoldOwnSendNews(count: number): string {
+  return `Queued behind your earlier message. ${count === 1 ? '1 message is' : `${count} messages are`} waiting.`
+}
+
 export function queueHoldReason(hold: QueueHold, quote?: string): string {
   const parts = queueHoldReasonParts(hold, quote)
   return `${parts.before}${parts.quote ?? ''}${parts.after}`

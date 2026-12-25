@@ -105,6 +105,7 @@ import type {
   WorkspaceListing,
   WorkspaceSearchResponse,
   SideQuestionExchange,
+  QueueHold,
   QueueHoldAction,
 } from '../shared/contracts'
 import type {
@@ -1229,7 +1230,7 @@ export async function sendMessage(
   input: SendMessageInput,
   expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
-  const response = await request<{ session: ManagedSession }>(
+  const response = await request<{ session: ManagedSession, held?: QueueHold }>(
     `${sessionPath(computerId, sessionId)}/messages`,
     {
       method: 'POST',
@@ -1237,7 +1238,23 @@ export async function sendMessage(
       headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
+  return noteHeldReply(response)
+}
+
+// #1052: a send's reply says when its own message now waits behind a held
+// queue. Kept beside the returned session, so callers keep their type.
+const heldReplies = new WeakMap<ManagedSession, QueueHold>()
+
+function noteHeldReply(response: { session: ManagedSession, held?: QueueHold }): ManagedSession {
+  if (response.held && response.session && typeof response.session === 'object') {
+    heldReplies.set(response.session, response.held)
+  }
   return response.session
+}
+
+/** The hold a send's own message came back waiting behind, if it did. */
+export function heldReply(session: ManagedSession): QueueHold | undefined {
+  return heldReplies.get(session)
 }
 
 function fileUploadBody(field: 'audio' | 'file', file: File): FormData {
@@ -1315,7 +1332,7 @@ export async function executeCommand(
   input: ExecuteCommandInput,
   expectedLifecycleGeneration?: string,
 ): Promise<ManagedSession> {
-  const response = await request<{ session: ManagedSession }>(
+  const response = await request<{ session: ManagedSession, held?: QueueHold }>(
     `${sessionPath(computerId, sessionId)}/commands`,
     {
       method: 'POST',
@@ -1323,7 +1340,7 @@ export async function executeCommand(
       headers: pairingGenerationHeader(expectedLifecycleGeneration),
     },
   )
-  return response.session
+  return noteHeldReply(response)
 }
 
 export async function cancelSession(

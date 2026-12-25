@@ -542,17 +542,17 @@ describe('Durable recovery resend ownership', () => {
     expect(context.pastes).toEqual([context.submitted])
   })
 
-  // #1052: a send that joins the queue already waiting behind the attempt's
-  // failure sends nothing past it. With nothing waiting it would be sent, so
-  // it is refused as before; so is an SDK command, which the runtime queues.
+  // #1052: a send that joins a held queue is appended behind it in the same
+  // write that sees the hold. With no hold it takes the usual way, which
+  // refuses it while the resend has no receipt.
   it.each([
-    ['terminal', 'message', true],
-    ['terminal', 'command', true],
-    ['sdk', 'message', true],
-    ['sdk', 'command', false],
+    ['terminal', 'message'],
+    ['terminal', 'command'],
+    ['sdk', 'message'],
+    ['sdk', 'command'],
   ] as const)(
-    'queues a tokenless %s %s behind a recovery attempt without a receipt only when it joins a waiting queue',
-    async (backend, kind, joins) => {
+    'queues a tokenless %s %s behind a held recovery attempt without a receipt',
+    async (backend, kind) => {
       const context = backend === 'sdk' ? await sdkFixture() : await fixture()
       await context.service.store.update(sessionId, (session) => {
         Object.assign(session, {
@@ -564,11 +564,13 @@ describe('Durable recovery resend ownership', () => {
       const send = (enqueue: boolean) => kind === 'message'
         ? context.service.sendMessage(sessionId, text, enqueue)
         : context.service.executeCommand(sessionId, text, enqueue)
+      const enqueued = vi.spyOn(context.catalog.rpc.commands, 'enqueue')
       const unchanged = () => {
         expect(context.service.getSession(sessionId)?.failedPrompt).toEqual(before.failedPrompt)
         expect(context.service.store.recoveryResend(sessionId))
           .toEqual({ failedAt: originalToken, content: context.original, accepted: false })
         expect(context.pastes).toEqual([])
+        expect(enqueued).not.toHaveBeenCalled()
       }
 
       await expect(send(true)).rejects.toMatchObject({ statusCode: 409 })
@@ -579,15 +581,95 @@ describe('Durable recovery resend ownership', () => {
         id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
       })
       await expect(send(false)).rejects.toMatchObject({ statusCode: 409 })
-      if (joins) await send(true)
-      else await expect(send(true)).rejects.toMatchObject({ statusCode: 409 })
+      await send(true)
       await new Promise((resolve) => setTimeout(resolve, 50))
       unchanged()
-      expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content))
-        .toEqual(joins ? ['Synthetic earlier message', text] : ['Synthetic earlier message'])
+      expect(context.service.store.get(sessionId)?.queuedPrompts?.map(({ content, command }) => ({ content, command })))
+        .toEqual([
+          { content: 'Synthetic earlier message', command: undefined },
+          { content: text, command: kind === 'command' ? true : undefined },
+        ])
       expect(context.service.getSession(sessionId)?.queueHold)
-        .toMatchObject({ count: joins ? 2 : 1, acknowledges: originalToken })
+        .toMatchObject({ count: 2, acknowledges: originalToken })
       if (backend === 'sdk') expect((context as Awaited<ReturnType<typeof sdkFixture>>).calls).toEqual([])
+    },
+  )
+
+  it('appends nothing once the last waiting message is removed before the write', async () => {
+    const context = await fixture()
+    await context.service.store.update(sessionId, (session) => {
+      Object.assign(session, {
+        recoveryResend: { failedAt: originalToken, content: context.original, accepted: false } satisfies RecoveryResend,
+      })
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    const append = context.service.store.appendBehindHold.bind(context.service.store)
+    vi.spyOn(context.service.store, 'appendBehindHold').mockImplementationOnce(async (...args) => {
+      await context.service.store.removeQueuedPrompt(sessionId, 'earlier')
+      return append(...args)
+    })
+    await expect(context.service.sendMessage(sessionId, 'Synthetic later message', true))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+    expect(context.pastes).toEqual([])
+  })
+
+  it('reports a token spent by a hold answer committed after the claim check', async () => {
+    const context = await fixture()
+    const claim = context.service.store.claimFailedPrompt.bind(context.service.store)
+    vi.spyOn(context.service.store, 'claimFailedPrompt').mockImplementationOnce(async (...args) => {
+      await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+      return claim(...args)
+    })
+    await expect(context.send(context.service)).rejects.toMatchObject({
+      statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+    })
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1052: a held session in error (a terminal start that timed out, an SDK
+  // follow-up whose delivery is uncertain) still queues a send behind the
+  // hold rather than typing or starting it past the waiting messages.
+  it.each([
+    ['terminal', 'message'],
+    ['sdk', 'message'],
+    ['sdk', 'command'],
+  ] as const)(
+    'queues a %s %s behind a hold in error and keeps the order on Send again',
+    async (backend, kind) => {
+      const context = backend === 'sdk' ? await sdkFixture() : await fixture()
+      const token = backend === 'sdk' ? originalToken : 'terminal-start:synthetic'
+      await context.service.store.update(sessionId, (session) => {
+        session.status = 'error'
+        if (backend === 'terminal') {
+          session.failedPrompt = {
+            content: context.original, failedAt: token, uncertain: true, reason: 'terminal-start-timeout',
+          }
+        }
+      })
+      await context.service.store.enqueuePrompt(sessionId, {
+        id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+      })
+      expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ count: 1, acknowledges: token })
+      const sent = () => backend === 'sdk'
+        ? (context as Awaited<ReturnType<typeof sdkFixture>>).calls
+        : context.pastes
+      const queued = () => context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content) ?? []
+
+      const later = kind === 'message' ? 'Synthetic later message' : '/usage later'
+      if (kind === 'message') await context.service.sendMessage(sessionId, later, true)
+      else await context.service.executeCommand(sessionId, later, true)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(sent()).toEqual([])
+      expect(queued()).toEqual(['Synthetic earlier message', later])
+      expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ count: 2, acknowledges: token })
+
+      await context.service.resolveQueueHold(sessionId, token, 'send')
+      await vi.waitFor(() => expect(sent().length).toBeGreaterThan(0), { timeout: 5_000 })
+      expect([...sent(), ...queued()].slice(0, 3))
+        .toEqual([context.original, 'Synthetic earlier message', later])
     },
   )
 

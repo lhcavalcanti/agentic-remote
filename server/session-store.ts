@@ -2483,6 +2483,19 @@ export class SessionStore {
     return queued
   }
 
+  // Appended only while the session holds its queue, decided in the same
+  // write: a hold that went meanwhile appends nothing.
+  async appendBehindHold(sessionId: string, prompt: QueuedPrompt): Promise<SessionDetail | undefined> {
+    const queued = await this.updateIf(sessionId, (session) => {
+      if (!queueHoldOf(session) || session.closedAt || session.launchStopping) return false
+      session.queuedPrompts = [...(session.queuedPrompts ?? []), prompt]
+      session.queuedCount = session.queuedPrompts.length
+      return true
+    })
+    if (queued) noteQueuedPrompt(prompt.id)
+    return queued
+  }
+
   reconcileLaunch(launchId: string): LaunchReconciliation | undefined {
     launchIdentitySchema.parse(launchId)
     const owner = Object.hasOwn(this.state.launches || {}, launchId) ? this.state.launches![launchId] : undefined

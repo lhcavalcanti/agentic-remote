@@ -45,6 +45,7 @@ export function Composer(props: ComposerProps) {
     onResolveQueueHold,
     onQueueHoldFocusLost,
     queueHoldPending,
+    queueHoldOwnSend,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -73,20 +74,26 @@ export function Composer(props: ComposerProps) {
   const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
   const currentHold = useRef(holdIdentity)
   currentHold.current = holdIdentity
-  const pressedHold = useRef<{ identity: string | undefined; pointerId: number; up: boolean } | undefined>(undefined)
+  // Each pointer's press is its own record, so a second finger does not
+  // overwrite the first one's; a click is looked up by its own pointer, and
+  // one that has none (no pointerId) reads the latest press.
+  const pressedHolds = useRef(new Map<number, { identity: string | undefined; up: boolean }>())
   useEffect(() => {
+    const pressed = pressedHolds.current
     const pointerDown = (event: PointerEvent) => {
       if (event.target instanceof Element && event.target.closest('.queue-hold')) {
-        pressedHold.current = { identity: currentHold.current, pointerId: event.pointerId, up: false }
-      } else if (pressedHold.current?.up) {
-        pressedHold.current = undefined
+        pressed.delete(event.pointerId)
+        pressed.set(event.pointerId, { identity: currentHold.current, up: false })
+      } else {
+        for (const [pointerId, record] of pressed) if (record.up) pressed.delete(pointerId)
       }
     }
     const pointerUp = (event: PointerEvent) => {
-      if (pressedHold.current?.pointerId === event.pointerId) pressedHold.current = { ...pressedHold.current, up: true }
+      const record = pressed.get(event.pointerId)
+      if (record) record.up = true
     }
     const pointerCancel = (event: PointerEvent) => {
-      if (pressedHold.current?.pointerId === event.pointerId) pressedHold.current = undefined
+      pressed.delete(event.pointerId)
     }
     document.addEventListener('pointerdown', pointerDown, true)
     document.addEventListener('pointercancel', pointerCancel, true)
@@ -98,9 +105,18 @@ export function Composer(props: ComposerProps) {
     }
   }, [])
   const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
-  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean) => {
-    const pressed = fromKey ? undefined : pressedHold.current
-    if (!fromKey) pressedHold.current = undefined
+  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean, pointerId?: number) => {
+    let pressed: { identity: string | undefined } | undefined
+    if (!fromKey) {
+      const records = pressedHolds.current
+      const key = pointerId !== undefined && pointerId >= 0 && records.has(pointerId)
+        ? pointerId
+        : pointerId !== undefined && pointerId >= 0 ? undefined : [...records.keys()].at(-1)
+      if (key !== undefined) {
+        pressed = records.get(key)
+        records.delete(key)
+      }
+    }
     if (queueHoldDisabled || (pressed && pressed.identity !== holdIdentity)) return
     onResolveQueueHold(action)
   }
@@ -155,6 +171,7 @@ export function Composer(props: ComposerProps) {
           key={holdIdentity}
           onFocusLost={onQueueHoldFocusLost}
           onResolve={answerQueueHold}
+          ownSend={queueHoldOwnSend}
         />
       ) : null}
       <div className="composer-context">

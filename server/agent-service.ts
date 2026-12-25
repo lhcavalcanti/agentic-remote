@@ -3958,10 +3958,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isRuntimeReasoningEffort,
           )
         : []
+      const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
+        ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
         contextTiers:
           Object.keys(longContext).length > 0
             ? ['default', 'long_context']

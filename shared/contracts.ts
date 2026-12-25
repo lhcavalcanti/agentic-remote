@@ -388,6 +388,8 @@ export interface RuntimeModelOption {
   name: string
   description?: string
   reasoningEfforts: RuntimeReasoningEffort[]
+  /** The provider's default; set only when it is one of `reasoningEfforts`. */
+  defaultReasoningEffort?: RuntimeReasoningEffort
   contextTiers: Array<'default' | 'long_context'>
   contextTokenLimits?: {
     default?: number

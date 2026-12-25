@@ -152,6 +152,13 @@ it.each([
       startedAt: '2026-12-23T00:00:01.000Z', state: 'uncertain' as const,
     },
   }],
+  ['refused while its row is still queued', {
+    queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
+    queuedDispatch: {
+      attemptId: 'a1', promptId: 'switch', content: '/model gpt-6.2-sol', command: true,
+      startedAt: '2026-12-23T00:00:01.000Z', state: 'uncertain' as const,
+    },
+  }],
   ['with a queue error on its row', {
     queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
     queueState: { state: 'error' as const, promptId: 'switch', message: 'Copilot refused it.', updatedAt: '2026-12-23T00:00:01.000Z' },
@@ -185,6 +192,21 @@ it.each([
 
   pick('gpt-6.2-sol')
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(returned, 'Model change queued: GPT 6.2 Sol.'))
+})
+
+it('announces its own queued row when an older switch to the same model fails during Apply', async () => {
+  const before = [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }]
+  const returned = {
+    ...terminal,
+    queuedPrompts: [before[1], { ...waitingSwitch('gpt-6.2-sol'), id: 'switch-3' }],
+    failedPrompt: { content: '/model gpt-6.2-sol', failedAt: '2026-12-23T00:00:02.000Z' },
+  }
+  vi.mocked(executeCommand).mockResolvedValue(returned)
+  const { dialog, pick, onConfigured } = await show({ ...terminal, queuedPrompts: before })
+
+  pick('gpt-6.2-sol')
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply after the queue' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(returned, 'Model change queued: GPT 6.2 Sol.'))
 })
 

@@ -3078,7 +3078,8 @@ computer. See [the design](design/speech-to-text-models.md).
   the row this Apply added, nothing when the returned session reports a new
   failure, refusal, or that row in error for the switch (its own failure
   message speaks; a failure, refusal or row that was there before Apply does
-  not count), and "Switching to <model>."
+  not count, and while the added row is queued only its own error or refusal
+  does), and "Switching to <model>."
   otherwise.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an

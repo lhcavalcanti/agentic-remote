@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 367,
+  "communities": 374,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45898,
+  "edges": 45904,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1304,7 +1304,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "139f4890397938e40ebbfc4e4d6c855cca868736b1809536e5e1eb09852ec61b",
+    "docs/app-spec.md": "24851f32955328ba21893705541b1f0b63cfaf11de34003b98129539c80bdd4d",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -2094,10 +2094,10 @@
     "server/terminal-form-viewport.test.ts": "da5626030960f492c51168957fd0d514af8039f306ee72b36802c7e37022d7e6",
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
     "server/terminal-question.test.ts": "2e1fd09a653a45db751f828517c9dd6b69c88ef879e7fc5896b46cc74a7b220f",
-    "server/terminal-queue-delivery.test.ts": "cf3c3ca88b7ccc5ae245b57227da67e586dd7ed0455488f6c4c41b33534144c3",
-    "server/terminal-send-uncertainty.test.ts": "e326506caa3e53458dd3183ee783f7c4d110d8185d1002dc91571eae71bfe724",
+    "server/terminal-queue-delivery.test.ts": "64496d96884979be2d50ca6759b0250115f34c498028a5b1f8bd0edfb8b8a1e5",
+    "server/terminal-send-uncertainty.test.ts": "af82c7bacd16cd44d71ef18319e061ed3c7668916b2ee3430ac9aa7f1d4428c2",
     "server/terminal-session.test.ts": "83bdf78c3058534f50d7312465bc713272bb13682d2dee8481ec72723c72f0d0",
-    "server/terminal-session.ts": "d7edc06dd7dffa5e5c35cc28f3782a1ab8bfb074b132eebda7257a4c0a7423d4",
+    "server/terminal-session.ts": "953076885ec8a81efab0b10b64dc460b1e35d45c6e005ecf1f907b62a0d40812",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2549,7 +2549,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15886,
+  "nodes": 15889,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2993,17 +2993,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "bfdfa8e664955765538dfcd9cdb6764c9aa63ebefbced685848cbbe05476e966",
-    "communities.json": "3f74928dade13dd9df5e1e57d90d731eceda0cb03d983474e343053c42e34f55",
-    "graph.html": "9957057c41b695c521b84f160978128c69db26b3be1948428ad3dc4411f1ef2c",
-    "graph.json": "cf3ba2df3fb24025b1b6c8bbd24f9165a13786152b5d53922962bf03da07f294"
+    "GRAPH_REPORT.md": "a37bc84701b06531c5872165a4b0bcf336d9fbdc90ac9726fff669c9e0727651",
+    "communities.json": "7fa25099e1d6cff4b1ec6d48de11b920b0674f9a941ad51fbe06413d5d932e67",
+    "graph.html": "b571334fa9d7f736635e113a320782bfd99f653f676e597d4aeba61454c0e360",
+    "graph.json": "7b1a4defea0aeae69a436e78206553dc1733acb5d216c1a4e6cb020c54404db4"
   },
   "schema_version": 1,
-  "source_commit": "01199328da9d7f71fcdc5d3f90a9ad62e57db56c",
-  "source_fingerprint": "22a52b9e443df1d3428ee59500993b836b29a9a7e1d8220ff450c20510c947b3",
+  "source_commit": "fbc5969ddb25e7f5de0fb730e71249cdddc0f4e5",
+  "source_fingerprint": "61e38deb1a6131d41fcfb8b8bd4e9bcf590cbc327b545d1d0a3a20aa295bb8fc",
   "working_tree_changes": [
     "docs/app-spec.md",
-    "server/agent-service.test.ts",
     "server/terminal-queue-delivery.test.ts",
     "server/terminal-send-uncertainty.test.ts",
     "server/terminal-session.ts"

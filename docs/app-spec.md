@@ -1910,9 +1910,11 @@ Questions and permissions are the highest-priority UI state.
   it in its own queue behind a turn started since, so nothing is ever taken
   back or deleted. Ctrl+Q MUST NOT be pressed, and the send is uncertain with
   nothing cleared, when the last reading before it finds a question, another
-  view or no live prompt, or a prompt not holding exactly the confirmed paste.
-  A message typed in beside background shells keeps Enter, since Copilot holds
-  Ctrl+Q until the shells finish.
+  view or no live prompt, or a prompt visibly holding other text beside the
+  paste; a paste the prompt does not show whole proves nothing and is pressed.
+  The key is chosen from that last reading, not from how the send was admitted:
+  Enter while the event log and the pane show only background shells running,
+  since Copilot holds Ctrl+Q until they finish, and Ctrl+Q otherwise.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

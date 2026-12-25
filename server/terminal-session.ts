@@ -83,16 +83,18 @@ export interface TerminalSendOptions {
    * Narrows allowDuringAgentExecution to Copilot waiting only for background
    * shells after its turn ended. Copilot cuts that row's status to fit, down
    * to nothing, so the row cannot tell the wait from other work. Under the
-   * send lock, right before the paste and again right before Enter, `eventLog`
-   * must find the turn over with no background agent, and a pane captured
-   * after it must show a live prompt with nothing open over it, a footer
-   * naming no other work and no background agents, and a busy row only while
-   * a shell is running; the terminal's owner is checked again after each
-   * reading. Whatever stands in the way before the paste, a draft, dialog or
-   * full-screen view included, is refused quietly: nothing was typed, so the
-   * queued prompt waits at the head of its queue. With replaceExistingInput, a
-   * draft is cleared instead, beside that wait only while the same evidence
-   * holds before and after the clear and before the paste.
+   * send lock, right before the paste, `eventLog` must find the turn over with
+   * no background agent, and a pane captured after it must show a live prompt
+   * with nothing open over it, a footer naming no other work and no background
+   * agents, and a busy row only while a shell is running; the terminal's owner
+   * is checked again after each reading. Right before the key the same reading
+   * chooses it: Enter while it still holds with a shell running, otherwise
+   * Ctrl+Q at a live prompt. Whatever stands in the way before the paste, a
+   * draft, dialog or full-screen view included, is refused quietly: nothing
+   * was typed, so the queued prompt waits at the head of its queue. With
+   * replaceExistingInput, a draft is cleared instead, beside that wait only
+   * while the same evidence holds before and after the clear and before the
+   * paste.
    */
   backgroundShellsOnly?: { eventLog: () => Promise<BackgroundShellsEvidence> }
   /**
@@ -2961,29 +2963,15 @@ export class TmuxTerminalSessionController
           `Copilot took ${paste.elapsedMs} ms to show a paste in session ${sessionId} (${readable})`,
         )
       }
-      if (backgroundShellsOnly) {
-        // Enter goes to whatever has the keyboard, so only a live prompt
-        // with nothing open over it, captured once the event log has been
-        // read, is pressed. Copilot would hold Ctrl+Q until the shells end.
-        if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-          throw new Error('The terminal changed before queued submission')
-        }
-      } else if (idleOnly) {
-        // Ctrl+Q sends from an idle prompt and keeps the message in Copilot's
-        // own queue behind a turn started since, so this reading only has to
-        // find the prompt holding the keyboard and exactly the paste: other
-        // text in it is somebody's own, and a question would take the key.
-        const current = await capturePane(target)
-        if (!terminalInputReady(current, true) || composerText(current) !== paste.composer) {
-          throw new Error('The terminal changed before queued submission')
-        }
+      let key: SubmitKey = enqueue ? 'queue' : 'Enter'
+      if (idleOnly || backgroundShellsOnly) {
+        const read = await queuedSubmitKey(target, content, backgroundShellsOnly)
+        if (!read) throw new Error('The terminal changed before queued submission')
+        key = read
       }
       // The paste may have been awaited for many seconds, and the event
       // log read since: the key goes only to the owner the paste was typed in.
-      if (!(await this.sameOwner(sessionId, owner))) {
-        throw new Error('The terminal owner changed before the message was submitted')
-      }
-      await pressSubmitKey(target, enqueue || (idleOnly && !backgroundShellsOnly))
+      await pressSubmitKey(target, key, () => this.sameOwner(sessionId, owner))
       onSubmitted?.(paste.working)
       return true
   }
@@ -6591,21 +6579,69 @@ async function loadTmuxBuffer(
   }
 }
 
+type SubmitKey = 'Enter' | 'queue'
+
 /**
- * Presses Enter, or Copilot's queue key Ctrl+Q. A terminal with flow control
- * on takes Ctrl+Q as XON before Copilot sees it, so it is off for that key.
+ * The key that submits a confirmed queued paste, from the last reading: Enter
+ * while the event log and then the pane show only background shells running,
+ * since Copilot would hold Ctrl+Q until they end; otherwise Ctrl+Q, which sends
+ * from an idle prompt and waits behind a turn started since, so no reading can
+ * be outrun. Nothing when a question, another view or no prompt has the
+ * keyboard, or the prompt visibly holds somebody's text too.
  */
-async function pressSubmitKey(target: string, queueKey: boolean): Promise<void> {
-  if (!queueKey) {
-    await execTmux(['send-keys', '-t', target, 'Enter'])
-    return
+async function queuedSubmitKey(
+  target: string,
+  pasted: string,
+  backgroundShellsOnly: TerminalSendOptions['backgroundShellsOnly'],
+): Promise<SubmitKey | undefined> {
+  const log = await backgroundShellsOnly?.eventLog()
+  const pane = await capturePane(target)
+  if (!terminalInputReady(pane, true) || composerHoldsMoreThanPaste(composerText(pane), pasted)) {
+    return undefined
   }
+  const besideShells = log?.turnOver === true && log.shellsRunning &&
+    idleButForBackgroundShells(pane) !== undefined
+  return besideShells ? 'Enter' : 'queue'
+}
+
+/**
+ * Whether the prompt visibly holds more than this paste: all of it, or a paste
+ * placeholder, and something else. A paste not wholly visible -- scrolled,
+ * wrapped or drawn differently -- proves nothing, and must not hold a queue.
+ */
+export function composerHoldsMoreThanPaste(composer: string | undefined, pasted: string): boolean {
+  if (composer === undefined) return false
+  const compact = (value: string) => value.replace(/\s+/gu, '')
+  const drawn = compact(composer).replace(/^[>\u276f]/u, '')
+  const own = compact(pasted)
+  if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
+  const placeholder = drawn.match(PASTED_PLACEHOLDER)?.[0]
+  return placeholder !== undefined && drawn.replace(placeholder, '').length > 0
+}
+
+/**
+ * Presses Enter, or Copilot's queue key Ctrl+Q, checking the owner right
+ * before it. A terminal with flow control on takes Ctrl+Q as XON before
+ * Copilot sees it, so it is off for that key.
+ */
+async function pressSubmitKey(
+  target: string,
+  key: SubmitKey,
+  sameOwner: () => Promise<boolean>,
+): Promise<void> {
+  const press = async (keys: string[]) => {
+    if (!(await sameOwner())) {
+      throw new Error('The terminal owner changed before the message was submitted')
+    }
+    await execTmux(['send-keys', '-t', target, ...keys])
+  }
+  if (key === 'Enter') return press(['Enter'])
   const paneTty = (await execTmux(['display-message', '-p', '-t', target, '#{pane_tty}'])).stdout.trim()
   const restoreIxon = paneTty !== '' &&
     /(^|[\s;])ixon([\s;]|$)/.test((await execFileAsync('stty', ['-F', paneTty, '-a'])).stdout)
   if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, '-ixon'])
   try {
-    await execTmux(['send-keys', '-t', target, '-H', '11'])
+    await press(['-H', '11'])
   } finally {
     if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon'])
   }
@@ -6623,7 +6659,7 @@ async function waitForComposerPaste(
   pasted: string,
   timeoutMs: number,
   observeWorking: boolean,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; composer?: string; working?: boolean }> {
+): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
@@ -6637,7 +6673,7 @@ async function waitForComposerPaste(
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, composer: drawn, working }
+        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
       }
       previousMatch = rendered
     } else {

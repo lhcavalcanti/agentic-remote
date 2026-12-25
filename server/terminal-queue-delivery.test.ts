@@ -82,12 +82,7 @@ describe('Idle-only native queue delivery', () => {
     // So is a queued prompt typed in while Copilot waits for background
     // shells, and background agents hold it however idle their prompt looks.
     ['work', 'before paste', 'send backgroundShellsOnly'],
-    ['work', 'after paste', 'send backgroundShellsOnly'],
     ['a wait for background agents', 'before paste', 'send backgroundShellsOnly'],
-    ['a wait for background agents', 'after paste', 'send backgroundShellsOnly'],
-    ['cut-short work', 'after paste', 'send backgroundShellsOnly'],
-    ['a cut-short wait for background agents', 'after paste', 'send backgroundShellsOnly'],
-    ['cut-short work after the last shell', 'after paste', 'send backgroundShellsOnly'],
   ] as const)('does not steer %s that starts %s via %s', async (busy, timing, via) => {
     const copilot = await startCopilot(busy, timing)
     const sending = copilot.send(via)
@@ -111,15 +106,24 @@ describe('Idle-only native queue delivery', () => {
 
   // Ctrl+Q submits at an idle prompt and, once a turn has started, waits in
   // Copilot's own queue for it, so a turn that starts after the paste no
-  // longer leaves the message in the prompt.
+  // longer leaves the message in the prompt. The key is chosen from the last
+  // reading, so a send admitted beside shells gets it too once the pane no
+  // longer shows only shells running.
   it.each([
     ['work', 'sendWhenIdle'],
     ['work', 'send idleOnly'],
     ['cut-short work', 'sendWhenIdle'],
+    ['work', 'send backgroundShellsOnly'],
+    ['a wait for background agents', 'send backgroundShellsOnly'],
+    ['cut-short work', 'send backgroundShellsOnly'],
+    ['a cut-short wait for background agents', 'send backgroundShellsOnly'],
+    ['cut-short work after the last shell', 'send backgroundShellsOnly'],
   ] as const)('queues behind %s that starts after the paste with one Ctrl+Q via %s', async (busy, via) => {
     const copilot = await startCopilot(busy, 'after paste')
     await expect(copilot.send(via)).resolves.toBe(true)
-    expect(await copilot.received()).toEqual({ pastes: ['Keep this queued work'], submits: 1, keys: '\x11' })
+    // The fake records a key only once it has read it.
+    await expect(eventually(() => copilot.received(), (receipt) => receipt.submits >= 1))
+      .resolves.toEqual({ pastes: ['Keep this queued work'], submits: 1, keys: '\x11' })
   }, 15_000)
 
   async function startCopilot(busy: keyof typeof busyFooters, timing: 'before paste' | 'after paste') {

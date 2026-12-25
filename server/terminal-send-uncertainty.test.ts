@@ -127,12 +127,18 @@ describe('The last reading before a queued message is submitted', () => {
   const footer = (draft: string, row: string) => composer(draft).replace(' / commands', row)
 
   // Two readings confirm the paste; the third is the last one before the key.
-  async function submitQueued(content: string, last: (content: string) => string) {
+  async function submitQueued(
+    content: string,
+    last: (content: string) => string,
+    shown = (content: string) => composer(content),
+    ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
+  ) {
     const controller = new TmuxTerminalSessionController()
     const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
     vi.spyOn(controller as unknown as {
       owner(id: string): Promise<typeof owner>
-    }, 'owner').mockResolvedValue(owner)
+    }, 'owner').mockImplementation(async () =>
+      ownerAfterFlowControl && stty.includes('-ixon') ? ownerAfterFlowControl : owner)
     controller['inputReadySessions'].set('owned', owner)
     let pasted = false
     let readsAfterPaste = 0
@@ -147,7 +153,7 @@ describe('The last reading before a queued message is submitted', () => {
       if (args[0] === 'capture-pane') {
         if (!pasted) return output(composer(''))
         readsAfterPaste += 1
-        return output(readsAfterPaste <= 2 ? composer(content) : last(content))
+        return output(readsAfterPaste <= 2 ? shown(content) : last(content))
       }
       if (args[0] === 'load-buffer') {
         await input()
@@ -172,13 +178,22 @@ describe('The last reading before a queued message is submitted', () => {
 
   // Ctrl+Q submits at an idle prompt and waits for a turn already running,
   // so no turn starting after this reading can catch the message out.
+  const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`).join('\n')
+  const placeholder = '[Paste #1 - 12 lines]'
+  const scrolled = ['First synthetic line', 'Second synthetic line', 'Third synthetic line'].join('\n')
+  const tail = (content: string) => composer(content.split('\n').slice(-2).join('\n┃ '))
+  // A rendering that does not show the whole paste proves nothing, so it never
+  // holds the queue; only somebody's text visibly beside the paste does.
   it.each([
-    ['an idle prompt', text, (content: string) => composer(content)],
-    ['a turn started since the paste', text, (content: string) => footer(content, ' ◉ Working ctrl+c interrupt')],
-    ['the row cut beside the paste', text, (content: string) => footer(content, '  ctrl+c interrupt · ctrl+q enqueue')],
-    ['a queued command', '/compact', (content: string) => composer(content)],
-  ])('presses Ctrl+Q once at %s, with flow control off around it', async (_, content, last) => {
-    const sent = await submitQueued(content, last)
+    ['an idle prompt', text, (content: string) => composer(content), undefined],
+    ['a turn started since the paste', text, (content: string) => footer(content, ' ◉ Working ctrl+c interrupt'), undefined],
+    ['the row cut beside the paste', text, (content: string) => footer(content, '  ctrl+c interrupt · ctrl+q enqueue'), undefined],
+    ['a queued command', '/compact', (content: string) => composer(content), undefined],
+    ['a paste shown as its placeholder alone', lines, () => composer(placeholder), () => composer(placeholder)],
+    ['a long paste scrolled in the prompt', scrolled, tail, tail],
+    ['tabs and emoji', 'Ship\tit 🚀 today ✅', (content: string) => composer(content.replace('\t', '  ')), (content: string) => composer(content.replace('\t', '  '))],
+  ])('presses Ctrl+Q once at %s, with flow control off around it', async (_, content, last, shown) => {
+    const sent = await submitQueued(content, last, shown)
     expect(sent.result).toEqual({ value: true })
     expect(sent.readsAfterPaste).toBe(3)
     expect(sent.keys).toEqual([['-H', '11']])
@@ -186,13 +201,23 @@ describe('The last reading before a queued message is submitted', () => {
   })
 
   it.each([
-    ['the prompt holds more than was pasted', (content: string) => composer(`${content} and my own words`)],
-    ['a question has opened', () => question],
-    ['no prompt is drawn', () => ' ◉ Working ctrl+c interrupt\n'],
-  ])('presses nothing when %s', async (_, last) => {
-    const sent = await submitQueued(text, last)
+    ['the prompt holds words after the paste', text, (content: string) => composer(`${content} and my own words`), undefined],
+    ['the prompt holds words before the paste', text, (content: string) => composer(`My own words ${content}`), undefined],
+    ['the prompt holds words beside its placeholder', lines, () => composer(`${placeholder} and my own words`), () => composer(placeholder)],
+    ['a question has opened', text, () => question, undefined],
+    ['no prompt is drawn', text, () => ' ◉ Working ctrl+c interrupt\n', undefined],
+  ])('presses nothing when %s', async (_, content, last, shown) => {
+    const sent = await submitQueued(content, last, shown)
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
     expect(sent.keys).toEqual([])
     expect(sent.stty).toEqual([])
+  })
+
+  it('checks the owner once flow control is off, right before the key', async () => {
+    const sent = await submitQueued(text, (content) => composer(content), undefined,
+      { pid: 4321, target: '%owned', rootPid: 4321 })
+    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
+    expect(sent.keys).toEqual([])
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 })

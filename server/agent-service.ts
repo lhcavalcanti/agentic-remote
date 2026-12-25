@@ -1694,6 +1694,38 @@ function commandShortcut(value: string): string {
     : ''
 }
 
+type CatalogCommand = { name: string, aliases?: string[], allowDuringAgentExecution?: boolean }
+
+/** A command as this session's catalog knows it, by name, alias or shortcut. */
+function findCatalogCommand<T extends CatalogCommand>(commands: readonly T[], name: string): T | undefined {
+  const wanted = name.toLowerCase()
+  // A lone slash names nothing. Every single-word command has an empty
+  // shortcut, so an empty name matched the first of them.
+  if (!wanted) return undefined
+  return commands.find((candidate) =>
+    candidate.name.toLowerCase() === wanted ||
+    candidate.aliases?.some((alias) => alias.toLowerCase() === wanted) ||
+    commandShortcut(candidate.name) === wanted)
+}
+
+/**
+ * A command in its one form (#1069), resolved once where it arrives: the
+ * catalog's full name, then one space and the argument as written. The
+ * failure, the queue, comparisons, Send again and the terminal all hold it.
+ */
+interface ResolvedCommand {
+  text: string
+  /** The catalog's entry, when the session has the command. */
+  known?: CatalogCommand
+}
+
+function uncheckableCommands(): Error {
+  return Object.assign(
+    new Error("This session's commands could not be checked, so nothing was changed. Try again."),
+    { statusCode: 409, uncertainDelivery: false },
+  )
+}
+
 const terminalEscape = String.fromCharCode(27)
 const terminalBell = String.fromCharCode(7)
 // Tried in order at each escape: CSI (colours, cursor moves); OSC (titles,
@@ -5406,7 +5438,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.assertRecoveryClaimAvailable(sessionId, acknowledgedFailure)
     if (enqueue && acknowledgedFailure === undefined && !releaseTerminalImmediate && !answerDelivery) {
-      const held = await this.appendBehindHold(sessionId, content, false)
+      const held = await this.appendBehindHold(sessionId, content)
       if (held) return held
     }
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
@@ -5488,14 +5520,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<RecoveryResendClaim | undefined> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
-    if (acknowledged === undefined) this.assertNotUnresolvedRecoveryText(sessionId, submitted)
+    if (acknowledged === undefined) this.assertNotUnresolvedRecoveryText(sessionId, submitted, command)
     if (acknowledged !== undefined && stored?.failedAt !== acknowledged) throw spentRecoveryDecision()
     if (!stored) {
       return undefined
     }
     const isResend =
       (acknowledged !== undefined && acknowledged === stored.failedAt) ||
-      (stored.failedAt === undefined && sameRecoveryText(stored.content, submitted))
+      (stored.failedAt === undefined && sameRecoveryText(stored, submitted, command))
     if (!isResend) {
       return undefined
     }
@@ -5566,9 +5598,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private assertNotUnresolvedRecoveryText(sessionId: string, ...forms: string[]): void {
+  private assertNotUnresolvedRecoveryText(sessionId: string, submitted: string, command: boolean): void {
     const stored = this.store.get(sessionId)?.failedPrompt
-    if (stored?.failedAt?.startsWith('resend:') && forms.some((form) => sameRecoveryText(stored.content, form))) {
+    if (stored?.failedAt?.startsWith('resend:') && sameRecoveryText(stored, submitted, command)) {
       throw new SubmissionError(
         'This text belongs to an unresolved recovery. Check the conversation and use its current recovery decision before retrying.',
         409,
@@ -5584,12 +5616,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // reach; it runs in its turn. A hold whose failure this process is sending
   // again is not one to wait behind, and with nothing to wait behind the send
   // takes its usual way.
+  //
+  // A command arrives written out (resolveCommand); a message is stored as
+  // it was written.
   private async appendBehindHold(
     sessionId: string,
     raw: string,
-    command: boolean,
+    command?: ResolvedCommand,
   ): Promise<SessionDetail | undefined> {
-    const sdkCommand = command && this.store.backend(sessionId) !== 'terminal' && !this.externalSessionIds.has(sessionId)
+    const sdkCommand = command !== undefined && this.store.backend(sessionId) !== 'terminal' &&
+      !this.externalSessionIds.has(sessionId)
     const current = this.store.get(sessionId)
     if (!current?.queueHold && !(sdkCommand && current?.queuedPrompts?.length)) return undefined
     if (this.deletingSessions.has(sessionId)) throw queueConflict('The session is no longer available.')
@@ -5599,14 +5635,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.admissionClosed.has(sessionId)) {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
-    const content = await this.normalizeQueuedContent(sessionId, raw, command)
-    // Compared as written as well as written out: an alias must not hide a
-    // recovery saved under its full name, nor the other way round.
+    if (command && isAppOnlyQueuedCommand(raw)) {
+      throw queueConflict(`/${slashCommandParts(raw).name} is answered by this app, so it cannot wait in the queue. Run it when nothing is waiting.`)
+    }
+    // The limit and the checks apply to what is stored: the written-out text.
+    const content = this.validateQueuedContent(raw, command !== undefined)
+    if (command && !command.known) {
+      throw Object.assign(new Error(`This session has no /${slashCommandParts(raw).name}`), { statusCode: 409 })
+    }
     const failed = this.store.get(sessionId)?.failedPrompt
     // claimFailure would take this as the resend of a failure without a token.
-    if (failed && failed.failedAt === undefined &&
-        (sameRecoveryText(failed.content, raw) || sameRecoveryText(failed.content, content))) return undefined
-    this.assertNotUnresolvedRecoveryText(sessionId, raw, content)
+    if (failed && failed.failedAt === undefined && sameRecoveryText(failed, content, command !== undefined)) return undefined
+    this.assertNotUnresolvedRecoveryText(sessionId, content, command !== undefined)
     this.assertFitsTerminal(sessionId, content)
     const queued = await this.store.appendBehindHold(sessionId, {
       id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
@@ -6783,10 +6823,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // rewrite now, which the reader can repeat, than to wedge the queue.
       // A lookup that failed is not a catalog without the command.
       const known = await this.knownQueueCommand(sessionId, name).catch((): never => {
-        throw Object.assign(
-          new Error("This session's commands could not be checked, so nothing was changed. Try again."),
-          { statusCode: 409, uncertainDelivery: false },
-        )
+        throw uncheckableCommands()
       })
       if (!known) {
         throw Object.assign(
@@ -7188,25 +7225,33 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     sessionId: string,
     name: string,
   ): Promise<string | undefined> {
-    const wanted = name.toLowerCase()
-    // A lone slash names nothing. Every single-word command has an empty
-    // shortcut, so an empty name matched the first of them.
-    if (!wanted) {
-      return undefined
+    if (!name) return undefined
+    return findCatalogCommand(await this.listCommands(sessionId), name)?.name
+  }
+
+  /**
+   * Resolves a command against this session's catalog once, where it
+   * arrives. A queued command is stored written out, so a catalog that cannot
+   * answer refuses it; an immediate one is left to dispatchCommand, which
+   * reads the catalog and reports its failure as it always has.
+   */
+  private async resolveCommand(
+    sessionId: string,
+    command: string,
+    enqueue: boolean,
+  ): Promise<ResolvedCommand | undefined> {
+    const { name, argument } = slashCommandParts(command)
+    let commands: readonly CatalogCommand[]
+    try {
+      commands = (await this.sessionCommandCatalog(sessionId)).commands
+    } catch (error) {
+      if (!enqueue) return undefined
+      // A refusal with its own reason (a terminal still recovering) says it.
+      if (error && typeof error === 'object' && typeof Reflect.get(error, 'statusCode') === 'number') throw error
+      throw uncheckableCommands()
     }
-    const shortcut = (value: string) => {
-      const parts = value.split(/[-_]/)
-      return parts.length > 1
-        ? parts.map((part) => part[0] || '').join('').toLowerCase()
-        : ''
-    }
-    const commands = await this.listCommands(sessionId)
-    return commands.find(
-      (command) =>
-        command.name.toLowerCase() === wanted ||
-        shortcut(command.name) === wanted ||
-        command.aliases?.some((alias) => alias.toLowerCase() === wanted),
-    )?.name
+    const known = findCatalogCommand(commands, name)
+    return { text: typedSlashCommand(known?.name ?? name, argument), ...(known ? { known } : {}) }
   }
 
   async listCommands(sessionId: string): Promise<SlashCommand[]> {
@@ -7499,14 +7544,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (this.resendInFlight(sessionId, acknowledges)) throw stale()
       const terminal = this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal'
       const failed = this.store.get(sessionId, { window: 1 })?.failedPrompt
-      // A command this SDK session does not have would stop the drain when it
+      // A command the session does not have would stop the drain when it
       // reached it, with no hold to answer; refused here, the hold stays and
-      // Skip it still lets the rest go on.
-      if (action === 'send' && !terminal && failed?.failedAt === acknowledges && failed.command) {
-        await this.normalizeQueuedContent(sessionId, failed.content, true)
-      }
+      // Skip it still lets the rest go on. One it has goes back written out
+      // (#1069), also when an older version saved it under an alias.
+      const written = action === 'send' && failed?.failedAt === acknowledges && failed.command
+        ? await this.normalizeQueuedContent(sessionId, failed.content, true)
+        : undefined
       const session = await this.store.releaseQueueHold(
-        sessionId, acknowledges, action, !terminal && this.activePrompts.has(sessionId))
+        sessionId, acknowledges, action, !terminal && this.activePrompts.has(sessionId), written)
       // Send again admitted work, so a Clear that waited on it must not discard it.
       if (action === 'send') this.admissions.markCommitted(sessionId)
       return session
@@ -7564,6 +7610,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     acknowledgedFailure?: string,
     replaceTerminalDraft = false,
     releaseTerminalImmediate?: () => void,
+    resolvedCommand?: ResolvedCommand,
   ): Promise<SessionDetail> {
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
     if (this.stopped) throw queueConflict('The session service is stopping.')
@@ -7573,10 +7620,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!trimmed.startsWith('/')) {
       throw new Error('Slash command must start with /')
     }
-    // One form from here on (#1069): the failure, the queue, comparisons and
-    // the length check all see the text that would be typed.
-    const command = canonicalSlashCommand(trimmed)
-    if (!command.slice(1).split(/\s+/, 1)[0]) {
+    if (!slashCommandParts(trimmed).name) {
       throw new Error('Slash command name is required')
     }
     if (replaceTerminalDraft && enqueue) {
@@ -7585,8 +7629,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { statusCode: 409, uncertainDelivery: false },
       )
     }
-    if (enqueue && acknowledgedFailure === undefined && !releaseTerminalImmediate) {
-      const held = await this.appendBehindHold(sessionId, command, true)
+    // One form from here on (#1069), written out once: the failure, the
+    // queue, comparisons, the length checks and the terminal all see it.
+    // Not read for a session this app no longer runs.
+    this.assertNotRetained(sessionId, 'running commands')
+    const resolved = resolvedCommand ?? await this.resolveCommand(sessionId, trimmed, enqueue)
+    const command = resolved?.text ?? canonicalSlashCommand(trimmed)
+    if (enqueue && acknowledgedFailure === undefined && !releaseTerminalImmediate && resolved) {
+      const held = await this.appendBehindHold(sessionId, command, resolved)
       if (held) return held
     }
     if (
@@ -7606,6 +7656,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           acknowledgedFailure,
           replaceTerminalDraft,
           releaseOrder,
+          resolved,
         ))
     }
     await this.store.readAfterWrites(sessionId)
@@ -7634,6 +7685,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         false,
         delivery,
         replaceTerminalDraft,
+        resolved,
       )
     } catch (error) {
       if (delivery.accepted) {
@@ -7659,6 +7711,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     fromQueue = false,
     delivery?: DeliveryBoundary | QueuedDelivery,
     replaceTerminalDraft = false,
+    // Resolved where the command arrived, so it is not looked up again.
+    resolved?: ResolvedCommand,
   ): Promise<SessionDetail> {
 
     if (!command.startsWith('/')) {
@@ -7716,6 +7770,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             delivery,
             replaceTerminalDraft,
             queueForPassiveConflict,
+            resolved,
           )
         })
       }
@@ -7728,6 +7783,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         fromQueue,
         delivery,
         replaceTerminalDraft,
+        false,
+        resolved,
       )
     } finally {
       releaseDispatch()
@@ -7843,18 +7900,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     delivery?: DeliveryBoundary | QueuedDelivery,
     replaceTerminalDraft = false,
     queueForPassiveConflict = false,
+    resolved?: ResolvedCommand,
   ): Promise<SessionDetail> {
     const queuedDelivery =
       delivery instanceof QueuedDelivery ? delivery : undefined
-    const catalog = await this.sessionCommandCatalog(sessionId)
-    const commandInfo = catalog.commands.find(
-      (candidate) =>
-        candidate.name.toLowerCase() === name.toLowerCase() ||
-        candidate.aliases?.some(
-          (alias) => alias.toLowerCase() === name.toLowerCase(),
-        ) ||
-        commandShortcut(candidate.name) === name.toLowerCase(),
-    )
+    // Resolved where it arrived: only the live session is fetched here, so a
+    // session reloaded meanwhile is the one the command reaches.
+    const catalog = resolved
+      ? {
+          session: await this.terminalController.has(sessionId) ? undefined : await this.ensureLoaded(sessionId),
+          commandInfo: resolved.known,
+        }
+      : await this.sessionCommandCatalog(sessionId).then(({ session, commands }) => ({
+          session, commandInfo: findCatalogCommand(commands, name),
+        }))
+    const { commandInfo } = catalog
     const canonicalName = commandInfo?.name || name
     if (fromQueue && !commandInfo) {
       throw queueConflict(`This session has no /${name}. The queued message was not sent.`)

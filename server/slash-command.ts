@@ -22,13 +22,17 @@ export function canonicalSlashCommand(command: string): string {
 }
 
 /**
- * Whether two texts are the same recovery: commands compared in their one
- * form, anything else as trimmed text.
+ * Whether a send is the same recovery as a saved failure. Whether either is a
+ * command comes from its stored flag and the route it came by, never from a
+ * leading slash: two commands compare in their one form, anything else as
+ * the text that was written.
  */
-export function sameRecoveryText(saved: string, submitted: string): boolean {
-  const a = saved.trim()
-  const b = submitted.trim()
-  return a.startsWith('/') && b.startsWith('/')
-    ? canonicalSlashCommand(a) === canonicalSlashCommand(b)
-    : a === b
+export function sameRecoveryText(
+  saved: { content: string, command?: boolean },
+  submitted: string,
+  submittedCommand: boolean,
+): boolean {
+  if (saved.content.trim() === submitted.trim()) return true
+  return saved.command === true && submittedCommand &&
+    canonicalSlashCommand(saved.content.trim()) === canonicalSlashCommand(submitted.trim())
 }

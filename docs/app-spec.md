@@ -2409,10 +2409,16 @@ send takes its usual way, refused with 409 while a resend has no delivery
 receipt. A token that names neither the current failure nor a resend of it
 on its way is refused as spent before any other reason to wait. A command has
 one form from the moment it arrives, a queued edit and Send now included:
-"/name argument" with one space and the argument untouched, as it would be
-typed; the failure, the queue, recovery comparisons (made before an alias is
-written out) and the terminal's length check all see that text, and a failed
-command saved in another form goes back to the queue in it. A failed queued
+"/name argument" with the catalog's full name, one space and the argument
+untouched, as it would be typed. It is resolved once where it arrives; the
+failure, the queue, recovery comparisons, Send again, the queue's
+10,000-character limit and the terminal's length check all see that text, and
+a failed command saved in another form, an alias included, goes back to the
+queue written out. A queued command whose session's commands cannot be read is
+refused with 409 and nothing is stored; an app-only command cannot wait in the
+queue and is refused with a 409 that says to run it when nothing is waiting.
+Whether a send is a command comes from how it was sent and the failure's own
+flag, never from a leading slash: plain messages compare as written. A failed queued
 send keeps the kind of what was sent, a rewrite included. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is

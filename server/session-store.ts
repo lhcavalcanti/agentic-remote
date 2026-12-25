@@ -3429,6 +3429,8 @@ export class SessionStore {
     action: 'skip' | 'send',
     /** An SDK turn is still running for the session. */
     running = false,
+    /** The failed command written out by the service, to queue in its place. */
+    written?: string,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       const hold = queueHoldOf(stored)
@@ -3451,7 +3453,7 @@ export class SessionStore {
             {
               id: randomUUID(),
               // A command goes back in its one form (#1069), whatever form it was saved in.
-              content: failed.command ? canonicalSlashCommand(failed.content.trim()) : failed.content,
+              content: failed.command ? written ?? canonicalSlashCommand(failed.content.trim()) : failed.content,
               createdAt: new Date(this.now()).toISOString(),
               ...(failed.command ? { command: true } : {}),
             },

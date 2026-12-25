@@ -2696,6 +2696,36 @@ describe('multi-node hub', () => {
     }
   })
 
+  it('carries the text a failed command was sent as from a remote computer to the browser (#1069)', async () => {
+    const failedPrompt = {
+      content: '/allow-all on', submitted: '/yolo on', failedAt: 'synthetic-token', uncertain: true, command: true,
+    }
+    const remoteService = new FakeSessionService({ ...session('remote-session', 'Remote'), failedPrompt })
+    const hub = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-typed-hub'), logger: false, role: 'hub',
+      service: new FakeSessionService(session('local-session', 'Local')),
+    })
+    const remote = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-typed-node'), logger: false, role: 'node', service: remoteService,
+    })
+    try {
+      await remote.app.listen({ host: '127.0.0.1', port: 0 })
+      const address = remote.app.server.address()
+      if (!address || typeof address === 'string') throw new Error('Node has no TCP address')
+      expect((await hub.app.inject({
+        method: 'POST', url: '/api/computers',
+        payload: { baseUrl: `http://127.0.0.1:${address.port}`, token: remote.identity.token, name: 'typed-node' },
+      })).statusCode).toBe(201)
+      const detail = await hub.app.inject({
+        method: 'GET', url: `/api/computers/${remote.identity.info.id}/sessions/remote-session`,
+      })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().session.failedPrompt).toEqual(failedPrompt)
+    } finally {
+      await Promise.all([hub.app.close(), remote.app.close()])
+    }
+  })
+
   it('reports the hold a remote computer gave for a forwarded send, and nothing malformed (#1052)', async () => {
     const client = new RemoteNodeClient({
       id: 'node', name: 'Fake node', baseUrl: 'http://127.0.0.1:1', token: 'test-only-token',

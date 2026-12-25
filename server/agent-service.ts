@@ -120,6 +120,7 @@ import {
   type QueuedPromptReservation,
   type TerminalHandoff,
   type TerminalQueueOutcome,
+  typedAs,
 } from './session-store.js'
 import { retryPromptSettlement } from './prompt-settlement.js'
 import { SDK_PLAN_REQUEST_PREFIX, SdkPlanApprovals, verifiedPlanMarkdown } from './plan-approval.js'
@@ -1718,6 +1719,8 @@ function findCatalogCommand<T extends CatalogCommand>(commands: readonly T[], na
  */
 interface ResolvedCommand {
   text: string
+  /** The command as typed, when `text` writes it out differently (#1069). */
+  submitted?: string
   /** The catalog's entry, when the session has the command. */
   known?: CatalogCommand
   /**
@@ -5526,6 +5529,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     acknowledged?: string,
     command = false,
     writeOut?: (command: string) => string,
+    typed?: string,
   ): Promise<RecoveryResendClaim | undefined> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
@@ -5588,7 +5592,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const claim: RecoveryResendClaim = { failedAt, accepted: false, release }
     let claimed: SessionDetail
     try {
-      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt, command)
+      claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt, command, typed)
     } catch (error) {
       release()
       // A hold answer committed after the check above: the token is spent.
@@ -5657,6 +5661,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const queued = await this.store.appendBehindHold(sessionId, {
       id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
+      ...typedAs({ command: command !== undefined, submitted: command?.submitted }),
     }, {
       behindQueue: sdkCommand,
       waitsBehind: (hold) => this.holdAwaitsAnswer(sessionId, hold),
@@ -6933,12 +6938,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     steer = false,
     priority = false,
     folderTrust?: PendingPermission,
+    typed?: string,
   ): Promise<SessionDetail> {
     const prompt: QueuedPrompt = {
       id: randomUUID(),
       content,
       createdAt: new Date().toISOString(),
       ...(command ? { command: true } : {}),
+      ...typedAs({ command, submitted: typed }),
       ...(steer ? { steer: true } : {}),
     }
     return this.serializeQueue(sessionId, async () => {
@@ -6977,6 +6984,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     steer = false,
     priority = false,
     folderTrust?: PendingPermission,
+    typed?: string,
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
@@ -7002,6 +7010,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         steer,
         priority,
         folderTrust,
+        typed,
       )
     } catch (error) {
       if (
@@ -7302,7 +7311,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return typedSlashCommand(findCatalogCommand(commands, parts.name)?.name ?? parts.name, parts.argument)
     }
     const known = findCatalogCommand(commands, name)
-    return { text: typedSlashCommand(known?.name ?? name, argument), ...(known ? { known } : {}), writeOut }
+    const text = typedSlashCommand(known?.name ?? name, argument)
+    return { text, ...(known ? { known } : {}), ...(text !== command ? { submitted: command } : {}), writeOut }
   }
 
   async listCommands(sessionId: string): Promise<SlashCommand[]> {
@@ -7725,7 +7735,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
-    const claim = await this.claimFailure(sessionId, command, acknowledgedFailure, true, resolved?.writeOut)
+    const claim = await this.claimFailure(
+      sessionId, command, acknowledgedFailure, true, resolved?.writeOut, resolved?.submitted,
+    )
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate
     let ran: SessionDetail
@@ -7979,11 +7991,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
     if (!catalog.session && enqueue && queueForPassiveConflict) {
       return this.enqueueTerminalPrompt(
-        sessionId,
-        canonicalCommand,
-        true,
-        answers,
-        delivery,
+        sessionId, canonicalCommand, true, answers, delivery, false, false, undefined, resolved?.submitted,
       )
     }
     const busy =
@@ -8011,11 +8019,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       (await this.shouldEnqueueTerminalPrompt(sessionId))
     ) {
       return this.enqueueTerminalPrompt(
-        sessionId,
-        canonicalCommand,
-        true,
-        answers,
-        delivery,
+        sessionId, canonicalCommand, true, answers, delivery, false, false, undefined, resolved?.submitted,
       )
     }
     const nativeEnqueue =

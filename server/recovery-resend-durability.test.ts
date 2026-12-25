@@ -709,10 +709,65 @@ describe('Durable recovery resend ownership', () => {
     })
     expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
     const released = await context.service.resolveQueueHold(sessionId, originalToken, 'send')
-    expect(released.queuedPrompts?.map(({ content, command }) => ({ content, command }))).toEqual([
-      { content: '/usage later', command: true },
-      { content: 'Synthetic earlier message', command: undefined },
+    expect(released.queuedPrompts?.map(({ content, command, submitted }) => ({ content, command, submitted }))).toEqual([
+      { content: '/usage later', command: true, submitted: '/u\tlater' },
+      { content: 'Synthetic earlier message', command: undefined, submitted: undefined },
     ])
+  })
+
+  // #1069: a command keeps the text it was sent as beside its written-out
+  // name, from the claim or the queue to the failure and back, so the message
+  // box knows its own copy without a command list. Absent when they are equal.
+  it.each([
+    ['its alias', '/u edited', '/u edited'],
+    ['its full name', '/usage edited', undefined],
+  ])('keeps a retried command sent as %s with its failure', async (_label, sent, submitted) => {
+    const context = await fixture('command')
+    await expect(context.service.executeCommand(sessionId, sent, false, originalToken))
+      .rejects.toMatchObject({ statusCode: 409 })
+    const failure = context.service.getSession(sessionId)?.failedPrompt
+    expect(failure).toMatchObject({ content: '/usage edited', command: true })
+    expect(failure?.submitted).toBe(submitted)
+    expect((await context.persisted()).sessions[sessionId].failedPrompt?.submitted).toBe(submitted)
+  })
+
+  it('forgets the text a queued alias command was sent as when it is edited', async () => {
+    const context = await fixture('command')
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    await context.service.executeCommand(sessionId, '/u later', true)
+    const queued = context.service.store.get(sessionId)!.queuedPrompts!.at(-1)!
+    expect(queued.submitted).toBe('/u later')
+    await context.service.updateQueuedPrompt(sessionId, queued.id, '/usage edited')
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.at(-1))
+      .toEqual({ ...queued, content: '/usage edited', submitted: undefined })
+  })
+
+  it('keeps the text a queued alias command was sent as through Send again and a lost reply', async () => {
+    const context = await fixture('command')
+    const typing = gate()
+    context.terminal.send.mockImplementation(async (_id: string, content: string) => {
+      context.pastes.push(content)
+      if (content === '/usage later') {
+        typing.opened()
+        await typing.pending
+      }
+      return true
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
+    await context.service.executeCommand(sessionId, '/u later', true)
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.at(-1))
+      .toMatchObject({ content: '/usage later', command: true, submitted: '/u later' })
+    await context.service.resolveQueueHold(sessionId, originalToken, 'send')
+    await typing.started
+    expect(context.service.getSession(sessionId)?.failedPrompt)
+      .toMatchObject({ content: '/usage later', command: true, submitted: '/u later' })
+    expect((await context.persisted()).sessions[sessionId].failedPrompt)
+      .toMatchObject({ content: '/usage later', submitted: '/u later' })
   })
 
   // #1069: the queue's limit applies to the command as it is written out,

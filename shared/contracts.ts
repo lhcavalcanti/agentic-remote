@@ -257,6 +257,8 @@ export interface QueuedPrompt {
   // A slash command reports what it printed rather than starting a turn, so
   // draining it has to follow the command path and not the prompt one.
   command?: boolean
+  // A command as typed, when its name was written out differently (#1069).
+  submitted?: string
   // A steer the busy terminal could not take yet. It is typed into the
   // running turn as soon as the composer is back, rather than after the turn.
   steer?: boolean
@@ -551,6 +553,8 @@ export interface SessionSummary {
     uncertain?: boolean
     /** A queued slash command, so sending it again keeps it one. Absent on older records and plain messages. */
     command?: boolean
+    /** The command as typed, when its name was written out differently, so the copy in a message box is recognised (#1069). */
+    submitted?: string
   }
   activity?: string
   runtime?: SessionRuntimeInfo

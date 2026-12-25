@@ -7264,33 +7264,44 @@ describe('App', () => {
     })
   })
 
-  // #1069: a held command is compared with its name written out, as the hub
-  // writes it, from the session's command list: the alias in the box is the
-  // same command, and goes. Without the list the text is left as it is.
+  // #1069: the hub keeps a command as it was sent beside its written-out name,
+  // so the alias in the box is the held copy without any command list, after
+  // a reload and after a lost reply too; text the user changed stays.
   it.each([
-    { list: true, expected: '' },
-    { list: false, expected: '/yolo on' },
-  ])('compares a held command by its written-out name (list $list)', async ({ list, expected }) => {
-    if (!list) vi.mocked(listCommands).mockResolvedValue([])
+    { typed: undefined, reload: false, lost: false, expected: '' },
+    { typed: '/yolo on please', reload: false, lost: false, expected: '/yolo on please' },
+    { typed: undefined, reload: true, lost: false, expected: '' },
+    { typed: '/yolo on please', reload: true, lost: false, expected: '/yolo on please' },
+    { typed: undefined, reload: false, lost: true, expected: '' },
+  ])('clears a held alias command by the text it was sent as (typed $typed, reload $reload, lost reply $lost)', async ({ typed, reload, lost, expected }) => {
+    vi.mocked(listCommands).mockResolvedValue([])
     const token = 'synthetic-token'
     localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
-      'computer-1:session-1': { text: '/yolo on', pastes: [] },
+      'computer-1:session-1': { text: '/yolo on', pastes: [], ...(lost ? { deliveryUncertain: true } : {}) },
     }))
-    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
+    if (!lost) {
+      localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
+    }
     let current: ManagedSession = {
       ...session,
       status: 'idle',
       revision: 90,
       messages: [],
-      failedPrompt: { content: '/allow-all on', failedAt: token, uncertain: true, command: true },
+      failedPrompt: { content: '/allow-all on', submitted: '/yolo on', failedAt: token, uncertain: true, command: true },
     }
     vi.mocked(listSessions).mockImplementation(async () => [current])
     vi.mocked(getSession).mockImplementation(async () => current)
-    render(<App />)
+    const first = render(<App />)
     const box = () => screen.getByLabelText('Message')
-    await waitFor(() => expect(listCommands).toHaveBeenCalled())
     await waitFor(() => expect(box()).toHaveValue('/yolo on'))
+    if (typed) fireEvent.change(box(), { target: { value: typed } })
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    if (reload) {
+      first.unmount()
+      render(<App />)
+      await waitFor(() => expect(box()).toHaveValue(typed ?? '/yolo on'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    }
     current = {
       ...current,
       revision: 91,
@@ -7304,114 +7315,6 @@ describe('App', () => {
       } as MessageEvent)
     })
     await screen.findByRole('group', { name: 'Queue on hold' })
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
-      .toEqual({}))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    expect(box()).toHaveValue(expected)
-  })
-
-  // #1069: the hold can show before this tab has the session's command list.
-  // The copy is compared again once the list arrives; text typed meanwhile
-  // is the user's and stays.
-  it.each([
-    { typed: undefined, expected: '' },
-    { typed: '/yolo on please', expected: '/yolo on please' },
-  ])('compares a held command again once its list arrives (typed $typed)', async ({ typed, expected }) => {
-    let arrive!: () => void
-    const arrived = new Promise<void>((resolve) => { arrive = resolve })
-    vi.mocked(listCommands).mockImplementation(async () => {
-      await arrived
-      return [{ name: 'allow-all', aliases: ['yolo'], description: 'Enable all permissions', allowDuringAgentExecution: true }]
-    })
-    const token = 'synthetic-token'
-    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
-      'computer-1:session-1': { text: '/yolo on', pastes: [] },
-    }))
-    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
-    const current: ManagedSession = {
-      ...session,
-      status: 'idle',
-      revision: 90,
-      messages: [],
-      failedPrompt: { content: '/allow-all on', failedAt: token, uncertain: true, command: true },
-      queuedCount: 1,
-      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
-      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
-    }
-    vi.mocked(listSessions).mockImplementation(async () => [current])
-    vi.mocked(getSession).mockImplementation(async () => current)
-    render(<App />)
-    const box = () => screen.getByLabelText('Message')
-    await screen.findByRole('group', { name: 'Queue on hold' })
-    await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
-      .toEqual({}))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    expect(box()).toHaveValue('/yolo on')
-    if (typed) fireEvent.change(box(), { target: { value: typed } })
-    await act(async () => { arrive(); await new Promise((resolve) => setTimeout(resolve, 20)) })
-    await waitFor(() => expect(listCommands).toHaveBeenCalled())
-    await waitFor(() => expect(box()).toHaveValue(expected))
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    expect(box()).toHaveValue(expected)
-  })
-
-  // #1069: Send again can clear the hold before the command list arrives. The
-  // kept copy outlives the hold and is compared once the list comes; text the
-  // user changed is theirs and stays. A list that can't be loaded compares the
-  // text as written.
-  it.each([
-    { typed: undefined, fails: false, expected: '' },
-    { typed: '/yolo on please', fails: false, expected: '/yolo on please' },
-    { typed: undefined, fails: true, expected: '/yolo on' },
-  ])('compares a held command once its list arrives after Send again (typed $typed, list fails $fails)', async ({ typed, fails, expected }) => {
-    let arrive!: () => void
-    const arrived = new Promise<void>((resolve) => { arrive = resolve })
-    vi.mocked(listCommands).mockImplementation(async () => {
-      await arrived
-      if (fails) throw new Error('Synthetic list failure')
-      return [{ name: 'allow-all', aliases: ['yolo'], description: 'Enable all permissions', allowDuringAgentExecution: true }]
-    })
-    const token = 'synthetic-token'
-    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
-      'computer-1:session-1': { text: '/yolo on', pastes: [] },
-    }))
-    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
-    const heldSession: ManagedSession = {
-      ...session,
-      status: 'idle',
-      revision: 90,
-      messages: [],
-      failedPrompt: { content: '/allow-all on', failedAt: token, uncertain: true, command: true },
-      queuedCount: 1,
-      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
-      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
-    }
-    const released: ManagedSession = {
-      ...heldSession,
-      revision: 91,
-      failedPrompt: undefined,
-      queueHold: undefined,
-      queuedCount: 2,
-      queuedPrompts: [
-        { id: 'queue-0', content: '/allow-all on', createdAt: '2026-07-25T01:01:00.000Z', command: true },
-        ...heldSession.queuedPrompts!,
-      ],
-    }
-    let current = heldSession
-    vi.mocked(listSessions).mockImplementation(async () => [current])
-    vi.mocked(getSession).mockImplementation(async () => current)
-    vi.mocked(resolveQueueHold).mockImplementation(async () => {
-      current = released
-      return released
-    })
-    render(<App />)
-    const box = () => screen.getByLabelText('Message')
-    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
-    await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
-    expect(box()).toHaveValue('/yolo on')
-    if (typed) fireEvent.change(box(), { target: { value: typed } })
-    await act(async () => { arrive(); await new Promise((resolve) => setTimeout(resolve, 20)) })
     await waitFor(() => expect(box()).toHaveValue(expected))
     await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
     expect(box()).toHaveValue(expected)

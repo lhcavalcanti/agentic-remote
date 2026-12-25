@@ -222,6 +222,11 @@ export class RetainedSessionError extends Error {
 
 type RetainedState = 'archived' | 'interrupted' | 'closed'
 
+/** A command's typed text, carried with it from queue to failure and back (#1069). */
+export function typedAs(source: { command?: boolean, submitted?: string } | undefined): { submitted?: string } {
+  return source?.command && source.submitted ? { submitted: source.submitted } : {}
+}
+
 export function assertSessionNotRetained(
   session: Pick<SessionDetail, 'archivedAt' | 'interruption' | 'closedAt'> | undefined,
   action: string,
@@ -2761,6 +2766,7 @@ export class SessionStore {
         }
         session.failedPrompt = {
           content: head.content, failedAt: createdAt, uncertain: true, ...(head.command ? { command: true } : {}),
+          ...typedAs(head),
         }
       }
       session.messages.push(
@@ -3088,6 +3094,7 @@ export class SessionStore {
       stored.failedPrompt = {
         content: head.content, failedAt: dispatch.startedAt, uncertain: true,
         ...(head.command ? { command: true } : {}),
+        ...typedAs(head),
       }
       stored.terminalQueueDispatch = dispatch
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
@@ -3207,6 +3214,8 @@ export class SessionStore {
       // to be, and the queue then ran it as the wrong kind.
       const isCommand = content.startsWith('/')
       updated = { ...queue[index], content }
+      // The typed form was the old text's.
+      delete updated.submitted
       if (isCommand) {
         updated.command = true
         delete updated.steer
@@ -3288,7 +3297,8 @@ export class SessionStore {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
       }
       const queue = stored.queuedPrompts || []
-      const command = queue.find((prompt) => prompt.id === promptId)?.command
+      const failing = queue.find((prompt) => prompt.id === promptId)
+      const command = failing?.command
       stored.queuedPrompts = queue.filter((prompt) => prompt.id !== promptId)
       stored.queuedCount = stored.queuedPrompts.length
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === promptId)
@@ -3301,6 +3311,7 @@ export class SessionStore {
         failedAt: new Date().toISOString(),
         ...(uncertain ? { uncertain: true } : {}),
         ...(command ? { command: true } : {}),
+        ...(content === failing?.content ? typedAs(failing) : {}),
       }
     })
   }
@@ -3347,6 +3358,8 @@ export class SessionStore {
     submitted: string,
     claimedAt: string,
     command = false,
+    /** The command as typed, when written out differently. */
+    typed?: string,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       if (
@@ -3375,6 +3388,7 @@ export class SessionStore {
       // The new attempt's kind, so Send again repeats it as it was retried.
       stored.failedPrompt = {
         content: submitted, failedAt: claimedAt, uncertain: true, ...(command ? { command: true } : {}),
+        ...typedAs({ command, submitted: typed }),
       }
       stored.recoveryResend = { content: submitted, failedAt: claimedAt, accepted: false }
     })
@@ -3479,13 +3493,17 @@ export class SessionStore {
       }
       if (action === 'send') {
         if (failed) {
+          // A command goes back in its one form (#1069), whatever form it was saved in.
+          const content = failed.command ? written ?? canonicalSlashCommand(failed.content.trim()) : failed.content
+          // As the user typed it; an older failure saved that text itself.
+          const typed = failed.submitted ?? failed.content.trim()
           stored.queuedPrompts = [
             {
               id: randomUUID(),
-              // A command goes back in its one form (#1069), whatever form it was saved in.
-              content: failed.command ? written ?? canonicalSlashCommand(failed.content.trim()) : failed.content,
+              content,
               createdAt: new Date(this.now()).toISOString(),
               ...(failed.command ? { command: true } : {}),
+              ...(typed !== content ? typedAs({ ...failed, submitted: typed }) : {}),
             },
             ...queue,
           ]

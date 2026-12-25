@@ -2426,9 +2426,11 @@ failure, the queue, recovery comparisons, Send again, the queue's
 10,000-character limit (checked once, on the written-out text) and the
 terminal's length check all see that text, and a failed command saved in
 another form, an alias included, goes back to the queue written out and is
-compared written out. The message box compares a held command with its draft
-the same way, from the session's command list when it has one, and as written
-otherwise. A queued command whose session's commands cannot be read is
+compared written out. When the written-out text differs from what was sent,
+the stored command and its failure also keep the text as sent (`submitted`,
+absent when equal), through Send again and a retry's claim, so the message box
+recognises its copy of a held command by either text without a command list.
+A queued command whose session's commands cannot be read is
 refused with 409 and nothing is stored; an app-only command cannot wait in the
 queue and is refused with a 409 in its own words: "/cwd can't wait in the
 queue; run it when nothing is waiting."
@@ -2439,13 +2441,8 @@ drain (SDK or Claude) is refused for good, before or after it claims its head,
 that head is held as not sent, with Send again and Skip it, as a terminal's is;
 a session that is only busy at that moment (running, changing state, another
 dispatch, a preflight or a dispatch deadline that passed before anything was
-submitted) is not a refusal, and the head waits for its turn. A held command
-the message box restored is compared with the draft once this tab has that
-session's command list; until then the hold is not done, and the copy goes
-when the list arrives if it is still the same text, also when the hold has gone
-meanwhile (Send again can clear it first). A list that cannot be loaded leaves
-the text compared as written; a changed text, or a closed session, forgets the
-copy. That tab hears once, politely, "Queued behind your earlier message.
+submitted) is not a refusal, and the head waits for its turn. That tab hears
+once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is
 the one open when the reply arrives; otherwise it is dropped, because returning

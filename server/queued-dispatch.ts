@@ -5,7 +5,7 @@ import type {
   QueuedPromptDispatchResult,
   SessionDetail,
 } from '../shared/contracts.js'
-import { assertSessionNotRetained, type SessionStore } from './session-store.js'
+import { assertSessionNotRetained, typedAs, type SessionStore } from './session-store.js'
 
 export interface QueuedDispatchTarget {
   promptId: string
@@ -402,6 +402,8 @@ export class QueuedDispatches {
       ...original,
       content,
       command: command || undefined,
+      // A rewrite is its own text; the typed form belongs to the original's.
+      submitted: content === original.content ? original.submitted : undefined,
     }
     const delivery = new QueuedDelivery(attemptId, beforeSubmit)
     this.active.set(sessionId, attemptId)
@@ -444,6 +446,7 @@ export class QueuedDispatches {
           session.failedPrompt = {
             content, failedAt: recoveryFailedAt, uncertain: true,
             ...(command ? { command: true } : {}),
+            ...typedAs(prompt),
           }
         })
       } catch (error) {

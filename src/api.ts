@@ -1127,6 +1127,18 @@ export async function reorderQueuedPrompts(
   return response.session
 }
 
+export async function skipFailedPrompt(
+  computerId: string,
+  sessionId: string,
+  failedAt: string,
+): Promise<ManagedSession> {
+  const response = await request<{ session: ManagedSession }>(
+    `${sessionPath(computerId, sessionId)}/failed-prompt/skip`,
+    { method: 'POST', body: JSON.stringify({ failedAt }) },
+  )
+  return response.session
+}
+
 export async function getRuntimeOptions(
   computerId: string,
   sessionId: string,

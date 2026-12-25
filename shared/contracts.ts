@@ -28,6 +28,8 @@ export interface AgentProviderCapability {
   supportsRecoverableClose?: boolean
   /** Answers side questions about a session without prompting it. */
   supportsSideQuestions?: boolean
+  /** Skips the failed message a queue waits behind (#1052). */
+  supportsSkipFailedPrompt?: boolean
   supportsSessionFork?: boolean
   /** A fork can be given its own context size (`contextTier`). */
   supportsForkContextTier?: boolean

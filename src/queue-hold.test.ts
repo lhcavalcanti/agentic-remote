@@ -1,0 +1,57 @@
+import { describe, expect, it } from 'vitest'
+import type { ManagedSession } from '../shared/contracts'
+import { queueHold, queueHoldQuote, queueHoldReason } from './queue-hold'
+
+const queued = (count: number) => Array.from({ length: count }, (_, index) => ({
+  id: `queued-${index}`, content: `Synthetic queued ${index}`, createdAt: '2026-09-05T00:00:00Z',
+}))
+const held = (content = 'Ship the synthetic report', overrides: Partial<ManagedSession> = {}) => ({
+  failedPrompt: { content, failedAt: 'failure-1' },
+  queuedPrompts: queued(1),
+  ...overrides,
+})
+
+describe('queue hold (#1052)', () => {
+  it('is a failure with messages waiting behind it', () => {
+    expect(queueHold(held())).toEqual({ reason: 'failed', count: 1, acknowledges: 'failure-1' })
+    expect(queueHold(held('Maybe arrived', {
+      failedPrompt: { content: 'Maybe arrived', failedAt: 'failure-2', uncertain: true },
+      queuedPrompts: undefined,
+      queuedCount: 3,
+    }))).toEqual({ reason: 'unconfirmed', count: 3, acknowledges: 'failure-2' })
+  })
+
+  it.each<[string, Partial<ManagedSession>]>([
+    ['no failure', { failedPrompt: undefined }],
+    ['nothing queued', { queuedPrompts: [] }],
+    ['a claimed queue head', { terminalQueueDispatchPending: true }],
+    ['an accepted resend clearing its marker', { recoveryAcknowledgementPending: true }],
+    ['a dispatch intent', {
+      queuedDispatch: {
+        promptId: 'queued-0', attemptId: 'attempt-1', state: 'uncertain', content: 'Synthetic', startedAt: '2026-09-05T00:00:00Z',
+      },
+    }],
+    ['a recovery brief', { recoverySeedState: 'pending' }],
+    ['an interruption', { interruption: { detectedAt: '2026-09-05T00:00:00Z', previousStatus: 'running' } }],
+    ['an archive', { archivedAt: '2026-09-05T00:00:00Z' }],
+  ])('is not shown with %s', (_, overrides) => {
+    expect(queueHold(held(undefined, overrides))).toBeUndefined()
+  })
+
+  it('quotes the words the user wrote, cut whole at 30 graphemes', () => {
+    expect(queueHoldQuote(held('Attached file: `notes.md`\nShort   synthetic\n[Paste #1 - 12 lines]')))
+      .toBe('Short synthetic')
+    expect(queueHoldQuote(held('Attached file: `notes.md`'))).toBeUndefined()
+    const flag = '\u{1F1E8}\u{1F1E6}'
+    const quote = queueHoldQuote(held(`${'a'.repeat(28)}é${flag}👍🏽 beyond the cut`))
+    expect(quote).toBe(`${'a'.repeat(28)}é${flag}…`)
+    expect(queueHoldQuote(held(`${'b'.repeat(29)} tail`))).toBe(`${'b'.repeat(29)}…`)
+  })
+
+  it('says how many wait behind what, with or without a quote', () => {
+    const hold = queueHold(held())!
+    expect(queueHoldReason(hold, 'Ship it')).toBe('1 message is waiting behind “Ship it”, which wasn’t sent.')
+    expect(queueHoldReason({ ...hold, reason: 'unconfirmed', count: 2 }))
+      .toBe('2 messages are waiting behind your earlier message, which may not have arrived.')
+  })
+})

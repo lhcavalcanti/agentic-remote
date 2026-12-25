@@ -61,6 +61,20 @@ export function dispatchConfirmedQueuedPromptOnOwner(
   return service.dispatchConfirmedQueuedPrompt(sessionId, promptId, input)
 }
 
+/** Skip it on a held queue, where the session's provider offers it. */
+export function skipFailedPromptOnOwner(
+  service: SessionService,
+  sessionId: string,
+  failedAt: string,
+): Promise<SessionDetail> {
+  const provider = service.getSession(sessionId)?.provider || 'copilot'
+  if (!service.skipFailedPrompt || !service.providers().some((capability) =>
+    capability.id === provider && capability.supportsSkipFailedPrompt === true)) {
+    throw Object.assign(new Error('Update the owning runtime to skip a held message.'), { statusCode: 409 })
+  }
+  return service.skipFailedPrompt(sessionId, failedAt)
+}
+
 export interface SessionService {
   providers(): AgentProviderCapability[]
   /** Starts the provider, labelling its awaited startup phases on `phases`. */
@@ -132,6 +146,8 @@ export interface SessionService {
     sessionId: string,
     order: string[],
   ): Promise<SessionDetail>
+  /** Present only where a provider reports supportsSkipFailedPrompt. */
+  skipFailedPrompt?(sessionId: string, failedAt: string): Promise<SessionDetail>
   dispatchQueuedPrompt?(
     sessionId: string,
     promptId: string,

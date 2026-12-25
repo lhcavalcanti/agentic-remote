@@ -2812,6 +2812,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsSessionRetention: true,
         supportsRecoverableClose: true,
         supportsSideQuestions: true,
+        supportsSkipFailedPrompt: true,
         supportsSessionFork: true,
         supportsForkContextTier: true,
         supportsActivityDetails: true,
@@ -7413,6 +7414,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
     }
     return cleared
+  }
+
+  /**
+   * Skip it on a held queue (#1052): drops the failure `failedAt` names and
+   * lets the queue behind it go on. Refused while that failure is being sent
+   * again, from here or another window.
+   */
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    if (this.recoveryClaims.has(failedAt)) {
+      throw Object.assign(new Error('That message is being sent again. Wait for the answer.'), { statusCode: 409 })
+    }
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt)
+    this.publish(skipped)
+    if (skipped.queuedPrompts?.length) {
+      if (this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+        this.wakeTerminalQueue(sessionId)
+      } else {
+        this.wakeSdkQueue(sessionId)
+      }
+    }
+    return skipped
   }
 
   async executeCommand(

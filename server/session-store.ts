@@ -457,6 +457,19 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 }
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
+const skippedMessageNoticePrefix = 'skipped-message:'
+/** Notices the app wrote itself, kept when provider history replaces a transcript. */
+const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNoticePrefix]
+
+/**
+ * A message's text quoted in a notice exactly as written: a fence longer than
+ * any run of backticks inside it, so nothing in it renders as Markdown.
+ */
+function quotedText(text: string): string {
+  const longest = Math.max(0, ...(text.match(/`+/g) || []).map((run) => run.length))
+  const fence = '`'.repeat(Math.max(2, longest) + 1)
+  return `${fence}text\n${text}\n${fence}`
+}
 
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
@@ -1388,7 +1401,7 @@ export class SessionStore {
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoffNotices = session.messages.filter((message) =>
-        message.role === 'notice' && message.id.startsWith(terminalHandoffNoticePrefix) &&
+        message.role === 'notice' && retainedNoticePrefixes.some((prefix) => message.id.startsWith(prefix)) &&
         !messages.some((entry) => entry.id === message.id))
       session.messages = markGeneratedPrompt(session, handoffNotices.length
         ? [...messages, ...handoffNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -3310,15 +3323,45 @@ export class SessionStore {
 
   async clearFailedPrompt(sessionId: string, expected?: string): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
-      if (stored.recoverySeed) {
-        throw Object.assign(new Error('The recovery brief must be admitted before its queue barrier can be cleared'), { statusCode: 409 })
-      }
-      if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
-        throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
-      }
+      this.assertFailureClearable(stored)
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined
     }, expected === undefined ? undefined : (stored) => stored.failedPrompt?.failedAt === expected)
+  }
+
+  /**
+   * Skip it (#1052): drops the failure that `failedAt` names, leaving its text
+   * quoted in the conversation. Refused once somebody else has answered it,
+   * and where clearing the failure is refused.
+   */
+  async skipFailedPrompt(sessionId: string, failedAt: string, now = Date.now()): Promise<SessionDetail> {
+    return this.mutate(sessionId, (stored) => {
+      const failed = stored.failedPrompt
+      if (failed?.failedAt !== failedAt) {
+        throw Object.assign(new Error('That message was already answered, here or in another window.'), { statusCode: 409 })
+      }
+      this.assertFailureClearable(stored)
+      const createdAt = new Date(now).toISOString()
+      const lead = failed.uncertain
+        ? 'You skipped a message that may already have arrived.'
+        : 'You skipped a message that was not sent.'
+      stored.messages.push({
+        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
+        content: `${lead} Its text, in case you need it:\n\n${quotedText(failed.content)}`,
+      })
+      stored.failedPrompt = undefined
+      stored.recoveryResend = undefined
+      stored.updatedAt = createdAt
+    })
+  }
+
+  private assertFailureClearable(stored: Readonly<StoredSession>): void {
+    if (stored.recoverySeed) {
+      throw Object.assign(new Error('The recovery brief must be admitted before its queue barrier can be cleared'), { statusCode: 409 })
+    }
+    if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
+      throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
+    }
   }
 
   async shiftQueuedPrompt(

@@ -11,6 +11,7 @@ import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
 import type { ForkSessionInput } from '../shared/session-fork.js'
 import type {
   ActivityDetail,
+  AgentProviderCapability,
   AgentMode,
   AgentProvider,
   BackgroundTask,
@@ -107,6 +108,7 @@ class FakeSessionService extends EventEmitter implements SessionService {
         terminalBacked: true,
         supportsBackgroundTasks: true,
         supportsQueuedPromptDispatch: true,
+        supportsSkipFailedPrompt: true,
         supportsContextRecovery: true,
         supportsRecoverableClose: true,
         supportsActivityDetails: true,
@@ -486,6 +488,15 @@ class FakeSessionService extends EventEmitter implements SessionService {
       (id) => queue.find((entry) => entry.id === id)!,
     )
     this.emitEvent({ type: 'session.upserted', session })
+    return structuredClone(session)
+  }
+
+  async skipFailedPrompt(sessionId: string, failedAt: string) {
+    const session = this.sessions.get(sessionId)
+    if (!session || session.failedPrompt?.failedAt !== failedAt) {
+      throw Object.assign(new Error('Already answered'), { statusCode: 409 })
+    }
+    session.failedPrompt = undefined
     return structuredClone(session)
   }
 
@@ -4424,9 +4435,15 @@ describe('queued dispatch routing', () => {
     vi.stubEnv('AGENTIC_REMOTE_ALLOWED_ORIGINS', '')
   })
 
-  async function routingFixture(capability = true, middleContent = '  original middle\n') {
+  async function routingFixture(
+    capability = true,
+    middleContent = '  original middle\n',
+    providerOverrides: Partial<AgentProviderCapability> = {},
+    sessionOverrides: Partial<SessionDetail> = {},
+  ) {
     const queued = {
       ...session('queued-session', 'Queued'),
+      ...sessionOverrides,
       queuedPrompts: ['first', 'middle/id', 'last'].map((id) => ({
         id, content: id === 'middle/id' ? middleContent : `original ${id}`, createdAt: '2026-09-05T00:00:00.000Z',
       })),
@@ -4434,10 +4451,10 @@ describe('queued dispatch routing', () => {
     }
     const remoteService = new FakeSessionService(queued)
     const localService = new FakeSessionService(queued)
-    if (!capability) {
+    if (!capability || Object.keys(providerOverrides).length) {
       for (const service of [remoteService, localService]) {
         const providers = service.providers().map((provider) => ({
-          ...provider, supportsQueuedPromptDispatch: false,
+          ...provider, supportsQueuedPromptDispatch: capability, ...providerOverrides,
         }))
         vi.spyOn(service, 'providers').mockReturnValue(providers)
       }
@@ -4481,6 +4498,55 @@ describe('queued dispatch routing', () => {
       throw error
     }
   }
+
+  it('routes Skip it for a held queue to the local or paired owner, naming the failure', async () => {
+    const failedPrompt = { content: 'synthetic', failedAt: '2026-09-05T00:00:01.000Z' }
+    const { hub, remote, remoteComputerId, close } = await routingFixture(true, undefined, {}, { failedPrompt })
+    try {
+      const unauthorized = await remote.app.inject({
+        method: 'POST', url: '/node-api/sessions/queued-session/failed-prompt/skip', payload: { failedAt: failedPrompt.failedAt },
+      })
+      expect(unauthorized.statusCode).toBe(401)
+      for (const computerId of [hub.identity.info.id, remoteComputerId]) {
+        const url = `/api/computers/${computerId}/sessions/queued-session/failed-prompt/skip`
+        for (const failedAt of ['', 'x'.repeat(65)]) {
+          expect((await hub.app.inject({ method: 'POST', url, payload: { failedAt } })).statusCode).toBe(400)
+        }
+        const response = await hub.app.inject({ method: 'POST', url, payload: { failedAt: failedPrompt.failedAt } })
+        expect(response.statusCode).toBe(200)
+        expect(response.json().session).toMatchObject({ computerId, queuedCount: 3 })
+        expect(response.json().session.failedPrompt).toBeUndefined()
+        const again = await hub.app.inject({ method: 'POST', url, payload: { failedAt: failedPrompt.failedAt } })
+        expect(again.statusCode).toBe(409)
+      }
+    } finally {
+      await close()
+    }
+  })
+
+  it('refuses Skip it before reaching a computer that does not offer it', async () => {
+    const { hub, remote, remoteService, localService, remoteComputerId, close } = await routingFixture(
+      true, undefined, { supportsSkipFailedPrompt: false },
+    )
+    const skips = [vi.spyOn(localService, 'skipFailedPrompt'), vi.spyOn(remoteService, 'skipFailedPrompt')]
+    try {
+      for (const computerId of [hub.identity.info.id, remoteComputerId]) {
+        const response = await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/sessions/queued-session/failed-prompt/skip`,
+          payload: { failedAt: '2026-09-05T00:00:01.000Z' },
+        })
+        expect(response.statusCode).toBe(409)
+      }
+      const direct = await remote.app.inject({
+        method: 'POST', url: '/node-api/sessions/queued-session/failed-prompt/skip',
+        headers: { authorization: `Bearer ${remote.identity.token}` }, payload: { failedAt: '2026-09-05T00:00:01.000Z' },
+      })
+      expect(direct.statusCode).toBe(409)
+      for (const skip of skips) expect(skip).not.toHaveBeenCalled()
+    } finally {
+      await close()
+    }
+  })
 
   it('routes exact confirmations through the hub to the local or paired queue owner', async () => {
     const { hub, remote, remoteService, localService, remoteComputerId, original, close } = await routingFixture()

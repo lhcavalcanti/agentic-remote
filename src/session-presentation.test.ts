@@ -354,6 +354,25 @@ describe('session presentation', () => {
     })
   })
 
+  it('names a held queue in the row, unless a red queue head or a turn says more', () => {
+    const held = {
+      ...session,
+      failedPrompt: { content: 'Ship the synthetic report', failedAt: 'failure-1', uncertain: true },
+      queuedPrompts: [{ id: 'queued-1', content: 'Synthetic behind', createdAt: '2026-09-05T00:00:00Z' }],
+    }
+    expect(sessionPresentation(held, tasks)).toMatchObject({
+      state: 'unconfirmed',
+      label: 'Queue held',
+      description: '1 message is waiting behind “Ship the synthetic report”, which may not have arrived.',
+      needsAttention: true,
+    })
+    expect(sessionPresentation({
+      ...held,
+      queueState: { state: 'error', promptId: 'queued-1', message: 'Synthetic refusal', updatedAt: '2026-09-05T00:00:00Z' },
+    }, tasks)).toMatchObject({ label: 'Error', description: 'Synthetic refusal' })
+    expect(sessionPresentation({ ...held, status: 'running' }, tasks)).not.toMatchObject({ label: 'Queue held' })
+  })
+
   it('labels failed restart recovery distinctly from an interrupted session', () => {
     expect(sessionPresentation({
       ...session,

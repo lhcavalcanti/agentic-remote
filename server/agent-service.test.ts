@@ -11096,6 +11096,49 @@ describe('AgentService deletion', () => {
     ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
   })
 
+  describe('Skip it on a held queue (#1052)', () => {
+    async function heldQueue() {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-skip-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const service = new AgentService(
+        new SessionStore(path.join(directory, 'state')), client, async () => [], async () => undefined,
+      )
+      await service.start()
+      const created = await service.createSession(directory, false)
+      const failedAt = new Date().toISOString()
+      await service.store.update(created.id, (stored) => {
+        stored.failedPrompt = { content: 'synthetic failed', failedAt }
+        stored.queuedPrompts = [{ id: 'behind', content: 'synthetic behind', createdAt: failedAt }]
+        stored.queuedCount = 1
+      })
+      return { client, service, id: created.id, failedAt }
+    }
+
+    it('lets the queue behind the skipped message go on', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const skipped = await service.skipFailedPrompt(id, failedAt)
+      expect(skipped.failedPrompt).toBeUndefined()
+      await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['synthetic behind']))
+      expect(client.session.sentPrompts).not.toContain('synthetic failed')
+      await service.stop()
+    })
+
+    it('takes only one answer when Send again and Skip it race from two windows', async () => {
+      const { client, service, id, failedAt } = await heldQueue()
+      const results = await Promise.allSettled([
+        service.sendMessage(id, 'synthetic failed', true, failedAt),
+        service.skipFailedPrompt(id, failedAt),
+      ])
+      expect(results.filter((result) => result.status === 'fulfilled')).toHaveLength(1)
+      expect(results.find((result) => result.status === 'rejected')).toMatchObject({ reason: { statusCode: 409 } })
+      const resent = results[0].status === 'fulfilled'
+      await vi.waitFor(() => expect(client.session.sentPrompts[0]).toBe(resent ? 'synthetic failed' : 'synthetic behind'))
+      expect(service.store.get(id)?.messages.some((message) => message.id.startsWith('skipped-message:'))).toBe(!resent)
+      await service.stop()
+    })
+  })
+
   it.each([
     [true, false],
     [true, true],

@@ -3,7 +3,9 @@ import { z } from 'zod'
 import { launchIdentitySchema, cancellationAckSchema } from '../shared/launch-identity.js'
 import { userInputReplySchema } from './user-input-reply.js'
 import { steerMessageSchema } from './steering.js'
-import { CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, updateQueuedPromptSchema } from './queued-prompt-input.js'
+import {
+  CONFIRMED_QUEUE_BODY_LIMIT, dispatchConfirmedQueuedPromptSchema, skipFailedPromptSchema, updateQueuedPromptSchema,
+} from './queued-prompt-input.js'
 import { retainedDeleteQuerySchema } from './session-service.js'
 import { USER_INPUT_REPLY_BODY_LIMIT, type SideQuestionAnswer } from '../shared/contracts.js'
 import {
@@ -1296,6 +1298,16 @@ export async function registerHubRoutes(
         request.params.promptId,
         input.content,
       )
+    },
+  )
+
+  app.post<{ Params: SessionParams }>(
+    '/api/computers/:computerId/sessions/:sessionId/failed-prompt/skip',
+    async (request) => {
+      const input = skipFailedPromptSchema.parse(request.body)
+      return {
+        session: await manager.skipFailedPrompt(pairedComputer(request), request.params.sessionId, input.failedAt),
+      }
     },
   )
 

@@ -124,6 +124,7 @@ import {
   replyPermission,
   replyUserInput,
   sendMessage,
+  skipFailedPrompt,
   sendTestPushNotification,
   searchWorkspace,
   setSessionNotificationsMuted,
@@ -393,6 +394,7 @@ vi.mock('./api', async (importOriginal) => ({
   activateSession: vi.fn(),
   sendMessage: vi.fn(),
   executeCommand: vi.fn(),
+  skipFailedPrompt: vi.fn(),
   getPushSettings: vi.fn(),
   getPushDevices: vi.fn(async () => []),
   getPushPublicKey: vi.fn(),
@@ -9090,6 +9092,67 @@ describe('App', () => {
     } finally {
       storage.mockRestore()
     }
+  })
+
+  describe('a queue held by a failed message (#1052)', () => {
+    const heldSession = {
+      ...session,
+      failedPrompt: { content: 'Ship the synthetic report', failedAt: 'failure-1', uncertain: true },
+      queuedPrompts: [{ id: 'queued-1', content: 'Synthetic behind', createdAt: '2026-07-22T00:00:00.000Z' }],
+    }
+    const withSkip = (supportsSkipFailedPrompt: boolean) => ({
+      ...computer,
+      providers: computer.providers?.map((provider) => ({ ...provider, supportsSkipFailedPrompt })),
+    })
+
+    it('sends the failed message again as the message box would, naming the failure', async () => {
+      vi.mocked(listSessions).mockResolvedValue([heldSession])
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      expect(line).toHaveTextContent('1 message is waiting behind “Ship the synthetic report”, which may not have arrived.')
+      // An older computer cannot skip it.
+      expect(within(line).queryByRole('button', { name: 'Skip it' })).not.toBeInTheDocument()
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledWith('computer-1', 'session-1', {
+        content: 'Ship the synthetic report',
+        enqueue: false,
+        acknowledgesFailure: 'failure-1',
+      }))
+      expect(skipFailedPrompt).not.toHaveBeenCalled()
+    })
+
+    it('skips it on a computer that can, and goes once answered anywhere', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      vi.mocked(listSessions).mockResolvedValue([heldSession])
+      vi.mocked(skipFailedPrompt).mockResolvedValue({ ...heldSession, failedPrompt: undefined })
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      fireEvent.click(await within(line).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledExactlyOnceWith('computer-1', 'session-1', 'failure-1'))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      expect(sendMessage).not.toHaveBeenCalled()
+    })
+
+    it('keeps the line and says why when the answer is refused', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      vi.mocked(listSessions).mockResolvedValue([heldSession])
+      vi.mocked(skipFailedPrompt).mockRejectedValue(new SubmissionError('Somebody has already answered it.', 409))
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const skip = await within(line).findByRole('button', { name: 'Skip it' })
+      skip.focus()
+      fireEvent.click(skip)
+      expect(await screen.findByText('Somebody has already answered it.')).toBeInTheDocument()
+      expect(screen.getByRole('group', { name: 'Queue on hold' })).toBe(line)
+      expect(skip).toHaveFocus()
+    })
+
+    it('is not shown while the hub is still delivering the queue', async () => {
+      vi.mocked(listSessions).mockResolvedValue([{ ...heldSession, terminalQueueDispatchPending: true }])
+      render(<App />)
+      await screen.findByLabelText('Message')
+      expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument()
+    })
   })
 
   it.each(['agentic-remote:composer-drafts-v2', 'agentic-remote:composer-drafts'])(

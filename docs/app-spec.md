@@ -2320,6 +2320,16 @@ MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 
+A failed prompt with messages queued behind it, and no delivery or recovery in
+progress, MUST show as a held queue: a line above the message box quoting the
+failed message's first 30 graphemes and how many messages wait, with Send again
+and Skip it, and the session row's status "Queue held". Answering from that
+line MUST be the same as answering from another tab: Send again is the message
+box's send of that failure with its token, and Skip it MUST be refused with 409
+unless the token still matches, then clear the failure, leave a notice quoting
+its text and wake the queue. Skip it MUST be hidden on a computer that does not
+advertise it, and the line MUST NOT change the message box.
+
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused
 restoration MUST retain durable recovery, and cleanup MUST preserve newer owners.

@@ -16,6 +16,7 @@ import { SessionStatusline } from './composer/SessionStatusline'
 import { startingAttachmentReason } from './composer/ComposerActions'
 import { useForegroundHandoff } from './composer/use-foreground-handoff'
 import type { ComposerAttachment } from './composer/types'
+import type { QueueHoldAction } from './composer/QueueHoldLine'
 import { sameAudioOwnerPin, type AudioOwnerPin } from '../shared/audio-owners'
 import { DICTATION_OWNER_CHANGED_MESSAGE } from '../shared/dictation'
 import {
@@ -378,6 +379,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  skipFailedPrompt,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -476,7 +478,7 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { focusSessionActions } from './session-actions-focus'
+import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -566,15 +568,6 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   if (!strip || !conversation || typeof ResizeObserver !== 'function'
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
-  // That swap hides the row, so focus in it (its Tasks button) moves to Session
-  // actions first: as the window becomes short, whose change event comes before
-  // the new styles apply, and as the strip appears in a short window.
-  const short = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 420px)') : undefined
-  const keepFocusVisible = () => {
-    const active = document.activeElement
-    if (short?.matches && document.documentElement.dataset.ui === 'v2' &&
-      !strip.closest('.app-shell--keyboard-open') && active && row?.contains(active)) focusSessionActions()
-  }
   const sizes = new ResizeObserver(() => {
     if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
   })
@@ -589,12 +582,11 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
   followRow()
-  keepFocusVisible()
-  short?.addEventListener('change', keepFocusVisible)
+  const stopKeepingFocus = keepStatusRowFocus(strip)
   return () => {
     sizes.disconnect()
     rows.disconnect()
-    short?.removeEventListener('change', keepFocusVisible)
+    stopKeepingFocus?.()
   }
 }
 
@@ -4708,6 +4700,17 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
+  // The sessions whose held queue has an answer out (#1052): that line's
+  // buttons are busy, another session's are not.
+  const [queueHoldPending, setQueueHoldPending] = useState<ReadonlySet<string>>(() => new Set())
+  const queueHoldAnswering = useRef<ReadonlySet<string>>(new Set())
+  const answeringQueueHold = (key: string, out: boolean) => {
+    const next = new Set(queueHoldAnswering.current)
+    if (out) next.add(key)
+    else next.delete(key)
+    queueHoldAnswering.current = next
+    setQueueHoldPending(next)
+  }
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -13135,16 +13138,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       await control.ask(oraclePrompt.prompt, { answerOnly: true })
       return
     }
-    const command = isCommand && !held
-      ? sessionCommands.find(
-          (candidate) =>
-            candidate.name.toLowerCase() === commandName ||
-            slashShortcut(candidate.name) === commandName ||
-            candidate.aliases?.some(
-              (alias) => alias.toLowerCase() === commandName,
-            ),
-        )
-      : undefined
+    const command = isCommand && !held ? sessionCommandNamed(commandName) : undefined
     const effectiveCommandName = command?.name || commandName
     const appLocalCommand =
       Boolean(resourceCommand) ||
@@ -14742,6 +14736,82 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
+
+  function sessionCommandNamed(commandName: string) {
+    return sessionCommands.find(
+      (candidate) =>
+        candidate.name.toLowerCase() === commandName ||
+        slashShortcut(candidate.name) === commandName ||
+        candidate.aliases?.some(
+          (alias) => alias.toLowerCase() === commandName,
+        ),
+    )
+  }
+
+  // #1052: answer the failure a queue waits behind, from its line. It is the
+  // same answer as from another tab: Send again is the send the message box
+  // makes for that failure, and Skip it drops it; either names the failure, so
+  // the hub refuses it once somebody else has answered. The box is left as it
+  // is. Focus moves only through the line's own report that it went away
+  // holding focus; a refused answer moves nothing.
+  async function answerQueueHold(action: QueueHoldAction, failedAt: string) {
+    const target = selected
+    const failed = target?.failedPrompt
+    if (!target || failed?.failedAt !== failedAt || selectedRetained) return
+    const key = sessionKey(target)
+    if (queueHoldAnswering.current.has(key)) return
+    answeringQueueHold(key, true)
+    setError(undefined)
+    try {
+      let updated: ManagedSession
+      if (action === 'skip') {
+        updated = await skipFailedPrompt(target.computerId, target.id, failedAt)
+      } else {
+        const content = failed.content
+        const trimmed = content.trim()
+        const isCommand = trimmed.startsWith('/')
+        const commandName = isCommand ? trimmed.slice(1).split(/\s+/, 1)[0].toLowerCase() : ''
+        const sendOptions = terminalSendOptions({
+          status: target.status,
+          provider: target.provider,
+          executionMode: target.executionMode,
+          enqueue: target.status === 'running' && isCommand &&
+            !sessionCommandNamed(commandName)?.allowDuringAgentExecution,
+          appLocalCommand: false,
+        })
+        updated = await (isCommand
+          ? executeCommand(target.computerId, target.id, { acknowledgesFailure: failedAt, command: content, ...sendOptions })
+          : sendMessage(target.computerId, target.id, { acknowledgesFailure: failedAt, content, ...sendOptions }))
+      }
+      const current = currentSessionResponse(updated)
+      if (stillListed(current)) setSessions((sessions) => upsertSession(sessions, current))
+    } catch (caught) {
+      // Said only over the session it was for; the reader may have moved on.
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      answeringQueueHold(key, false)
+    }
+  }
+
+  // Focus the hold line no longer has, through an answer here or a change from
+  // another window, goes where the fork strip sends it: to the message box on
+  // a desktop with nothing to answer, otherwise to Session actions. Only while
+  // it is still lost; focus the user has since put somewhere stays there.
+  function refocusLostQueueHold() {
+    const lost = () => {
+      const active = document.activeElement
+      return !active || active === document.body || !active.isConnected
+    }
+    window.requestAnimationFrame(() => {
+      if (!lost()) return
+      const current = selectedRef.current
+      const waiting = current?.pendingUserInput || current?.pendingPermission
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current))) return
+      focusSessionActions()
+    })
+  }
 
   async function manageQueuedPrompt(promptId: string, edit: boolean) {
     if (!selected || queueActionId || selectedRetained) {
@@ -17608,6 +17678,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onDiscardUnconfirmed={() => {
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
+            onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
+            onQueueHoldFocusLost={refocusLostQueueHold}
+            queueHoldPending={selectedKey !== undefined && queueHoldPending.has(selectedKey)}
+            queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

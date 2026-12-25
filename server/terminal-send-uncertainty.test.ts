@@ -201,6 +201,35 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
+  // Copilot 1.0.129 as it draws a draft beside background agents: the row
+  // offers to clear the input, whole or cut short, which no footer grammar
+  // takes for a live prompt. The prompt's own marker over the confirmed paste
+  // with nothing open over it is.
+  const agents = (content: string, row: string) =>
+    [' /work/project                                      Session: 0 AIC used', '─'.repeat(60), `❯ ${content}`, '─'.repeat(60), row].join('\n')
+  it.each([
+    ' Autopilot · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue',
+    ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue',
+    ' Autopilot · Allow All · ◎ Waiting for backgr ctrl+c clear input · ctrl+q enq  Claude Opus 5.5 · Max · (58%)',
+  ])('presses Ctrl+Q once beside background agents: %s', async (row) => {
+    const sent = await submitQueued(text, (content) => agents(content, row))
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.keys).toEqual([['-H', '11']])
+  })
+
+  it.each([
+    ['the prompt beside background agents holds other words', text,
+      (content: string) => agents(`${content} and my own words`, ' ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined],
+    ['a question has opened below the prompt beside background agents', text,
+      (content: string) => `${agents(content, ' ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue')}\n${question}`, undefined],
+    ['the prompt is in shell mode', text,
+      (content: string) => agents(content, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined],
+  ])('presses nothing when %s', async (_, content, last, shown) => {
+    const sent = await submitQueued(content, last, shown)
+    expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
+    expect(sent.keys).toEqual([])
+  })
+
   it.each([
     ['the prompt holds words after the paste', text, (content: string) => composer(`${content} and my own words`), undefined],
     ['the prompt holds words before the paste', text, (content: string) => composer(`My own words ${content}`), undefined],

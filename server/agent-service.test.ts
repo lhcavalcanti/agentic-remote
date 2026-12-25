@@ -14450,7 +14450,7 @@ describe('AgentService deletion', () => {
       }
       if (optionId !== 'terminal:stop') {
         await vi.waitFor(() => {
-          expect(send).toHaveBeenCalledWith(sessionId, content)
+          expect(send).toHaveBeenCalledWith(sessionId, content, idleShellEvidence)
           expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
         })
       } else {

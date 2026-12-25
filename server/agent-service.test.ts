@@ -13666,6 +13666,7 @@ describe('AgentService deletion', () => {
         ['background agents', ' ◉ Waiting for background agents ctrl+c stop agents'],
         ['background agents, the row clipped', ' ◉ Waiting for backgr ctrl+c stop'],
         ['background agents beside a draft, the row clipped', ' ◉ Waiting for backgr ctrl+c clear input'],
+        ['background agents, an older footer', ' ◉ Waiting for background agents esc esc stop agents'],
       ])('is held past its start timeout while the pane shows Copilot waiting on %s', async (_case, row) => {
         const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
 

@@ -1954,7 +1954,7 @@ Questions and permissions are the highest-priority UI state.
   due, and while its confirmed turn runs, an unchanged log is read again at
   most once a start timeout. Before a Ctrl+Q one expires by
   that timeout (not when dropped), the pane is read once: while it shows
-  Copilot working, background agents (their busy row, whole or cut) or its wait for
+  Copilot working, background agents (their busy row, whole or cut, or their footer, an older `esc esc stop agents` included) or its wait for
   background shells, which the log may no longer show once their start has
   left the reader's window, it is held, and the pane is read again a start
   timeout later; no pane, or an idle one, expires it. When the log's version
@@ -1970,11 +1970,13 @@ Questions and permissions are the highest-priority UI state.
   empty, or the whole paste and anything more, even when the confirmation saw
   it so. A placeholder the paste does not quote is that paste only when the
   prompt is that one placeholder alone, drawn as the confirming reading drew
-  it. Otherwise only letters and digits count, as every drawing keeps them:
-  they must be a part of the paste's, scrolled, at least 32 of them or all of
-  the paste's, or unchanged since the confirming reading drew it, and a paste without any, only symbols or emoji, must be drawn
-  as the confirming reading drew it. A draft typed over the paste or beside
-  it, however short, is not the paste, nor an earlier line edited since. The confirmation takes a placeholder the message itself contains as
+  it. Otherwise only letters, digits and printable ASCII count, as every
+  drawing keeps them: they must be the paste's, or a part of it, scrolled, at
+  least 32 of them or all of the paste's, or unchanged since the confirming
+  reading drew it, and a paste without any, only other symbols or emoji, must
+  be drawn as the confirming reading drew it. A draft typed over the paste or
+  beside it, however short, is not the paste, nor an earlier line edited
+  since, a changed sign or other punctuation included. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message

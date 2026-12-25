@@ -4183,8 +4183,11 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
  * its wait for background shells. Queued text stays held while it does.
  */
 export function terminalHoldsQueuedText(pane: string): boolean {
+  const controls = terminalControlLines(pane).slice(-6)
   return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells' ||
-    terminalControlLines(pane).slice(-6).some((line) => {
+    // Their footer, an older Copilot's `esc esc stop agents` included.
+    /\bstop\s+ag|Waiting for background a/i.test(controls.join(' ')) ||
+    controls.some((line) => {
       const row = parseCopilotBusyRow(line)
       // The offer to stop them or, beside a draft, their status, cut or whole.
       const status = row?.kind === 'clear' ? busyRowStatus(row) : ''
@@ -6738,11 +6741,12 @@ export function queuedSubmitKey(
  * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
- * marker the confirmation drew. Otherwise its letters and digits, which every
- * drawing keeps, decide: they must be a part of the paste's, scrolled, long
- * enough to be it (at least 32 of them, or all of a shorter paste's) or
- * unchanged since the confirmation drew it. A paste without any, only
- * symbols or emoji, must be drawn as its confirmation drew it.
+ * marker the confirmation drew. Otherwise what every drawing keeps, letters,
+ * digits and printable ASCII, decides: it must be the paste's, or a part of
+ * it, scrolled, long enough to be it (at least 32 characters, or all of a
+ * shorter paste's) or unchanged since the confirmation drew it. A paste
+ * without any, only other symbols or emoji, must be drawn as its confirmation
+ * drew it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6757,16 +6761,21 @@ export function composerContradictsPaste(
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
-  const ownWords = letterAndDigits(own)
-  if (!ownWords) return drawn !== confirmed
-  const drawnWords = letterAndDigits(drawn)
-  return !(ownWords.includes(drawnWords) &&
-    (drawnWords.length >= Math.min(ownWords.length, 32) || drawn === confirmed))
+  const ownVisible = visible(own)
+  if (!ownVisible) return drawn !== confirmed
+  const drawnVisible = visible(drawn)
+  if (drawnVisible === ownVisible) return false
+  return !(ownVisible.includes(drawnVisible) &&
+    (drawnVisible.length >= Math.min(ownVisible.length, 32) || drawn === confirmed))
 }
 
-/** Only the letters and digits of a text, accents taken apart and dropped. */
-function letterAndDigits(value: string): string {
-  return value.normalize('NFKD').replace(/[^\p{L}\p{N}]/gu, '')
+/**
+ * What every drawing of a text keeps: letters, digits and printable ASCII,
+ * accents taken apart. Other symbols, emoji, marks and format characters,
+ * which terminals draw differently, are dropped.
+ */
+function visible(value: string): string {
+  return value.normalize('NFKD').replace(/[^\p{L}\p{N}\x21-\x7e]/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

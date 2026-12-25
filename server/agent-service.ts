@@ -1215,6 +1215,8 @@ interface KeyMark {
   id?: string
   /** A stop that ended the process (shutdown or resume), not an abort. */
   ended?: boolean
+  /** A resume: Copilot writes it only with the next input after a relaunch. */
+  resume?: boolean
   /** Whether the transcript shows the message. */
   shown?: boolean
   /** A digest of the message's text, as `deliveredTextDigest` takes it. */
@@ -1352,7 +1354,10 @@ export class SessionEventProjection {
       }
       // Copilot's own queue dies with a stop or with the process.
       if (event.type === 'abort' || event.type === 'session.shutdown' || event.type === 'session.resume') {
-        this.keyMarks.push({ index, kind: 'stop', id: event.id, ended: event.type !== 'abort' })
+        this.keyMarks.push({
+          index, kind: 'stop', id: event.id, ended: event.type !== 'abort',
+          ...(event.type === 'session.resume' ? { resume: true } : {}),
+        })
       } else if (event.type === 'user.message') {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
@@ -1529,13 +1534,21 @@ function deliveryOutcome(
       // A stop the process ending follows in the same read ends it too.
       return ran
         ? { kind: 'started', index: ran.index, id: ran.id }
-        : {
-          kind: 'dropped', index: mark.index, id: mark.id,
-          ended: mark.ended || later.some((next) => next.kind === 'stop' && next.ended),
-        }
+        : { kind: 'dropped', index: mark.index, id: mark.id, ended: marks.slice(index).some(endsProcess) }
     }
   }
   return undefined
+}
+
+/**
+ * Whether a stop after a key ended the process typed into. A resume that no
+ * shutdown after the key preceded is that process's own: Copilot relaunched
+ * with --resume writes it only with the next input, so our message can still
+ * follow it in a later read. It waits the settle as an abort does.
+ */
+function endsProcess(mark: KeyMark, index: number, marks: readonly KeyMark[]): boolean {
+  if (mark.kind !== 'stop' || !mark.ended) return false
+  return !mark.resume || marks.slice(0, index).some((before) => before.kind === 'stop' && before.ended && !before.resume)
 }
 
 /**
@@ -11615,9 +11628,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return expired
     }
     if (outcome?.kind === 'dropped' && !outcome.ended) {
-      // An abort decides only on a read begun the settle wait, in monotonic
-      // time, after it was first read; the wall clock can step. The process
-      // ending decides at once: no message of ours can follow it.
+      // An abort, or a resume of the process typed into, decides only on a
+      // read begun the settle wait, in monotonic time, after it was first
+      // read; the wall clock can step. The process ending decides at once: no
+      // message of ours can follow it.
       const key = `${handoff.id}\n${outcome.id ?? outcome.index}`
       const seen = this.terminalDropsSeen.get(sessionId)
       const firstReadAt = seen?.key === key ? seen.at : performance.now()

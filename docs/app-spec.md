@@ -1929,8 +1929,10 @@ Questions and permissions are the highest-priority UI state.
   its event ID, so a later message with the same text never stands in for it,
   also after it has left the part of the log the hub still reads.
 - A stop, or Copilot shutting down or resuming, before its message drops it
-  with Copilot's own queue, unless its own message follows. An abort is
-  trusted after a short settle wait; the process ending decides at once. The
+  with Copilot's own queue, unless its own message follows. An abort, and a
+  resume no shutdown after its key preceded (a relaunched Copilot logs its
+  resume only with the next input), are trusted after a short settle wait;
+  the process ending decides at once. The
   person sees the message quoted in a notice ("This message was waiting
   behind the agent's turn when that turn was stopped, so it was not sent."),
   the session takes the status its log shows, and the queue goes on when the

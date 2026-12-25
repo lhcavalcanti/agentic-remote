@@ -14378,14 +14378,50 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
-      it.each(['session.shutdown', 'session.resume'])('is dropped in the same pass when Copilot logs %s after its key', async (type) => {
+      it.each([['session.shutdown'], ['session.shutdown', 'session.resume']])('is dropped in the same pass when Copilot logs %s after its key', async (...types) => {
         const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
         // The process ended: no message of ours can follow, and its terminal is closed.
         terminal.capture.mockRejectedValue(new Error('synthetic closed terminal'))
 
-        log(type, {}, keyAt + 1_000)
-        log('session.idle', {}, keyAt + 1_001)
+        for (const [offset, type] of types.entries()) log(type, {}, keyAt + 1_000 + offset)
+        log('session.idle', {}, keyAt + 1_100)
         await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      // Copilot started with --resume writes its resume only with the next
+      // input, so the resume of the process we typed into can be read before
+      // our own message: it waits the settle as an abort does.
+      it('is started by its own message read after a resume no shutdown after its key preceded', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.resume', {}, keyAt - 7_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await vi.advanceTimersByTimeAsync(1_000)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await stopSettled(service)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a resume no shutdown after its key preceded once the settle wait passes without its message', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('session.resume', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])

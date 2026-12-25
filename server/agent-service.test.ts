@@ -14875,7 +14875,7 @@ describe('AgentService deletion', () => {
       ['a command retried as a message drops it', 'message', false],
     ] as const)('records the kind of a failed retry: %s', async (_name, retry, command) => {
       const { service, terminal, sessionId } = await heldFixture('failed-prompt')
-      const slash = '/synthetic-command'
+      const slash = '/usage'
       await service.store.update(sessionId, (session) => {
         session.failedPrompt = { content: slash, failedAt: token, uncertain: true, command: true }
       })
@@ -15023,7 +15023,9 @@ describe('AgentService deletion', () => {
       try {
         const unresolved = '/usage\tSynthetic recovery argument'
         await service.store.update(sessionId, (session) => {
-          session.failedPrompt = { content: unresolved, failedAt: 'resend:synthetic-recovery', uncertain: true }
+          session.failedPrompt = {
+            content: unresolved, failedAt: 'resend:synthetic-recovery', uncertain: true, command: true,
+          }
         })
         const before = service.getSession(sessionId)!
         expect(before.queueHold).toBeDefined()

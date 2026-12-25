@@ -2579,7 +2579,7 @@ describe('Answers queued with the clear of their question', () => {
 
       const stored = f.store.get(sessionId)
       expect(stored?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(older.map((prompt) => prompt.id))
-      expect(stored?.queuedPromptReservation).toBeUndefined()
+      expect(f.store['state'].sessions[sessionId]?.queuedPromptReservation).toBeUndefined()
       expect(stored?.queueState).toBeUndefined()
       expect(stored?.failedPrompt).toBeUndefined()
     },

@@ -9910,8 +9910,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Only for the conversation the reader is looking at. Said for one
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
+        // A hold on this same failure says it in its own line (#1052).
+        const heldHere = session.queueHold?.reason === 'unconfirmed' && session.queueHold.acknowledges === failed.failedAt
         if (
           failed.uncertain &&
+          !heldHere &&
           selectedRef.current &&
           sessionKey(selectedRef.current) === key &&
           warnedUncertain.current.get(key) !== stamped
@@ -14751,9 +14754,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
-  // #1052: send the message the queue waits behind again, or skip it. Each
-  // hold has buttons of its own, so an answered or replaced one takes its
-  // focus with it; a refused answer keeps focus on the button pressed.
+  // #1052: send the message the queue waits behind again, or skip it. Focus
+  // moves only through the line's own report that it went away holding focus;
+  // a refused answer moves nothing.
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
@@ -14768,7 +14771,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     } finally {
       setQueueHoldPending(false)
     }
-    refocusLostQueueHold()
   }
 
   // Focus the hold line no longer has, through an answer here or a change from

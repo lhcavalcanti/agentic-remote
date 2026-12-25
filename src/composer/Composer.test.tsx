@@ -151,27 +151,33 @@ describe('a queue on hold (#1052)', () => {
     return { ...base, queueHold: { reason, count, acknowledges: 'synthetic-token' } }
   }
 
+  const unconfirmedSentence = 'Check the conversation: sent again, it can arrive twice. Skipped, its text stays there.'
+  const failedSentence = 'Send it again, or skip it. Its text stays in the conversation.'
   it.each([
-    { reason: 'unconfirmed' as const, count: 3,
-      text: '3 messages are waiting behind your earlier message, which may not have arrived. Check the conversation, then send it again or skip it.',
-      send: /can arrive twice/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
-    { reason: 'failed' as const, count: 1,
-      text: '1 message is waiting behind your earlier message, which wasn’t sent. Check the conversation, then send it again or skip it.',
-      send: /tries that message again/i, skip: 'Lets the waiting messages go on. Its text stays in the conversation.' },
+    { reason: 'unconfirmed' as const, count: 3, sentence: unconfirmedSentence,
+      text: '3 messages are waiting behind your earlier message, which may not have arrived.' },
+    { reason: 'unconfirmed' as const, count: 0, sentence: unconfirmedSentence,
+      text: 'Your earlier message may not have arrived.' },
+    { reason: 'failed' as const, count: 1, sentence: failedSentence,
+      text: '1 message is waiting behind your earlier message, which wasn’t sent.' },
     // A failed first message with nothing queued behind it.
-    { reason: 'failed' as const, count: 0,
-      text: 'Your queued message wasn’t sent. Check the conversation, then send it again or skip it.',
-      send: /tries that message again/i, skip: 'Drops that message. Its text stays in the conversation.' },
-  ])('says why and offers both answers ($reason, $count behind)', ({ reason, count, text, send, skip }) => {
+    { reason: 'failed' as const, count: 0, sentence: failedSentence,
+      text: 'Your queued message wasn’t sent.' },
+  ])('says why, what each answer does, and offers both ($reason, $count behind)', ({ reason, count, text, sentence }) => {
     const onResolveQueueHold = vi.fn()
     render(<Composer {...props({ selected: held(reason, count), onResolveQueueHold })} />)
     const region = screen.getByRole('group', { name: 'Queue on hold' })
-    expect(region).toHaveTextContent(text)
-    const again = screen.getByRole('button', { name: 'Send again' })
-    expect(again).toHaveAccessibleDescription(send)
-    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAccessibleDescription(skip)
-    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveAttribute('title', skip)
-    again.click()
+    expect(region).toHaveTextContent(`${text} ${sentence}`)
+    // Said once, visibly, for touch as for everyone, and read as each button's description.
+    expect(screen.getByText(sentence)).toBeVisible()
+    expect(screen.getByText(sentence)).not.toHaveClass('visually-hidden')
+    for (const name of ['Send again', 'Skip it']) {
+      const button = screen.getByRole('button', { name })
+      expect(button).toHaveAccessibleDescription(sentence)
+      expect(button).not.toHaveAttribute('title')
+    }
+    expect(region.querySelector('.visually-hidden:not([role="status"])')).toBeNull()
+    screen.getByRole('button', { name: 'Send again' }).click()
     screen.getByRole('button', { name: 'Skip it' }).click()
     expect(onResolveQueueHold.mock.calls).toEqual([['send'], ['skip']])
   })
@@ -195,6 +201,38 @@ describe('a queue on hold (#1052)', () => {
     expect(fresh).not.toHaveFocus()
     expect(onResolveQueueHold).not.toHaveBeenCalled()
     expect(onQueueHoldFocusLost).toHaveBeenCalledTimes(1)
+  })
+
+  // A tap is hit-tested where it ends, so it can land on a button the next
+  // hold put there. An answer belongs to the hold showing when the pointer
+  // went down; a click no pointer started (a key, a screen reader) answers.
+  it.each([
+    { case: 'the hold is replaced', next: (selected: ComposerProps['selected']) =>
+      ({ ...selected, queueHold: { ...selected.queueHold!, acknowledges: 'synthetic-token-2' } }) },
+    { case: 'another session with an equal token is shown', next: (selected: ComposerProps['selected']) =>
+      ({ ...selected, id: 'synthetic-other-session' }) },
+  ])('answers only the hold a press started on when $case', ({ next }) => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }))
+    view.rerender(<Composer {...props({ selected: next(first), onResolveQueueHold })} />)
+    const skip = screen.getByRole('button', { name: 'Skip it' })
+    fireEvent.click(skip)
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    fireEvent.pointerDown(skip)
+    fireEvent.click(skip)
+    expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
+    fireEvent.click(skip, { detail: 0 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['skip'], ['skip']])
+  })
+
+  it('answers a click no pointer started even after a press elsewhere', () => {
+    const onResolveQueueHold = vi.fn()
+    render(<Composer {...props({ selected: held('failed'), onResolveQueueHold })} />)
+    fireEvent.pointerDown(document.body)
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }), { detail: 0 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['send']])
   })
 
   it('keeps its buttons while the same hold only changes its count', () => {

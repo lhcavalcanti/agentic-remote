@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent } from 'react'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
-import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription, queueHoldSkipDescription } from '../queue-hold'
+import { queueHoldConsequences, queueHoldReason } from '../queue-hold'
 
 /**
  * The queue waits behind a message that may not have arrived or was not sent
@@ -9,10 +9,12 @@ import { queueHoldInstruction, queueHoldReason, queueHoldSendDescription, queueH
  * afterwards is not news. A busy answer stays focusable rather than disabled,
  * so the button pressed keeps focus when the computer refuses it.
  *
- * Render it keyed by the hold's token: each hold then has buttons of its own,
- * and a press, click or held key that began on one hold cannot end on the next.
- * When it goes away while holding focus, it says so, so focus can be put
- * somewhere instead of falling to the page.
+ * Render it keyed by its session and the hold's token: each hold then has
+ * buttons of its own, and focus or a held key on one hold does not carry over
+ * to the next. A tap is the parent's to check: it is hit-tested where it ends,
+ * so `onResolve` is called for every click and the parent decides whether the
+ * press began on this hold. When the line goes away while holding focus, it
+ * says so, so focus can be put somewhere instead of falling to the page.
  */
 export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   hold: QueueHold
@@ -37,9 +39,7 @@ export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   const keyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
     if (event.repeat && (event.key === 'Enter' || event.key === ' ')) event.preventDefault()
   }
-  const answer = (action: QueueHoldAction) => () => {
-    if (!disabled) onResolve(action)
-  }
+  const answer = (action: QueueHoldAction) => () => onResolve(action)
   const [announcement, setAnnouncement] = useState('')
   const announced = useRef<string | undefined>(undefined)
   // Only a new hold is announced, with the reason it started with; a later
@@ -54,38 +54,38 @@ export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
     }, 100)
     return () => window.clearTimeout(timer)
   }, [hold.acknowledges, reason])
+  // The announcement sits beside the line, not in it: the line waits while
+  // the on-screen keyboard is open, and the news does not.
   return (
+    <>
     <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" ref={root} role="group">
-      <span>{reason} {queueHoldInstruction}</span>
+      <span>{reason} <span id={`${id}-consequences`}>{queueHoldConsequences(hold)}</span></span>
       <div className="queue-hold__actions">
         <button
-          aria-describedby={`${id}-send`}
+          aria-describedby={`${id}-consequences`}
           aria-disabled={disabled || undefined}
           className="queued-edit-banner__save"
           onClick={answer('send')}
           onKeyDown={keyDown}
-          title={queueHoldSendDescription(hold)}
           type="button"
         >
           Send again
         </button>
         <button
-          aria-describedby={`${id}-skip`}
+          aria-describedby={`${id}-consequences`}
           aria-disabled={disabled || undefined}
           className="queued-edit-banner__save"
           onClick={answer('skip')}
           onKeyDown={keyDown}
-          title={queueHoldSkipDescription(hold)}
           type="button"
         >
           Skip it
         </button>
       </div>
-      <span className="visually-hidden" id={`${id}-send`}>{queueHoldSendDescription(hold)}</span>
-      <span className="visually-hidden" id={`${id}-skip`}>{queueHoldSkipDescription(hold)}</span>
-      <span aria-live="polite" className="visually-hidden" data-testid="queue-hold-announcement" role="status">
-        {announcement}
-      </span>
     </div>
+    <span aria-live="polite" className="visually-hidden" data-testid="queue-hold-announcement" role="status">
+      {announcement}
+    </span>
+    </>
   )
 }

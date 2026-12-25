@@ -3055,6 +3055,12 @@ button {
   display: none;
 }
 
+/* A held queue's line (#1052) waits for the keyboard the same way; its
+   announcement sits beside it and doesn't wait. */
+.app-shell--keyboard-open .queue-hold {
+  display: none;
+}
+
 @media (pointer: coarse) {
   .fork-status__actions button {
     min-block-size: 40px;
@@ -5290,7 +5296,8 @@ button {
 
 .composer-area > .composer,
 .composer-area > .composer-draft-status,
-.composer-area > .composer-hint {
+.composer-area > .composer-hint,
+.composer-area > .queue-hold {
   flex: 0 0 auto;
 }
 

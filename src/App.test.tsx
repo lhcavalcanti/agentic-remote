@@ -6488,6 +6488,8 @@ describe('App', () => {
     try {
       render(<App />)
       const button = await screen.findByRole('button', { name: action })
+      // A click focuses the button it presses.
+      button.focus()
       fireEvent.click(button)
       await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledWith(
         heldSession.computerId, heldSession.id, 'synthetic-token', sent,
@@ -6640,6 +6642,63 @@ describe('App', () => {
     // The line is still there, so focus stays on the button pressed.
     await new Promise((resolve) => window.requestAnimationFrame(resolve))
     expect(screen.getByRole('button', { name: 'Skip it' })).toHaveFocus()
+  })
+
+  // The hold line already says this failure may have arrived; an older
+  // computer sends no hold, and there the banner is the only word of it.
+  it.each([
+    { hold: true, banner: false },
+    { hold: false, banner: true },
+  ])('warns of an unconfirmed message once, through the hold when there is one (hold: $hold)', async ({ hold, banner }) => {
+    const failedSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      ...(hold ? { queueHold: { reason: 'unconfirmed' as const, count: 1, acknowledges: 'synthetic-token' } } : {}),
+    }
+    vi.mocked(listSessions).mockResolvedValue([failedSession])
+    vi.mocked(getSession).mockResolvedValue(failedSession)
+    render(<App />)
+    await screen.findByLabelText('Message')
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Synthetic'))
+    const warning = () => screen.queryAllByText('This message may still be in the terminal. Check there before sending it again.')
+    if (banner) await waitFor(() => expect(warning().length).toBeGreaterThan(0))
+    else expect(warning()).toEqual([])
+    expect(screen.queryByRole('group', { name: 'Queue on hold' }) !== null).toBe(hold)
+  })
+
+  // A tap that does not focus its button (Safari) leaves focus on the page;
+  // a refusal then has nothing of the line's to put back.
+  it('leaves focus alone when an answer is refused with focus on the page', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockRejectedValue(new Error('Synthetic refusal'))
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    try {
+      render(<App />)
+      const skip = await screen.findByRole('button', { name: 'Skip it' })
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      expect(document.body).toHaveFocus()
+      fireEvent.click(skip)
+      expect((await screen.findAllByText('Synthetic refusal'))[0]).toBeVisible()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled'))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      expect(document.body).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('does not let history navigation overwrite a programmatic draft', async () => {

@@ -556,6 +556,65 @@ for (const viewport of [
         } finally { fixture.assertHealthy() }
       })
 
+      // #1052: a held queue's line sits outside the context's scroll, so
+      // neither a fork strip nor the queue can push it out of sight; in a
+      // short window it takes the status row's room.
+      for (const [width, height] of [[844, 390], [320, 568]] as const) {
+        test(`${ui}: at ${width}x${height} a held queue keeps both answers in reach, also beside a failed fork`, async ({ page, baseURL }) => {
+          test.skip(ui !== 'v2' || !viewport.hasTouch, 'The v2 phone layouts the hold line was measured in')
+          const state = createWorkspaceFixtureState()
+          state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          Object.assign(held, {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content: 'Synthetic held message', failedAt: 'synthetic-hold', uncertain: true },
+            queueHold: { reason: 'unconfirmed', count: 2, acknowledges: 'synthetic-hold' },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+              { id: 'synthetic-q2', content: 'Synthetic queued message two', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 2,
+          })
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+          })
+          await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
+            route.fulfill({ status: 409, json: { error: 'The parent folder is busy with another checkout.' } }))
+          const line = page.getByRole('group', { name: 'Queue on hold' })
+          // Every corner of each, not just its centre, reaches it rather than
+          // something drawn over it: the point nearest each corner that lies
+          // inside the rounded shape, since hit testing follows the radius.
+          const fully = (target: Locator) => target.evaluate((element) => {
+            const { left, right, top, bottom } = element.getBoundingClientRect()
+            const inset = parseFloat(getComputedStyle(element).borderTopLeftRadius) * (1 - Math.SQRT1_2) + 2
+            return [[left + inset, top + inset], [right - inset, top + inset], [left + inset, bottom - inset], [right - inset, bottom - inset]]
+              .every(([x, y]) => { const hit = document.elementFromPoint(x, y); return Boolean(hit && element.contains(hit)) })
+          })
+          const inReach = async () => {
+            await afterPaint(page)
+            for (const name of ['Send again', 'Skip it']) {
+              const button = line.getByRole('button', { name, exact: true })
+              expect(await fully(button), name).toBe(true)
+              expect((await button.boundingBox())!.height).toBeGreaterThanOrEqual(40)
+            }
+            expect(await tappable(page.getByRole('button', { name: 'Send message', exact: true }).first())).toBe(true)
+          }
+          try {
+            await page.setViewportSize({ width, height })
+            await page.goto(fixture.url)
+            await expect(line).toBeVisible()
+            await inReach()
+            await page.getByRole('button', { name: 'Session actions', exact: true }).click()
+            await page.getByRole('button', { name: 'Fork session…', exact: true }).click()
+            await page.getByRole('dialog', { name: 'Fork session', exact: true })
+              .getByRole('button', { name: 'Fork', exact: true }).click()
+            await expect(page.locator('.fork-status')).toContainText('busy with another checkout')
+            await inReach()
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
         const state = createWorkspaceFixtureState()

@@ -6621,17 +6621,17 @@ interface TmuxBuffers {
 }
 
 /**
- * Runs `use` with buffers it loads, and deletes any it did not paste. A
+ * Runs `run` with buffers it loads, and deletes any it did not paste. A
  * buffer counts from before its load: a load can fail or time out after tmux
  * stored the text. Deletion is best effort and never replaces the outcome.
  */
 async function withTmuxBuffers<T>(
   socket: string | undefined,
-  use: (buffers: TmuxBuffers) => Promise<T>,
+  run: (buffers: TmuxBuffers) => Promise<T>,
 ): Promise<T> {
   const unpasted = new Set<string>()
   try {
-    return await use({
+    return await run({
       load: async (prefix, text, options = {}) => {
         const buffer = `${prefix}-${randomUUID()}`
         unpasted.add(buffer)

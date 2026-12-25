@@ -5356,7 +5356,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
   const autoScrollSessionRef = useRef<string | undefined>(undefined)
-  const previousPendingActionRef = useRef<string | undefined>(undefined)
+  // The open session's question or permission, and whether a follow frame
+  // has brought it into view yet. Only that frame marks it shown, so a frame
+  // cancelled before it runs leaves the reveal due (#1091).
+  const requiredActionRef = useRef<
+    { sessionKey: string | undefined; actionId: string; shown: boolean } | undefined
+  >(undefined)
   const requiredActionScrollRef = useRef(false)
   // Where the view last put the timeline's end. A scroll read there is the
   // content moving under a reader who stayed put, not the reader leaving.
@@ -9526,20 +9531,33 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       autoScrollSessionRef.current = selectedKey
       setFollowsLatest(true)
     }
-    const pendingActionArrived =
-      pendingActionId !== undefined &&
-      pendingActionId !== previousPendingActionRef.current
-    previousPendingActionRef.current = pendingActionId
-    if (!autoScrollRef.current && !pendingActionArrived) {
+    const known = requiredActionRef.current
+    if (pendingActionId === undefined) {
+      requiredActionRef.current = undefined
+    } else if (
+      !known ||
+      known.sessionKey !== selectedKey ||
+      known.actionId !== pendingActionId
+    ) {
+      requiredActionRef.current = {
+        sessionKey: selectedKey,
+        actionId: pendingActionId,
+        shown: false,
+      }
+    }
+    const requiredAction = requiredActionRef.current
+    const revealDue = requiredAction !== undefined && !requiredAction.shown
+    if (!autoScrollRef.current && !revealDue) {
       return
     }
     let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
       // Decided when the frame runs (#1089): a reader who left the end since
-      // it was asked for stays where they went, except that a newly arrived
-      // question or permission still comes into view, leaving them paused.
+      // it was asked for stays where they went, except that a question or
+      // permission not yet shown still comes into view, leaving them paused.
       const revealOnly = !autoScrollRef.current
-      if (revealOnly && !pendingActionArrived) return
+      if (revealOnly && !revealDue) return
+      if (requiredAction) requiredAction.shown = true
       requiredActionScrollRef.current = revealOnly
       bottomRef.current?.scrollIntoView({ block: 'end' })
       if (revealOnly) {

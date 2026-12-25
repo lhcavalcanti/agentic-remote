@@ -19565,29 +19565,54 @@ describe('App', () => {
       }
     })
 
+    const asking: ManagedSession = {
+      ...session,
+      status: 'waiting',
+      pendingUserInput: {
+        requestId: 'new-question',
+        question: 'Choose the deployment target',
+        choices: ['Development', 'Production'],
+        allowFreeform: false,
+      },
+    }
+
+    /** The card sits at the end, so revealing it scrolls the view there. */
+    function revealScrollsToEnd(timeline: HTMLElement) {
+      const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+      scrollIntoView.mockClear()
+      scrollIntoView.mockImplementation((options) => {
+        if (typeof options !== 'object' || options.block !== 'end') return
+        timeline.scrollTop = timeline.scrollHeight
+        fireEvent.scroll(timeline)
+      })
+      return scrollIntoView
+    }
+
     it('still brings a new question into view for a reader who scrolls up before it runs, who stays paused', async () => {
-      const asking: ManagedSession = {
-        ...session,
-        status: 'waiting',
-        pendingUserInput: {
-          requestId: 'new-question',
-          question: 'Choose the deployment target',
-          choices: ['Development', 'Production'],
-          allowFreeform: false,
-        },
-      }
       const { timeline, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
       try {
         timeline.scrollTop = 900
         fireEvent.scroll(timeline)
-        // The card sits at the end, so revealing it scrolls the view there.
-        const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
-        scrollIntoView.mockClear()
-        scrollIntoView.mockImplementation((options) => {
-          if (typeof options !== 'object' || options.block !== 'end') return
-          timeline.scrollTop = timeline.scrollHeight
-          fireEvent.scroll(timeline)
-        })
+        const scrollIntoView = revealScrollsToEnd(timeline)
+        frames.run()
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
+        expect(timeline.scrollTop).toBe(1_500)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('still brings a new question into view when an update replaces its frame before the reader scrolls up', async () => {
+      const { timeline, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
+      try {
+        // A late delta cancels the question's frame and asks for another.
+        upsertSession({ ...asking, messages: streamed.messages })
+        await screen.findByText('Ready. Still writing')
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        const scrollIntoView = revealScrollsToEnd(timeline)
         frames.run()
 
         expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })

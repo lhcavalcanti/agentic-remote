@@ -3052,25 +3052,21 @@ computer. See [the design](design/speech-to-text-models.md).
   session's runtime then, so a change carried over from an SDK session or one
   the pane already partly made takes the right path, and one Copilot already
   runs with is dropped. The restart MUST wait until attached background tasks
-  end; **Restart now** restarts at once and stops them, and MUST be accepted
-  while only attached background work runs (a foreground turn still refuses
-  it). Detached background shells neither delay nor count toward it.
+  end, so it never stops a background agent. Detached background shells
+  neither delay nor count toward it. A restart that waits for background
+  tasks can only be cancelled; forcing it is a follow-up.
   Right before relaunching, after the catalog read, the owner MUST check again
   that no turn is open, no attached task runs (a log that cannot be read keeps
   the change and tries again), the prompt is empty and ready, and the change
   still needs a restart; the relaunch itself refuses a pane that is not idle,
-  which keeps the change waiting. **Restart now** decides the change again the
-  same way: it types one that now switches in place, relaunching nothing,
-  drops one Copilot already runs with, and refuses while a typed switch still
-  waits for the log.
+  which keeps the change waiting.
 - While a change is held (the prompt is not ready, attached background work
   delays a restart, or a turn is open), queued prompts MUST keep sending on the
   current settings; the change applies at the next point where the queue would
   send. A change made directly on an idle session while its queue is sending
   MUST be applied by that queue, not typed between its steps.
 - A change whose model catalog cannot be read MUST be kept, not failed, and
-  tried again later while the queue keeps sending; **Restart now** answers 503
-  in that case. A change fails as no longer available only when the catalog
+  tried again later while the queue keeps sending. A change fails as no longer available only when the catalog
   was read and does not list its model.
 - A queued change that fails MUST NOT hold the queue: it is dropped with a
   notice, `Couldn't switch to <New>: <reason>. Still on <Old>.`, for example
@@ -3110,10 +3106,9 @@ computer. See [the design](design/speech-to-text-models.md).
   needs a restart, and how many attached background tasks a restart waits for.
 - The composer MUST summarize a queued runtime change above the queue
   (`<Old> → <New> after this turn`) with **Cancel**. A terminal restart waiting
-  on attached background tasks reads `after the background work ends` and,
-  once the foreground turn has ended, offers **Restart now**, which first
-  confirms how many attached tasks it stops. Detached background shells are
-  never counted.
+  on attached background tasks reads `after the background work ends`, with
+  **Cancel** as its only action. Detached background shells are never
+  counted.
 - Shared mode labels MUST NOT imply identical provider semantics. Provider
   differences MUST be documented in `docs/provider-compatibility.md`.
 - A session MUST remain owned by exactly one provider. Agentic Remote MUST NOT

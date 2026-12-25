@@ -915,13 +915,6 @@ export async function registerNodeRoutes(
         }),
       )
 
-      node.post<{ Params: { sessionId: string } }>(
-        '/sessions/:sessionId/runtime/pending/apply',
-        async (request) => ({
-          session: await service.applyPendingRuntimeNow(request.params.sessionId),
-        }),
-      )
-
       node.delete<{ Params: { sessionId: string; promptId: string } }>(
         '/sessions/:sessionId/queue/:promptId',
         async (request) => {

@@ -120,7 +120,6 @@ test('queues a model change while the agent works and shows the new model once t
   await queueFastModel(page, sessionPath)
   await expect(pendingSummary(page)).toBeVisible()
   await expect(cancelPending(page)).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Restart now', exact: true })).toHaveCount(0)
   await expect(chip).toContainText('fixture-model')
 
   finishTurn(session, publish)

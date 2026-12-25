@@ -283,10 +283,6 @@ export class ProviderSessionService
     return this.serviceFor(id).cancelPendingRuntime(id)
   }
 
-  applyPendingRuntimeNow(id: string): Promise<SessionDetail> {
-    return this.serviceFor(id).applyPendingRuntimeNow(id)
-  }
-
   replyUserInput(
     sessionId: string,
     requestId: string,

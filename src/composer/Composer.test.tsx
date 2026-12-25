@@ -159,18 +159,14 @@ describe('queued runtime change', () => {
 
   it('is summed up above the queue, with a Cancel that calls back', () => {
     const onCancelPendingRuntime = vi.fn()
-    const onApplyPendingRuntimeNow = vi.fn()
     render(<Composer {...props({
-      selected: pending(), runtimeModelNames: names, attachedBackgroundTasks: 2,
-      onCancelPendingRuntime, onApplyPendingRuntimeNow,
+      selected: pending(), runtimeModelNames: names, attachedBackgroundTasks: 2, onCancelPendingRuntime,
     })} />)
     const summary = screen.getByText('Fixture Model → Other Model after this turn')
     expect(summary).toHaveAttribute('role', 'status')
     expect(follows(summary, screen.getByText('Check the notes.'))).toBe(true)
-    expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
     screen.getByRole('button', { name: 'Cancel the queued model change' }).click()
     expect(onCancelPendingRuntime).toHaveBeenCalledTimes(1)
-    expect(onApplyPendingRuntimeNow).not.toHaveBeenCalled()
   })
 
   it('names the models by id when the catalog has not named them', () => {
@@ -178,38 +174,26 @@ describe('queued runtime change', () => {
     expect(screen.getByText('fixture-model → other-model after this turn')).toBeInTheDocument()
   })
 
-  it('waits for the background work of a restart and offers to restart now', () => {
-    const onApplyPendingRuntimeNow = vi.fn()
+  // Forcing a restart past attached background work is a follow-up; Cancel is the way out.
+  it('waits for the background work of a restart, offering only Cancel', () => {
     render(<Composer {...props({
-      selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 1,
-      onCancelPendingRuntime: vi.fn(), onApplyPendingRuntimeNow,
+      selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 1, onCancelPendingRuntime: vi.fn(),
     })} />)
     expect(screen.getByText('Fixture Model → Other Model after the background work ends')).toBeInTheDocument()
-    screen.getByRole('button', { name: 'Restart now' }).click()
-    expect(onApplyPendingRuntimeNow).toHaveBeenCalledTimes(1)
-  })
-
-  it('offers no restart while the turn itself still runs, as the server refuses one then', () => {
-    render(<Composer {...props({
-      selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 1, foregroundTurnActive: true,
-      onCancelPendingRuntime: vi.fn(), onApplyPendingRuntimeNow: vi.fn(),
-    })} />)
-    expect(screen.getByText('Fixture Model → Other Model after the background work ends')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
+    expect(screen.getAllByRole('button').filter((button) => button.closest('.queued-edit-banner')))
+      .toEqual([screen.getByRole('button', { name: 'Cancel the queued model change' })])
   })
 
   it('says a restart with no attached work to stop restarts when idle', () => {
     render(<Composer {...props({ selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 0 })} />)
     expect(screen.getByText('Fixture Model → Other Model · Restarts when idle')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
   })
 
-  it('holds both buttons while a change to it is in flight', () => {
+  it('holds Cancel while a cancel is in flight', () => {
     render(<Composer {...props({
       selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 1, pendingRuntimeBusy: true,
     })} />)
     expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeDisabled()
-    expect(screen.getByRole('button', { name: 'Restart now' })).toBeDisabled()
   })
 
   // Typed is past taking back; only Copilot's log settles it.
@@ -217,7 +201,7 @@ describe('queued runtime change', () => {
     const selected = pending()
     render(<Composer {...props({
       selected: { ...selected, pendingRuntime: { ...selected.pendingRuntime, typedAt: Date.parse('2026-11-19T12:04:00Z') } },
-      runtimeModelNames: names, onCancelPendingRuntime: vi.fn(), onApplyPendingRuntimeNow: vi.fn(),
+      runtimeModelNames: names, onCancelPendingRuntime: vi.fn(),
     })} />)
     expect(screen.getByText('Fixture Model → Other Model · Switching…')).toHaveAttribute('role', 'status')
     expect(screen.queryByRole('button', { name: 'Cancel the queued model change' })).not.toBeInTheDocument()

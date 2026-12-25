@@ -5,10 +5,8 @@ export function PendingRuntimeRow({
   selected,
   runtimeModelNames,
   attachedBackgroundTasks = 0,
-  foregroundTurnActive,
   pendingRuntimeBusy,
   onCancelPendingRuntime,
-  onApplyPendingRuntimeNow,
 }: ComposerProps) {
   const pending = selected.pendingRuntime
   if (!pending) return null
@@ -27,17 +25,6 @@ export function PendingRuntimeRow({
             ? ' after the background work ends'
             : pending.restart ? ' · Restarts when idle' : ' after this turn'}
       </span>
-      {/* The server restarts only once the turn has ended and just the background work runs. */}
-      {waitsForBackgroundWork && !foregroundTurnActive && !switching ? (
-        <button
-          className="queued-edit-banner__save"
-          disabled={pendingRuntimeBusy}
-          onClick={onApplyPendingRuntimeNow}
-          type="button"
-        >
-          Restart now
-        </button>
-      ) : null}
       {switching ? null : (
         <button
           aria-label="Cancel the queued model change"

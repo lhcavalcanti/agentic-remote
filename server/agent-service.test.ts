@@ -7329,9 +7329,6 @@ describe('AgentService deletion', () => {
       model: 'fixture-configurable', reasoningEffort: 'low', contextTier: 'default',
     })).rejects.toMatchObject({ statusCode: 400 })
     expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
-    await expect(service.applyPendingRuntimeNow(created.id))
-      .rejects.toMatchObject({ statusCode: 409, message: 'This runtime change does not wait for a restart' })
-    expect(service.store.get(created.id)?.pendingRuntime).toEqual(replaced.pendingRuntime)
 
     const cancelled = await service.cancelPendingRuntime(created.id)
     expect(cancelled).not.toHaveProperty('pendingRuntime')
@@ -9076,18 +9073,6 @@ describe('AgentService deletion', () => {
         expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
       })
 
-      it('refuses Restart now for a turn that starts during the catalog read', async () => {
-        const session = await terminalSession({ events: backgroundShell('0', false) })
-        const { service, terminal } = session
-        await service.configureRuntime('working', highEffort)
-        turnDuringCatalogRead(session)
-
-        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
-
-        expect(terminal.configure).not.toHaveBeenCalled()
-        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
-      })
-
       it('keeps an idle restart when the log cannot say what background work runs', async () => {
         const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
         vi.spyOn(service as unknown as { readTerminalWork: () => Promise<unknown> }, 'readTerminalWork')
@@ -9172,39 +9157,6 @@ describe('AgentService deletion', () => {
         expect(terminal.configure).toHaveBeenCalledTimes(relaunches)
       })
 
-      it('types on Restart now a change the pane has made a model switch, relaunching nothing', async () => {
-        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
-        await service['refreshRuntimeModels']()
-        await service.store.update('working', (session) => {
-          session.runtime = { ...session.runtime!, mode: 'plan' }
-          session.pendingRuntime = {
-            model: 'fixture-configurable', contextTier: 'default', mode: 'plan',
-            requestedAt: new Date().toISOString(), restart: true,
-          }
-        })
-
-        const answered = await service.applyPendingRuntimeNow('working')
-
-        expect(answered.pendingRuntime).toMatchObject({ restart: false, typedAt: expect.any(Number) })
-        expect(terminal.send.mock.calls.map(([, content]) => content)).toEqual(['/model fixture-configurable'])
-        await vi.waitFor(() => expect(service.store.get('working')).not.toHaveProperty('pendingRuntime'), { timeout: 10_000 })
-        expect(terminal.configure).not.toHaveBeenCalled()
-      })
-
-      it('drops on Restart now a change Copilot already runs with, relaunching nothing', async () => {
-        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
-        await service['refreshRuntimeModels']()
-        await service.store.update('working', (session) => {
-          session.runtime = { ...session.runtime!, ...highEffort }
-          session.pendingRuntime = { ...highEffort, requestedAt: new Date().toISOString(), restart: true }
-        })
-
-        const answered = await service.applyPendingRuntimeNow('working')
-
-        expect(answered).not.toHaveProperty('pendingRuntime')
-        expect(terminal.configure).not.toHaveBeenCalled()
-      })
-
       it('looks again only when the attached background work changes in number', async () => {
         const { service } = await terminalSession({ events: backgroundShell('0', false) })
         await service.configureRuntime('working', highEffort)
@@ -9234,78 +9186,6 @@ describe('AgentService deletion', () => {
         expect(configured.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
         // Asked for while idle, so its answer says it.
         expect(notices(service.store.get('working'))).toEqual([])
-      })
-
-      it('restarts now when asked, stopping the attached background task', async () => {
-        const { service, terminal } = await terminalSession({ events: backgroundShell('0', false) })
-        await service.configureRuntime('working', highEffort)
-
-        const restarted = await service.applyPendingRuntimeNow('working')
-
-        expect(terminal.configure).toHaveBeenCalledOnce()
-        expect(restarted).not.toHaveProperty('pendingRuntime')
-        expect(restarted.runtime).toMatchObject({ model: 'fixture-configurable', reasoningEffort: 'high' })
-        expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
-      })
-
-      // A turn that handed its work to a background agent has ended, yet the
-      // session reads running while that agent works.
-      it.each([
-        ['restarts once only an attached background agent works', true],
-        ['refuses while a foreground turn is open', false],
-      ])('Restart now through the hub %s', async (_case, turnOver) => {
-        const at = (offset: number) => new Date(Date.now() - 60_000 + offset).toISOString()
-        const { service, terminal, directory } = await terminalSession({
-          events: [
-            { type: 'assistant.turn_start', id: 'turn', parentId: null, timestamp: at(0), data: {} },
-            {
-              type: 'subagent.started', id: 'agent-start', parentId: 'turn', agentId: 'background-agent', timestamp: at(1_000),
-              data: { toolCallId: 'background-call', agentType: 'explore', description: 'Continuing background work' },
-            },
-            ...(turnOver
-              ? [
-                  { type: 'assistant.turn_end', id: 'turn-end', parentId: 'turn', timestamp: at(2_000), data: {} },
-                  { type: 'session.idle', id: 'idle', parentId: 'turn-end', timestamp: at(3_000), data: {} },
-                ]
-              : []),
-          ],
-        })
-        await service.store.updateStatus('working', 'running')
-        await service.configureRuntime('working', highEffort)
-        const { buildApp } = await import('./app.js')
-        const hub = await buildApp({ dataDirectory: path.join(directory, 'hub'), logger: false, role: 'hub', service })
-        try {
-          const response = await hub.app.inject({
-            method: 'POST', url: `/api/computers/${hub.identity.info.id}/sessions/working/runtime/pending/apply`,
-          })
-
-          expect(response.statusCode, response.body).toBe(turnOver ? 200 : 409)
-          if (turnOver) {
-            // Restart now stops the background work a relaunch waited for.
-            expect(terminal.configure).toHaveBeenCalledExactlyOnceWith(
-              'working', expect.any(String), expect.objectContaining(highEffort), { idleOnly: false },
-            )
-            expect(response.json().session).not.toHaveProperty('pendingRuntime')
-            expect(notices(service.store.get('working'))).toEqual(['Restarted with Configurable Model.'])
-          } else {
-            expect(terminal.configure).not.toHaveBeenCalled()
-            expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
-          }
-        } finally {
-          await hub.app.close()
-        }
-      })
-
-      it('refuses to restart now while the agent works, or with no restart waiting', async () => {
-        const { service, terminal } = await terminalSession()
-        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
-        await service.store.updateStatus('working', 'running')
-        await service.configureRuntime('working', highEffort)
-
-        await expect(service.applyPendingRuntimeNow('working')).rejects.toMatchObject({ statusCode: 409 })
-
-        expect(terminal.configure).not.toHaveBeenCalled()
-        expect(service.store.get('working')?.pendingRuntime).toMatchObject({ restart: true })
       })
 
       it('keeps a restart while the model catalog cannot be read, and still sends the queue', async () => {

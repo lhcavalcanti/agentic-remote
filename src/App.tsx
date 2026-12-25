@@ -321,7 +321,6 @@ import {
 import { devTunnelsUploadError } from './dev-tunnels-upload'
 import {
   activateSession,
-  applyPendingRuntimeNow,
   cancelBackgroundTask,
   cancelPendingRuntime,
   askSession,
@@ -12524,28 +12523,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     window.requestAnimationFrame(() => focusComposer(targetKey))
   }
 
-  /** Cancels the selected session's queued runtime change, or applies it now. */
-  async function settleSelectedPendingRuntime(applyNow: boolean) {
+  /** Cancels the selected session's queued runtime change. */
+  async function cancelSelectedPendingRuntime() {
     if (!selected?.pendingRuntime || settlingPendingRuntime) {
-      return
-    }
-    const count = selectedAttachedBackgroundTasks
-    if (
-      applyNow &&
-      !window.confirm(
-        `Restart now stops ${count} background task${count === 1 ? '' : 's'}.`,
-      )
-    ) {
       return
     }
     const target = selected
     setSettlingPendingRuntime(true)
     setError(undefined)
     try {
-      const updated = await (applyNow ? applyPendingRuntimeNow : cancelPendingRuntime)(
-        target.computerId,
-        target.id,
-      )
+      const updated = await cancelPendingRuntime(target.computerId, target.id)
       setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -17581,8 +17568,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             runtimeModelNames={selectedRuntimeModelNames}
             attachedBackgroundTasks={selectedAttachedBackgroundTasks}
             pendingRuntimeBusy={settlingPendingRuntime}
-            onCancelPendingRuntime={() => void settleSelectedPendingRuntime(false)}
-            onApplyPendingRuntimeNow={() => void settleSelectedPendingRuntime(true)}
+            onCancelPendingRuntime={() => void cancelSelectedPendingRuntime()}
             queueActionId={queueActionId}
             // Holding a message for a session that is starting waits for nothing.
             sending={selected ? sending : false}

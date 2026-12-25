@@ -60,7 +60,6 @@ import {
   resolveScheduleProposal,
   sendManagerMessage,
   activateSession,
-  applyPendingRuntimeNow,
   cancelBackgroundTask,
   cancelPendingRuntime,
   askSession,
@@ -389,7 +388,6 @@ vi.mock('./api', async (importOriginal) => ({
   createSession: vi.fn(),
   configureRuntime: vi.fn(),
   cancelPendingRuntime: vi.fn(),
-  applyPendingRuntimeNow: vi.fn(),
   getRuntimeOptions: vi.fn(),
   getProviderRuntimeOptions: vi.fn(),
   forkSession: vi.fn(),
@@ -23877,7 +23875,6 @@ describe('App', () => {
       render(<App />)
 
       expect(await screen.findByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel the queued model change' }))
       await waitFor(() => expect(cancelPendingRuntime).toHaveBeenCalledWith('computer-1', 'session-1'))
       await waitFor(() =>
@@ -23886,32 +23883,22 @@ describe('App', () => {
       expect(window.confirm).not.toHaveBeenCalled()
     })
 
-    it('restarts now for a waiting restart once the stopped tasks are confirmed', async () => {
-      const pending = {
+    // A restart waiting for attached background work can only be cancelled.
+    it('says a restart waits for attached background work, offering Cancel', async () => {
+      serveSession({
         ...session,
         runtime,
-        pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh' as const, contextTier: 'default' as const, requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
-      }
-      serveSession(pending, 2)
-      const confirm = vi.spyOn(window, 'confirm').mockReturnValueOnce(false).mockReturnValueOnce(true)
-      vi.mocked(applyPendingRuntimeNow).mockResolvedValue({ ...pending, pendingRuntime: undefined })
+        pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh', contextTier: 'default', requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
+      }, 2)
       render(<App />)
 
       expect(
         await screen.findByText('Fixture Model → Fixture Model after the background work ends'),
       ).toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
-      expect(confirm).toHaveBeenLastCalledWith('Restart now stops 2 background tasks.')
-      expect(applyPendingRuntimeNow).not.toHaveBeenCalled()
-
-      fireEvent.click(screen.getByRole('button', { name: 'Restart now' }))
-      await waitFor(() => expect(applyPendingRuntimeNow).toHaveBeenCalledWith('computer-1', 'session-1'))
-      await waitFor(() =>
-        expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument(),
-      )
+      expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeEnabled()
     })
 
-    it('offers no restart now when only detached work runs', async () => {
+    it('says a restart with only detached work restarts when idle', async () => {
       serveSession({
         ...session,
         runtime,
@@ -23922,7 +23909,6 @@ describe('App', () => {
       // The status line counts the detached shell only once the task snapshot is applied.
       expect(await screen.findByRole('button', { name: '1 background task running' })).toBeInTheDocument()
       expect(screen.getByText('Fixture Model → Fixture Model · Restarts when idle')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
     })
 
     it('shows a failed cancel as the composer shows its errors', async () => {

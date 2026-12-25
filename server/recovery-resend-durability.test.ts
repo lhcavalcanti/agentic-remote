@@ -1716,23 +1716,6 @@ describe('Review 5125727881 runtime boundaries', () => {
       })
       return service.cancelPendingRuntime(sessionId)
     },
-    applyPendingRuntimeNow: async ({ service, terminal }) => {
-      service['refreshRuntimeModels'] = async () => {}
-      // Restart now refuses while the accepted prompt's turn is open or its
-      // failure holds the queue; this case covers only the response's projection.
-      service['reconcileRuntimeStatus'] = async (session) => ({ ...session, status: 'idle', foregroundTurnActive: false })
-      service['terminalModelSwitchFree'] = () => true
-      service['runtimeModels'].set('fixture', {
-        id: 'fixture', name: 'Fixture', reasoningEfforts: [], contextTiers: ['default'],
-      })
-      Object.assign(terminal, { configure: async () => true })
-      await service.store.update(sessionId, (session) => {
-        session.pendingRuntime = {
-          model: 'fixture', contextTier: 'default', mode: 'interactive', requestedAt: originalToken, restart: true,
-        }
-      })
-      return service.applyPendingRuntimeNow(sessionId)
-    },
     clearConversation: async ({ service }, snapshot) => {
       service['clearSerialized'] = async () => snapshot
       return service.clearConversation(sessionId)

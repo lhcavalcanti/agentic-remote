@@ -128,8 +128,7 @@ export type ComposerProps = {
   runtimeModelNames?: Record<string, string>
   /** Queued or running background tasks a relaunch would stop. */
   attachedBackgroundTasks?: number
-  /** Cancelling or applying the queued runtime change is in flight. */
+  /** Cancelling the queued runtime change is in flight. */
   pendingRuntimeBusy?: boolean
   onCancelPendingRuntime?: () => void
-  onApplyPendingRuntimeNow?: () => void
 }

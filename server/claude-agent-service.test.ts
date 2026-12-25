@@ -349,8 +349,6 @@ describe('ClaudeAgentService', () => {
     expect(cancelled).not.toHaveProperty('pendingRuntime')
     expect(f.service.store.get(created.id)).not.toHaveProperty('pendingRuntime')
     await expect(f.service.cancelPendingRuntime(created.id)).resolves.not.toHaveProperty('pendingRuntime')
-    await expect(f.service.applyPendingRuntimeNow(created.id))
-      .rejects.toMatchObject({ statusCode: 409, message: 'This runtime change does not wait for a restart' })
   })
 
   async function workingClaudeSession(availableModels: () => ModelInfo[] = models) {

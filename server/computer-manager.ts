@@ -1311,18 +1311,6 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     return managedSession(session, computer)
   }
 
-  async applyPendingRuntimeNow(
-    computerId: string,
-    sessionId: string,
-  ): Promise<ManagedSession> {
-    const computer = this.requireComputer(computerId)
-    const session =
-      computerId === this.identity.info.id
-        ? await this.localService.applyPendingRuntimeNow(sessionId)
-        : await this.requireClient(computerId).applyPendingRuntimeNow(sessionId)
-    return managedSession(session, computer)
-  }
-
   async clearConversation(
     computerId: string,
     sessionId: string,

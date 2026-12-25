@@ -563,7 +563,6 @@ function latestUnconfirmedNotice(messages: readonly ChatMessage[], now: number):
 }
 const STILL_SWITCHING = 'Copilot is still switching the model. Try again in a moment.'
 
-const QUEUE_REOPEN_MESSAGE = 'Reopen the session to resume queued delivery.'
 const TERMINAL_QUEUE_OVERLAY_MESSAGE =
   'Close the full-screen view in the terminal to deliver queued messages.'
 const TERMINAL_QUEUE_UNREADABLE_MESSAGE =
@@ -4787,38 +4786,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * log and pane decide whether it is typed as `/model`, needs Copilot
    * relaunched, is already made, or is refused. The send's and the
    * relaunch's own checks are final: a refusal leaves the change waiting.
-   * `force` is Restart now: it may stop attached background work, and says
-   * why it cannot act instead of waiting.
    */
   private async actOnPendingRuntimeLocked(
     id: string,
-    { force = false, withinAdmission = false, answered = false }:
-      { force?: boolean; withinAdmission?: boolean; answered?: boolean },
+    { withinAdmission = false, answered = false }: { withinAdmission?: boolean; answered?: boolean },
   ): Promise<boolean> {
-    const refuse = (message: string, statusCode = 409): never => {
-      throw new RuntimeConfigurationError(message, statusCode)
-    }
-    const notIdle = 'Wait for the agent to finish before restarting'
     const live = async () => {
       const work = await this.readTerminalWork(id).catch(() => undefined)
       if (work) await this.reconcilePendingRuntime(id, work.events, work.readStartedAt)
-      // Restart now decides by the status the log gives the session now.
-      const read = await this.store.readAfterWrites(id)
-      const stored = force ? await this.reconcileRuntimeStatus(read) : read
+      const stored = await this.store.readAfterWrites(id)
       return { work, stored, pending: stored.pendingRuntime }
     }
-    // Restart now stops only work handed to background agents.
-    const assertOnlyBackgroundWork = (stored: SessionDetail, work: { foregroundOpen: boolean; attachedTasks: number }) => {
-      if (work.foregroundOpen || stored.foregroundTurnActive ||
-          !(stored.status === 'idle' || (stored.status === 'running' && work.attachedTasks > 0))) {
-        refuse(notIdle)
-      }
-    }
     const first = await this.store.readAfterWrites(id)
-    if (!first.pendingRuntime) return force ? refuse('No runtime change is waiting') : true
+    if (!first.pendingRuntime) return true
     if (this.terminalModelSwitchParked(id, first)) {
       this.clearPendingTerminalRuntimeRetry(id)
-      return force ? refuse(QUEUE_REOPEN_MESSAGE) : true
+      return true
     }
     let { work, stored, pending } = await live()
     if (!pending) return true
@@ -4827,15 +4810,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (pending.typedAt !== undefined) {
       if (work) this.scheduleTerminalModelSwitchDeadline(id, pending.typedAt)
       else this.retryPendingTerminalRuntime(id)
-      return force ? refuse(STILL_SWITCHING) : false
+      return false
     }
     if (!work) {
       this.retryPendingTerminalRuntime(id)
-      return force ? refuse(notIdle) : true
+      return true
     }
-    if (force) {
-      assertOnlyBackgroundWork(stored, work)
-    } else if (work.turnOpen || (pending.restart && work.attachedTasks)) {
+    if (work.turnOpen || (pending.restart && work.attachedTasks)) {
       // The turn's end, or a change in that work, wakes the queue again.
       this.clearPendingTerminalRuntimeRetry(id)
       return true
@@ -4846,7 +4827,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Unread, the catalog says nothing about the model: the change waits,
     // backing off, and the queue goes on meanwhile.
     if (!(await this.runtimeCatalogRead())) {
-      if (force) refuse('Runtime models are temporarily unavailable. Try again.', 503)
       this.retryPendingTerminalRuntime(id)
       return true
     }
@@ -4855,10 +4835,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!pending) return true
     if (!work || pending.requestedAt !== requestedAt || pending.typedAt !== undefined) {
       this.retryPendingTerminalRuntime(id)
-      return force ? refuse(notIdle) : true
+      return true
     }
-    if (force) assertOnlyBackgroundWork(stored, work)
-    else if (work.turnOpen) {
+    if (work.turnOpen) {
       this.clearPendingTerminalRuntimeRetry(id)
       return true
     }
@@ -4880,8 +4859,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       pending = { ...pending, restart }
     }
     return restart
-      ? this.relaunchForPendingRuntime(id, stored, pending, target, work.attachedTasks, { force, withinAdmission, answered })
-      : this.typePendingModelSwitch(id, stored, pending, target, { force, withinAdmission })
+      ? this.relaunchForPendingRuntime(id, stored, pending, target, work.attachedTasks, { withinAdmission, answered })
+      : this.typePendingModelSwitch(id, stored, pending, target, withinAdmission)
   }
 
   private async setPendingTerminalRestart(id: string, requestedAt: string, restart: boolean): Promise<boolean> {
@@ -4905,7 +4884,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     stored: SessionDetail,
     pending: PendingRuntimeChange,
     target: RuntimeModelOption,
-    { force, withinAdmission }: { force: boolean; withinAdmission: boolean },
+    withinAdmission: boolean,
   ): Promise<boolean> {
     // Copilot would ask to compact a conversation the new model cannot hold.
     const used = stored.runtime?.contextTokens
@@ -4916,8 +4895,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
       return true
     }
-    // Restart now made this a switch: it goes in once the queue could send.
-    if (!this.terminalModelSwitchFree(id, stored, withinAdmission && !force)) {
+    // The catalog read awaited: the queue may have sent meanwhile.
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
       this.retryPendingTerminalRuntime(id)
       return true
     }
@@ -4980,8 +4959,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Relaunches Copilot for a kept change `/model` cannot make. The queue
    * waits for no attached background task to be stopped and an empty
-   * prompt; Restart now stops that work. The controller's own owner and idle
-   * check is final: refused, the change waits.
+   * prompt. The controller's own owner and idle check is final: refused, the
+   * change waits.
    */
   private async relaunchForPendingRuntime(
     id: string,
@@ -4989,34 +4968,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     pending: PendingRuntimeChange,
     target: RuntimeModelOption,
     attachedTasks: number,
-    { force, withinAdmission, answered }: { force: boolean; withinAdmission: boolean; answered: boolean },
+    { withinAdmission, answered }: { withinAdmission: boolean; answered: boolean },
   ): Promise<boolean> {
-    if (force) {
-      // Answering only background work, the session reads as idle here.
-      if (!this.terminalModelSwitchFree(id, { ...stored, status: 'idle' }, false)) {
-        throw new RuntimeConfigurationError('Wait for the agent to finish before restarting', 409)
-      }
-      this.assertTerminalQueueSettled(id)
-      this.queuedDispatches.assertAvailable(id)
-    } else {
-      if (attachedTasks) {
-        this.clearPendingTerminalRuntimeRetry(id)
-        return true
-      }
-      if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
-        this.retryPendingTerminalRuntime(id)
-        return true
-      }
-      // A relaunch would lose a draft or a picker.
-      const pane = await this.terminalModelSwitchPane(id)
-      if (pane === 'parked') {
-        this.clearPendingTerminalRuntimeRetry(id)
-        return true
-      }
-      if (!pane) {
-        this.retryPendingTerminalRuntime(id)
-        return true
-      }
+    if (attachedTasks) {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return true
+    }
+    if (!this.terminalModelSwitchFree(id, stored, withinAdmission)) {
+      this.retryPendingTerminalRuntime(id)
+      return true
+    }
+    // A relaunch would lose a draft or a picker.
+    const pane = await this.terminalModelSwitchPane(id)
+    if (pane === 'parked') {
+      this.clearPendingTerminalRuntimeRetry(id)
+      return true
+    }
+    if (!pane) {
+      this.retryPendingTerminalRuntime(id)
+      return true
     }
     this.clearPendingTerminalRuntimeRetry(id)
     const configuration: ConfigureRuntimeInput = {
@@ -5028,7 +4998,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     let relaunched: boolean
     try {
       if (!this.terminalController.configure) throw new Error('Terminal runtime configuration is not available')
-      relaunched = await this.terminalController.configure(id, stored.cwd, configuration, { idleOnly: !force })
+      relaunched = await this.terminalController.configure(id, stored.cwd, configuration, { idleOnly: true })
     } catch (error) {
       if (isTerminalNotReadyRefusal(error)) {
         this.retryPendingTerminalRuntime(id)
@@ -5040,10 +5010,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return true
     }
     // The terminal is gone; its next owner applies the change.
-    if (!relaunched) {
-      if (force) throw new RuntimeConfigurationError('External terminal is no longer available', 409)
-      return true
-    }
+    if (!relaunched) return true
     // Reconfiguring relaunched its Copilot process from the app.
     await this.store.claimTerminalRecovery(id)
     await this.persistRuntime(
@@ -5057,24 +5024,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     })
     this.publish(updated)
     return true
-  }
-
-  /**
-   * Restart now: acts on a terminal's kept change at once, stopping the
-   * attached background tasks a relaunch waited for. Decided again first,
-   * so a change now made with `/model`, or already made, kills nothing.
-   */
-  async applyPendingRuntimeNow(id: string): Promise<SessionDetail> {
-    return this.serializeLifecycle(id, async () => {
-      this.assertNotRetained(id, 'changing its runtime')
-      const stored = await this.store.readAfterWrites(id)
-      if (!stored.pendingRuntime) throw new RuntimeConfigurationError('No runtime change is waiting', 409)
-      if (!this.externalSessionIds.has(id)) {
-        throw new RuntimeConfigurationError('This runtime change does not wait for a restart', 409)
-      }
-      await this.actOnPendingRuntimeLocked(id, { force: true })
-      return this.publicSession(await this.store.readAfterWrites(id))
-    })
   }
 
   /**

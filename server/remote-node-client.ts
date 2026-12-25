@@ -850,14 +850,6 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     return response.session
   }
 
-  async applyPendingRuntimeNow(sessionId: string): Promise<SessionDetail> {
-    const response = await this.request<{ session: SessionDetail }>(
-      `/node-api/sessions/${encodeURIComponent(sessionId)}/runtime/pending/apply`,
-      { method: 'POST' },
-    )
-    return response.session
-  }
-
   async clearConversation(sessionId: string): Promise<SessionDetail> {
     const response = await this.request<{ session: SessionDetail }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/clear`,

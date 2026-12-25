@@ -71,6 +71,13 @@ history is not transferred between providers.
   detach so Agentic Remote never creates a second owner.
 - Claude model and effort changes apply to the next turn. Claude controls its
   context window, so it does not advertise a long-context tier.
+- In a Copilot terminal session a model-only change is the queued command
+  `/model <id>`. Copilot switches in place: background shells and agents keep
+  running (agents keep the model they started with), effort becomes the new
+  model's default, and the saved defaults are unchanged. `/model` typed during a
+  turn does not switch, so it waits for the turn's end; `/model <id> <effort>`
+  does nothing. Effort, context size and mode still restart the pane while idle.
+  SDK sessions keep today's behaviour.
 - Opening Model and context or App settings reloads the owning provider's model
   catalog. Copilot uses the CLI `models.list` RPC rather than the SDK's
   lifetime-cached `listModels()` helper; Claude uses a fresh `supportedModels()`

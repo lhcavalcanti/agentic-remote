@@ -3035,6 +3035,24 @@ computer. See [the design](design/speech-to-text-models.md).
 - SDK mode changes MUST use the session mode RPC.
 - tmux runtime changes MAY restart the process with model, effort, context, and
   mode flags while preserving session state.
+- In a Copilot terminal session, a change of the model alone, at that model's
+  default effort and standard context, MUST be queued as the command
+  `/model <id>`, idle or working. It switches in place without a restart, so
+  background shells and agents live on. It waits behind messages already
+  queued, shows as the queue's own row with Remove, and the hub MAY type it
+  once the log shows the turn over while only background shells or agents
+  remain. Picking a model MUST preselect what `/model` gives: its default
+  effort, or "This model's own default" when it advertises none.
+- That switch MUST NOT be offered when the conversation's size or the model's
+  standard window is unknown, or the conversation is larger than the window;
+  Copilot would stop on its compact dialog. A conversation that grows past the
+  window after the change was queued makes Copilot ask in the terminal, as a
+  typed `/model` does.
+- Any other change (effort other than the default, context size, mode) keeps
+  the restart and applies only while idle. Model and context MUST say under
+  its fields, as a polite live region that describes Apply, what the current
+  choice does, when, and why. Apply reads "Apply after this turn" when the
+  switch is queued behind work and is disabled when nothing changed.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false
   success.
 - Provider-specific capabilities MUST be derived from advertised runtime

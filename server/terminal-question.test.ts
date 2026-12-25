@@ -112,7 +112,7 @@ describe('legacy terminal questions', () => {
     expect(terminal.deleted).toEqual([])
   })
 
-  it('refuses a free-text answer tmux will not load with a fixed error, typing nothing', async () => {
+  it('refuses a free-text answer tmux will not load with a fixed error, leaving the question as it was for a retry', async () => {
     vi.useFakeTimers()
     const pane = questionPane('❯ 1. Stable', '  2. Other (type your answer)', '  3. Preview')
     const editor = questionPane('❯ Type your answer...')
@@ -128,7 +128,16 @@ describe('legacy terminal questions', () => {
     expect(error instanceof Error && `${error.message}\n${error.stack}`).not.toContain('Confidential')
     expect(terminal.loaded).toEqual([secret])
     expect(terminal.pastes).toBe(0)
-    expect(terminal.keys).not.toContain('Enter')
+    // Refused before the first key: the choices are still showing.
+    expect(terminal.keys).toEqual([])
+    expect(terminal.deleted).toEqual(terminal.buffers)
+
+    terminal.refuseLoad = false
+    const retry = controller.replyUserInput('synthetic-question', parseTerminalUserInput(pane)!, 'Short channel', true)
+    await vi.runAllTimersAsync()
+    await expect(retry).resolves.toBe(true)
+    expect(terminal.keys).toEqual(['Up', 'Up', 'Up', 'Down', 'Enter'])
+    expect(terminal.pastes).toBe(1)
   })
 
   it('deletes a free-text answer\'s buffer from tmux when the paste fails, submitting nothing', async () => {
@@ -277,6 +286,8 @@ describe('legacy terminal questions', () => {
     expect(await attempted).toMatchObject({ message: expect.stringMatching(/answer in the terminal/i) })
     expect(terminal.pastes).toBe(0)
     expect(terminal.keys).not.toContain('Enter')
+    // The answer was loaded before the keys; nothing of it stays in tmux.
+    expect(terminal.deleted).toEqual(terminal.buffers)
   })
 
   it('does not submit if navigation leaves a different choice highlighted', async () => {

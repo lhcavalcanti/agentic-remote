@@ -73,7 +73,11 @@ function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: num
     pane: options.clipped ? clippedPane(fields) : openPane(fields),
     calls: [] as string[],
     keys: [] as string[],
+    // Named buffers tmux holds. A refused load here has still stored its
+    // text, as one that times out after tmux took it has.
+    buffers: new Set<string>(),
   }
+  const bufferOf = (args: string[]) => args[args.indexOf('-b') + 1]!
   const gates = new Map<Phase, Promise<void>>()
   const releases: (() => void)[] = []
   const block = (phase: Phase) => {
@@ -98,6 +102,7 @@ function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: num
   const load = (args: string[]) => {
     const refused = loads++ === options.refuseLoad
     state.calls.push(refused ? 'load:refused' : 'load')
+    state.buffers.add(bufferOf(args))
     const stdin = { on: () => undefined, end: () => undefined }
     return Object.assign(
       refused
@@ -110,6 +115,7 @@ function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: num
     if (args[0] === 'delete-buffer') {
       state.calls.push('delete')
       await hold('cleanup')
+      state.buffers.delete(bufferOf(args))
       return { stdout: '', stderr: '' }
     }
     if (args[0] === 'capture-pane') {
@@ -329,6 +335,7 @@ describe('bounded persisted terminal form replies', () => {
     release()
     await vi.runAllTimersAsync()
     expect(f.state.keys).toEqual([])
+    expect([...f.state.buffers]).toEqual([])
   })
 
   it.each(actions)('confirms a %s closure within the budget and restores the viewport', async (action) => {

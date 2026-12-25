@@ -160,13 +160,15 @@ export function RuntimeDialog({
         const row = returned.queuedPrompts?.find(
           (prompt) => !queuedBefore.has(prompt.id) && prompt.command && isThis(prompt.content),
         )
-        const erred = row !== undefined && returned.queueState?.state === 'error' &&
-          returned.queueState.promptId === row.id
-        const failed =
-          (returned.failedPrompt?.failedAt !== failedBefore && isThis(returned.failedPrompt?.content)) ||
-          (returned.queuedDispatch?.state === 'uncertain' &&
-            returned.queuedDispatch.attemptId !== dispatchBefore && isThis(returned.queuedDispatch.content)) ||
-          erred
+        const refused = returned.queuedDispatch?.state === 'uncertain' &&
+          returned.queuedDispatch.attemptId !== dispatchBefore
+        // A row this Apply added decides alone; an older one failing meanwhile
+        // doesn't silence it.
+        const failed = row
+          ? (returned.queueState?.state === 'error' && returned.queueState.promptId === row.id) ||
+            (refused && returned.queuedDispatch?.promptId === row.id)
+          : (returned.failedPrompt?.failedAt !== failedBefore && isThis(returned.failedPrompt?.content)) ||
+            (refused && isThis(returned.queuedDispatch?.content))
         const waits = row !== undefined
         if (failed) {
           onConfigured(returned)

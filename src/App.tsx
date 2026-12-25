@@ -4757,8 +4757,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
   // A held command's copy in the box seen before this tab had that session's
-  // command list: its exact text, compared again once the list arrives.
-  const heldCommandCopies = useRef(new Map<string, { failedAt: string, text: string }>())
+  // command list: its exact text and the held command, compared once the list
+  // arrives, also after the hold is gone (Send again can clear it first).
+  // Dropped once compared, when the box's text changes, or with its session.
+  const heldCommandCopies = useRef(new Map<string, { failedAt: string, text: string, content: string }>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -9941,13 +9943,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const keptAside = heldCommandCopies.current.get(key)
     // Only this failure's copy: not a queued rewrite, and restored for this
     // failure, marked as possibly delivered, or kept aside for the command
-    // list unchanged. Equal words otherwise are the user's own.
-    const failureCopy = Boolean(draft) && !draft?.queuedEdit && (
-      restoredDraftStamps.current[key] === held.failedAt ||
-      failedSubmissionBindings.current[key] === held.failedAt ||
-      Boolean(draft?.deliveryUncertain) ||
-      (keptAside?.failedAt === held.failedAt && keptAside.text === written)
-    )
+    // list unchanged. Equal words otherwise are the user's own; so is a kept
+    // copy the user has since changed.
+    const failureCopy = Boolean(draft) && !draft?.queuedEdit && (keptAside?.failedAt === held.failedAt
+      ? keptAside.text === written
+      : restoredDraftStamps.current[key] === held.failedAt ||
+        failedSubmissionBindings.current[key] === held.failedAt ||
+        Boolean(draft?.deliveryUncertain))
     const list = commandListRef.current
     const listed = list.key === key
     const sameText = Boolean(written) && (written === held.content.trim() || (
@@ -9962,13 +9964,38 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
       reconcileComposerAttachmentRows(key)
     }
-    if (awaitingList) heldCommandCopies.current.set(key, { failedAt: held.failedAt, text: written })
+    if (awaitingList) heldCommandCopies.current.set(key, { failedAt: held.failedAt, text: written, content: held.content })
     else heldCommandCopies.current.delete(key)
     forgetRestoredDraft(key)
     handledFailures.current.delete(key)
     restoredFailures.current.delete(key)
     unshownFailures.current.delete(key)
     return awaitingList
+  }
+
+  // A held command's copy kept aside for the command list, once its hold is
+  // gone: compared when that session's list is here (a list that could not be
+  // loaded is empty, so the text is compared as written), then forgotten, as
+  // it is as soon as the box's text changes.
+  function settleHeldCommandCopy(key: string) {
+    const kept = heldCommandCopies.current.get(key)
+    if (!kept) return
+    const existing = composerDraftsRef.current[key]
+    const draft = existing ? durableComposerDraft(key, existing) : undefined
+    const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
+    if (!draft || draft.queuedEdit || written !== kept.text) {
+      heldCommandCopies.current.delete(key)
+      return
+    }
+    const list = commandListRef.current
+    if (list.key !== key) return
+    heldCommandCopies.current.delete(key)
+    if (writtenOutCommand(written, list.commands) === writtenOutCommand(kept.content, list.commands)) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      reconcileComposerAttachmentRows(key)
+    }
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9981,6 +10008,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the session itself. The event covers the connected case; this covers the
   // reconnect, and doing both means neither has to be relied on alone.
   useEffect(() => {
+    const present = new Set(sessions.map(sessionKey))
+    for (const key of heldCommandCopies.current.keys()) {
+      if (!present.has(key)) heldCommandCopies.current.delete(key)
+    }
     for (const session of sessions) {
       const key = sessionKey(session)
       const failed = session.failedPrompt
@@ -10019,7 +10050,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         continue
       }
       releasedHolds.current.delete(key)
-      heldCommandCopies.current.delete(key)
+      settleHeldCommandCopy(key)
       if (failed?.content) {
         // A different failure from the one this client is holding. The one it
         // was handed has been answered by somebody, and leaving that text on

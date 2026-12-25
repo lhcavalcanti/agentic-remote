@@ -2442,7 +2442,10 @@ dispatch, a preflight or a dispatch deadline that passed before anything was
 submitted) is not a refusal, and the head waits for its turn. A held command
 the message box restored is compared with the draft once this tab has that
 session's command list; until then the hold is not done, and the copy goes
-when the list arrives if it is still the same text. That tab hears once, politely, "Queued behind your earlier message.
+when the list arrives if it is still the same text, also when the hold has gone
+meanwhile (Send again can clear it first). A list that cannot be loaded leaves
+the text compared as written; a changed text, or a closed session, forgets the
+copy. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is
 the one open when the reply arrives; otherwise it is dropped, because returning

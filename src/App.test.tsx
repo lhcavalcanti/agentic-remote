@@ -7355,6 +7355,68 @@ describe('App', () => {
     expect(box()).toHaveValue(expected)
   })
 
+  // #1069: Send again can clear the hold before the command list arrives. The
+  // kept copy outlives the hold and is compared once the list comes; text the
+  // user changed is theirs and stays. A list that can't be loaded compares the
+  // text as written.
+  it.each([
+    { typed: undefined, fails: false, expected: '' },
+    { typed: '/yolo on please', fails: false, expected: '/yolo on please' },
+    { typed: undefined, fails: true, expected: '/yolo on' },
+  ])('compares a held command once its list arrives after Send again (typed $typed, list fails $fails)', async ({ typed, fails, expected }) => {
+    let arrive!: () => void
+    const arrived = new Promise<void>((resolve) => { arrive = resolve })
+    vi.mocked(listCommands).mockImplementation(async () => {
+      await arrived
+      if (fails) throw new Error('Synthetic list failure')
+      return [{ name: 'allow-all', aliases: ['yolo'], description: 'Enable all permissions', allowDuringAgentExecution: true }]
+    })
+    const token = 'synthetic-token'
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: '/yolo on', pastes: [] },
+    }))
+    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: '/allow-all on', failedAt: token, uncertain: true, command: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    const released: ManagedSession = {
+      ...heldSession,
+      revision: 91,
+      failedPrompt: undefined,
+      queueHold: undefined,
+      queuedCount: 2,
+      queuedPrompts: [
+        { id: 'queue-0', content: '/allow-all on', createdAt: '2026-07-25T01:01:00.000Z', command: true },
+        ...heldSession.queuedPrompts!,
+      ],
+    }
+    let current = heldSession
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(resolveQueueHold).mockImplementation(async () => {
+      current = released
+      return released
+    })
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue('/yolo on')
+    if (typed) fireEvent.change(box(), { target: { value: typed } })
+    await act(async () => { arrive(); await new Promise((resolve) => setTimeout(resolve, 20)) })
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue(expected)
+  })
+
   // Equal words the user wrote themselves are not the failure's copy.
   it('keeps equal text in the box that is not the held failure\'s copy', async () => {
     localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({

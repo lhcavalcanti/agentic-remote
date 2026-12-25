@@ -278,6 +278,12 @@ describe('queuedSubmitKey', () => {
     ['the shells row without the log', footer(text, shellsRow), undefined, text, 'queue'],
     ['the shells row with the turn not over', footer(text, shellsRow), { turnOver: false, shellsRunning: true }, text, 'queue'],
     ['the shells row with no shell in the log', footer(text, shellsRow), { turnOver: true, shellsRunning: false }, text, 'queue'],
+    // `/model <id>` is one short line: the prompt holds exactly it, or nothing is pressed.
+    ['/model beside shells only', footer('/model gpt-6.2-sol', shellsRow), shells, '/model gpt-6.2-sol', 'Enter'],
+    ['/model at an idle prompt', composer('/model gpt-6.2-sol'), undefined, '/model gpt-6.2-sol', 'queue'],
+    ['/model behind a turn running again', footer('/model gpt-6.2-sol', ' ◉ Working ctrl+c interrupt'), shells, '/model gpt-6.2-sol', 'queue'],
+    ['/model drawn cut short', footer('/model gpt-6.2', shellsRow), shells, '/model gpt-6.2-sol', undefined],
+    ['/model with a word wrapped away', composer('/model'), undefined, '/model gpt-6.2-sol', undefined],
     // The prompt visibly is not this paste, or does not have the keyboard.
     ['words after the paste', composer(`${text} and my own words`), undefined, text, undefined],
     ['words before the paste', composer(`My own words ${text}`), undefined, text, undefined],

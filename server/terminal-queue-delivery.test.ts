@@ -215,8 +215,6 @@ const question = (answer) => [
 const draw = (name, text = '') => process.stdout.write('\\x1b[2J\\x1b[H' + {
   shells: () => composer('', shells),
   typing: () => composer(text, typing),
-  // The paste drawn short of its end, as a wrapped or scrolled prompt can be.
-  cut: () => composer(text.slice(0, -3), typing),
   draft: () => composer('My own unsent draft', typing),
   question: () => question('Type your answer...'),
   answered: () => question(text),
@@ -241,7 +239,7 @@ process.stdin.on('data', (data) => {
   }
   const keys = state.pastes.length ? input.match(/[\\r\\x11]/g) : null
   if (keys) {
-    // Enter submits; Ctrl+Q only queues.
+    // Enter submits; Ctrl+Q only queues, which no test here expects.
     for (const key of keys) key === '\\r' ? state.submits += 1 : state.queued = (state.queued ?? 0) + 1
     input = ''
     save()
@@ -371,17 +369,6 @@ draw(screens.start)
     await expect(copilot.send('/model gpt-6.2-sol')).resolves.toBe(true)
     await copilot.drained()
     expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 1 })
-  }, 15_000)
-
-  // A /model is one short line, always wholly visible: a prompt holding
-  // anything other than exactly it is not taken for it.
-  it('presses no key when the prompt does not hold exactly the /model', async () => {
-    const copilot = await startCopilot({ start: 'shells', pasted: 'cut' }, 'shells')
-    await expect(copilot.send('/model gpt-6.2-sol')).rejects.toMatchObject({
-      statusCode: 409,
-      uncertainDelivery: true,
-    })
-    expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 0 })
   }, 15_000)
 
   it('does not press Enter when a question opens while the event log is read after the paste', async () => {

@@ -2379,7 +2379,8 @@ leaves a finger's press in place; a press elsewhere keeps it while that
 finger is down, and its own cancel, or a press after it lifted without a
 click, drops it. The hold is announced politely once, when
 it starts, from beside the line rather than inside it, and a failed
-head's own banner is then not an alert. Either answer MUST carry the token and
+head's own banner is then not an alert and gives only the reason, as one
+sentence, since the line already says the message wasn't sent. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
 Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
@@ -2437,8 +2438,11 @@ send keeps the kind of what was sent, a rewrite included. When the queue's own
 drain (SDK or Claude) is refused for good, before or after it claims its head,
 that head is held as not sent, with Send again and Skip it, as a terminal's is;
 a session that is only busy at that moment (running, changing state, another
-dispatch, a preflight that timed out) is not a refusal, and the head waits for
-its turn. That tab hears once, politely, "Queued behind your earlier message.
+dispatch, a preflight or a dispatch deadline that passed before anything was
+submitted) is not a refusal, and the head waits for its turn. A held command
+the message box restored is compared with the draft once this tab has that
+session's command list; until then the hold is not done, and the copy goes
+when the list arrives if it is still the same text. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is
 the one open when the reply arrives; otherwise it is dropped, because returning

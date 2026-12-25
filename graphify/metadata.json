@@ -1056,9 +1056,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 375,
+  "communities": 379,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46236,
+  "edges": 46242,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1309,7 +1309,7 @@
     "config/agentic-remote-promotion.env.example": "e6be6d1dbec52df9c0193db5e64e5075462d545480bcfae017340a363d890e50",
     "config/oracle-voice-profiles.json": "437cf9e5bbba0a4c7d786239b0a8ae41a61902540971ed169f5a0445c2d40b6d",
     "docs/activity-display.md": "ffde615deac4dc99f248d839d9fbb5e6ca694cffefae43617adcb3e6f1defba7",
-    "docs/app-spec.md": "7fa759354ebd0661f21feec396805e7875a35721839584a0bf9f303c592ae338",
+    "docs/app-spec.md": "70970e5a1e2596775fe1f94468a04c595c4ecd13d3dd5daaef286c7966ee16f3",
     "docs/architecture.md": "7a37d9963d10cb6a482906b0114f05ad299228570878f0653430f6757b7bb858",
     "docs/background-tasks-empty.svg": "5b6523ac19bb5cea7bc4c8e9b20749ec3a0cd2f6274706b0cb07fa58a05c8643",
     "docs/background-tasks-failed.svg": "31c310c0b448a5de6ab9c8551a4797531f8f06e24be2d7a534c9eb33023ca60e",
@@ -1759,8 +1759,8 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "0d9230abb63c19961748a7e576a7595790949770e2227285e1501463680d5c24",
-    "server/agent-service.ts": "8964a63ef53cf7dd210913f8f1172abdd31fe4dcf8ba9e9fc59478a32e8a3211",
+    "server/agent-service.test.ts": "897394ebadcb31d51e9879adb5f7cdd2c2136862b31ce38ac76aa358330049e8",
+    "server/agent-service.ts": "6e36684d9dabc7ff3c04815e7a23c9030346a3f97b538063842be99a925fcaeb",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -1967,9 +1967,9 @@
     "server/push-routes.test.ts": "9c0977776fb4b58370e8b79c6624841044f8eb367feff900c5184ab73a6e1a34",
     "server/push-routes.ts": "bc906d0efd0cfddd0140af584df32e710cf077a72ddf7629541f5ffc30d7c654",
     "server/queued-dispatch.test.ts": "a42bdb3375b18873ac921bd67fc8a833c6f603c22dce712dd37374358e92dd5a",
-    "server/queued-dispatch.ts": "8824ca1b00e29128079bf1e8f94dfa9287f1e6703980c129d2616b28fef1e672",
+    "server/queued-dispatch.ts": "d0c0d35ea8d863a651eb35a8155ed51b158dc4775d0712150bd0bedd6e80be78",
     "server/queued-prompt-input.ts": "646efadc59c66a618e85fe3ef111f7d70f0c427eee97ccc7c5a1abe7304b6e26",
-    "server/queued-provider-dispatch.test.ts": "845580c102ca9b65ab7c2517a7f7a27c03e1e6421211c85e35520039b9aab742",
+    "server/queued-provider-dispatch.test.ts": "cb27c05677ec0245783750d5941298020ccc990256bb3c3e96fe35377c57d764",
     "server/queued-sdk-prompt.test.ts": "ec6e50b35a7809a8f34d21d7c22f62c7965a979aac1f9b043708c99c09b776c0",
     "server/queued-sdk-prompt.ts": "8ef72860a70edb1c45be0d37b269f95ef208fca2acb30da8d8732bc18170561c",
     "server/recovery-context.test.ts": "3e2be03efeadf07c7944507e7749d134236113ace8cf1c158b638239db4b62b3",
@@ -2224,8 +2224,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "ea1e751aa903f27ac67c2f8e22b26624d2395633277be09e06bc16bb86e9c7a2",
-    "src/App.tsx": "e61e7e62d5d0bac775fd3f6c68be7319e6fbe5e73dc37798a528beae1453e9d1",
+    "src/App.test.tsx": "554c53c7c50a9b2c2895f260664e65fce5f3b42a74871b516f97cda569dd0a8d",
+    "src/App.tsx": "dcfcb655345b3f4f682bb401ea5e8b0e1226ea8db1d118d57748d8bbb0e7d3ea",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2453,7 +2453,7 @@
     "src/session-patches.ts": "19674c2b900d65d8e376d7727537a1891251e46484d7928263fe74ed139ef969",
     "src/session-prefetch.test.ts": "39dd881484b8a97fc76f59e8fe143b63aa4e8245ed61a697d800b206d1de5a8f",
     "src/session-prefetch.ts": "4c5fb3cb29732af108a24a8d1383314217d3f2b69184cc9e80442fa5d2e6b65d",
-    "src/session-presentation.test.ts": "05eebfd350967eda8cf96ff3f6e34c339fa61354f77bf0599ec7ea0e2e975f99",
+    "src/session-presentation.test.ts": "20768b8a08c4ab2c836b1f98d32a47301de10b481498dbaf8c73f86d96ffb0b8",
     "src/session-presentation.ts": "8ba282527b8a7cba757e63d009c719933269bb9a3f713f1f3cfd9092ec395cb2",
     "src/session-resource-commands.test.ts": "aad01518e46dd66c0910f8c113f9895712c7628bf9385eee6d33ef0f0e73e62a",
     "src/session-resource-commands.ts": "d78077a8ff92795de261d41fff61dcc8227a50a511905280716bfae658655849",
@@ -2559,7 +2559,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15962,
+  "nodes": 15963,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -3003,24 +3003,22 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "52839812d0eedd4c70face5ef3a691fe77af1098efd80f8a6978724df84a5d9d",
-    "communities.json": "377823752ef8a55f2cd54fda4d951ccb45748148d51b55981de77f9d9b84f45e",
-    "graph.html": "0a4435cc6ad24732e0777e4382bcd99e29e1a589c5f37cd81377a7c3d47f8c58",
-    "graph.json": "fbcfd2a656d1776ad34717aa8b610dbf70fe25069004b18122d6b2aa74407229"
+    "GRAPH_REPORT.md": "cb4586dd64b8817c14d149ae83677f74bd4599a1ea5953a70ed8eb5b031f7869",
+    "communities.json": "85bdad4b375ccb1a23a122b16ccd3eedd6708c6bd135739d3b502864ddb8bd24",
+    "graph.html": "2f4b8b3a2d60398d9ecf486f7468407940d6d9fdda921e1a6d2cb5b2728f1848",
+    "graph.json": "e2bbce2288d2b185bec69c0b9c73d001a71210534bdaf28f7aff97a837bde531"
   },
   "schema_version": 1,
-  "source_commit": "04a4eaf647a81a6ee03145f98762e4ab13d22cdd",
-  "source_fingerprint": "afec68df9e146f1d259d6af962b1f8c36e83358ac4dcc2de6121e8714f5f15e0",
+  "source_commit": "bc782dfcde8bf8f820cf883a311feba75544517f",
+  "source_fingerprint": "d15a90bf70d124089e1caee428903db105fbaaa8590a454b00e42046cfac87ef",
   "working_tree_changes": [
     "docs/app-spec.md",
+    "server/agent-service.test.ts",
     "server/agent-service.ts",
-    "server/claude-agent-service.ts",
     "server/queued-dispatch.ts",
     "server/queued-provider-dispatch.test.ts",
-    "server/recovery-resend-durability.test.ts",
-    "server/session-store.ts",
-    "server/slash-command.ts",
     "src/App.test.tsx",
-    "src/App.tsx"
+    "src/App.tsx",
+    "src/session-presentation.test.ts"
   ]
 }

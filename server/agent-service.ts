@@ -83,6 +83,7 @@ import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
 import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
 import {
   acceptanceReceipt,
+  asSentence,
   busyRefusal,
   explicitlyRefused,
   preparePrompt,
@@ -7969,7 +7970,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const { commandInfo } = catalog
     const canonicalName = commandInfo?.name || name
     if (fromQueue && !commandInfo) {
-      throw queueConflict(`This session has no /${name}. The queued message was not sent.`)
+      throw queueConflict(`This session has no /${name}.`)
     }
     const canonicalCommand = typedSlashCommand(canonicalName, argument)
     this.assertFitsTerminal(sessionId, canonicalCommand)
@@ -13320,7 +13321,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
                 queueState: {
                   state: 'error' as const,
                   promptId: next.id,
-                  message: `${failureReason}${failureReason.endsWith('.') ? '' : '.'} The queued prompt was not sent.`,
+                  // Only the reason: the hold's line says it wasn't sent.
+                  message: asSentence(failureReason),
                   updatedAt: new Date().toISOString(),
                 },
               }

@@ -398,7 +398,7 @@ describe('session presentation', () => {
 
   it.each([
     ['waiting', 'Waiting for the terminal composer.'],
-    ['error', 'The queued prompt was not sent.'],
+    ['error', 'The terminal owner disappeared.'],
   ] as const)('keeps a queue %s state in Needs you', (state, message) => {
     expect(sessionPresentation({
       ...session,

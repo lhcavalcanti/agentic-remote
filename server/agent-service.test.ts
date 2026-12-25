@@ -10570,7 +10570,7 @@ describe('AgentService deletion', () => {
               ? {
                   state: 'error',
                   promptId: steer.id,
-                  message: 'The queued prompt was not sent.',
+                  message: 'The terminal owner disappeared.',
                   updatedAt: new Date().toISOString(),
                 }
               : undefined
@@ -13552,7 +13552,7 @@ describe('AgentService deletion', () => {
       expect(queued.queueState).toMatchObject({
         state: 'error',
         promptId: queued.queuedPrompts?.[0]?.id,
-        message: 'The terminal owner disappeared. The queued prompt was not sent.',
+        message: 'The terminal owner disappeared.',
       })
       expect(terminal.sendWhenIdle).toHaveBeenCalledOnce()
     } finally {

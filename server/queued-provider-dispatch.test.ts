@@ -440,6 +440,32 @@ describe('provider queued delivery', () => {
     expect(store.get('session')?.queuedPrompts).toEqual(originalQueue)
   })
 
+  // #1069: a deadline that passes before anything was submitted is the
+  // session's timing, not the message's: the head waits, no hold.
+  it('leaves the head waiting, not held, when the drain\'s resume ends after the deadline', async () => {
+    const { service, store, sdk, client } = await copilotFixture()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const began = pause()
+    const release = pause()
+    client.resumeSession.mockImplementationOnce(async () => {
+      began.resolve()
+      await release.promise
+      return sdk
+    })
+    const drained = (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+    await began.promise
+    await vi.advanceTimersByTimeAsync(20_001)
+    release.resolve()
+    vi.useRealTimers()
+    await drained
+    await vi.waitFor(() => expect(store.get('session')?.queuedDispatch).toBeUndefined())
+    expect(service.getSession('session')?.queueHold).toBeUndefined()
+    expect(store.get('session')?.queueState).toBeUndefined()
+    // Waiting for its turn: still first, or sent on the drain's next turn.
+    if (sdk.send.mock.calls.length) expect(sdk.send).toHaveBeenCalledWith({ prompt: 'original first', mode: 'immediate' })
+    else expect(store.get('session')?.queuedPrompts?.[0]).toEqual(originalQueue[0])
+  })
+
   it('keeps a lost SDK receipt uncertain and allows only queue additions, not automatic dispatch', async () => {
     const { service, sdk, store } = await copilotFixture()
     sdk.send.mockRejectedValueOnce(new Error('Connection reset after submission'))

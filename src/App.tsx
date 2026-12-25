@@ -4756,6 +4756,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [selectedKey])
   // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
+  // A held command's copy in the box seen before this tab had that session's
+  // command list: its exact text, compared again once the list arrives.
+  const heldCommandCopies = useRef(new Map<string, { failedAt: string, text: string }>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -9922,40 +9925,50 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // Once per hold (clearText), text still equal to the held message, pastes
   // expanded and ends trimmed, goes with them: the line names it, and sending
   // it would be a second copy. A held command compares with its name and the
-  // draft's written out from the session's command list, when this tab has
-  // that session's list. Anything else stays as an ordinary draft, with no
-  // token and with any warning it carries.
+  // draft's written out from the session's command list. Without that list
+  // yet, the copy's exact text is kept aside and this answers true: the hold
+  // is not done, and the text goes once the list arrives if it is still that
+  // copy. Anything else stays as an ordinary draft, with no token and with any
+  // warning it carries.
   function releaseHeldRecovery(
     key: string,
     held: { content: string, failedAt: string, command?: boolean },
     clearText: boolean,
-  ) {
+  ): boolean {
     const existing = composerDraftsRef.current[key]
     const draft = existing ? durableComposerDraft(key, existing) : undefined
+    const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
+    const keptAside = heldCommandCopies.current.get(key)
     // Only this failure's copy: not a queued rewrite, and restored for this
-    // failure or marked as possibly delivered. Equal words otherwise are the
-    // user's own.
+    // failure, marked as possibly delivered, or kept aside for the command
+    // list unchanged. Equal words otherwise are the user's own.
     const failureCopy = Boolean(draft) && !draft?.queuedEdit && (
       restoredDraftStamps.current[key] === held.failedAt ||
       failedSubmissionBindings.current[key] === held.failedAt ||
-      Boolean(draft?.deliveryUncertain)
+      Boolean(draft?.deliveryUncertain) ||
+      (keptAside?.failedAt === held.failedAt && keptAside.text === written)
     )
-    const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
     const list = commandListRef.current
+    const listed = list.key === key
     const sameText = Boolean(written) && (written === held.content.trim() || (
-      held.command === true && written.startsWith('/') && list.key === key &&
+      held.command === true && written.startsWith('/') && listed &&
       writtenOutCommand(written, list.commands) === writtenOutCommand(held.content, list.commands)
     ))
+    const awaitingList = clearText && failureCopy && !sameText &&
+      held.command === true && written.startsWith('/') && !listed
     if (clearText && failureCopy && sameText) {
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
       reconcileComposerAttachmentRows(key)
     }
+    if (awaitingList) heldCommandCopies.current.set(key, { failedAt: held.failedAt, text: written })
+    else heldCommandCopies.current.delete(key)
     forgetRestoredDraft(key)
     handledFailures.current.delete(key)
     restoredFailures.current.delete(key)
     unshownFailures.current.delete(key)
+    return awaitingList
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9986,11 +9999,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // held one is only in the line, and a separate one behind a failed head
       // would be sent again without its token. The box gives up the failure's
       // token, and its untouched text. The text once per hold: the same words
-      // typed again afterwards are the user's. The token every time.
+      // typed again afterwards are the user's. The token every time. A held
+      // command's copy waits for that session's command list before the hold
+      // counts as done, so this runs again when the list arrives.
       if (failed?.content && session.queueHold) {
         const firstPass = releasedHolds.current.get(key) !== stamped
-        if (firstPass) releasedHolds.current.set(key, stamped)
-        releaseHeldRecovery(key, { content: failed.content, failedAt: stamped, command: failed.command }, firstPass)
+        const awaitingList = releaseHeldRecovery(
+          key, { content: failed.content, failedAt: stamped, command: failed.command }, firstPass,
+        )
+        if (firstPass && !awaitingList) releasedHolds.current.set(key, stamped)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&
@@ -10002,6 +10019,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         continue
       }
       releasedHolds.current.delete(key)
+      heldCommandCopies.current.delete(key)
       if (failed?.content) {
         // A different failure from the one this client is holding. The one it
         // was handed has been answered by somebody, and leaving that text on
@@ -10057,7 +10075,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       unshownFailures.current.delete(key)
       forgetRestoredDraft(key)
     }
-  }, [sessions, sending, composerDrafts])
+  }, [sessions, sending, composerDrafts, commands, commandsKey])
 
   // A failure that had to wait is offered again as soon as the composer it
   // was meant for is free. Without this it stayed invisible while its marker

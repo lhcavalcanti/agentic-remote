@@ -31,18 +31,23 @@ function isBusyRefusal(error: unknown): boolean {
     Boolean(error && typeof error === 'object' && Reflect.get(error, 'busy') === true)
 }
 
+/** A reason as a sentence, ending in one period. */
+export function asSentence(reason: string): string {
+  return `${reason}${reason.endsWith('.') ? '' : '.'}`
+}
+
 /**
  * The queue's own drain refused its head for good: it is held as not sent,
  * with Send again and Skip it, as the terminal drain holds one. Put back with
  * nothing to answer, it kept everything behind it waiting (#1069). A busy
- * session only means it waits for its turn.
+ * session only means it waits for its turn. The head's banner gives only the
+ * reason: the hold's line beside it already says the message wasn't sent.
  */
 function refusedHeadState(promptId: string, error: unknown): QueueState {
-  const reason = errorMessage(error)
   return {
     state: 'error',
     promptId,
-    message: `${reason}${reason.endsWith('.') ? '' : '.'} The queued prompt was not sent.`,
+    message: asSentence(errorMessage(error)),
     updatedAt: new Date().toISOString(),
   }
 }
@@ -311,7 +316,7 @@ export class QueuedDispatches {
     return {
       outcome: 'refused', restored: true, promptId: original.id,
       session: this.view(held),
-      message: `${errorMessage(error)} The queued message was not sent.`,
+      message: `${asSentence(errorMessage(error))} The queued message was not sent.`,
     }
   }
 
@@ -457,7 +462,7 @@ export class QueuedDispatches {
         let timeout: ReturnType<typeof setTimeout> | undefined
         try {
           const remaining = deadline - Date.now()
-          if (remaining <= 0) throw queueConflict('The dispatch deadline elapsed before invocation.')
+          if (remaining <= 0) throw busyRefusal('The dispatch deadline elapsed before invocation.')
           await Promise.race([
             dispatch(prompt, delivery),
             new Promise<never>((_resolve, reject) => {
@@ -537,8 +542,10 @@ export class QueuedDispatches {
                   queue[0]?.id === previousQueueState.promptId) {
                 session.queueState = previousQueueState
               }
+              // A deadline that passed before anything was submitted is the
+              // session's timing, not the message's: it waits for its turn.
               if (!target && !deferred && !session.launchStopping && !isBusyRefusal(error) &&
-                  queue[0]?.id === original.id) {
+                  !(delivery.timedOut && !delivery.submitted) && queue[0]?.id === original.id) {
                 session.queueState = refusedHeadState(original.id, error)
               }
               if (ownsDispatchRecovery(session)) session.failedPrompt = undefined

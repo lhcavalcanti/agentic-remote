@@ -1586,16 +1586,26 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal text field could not be verified. Answer in the terminal.')
         }
         const buffer = `agentic-remote-answer-${randomUUID()}`
-        await loadTmuxBuffer(buffer, answer, { socket: tmuxTargetSocket(owner.target) })
-        await execTmux([
-          'paste-buffer',
-          '-p',
-          '-d',
-          '-b',
-          buffer,
-          '-t',
-          owner.target,
-        ])
+        const socket = tmuxTargetSocket(owner.target)
+        try {
+          await loadTmuxBuffer(buffer, answer, { socket })
+          await execTmux([
+            'paste-buffer',
+            '-p',
+            '-d',
+            '-b',
+            buffer,
+            '-t',
+            owner.target,
+          ])
+        } finally {
+          // A failed paste leaves the answer in tmux; -d only deletes on success.
+          await execTmux([
+            'delete-buffer',
+            '-b',
+            buffer,
+          ], { timeout: 2_000, socket }).catch(() => undefined)
+        }
       } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
           verified.focusedRow !== row || verified.editable) {
         throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')

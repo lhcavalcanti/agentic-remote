@@ -7479,6 +7479,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
+    // Before the recovery is claimed, which a refusal could not take back.
+    // dispatchCommand checks the command again as it will be typed.
+    this.assertFitsTerminal(sessionId, command)
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate

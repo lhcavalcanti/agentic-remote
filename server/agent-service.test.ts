@@ -13171,6 +13171,63 @@ describe('AgentService deletion', () => {
     }
   })
 
+  it('refuses an oversized recovered command before it claims the recovery, so a shortened one goes', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const sessionId = client.session.sessionId
+    client.nextSessionList = Promise.resolve([{
+      sessionId,
+      startTime: new Date(),
+      modifiedTime: new Date(),
+      summary: 'External session',
+      isRemote: false,
+      context: { workingDirectory: directory },
+    }])
+    const terminal = {
+      has: vi.fn(async () => true),
+      send: vi.fn(async () => true),
+      sendWhenIdle: vi.fn(async () => true),
+      capture: vi.fn(async () => '\u257b\u2584\u2584\n\u2503\n\u2579\u2580\u2580\n / commands'),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{
+        id: sessionId,
+        cwd: directory,
+        title: 'Active Copilot session',
+        updatedAt: new Date().toISOString(),
+      }],
+      async () => undefined,
+      async () => [],
+      async () => 'events-v1',
+      terminal,
+    )
+    const oversized = `/plan ${'o'.repeat(20_481)}`
+    try {
+      await service.start()
+      await service.store.update(sessionId, (session) => {
+        session.failedPrompt = { content: oversized, failedAt: 'resend:oversized', uncertain: false }
+      })
+
+      await expect(service.executeCommand(sessionId, oversized, false, 'resend:oversized')).rejects.toMatchObject({
+        statusCode: 413,
+        uncertainDelivery: false,
+        message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+      })
+      expect(service.store.recoveryResend(sessionId)).toBeUndefined()
+
+      // Shortened, the same recovery decision goes through.
+      await service.executeCommand(sessionId, '/plan shorter', false, 'resend:oversized')
+      const typed = [...terminal.send.mock.calls, ...terminal.sendWhenIdle.mock.calls].map((call) => (call as unknown[])[1])
+      expect(typed).toEqual(['/plan shorter'])
+    } finally {
+      await service.stop()
+    }
+  })
+
   it('refuses a terminal message over the paste limit before it can be queued', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)

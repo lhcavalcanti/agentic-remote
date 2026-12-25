@@ -816,7 +816,9 @@ MUST NOT appear in source control, browser responses, logs, or documentation.
 - Recover MUST seed the fresh provider before queued work with a deterministic,
   bounded, text-only brief containing earliest goal and newest context. The
   brief MUST report included message count and truncation and MUST exclude
-  activities, opaque provider IDs, permissions, and tool state.
+  activities, opaque provider IDs, permissions, and tool state. Its messages
+  take at most 8,000 characters and 18,000 UTF-8 bytes, so the whole seed fits
+  the terminal's 20 KB paste limit in any script.
 - After replacement commits, Recover MUST return the replacement ID with
   pending context-rebuild activity without waiting for the provider seed turn.
   The hub MUST carry Knowledge and notification metadata to that replacement

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { ChatMessage } from '../shared/contracts.js'
 import { buildRecoveryBrief } from './recovery-context.js'
+import { assertTerminalMessageFits } from './terminal-session.js'
 
 function message(
   id: string,
@@ -54,5 +55,19 @@ describe('buildRecoveryBrief', () => {
     expect(first.prompt).toContain('0:')
     expect(first.prompt).toContain('29:')
     expect(first.truncated).toBe(true)
+  })
+
+  it('keeps the whole seed of a Chinese, Japanese or Korean history within the terminal paste limit', () => {
+    // Three UTF-8 bytes a character: 8,000 characters of history made a
+    // seed near 24 KB that Recover could never type into a terminal.
+    const messages = Array.from({ length: 30 }, (_, index) =>
+      message(`message-${index}`, index % 2 ? 'assistant' : 'user', `${index}:${'漢字かな한글'.repeat(80)}`))
+
+    const brief = buildRecoveryBrief(messages)
+
+    expect(() => assertTerminalMessageFits(brief.prompt)).not.toThrow()
+    expect(brief.prompt).toContain('0:')
+    expect(brief.prompt).toContain('29:')
+    expect(brief.truncated).toBe(true)
   })
 })

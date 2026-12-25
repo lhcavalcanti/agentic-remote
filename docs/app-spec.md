@@ -1865,16 +1865,20 @@ Questions and permissions are the highest-priority UI state.
   dismissal confirmation and refuse conflicting retries. A receipt for an
   earlier question MUST NOT clear a newer one.
 - An answer typed as a message once its question is dismissed (a free-text or
-  fallback answer, or the retained continuation) MUST NOT be sent directly. The
-  one store write that clears the question puts the answer first in the queue,
-  behind a failed head, and wakes the queue, which delivers it at the next idle
-  prompt. The reply answers once that write is done; a refused write keeps the
-  card and can be retried, and after a dismissal it also keeps the answer, so a
-  retry queues it even once the tool has completed. The write is admitted like
-  any queue write (Stop and Clear refuse it) and wakes the terminal queue when
-  the reply found a terminal owner. An automatic drain claims only the queue's
-  current head. A closed session refuses the write; an interrupted
-  or archived one keeps the answer queued until it is reopened.
+  fallback answer) MUST NOT be sent directly. It is saved on the question
+  before any dismissal key is pressed, and whichever store write later clears
+  that question (the reply, a refresh, a newer question or permission, a
+  recovery) puts the saved answer first in the queue, behind a failed head; a
+  refresh that observes the same question keeps it saved. Closing the session
+  discards it with the rest of the queue. The reply wakes the queue, which
+  delivers the answer at the next idle prompt, and answers once the clear is
+  written. A refused or failed clear keeps the card and its saved answer, so a
+  retry dismisses again or, once the tool has completed, queues it. A definite
+  refusal (nothing dismissed, the prompt still showing, or a form typed
+  directly) withdraws the saved answer. While an answer is saved, cancel and
+  decline are refused, a form is not filled again, and an automatic SDK drain
+  does not claim a queue a live terminal owns. An automatic drain claims only
+  the queue's current head.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

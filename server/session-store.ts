@@ -479,6 +479,23 @@ function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff)
  * with it, the queue, a failed send, and a context brief wait for Reopen as
  * they do on any retained record.
  */
+/**
+ * The one way a terminal question leaves its session (#1083). An answer saved
+ * on it (see `saveAnswer`) goes first in the queue, behind a head that failed,
+ * unless the same question is observed again, which keeps it.
+ */
+export function replaceQuestion(session: SessionDetail, next?: PendingUserInput): void {
+  const saved = session.pendingUserInput?.savedAnswer
+  if (saved && next?.requestId === session.pendingUserInput!.requestId) next = { ...next, savedAnswer: saved }
+  else if (saved) {
+    const queue = session.queuedPrompts || []
+    const behind = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id ? 1 : 0
+    session.queuedPrompts = [...queue.slice(0, behind), { id: randomUUID(), content: saved.content, createdAt: saved.at }, ...queue.slice(behind)]
+    session.queuedCount = session.queuedPrompts.length
+  }
+  session.pendingUserInput = next
+}
+
 function recordClosure(session: StoredSession, closedAt: string, keepWork = false): void {
   session.closedContext = closedSessionContext({
     title: session.title,
@@ -495,7 +512,7 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.status = 'idle'
   session.activity = undefined
   session.pendingPermission = undefined
-  session.pendingUserInput = undefined
+  replaceQuestion(session)
   session.queueDispatchAt = undefined
   session.terminalHandoff = undefined
   if (!keepWork) {
@@ -1017,7 +1034,7 @@ export class SessionStore {
         session.activity = 'Provider interaction expired. Recover the conversation to continue.'
         staleSdkInteractionMarked = true
       } else if (session.backend !== 'terminal') {
-        session.pendingUserInput = undefined
+        replaceQuestion(session)
       } else if (session.pendingUserInput?.planApproval) {
         // The terminal must advertise a freshly verified pane after restart.
         session.pendingUserInput = undefined
@@ -1093,7 +1110,7 @@ export class SessionStore {
         session.activity = undefined
         if (session.backend !== 'terminal') {
           session.pendingPermission = undefined
-          session.pendingUserInput = undefined
+          replaceQuestion(session)
         }
       }
       for (const message of session.messages) {
@@ -1419,7 +1436,7 @@ export class SessionStore {
         : pendingUserInput
       session.messages = markGeneratedPrompt(session, nextMessages)
       if (nextUserInput !== undefined) {
-        session.pendingUserInput = nextUserInput || undefined
+        replaceQuestion(session, nextUserInput || undefined)
       }
       const newerTerminalDispatch =
         session.queueDispatchAt &&
@@ -2336,7 +2353,6 @@ export class SessionStore {
         archivedAt: undefined,
         activity: undefined,
         pendingPermission: undefined,
-        pendingUserInput: undefined,
         // Older readers do not understand recoverySeed, but preserve this
         // existing queue barrier even when startup resets status to idle.
         failedPrompt: { content: recoveryPrompt, failedAt: recoveredAt },
@@ -2379,6 +2395,7 @@ export class SessionStore {
             }
           : undefined,
       }
+      replaceQuestion(state.sessions[replacementId])
       carryLaunchIdentity(state, existing, replacementId)
       if (terminalReset) grantTerminalRecovery(state.sessions[replacementId])
       this.retire(state, [...(existing.replacedSessionIds || []), sessionId])
@@ -3774,7 +3791,8 @@ export class SessionStore {
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       const ownsCard = session[kind]?.requestId === requestId
-      if (ownsCard) session[kind] = undefined
+      if (ownsCard && kind === 'pendingUserInput') replaceQuestion(session)
+      else if (ownsCard) session[kind] = undefined
       if (folderTrust && session.queuedPrompts) {
         session.queuedPrompts = session.queuedPrompts.flatMap((prompt) => {
           if (prompt.folderTrustRequestId !== requestId) return [prompt]
@@ -3807,33 +3825,21 @@ export class SessionStore {
   }
 
   /**
-   * Clears the question and queues its answer in one write, so neither can
-   * happen without the other. The answer goes first, but behind a head that
-   * failed. A session closed meanwhile refuses it and keeps the card. An
-   * interrupted or archived one keeps the answer until it is reopened.
+   * Saves the answer on its question before any key can clear the question, so
+   * whichever write clears it queues the answer. Without `content` it withdraws
+   * the answer after a definite refusal; a question gone by then is a no-op.
    */
-  async clearQuestionWithAnswer(sessionId: string, requestId: string, prompt: QueuedPrompt): Promise<SessionDetail> {
+  async saveAnswer(sessionId: string, requestId: string, content?: string): Promise<SessionDetail> {
+    if (!requestId.startsWith('persisted-user-input:')) {
+      throw new Error('An answer can be saved only on a persisted terminal question')
+    }
+    const owns = (session: SessionDetail) => session.pendingUserInput?.requestId === requestId && !session.pendingPermission
     return this.mutate(sessionId, (session) => {
-      if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
-      if (session.launchStopping) {
-        throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409, uncertainDelivery: false })
-      }
-      if (session.pendingPermission || (session.pendingUserInput && session.pendingUserInput.requestId !== requestId)) {
-        throw Object.assign(new Error('Another question arrived before this answer was queued. Nothing was sent.'), { statusCode: 409, uncertainDelivery: false })
-      }
-      if (session.pendingUserInput) {
-        session.pendingUserInput = undefined
-        session.status = 'idle'
-        session.activity = undefined
-      }
-      if (session.sdkAcceptedReply?.generation === 0 && session.sdkAcceptedReply.requestId === requestId) {
-        session.sdkAcceptedReply = undefined
-      }
-      const queue = session.queuedPrompts || []
-      const behind = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id ? 1 : 0
-      session.queuedPrompts = [...queue.slice(0, behind), prompt, ...queue.slice(behind)]
-      session.queuedCount = session.queuedPrompts.length
-    })
+      if (content === undefined) delete session.pendingUserInput!.savedAnswer
+      else if (!owns(session)) {
+        throw Object.assign(new Error('The question changed before its answer was saved. Nothing was sent.'), { statusCode: 409, uncertainDelivery: false })
+      } else session.pendingUserInput!.savedAnswer = { content, at: new Date().toISOString() }
+    }, (session) => content !== undefined || (owns(session) && Boolean(session.pendingUserInput!.savedAnswer)))
   }
 
   async update(

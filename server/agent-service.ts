@@ -106,6 +106,7 @@ import { BackgroundTaskTracker, backgroundTaskNotFound, backgroundTaskSnapshot, 
 import {
   assertSessionNotRetained,
   isRetainedRefusal,
+  replaceQuestion,
   SessionReplacementCleanupError,
   SessionStore,
   StaleQueuedPromptReservationError,
@@ -9295,47 +9296,43 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
       throw receipt.sendError
     }
-    // Escape only freed the keyboard; it did not deliver these values. A
-    // refused write keeps both the card and this continuation for a retry.
-    return this.queueClearedAnswer(sessionId, requestId, receipt.content, true)
+    // Escape only freed the keyboard; it did not deliver these values, which
+    // the clear queues. A refused write keeps the card and this continuation.
+    return this.releaseQuestion(sessionId, requestId, true, { status: 'idle' })
   }
 
   /**
-   * Queue first: the write that clears the question puts its answer first in
-   * the queue, which delivers it at the next idle prompt. Nothing is typed
-   * here, so a busy terminal, a drain, Send now or Stop delays it but cannot
-   * lose it, and a refused write leaves the card for a retry.
+   * Clears the question; the store queues an answer saved on it first, which
+   * the queue delivers at the next idle prompt. Admitted like any queue write:
+   * Stop's fence and Clear refuse it, and a refusal leaves the card for a retry.
    */
-  private async queueClearedAnswer(
-    sessionId: string, requestId: string, answer: string, terminalOwner: boolean,
+  private async releaseQuestion(
+    sessionId: string, requestId: string, terminalOwner: boolean,
+    continuation?: { status: SessionStatus },
   ): Promise<SessionDetail> {
-    const content = answer.trim()
-    if (!content) throw new Error('Message cannot be empty')
-    this.assertFitsTerminal(sessionId, content)
-    // Admitted like any queue write: Stop's fence and Clear refuse it, and
-    // Clear waits for one already running.
+    const card = this.store.get(sessionId)?.pendingUserInput
+    const saved = card?.requestId === requestId && card.savedAnswer
     const write = () => this.admissions.run(sessionId, async () => {
-      const written = await this.store.clearQuestionWithAnswer(sessionId, requestId, {
-        id: randomUUID(), content, createdAt: new Date().toISOString(),
-      })
+      const written = await this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, continuation)
       this.admissions.markCommitted(sessionId)
       return written
     })
-    const queued = terminalOwner ? await this.admitLiveTerminal(sessionId, write, () => false) : await write()
-    // Committed: nothing is left to retain or retry, and nothing below refuses the reply.
+    const released = terminalOwner && saved ? await this.admitLiveTerminal(sessionId, write, () => false) : await write()
     this.terminalFormContinuations.delete(JSON.stringify([sessionId, requestId]))
-    if (terminalOwner || this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+    if (saved && (terminalOwner || this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal')) {
       this.terminalDrainRequested.add(sessionId)
-      this.resumeQueueAfterMutation(sessionId, queued, true)
-    } else {
-      this.wakeSdkQueue(sessionId)
-    }
+      this.resumeQueueAfterMutation(sessionId, released, true)
+    } else if (saved) this.wakeSdkQueue(sessionId)
     try {
-      this.publish(queued)
+      this.publish(released)
     } catch (error) {
-      this.publishError(sessionId, error)
+      try {
+        this.publishError(sessionId, error)
+      } catch (reportError) {
+        console.error('Could not report a publish failure', reportError)
+      }
     }
-    return queued
+    return released
   }
 
   /**
@@ -9500,6 +9497,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (error instanceof TerminalFormReplyError && error.outcome === 'not-submitted') {
         this.terminalFormContinuations.delete(key)
         this.answeredPersistedInputs.delete(sessionId)
+        await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
         throw error
       }
       if (error instanceof TerminalFormReplyError) {
@@ -9513,6 +9511,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       if (!dismissed) return this.continueTerminalFormReply(sessionId, requestId, input)
     }
+    // Nothing was dismissed: the answer is typed directly or refused, so the
+    // saved copy is withdrawn and a later clear queues nothing.
+    if (!dismissed) await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
     if (!dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)) {
       return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
     }
@@ -9580,6 +9581,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     const action = input.action || 'accept'
+    if (request.savedAnswer && action !== 'accept') {
+      throw queueConflict('An answer to this question is already being delivered.')
+    }
     // One budget covers every terminal step of a persisted form reply,
     // including waiting behind other terminal work, so it always settles.
     const formDeadline = request.form
@@ -9700,13 +9704,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         // belongs to something else, and filling it would answer the wrong
         // prompt; the reply is dropped and the stale request cleared instead.
         this.answeredPersistedInputs.delete(sessionId)
-        const settled = await this.store.clearPendingRequest(
-          sessionId, 'pendingUserInput', requestId,
-        )
-        this.publish(settled)
-        return this.publicSession(settled)
+        return this.publicSession(await this.releaseQuestion(sessionId, requestId, terminalBacked))
       }
-      if (terminalBacked && request.form) {
+      // A saved answer means a dismissal may have been sent; filling again
+      // could answer whatever replaced the form.
+      if (terminalBacked && request.form && !request.savedAnswer) {
         // Filling the agent's own form answers the tool it is waiting on, so
         // the values arrive as the result it asked for.
         const steps = terminalFormSteps(request.form, input.values || {})
@@ -9735,43 +9737,34 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.queuedDispatches.assertAvailable(sessionId)
-      // The answer is typed only after the question is dismissed, so its
-      // length is checked first, trimmed as delivery types it; a refusal
-      // afterwards would lose the card. A tmux session whose owner is briefly
-      // not found is still checked: the send below would refuse it.
-      this.assertFitsTerminal(
-        sessionId,
-        (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim(),
-        terminalBacked,
-      )
+      // The answer is saved on the question before any key can clear it, so
+      // whichever write clears the question queues it (#1083). Its length is
+      // checked first, trimmed as delivery types it. A tmux session whose
+      // owner is briefly not found is still checked: delivery would refuse it.
+      const content = (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim()
+      this.assertFitsTerminal(sessionId, content, terminalBacked)
+      const saved = await this.store.saveAnswer(sessionId, requestId, content)
       if (terminalBacked && request.form) {
-        return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
+        return this.dismissTerminalFormForContinuation(sessionId, saved.pendingUserInput!, input, formDeadline)
       }
       if (terminalBacked) {
-        const dismissed =
-          (await this.terminalController
-            .dismissUserInput?.(sessionId)
-            .catch((error: unknown) => this.handleTerminalFormReplyError(sessionId, requestId, input, error))) ?? false
-        if (dismissed) {
+        // A throw leaves the outcome unknown, so the saved answer stays.
+        if (await this.terminalController.dismissUserInput?.(sessionId)) {
           await this.store.claimTerminalRecovery(sessionId)
           await this.waitForToolCompletion(sessionId, toolCallId)
-        }
-      }
-      const content = request.form ? persistedFormAnswer(request, input.values || {}) : answer
-      try {
-        return await this.queueClearedAnswer(sessionId, requestId, content, terminalBacked)
-      } catch (error) {
-        // The dismissal may have completed the tool, which a plain retry
-        // reads as answered in the terminal. Retained, a retry queues it.
-        const card = this.store.get(sessionId)?.pendingUserInput
-        if (terminalBacked && card?.requestId === requestId) {
-          this.terminalFormContinuations.set(JSON.stringify([sessionId, requestId]), {
-            input: structuredClone(input), request: structuredClone(card), content, dismissed: true,
-            dismissalError: new TerminalFormReplyError('The question was dismissed; retry this answer.', 'uncertain'),
+        } else if (await this.isToolCallComplete(sessionId, toolCallId)) {
+          await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
+          this.answeredPersistedInputs.delete(sessionId)
+          return this.publicSession(await this.releaseQuestion(sessionId, requestId, true))
+        } else if (!(await this.terminalHasEmptyReadyComposer(sessionId, Infinity))) {
+          await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
+          this.answeredPersistedInputs.delete(sessionId)
+          throw Object.assign(new Error('The agent is still showing its prompt, so the answer was not sent. Try again.'), {
+            statusCode: 409, uncertainDelivery: false,
           })
         }
-        throw error
       }
+      return this.releaseQuestion(sessionId, requestId, terminalBacked, { status: 'idle' })
     } else {
       if (!this.terminalController.replyUserInput) {
         throw new Error('Terminal user input is not available')
@@ -11272,7 +11265,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (session.pendingPermission?.requestId !== stored.permissionId || currentEventReply()) return false
         session.pendingPermission = permission
-        session.pendingUserInput = undefined
+        replaceQuestion(session)
         session.status = 'waiting'
         session.activity = permissionActivity(permission)
         return true
@@ -11333,7 +11326,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           const state = pending.planApproval?.terminalState
           if (delivery ? state !== delivery.state : state === 'submitted' || state === 'uncertain') return false
         }
-        session.pendingUserInput = pending
+        replaceQuestion(session, pending)
         session.status = 'waiting'
         session.activity = pending.question
         return true
@@ -11348,7 +11341,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session)) return false
-        session.pendingUserInput = undefined
+        replaceQuestion(session)
         session.status = continuation.status
         session.activity = continuation.activity
         return true
@@ -12563,7 +12556,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private wakeSdkQueue(sessionId: string): void {
     if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
-        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping ||
+        this.liveTerminalAdmissions.has(sessionId)) return
     this.sdkDrainRequested.add(sessionId)
     if (!this.admissions.canEnter(sessionId)) return
     if (this.drainingSessions.has(sessionId) || this.sdkQueueWakeups.has(sessionId)) return
@@ -12594,8 +12588,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async drainSdkQueue(sessionId: string): Promise<void> {
+    // A live terminal that admitted work owns this queue; its drain types it.
     if (this.stopped || this.deletingSessions.has(sessionId) || this.externalSessionIds.has(sessionId) ||
-        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping) return
+        this.movingSdkToTerminal.has(sessionId) || this.store.get(sessionId)?.launchStopping ||
+        this.liveTerminalAdmissions.has(sessionId)) return
     if (!this.admissions.canEnter(sessionId)) {
       this.sdkDrainRequested.add(sessionId)
       return
@@ -12629,7 +12625,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             (current.status !== 'idle' && current.status !== 'error')) return
         if (current.queuedPrompts?.length && backgroundBlocksDelivery()) return
         const assertIdle = (session: SessionDetail) => {
-          if (session.queuedPrompts?.length && backgroundBlocksDelivery()) {
+          if ((session.queuedPrompts?.length && backgroundBlocksDelivery()) || this.liveTerminalAdmissions.has(sessionId)) {
             throw new StaleQueuedPromptReservationError()
           }
           if (

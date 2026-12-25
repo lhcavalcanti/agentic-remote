@@ -227,6 +227,7 @@ export interface PendingUserInput {
   mcpServerName?: string
   planApproval?: PlanApproval
   stale?: boolean
+  savedAnswer?: { content: string; at: string }
 }
 
 export type SessionRecoveryReason =

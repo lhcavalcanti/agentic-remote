@@ -7431,6 +7431,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const delivered = await this.store.markTerminalPromptDispatched(
       sessionId, dispatch.dispatchedAt, 'Sent to terminal', dispatch.handoff,
     )
+    // A recheck set for the handoff this one replaced must not delay its first look.
+    if (dispatch.handoff) this.terminalHandoffRechecks.delete(sessionId)
     if (this.pendingTerminalPromptDispatches.get(sessionId) === dispatch) {
       this.pendingTerminalPromptDispatches.delete(sessionId)
     }

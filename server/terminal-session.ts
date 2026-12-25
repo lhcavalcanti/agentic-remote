@@ -1566,29 +1566,29 @@ export class TmuxTerminalSessionController
       if (row < 0) {
         throw new Error('The selected answer is not available')
       }
-      for (let index = 0; index < rows.length; index += 1) {
-        await execTmux(['send-keys', '-t', owner.target, 'Up'])
-        await new Promise((resolve) => setTimeout(resolve, 30))
-      }
-      for (let index = 0; index < row; index += 1) {
-        await execTmux(['send-keys', '-t', owner.target, 'Down'])
-        await new Promise((resolve) => setTimeout(resolve, 40))
-      }
-      const latestOwner = await this.boundOwner(sessionId)
-      const verified = latestOwner?.target === owner.target &&
-        latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
-        ? parseTerminalQuestion(await captureQuestion(), reference)
-        : undefined
-      if (wasFreeform) {
-        if (!verified?.editable || verified.visibleQuestion !== current.visibleQuestion ||
-            (verified.paneRows.length !== 1 && (verified.paneRequest?.requestId !== current.paneRequest?.requestId ||
-              !verified.paneRequest || verified.focusedRow !== row))) {
-          throw new Error('The terminal text field could not be verified. Answer in the terminal.')
+      return await withTmuxBuffers(tmuxTargetSocket(owner.target), async (buffers) => {
+        // Loaded before the first key: a refusal leaves the choices showing,
+        // so the answer can be tried again.
+        const buffer = wasFreeform ? await buffers.load('agentic-remote-answer', answer) : undefined
+        for (let index = 0; index < rows.length; index += 1) {
+          await execTmux(['send-keys', '-t', owner.target, 'Up'])
+          await new Promise((resolve) => setTimeout(resolve, 30))
         }
-        const buffer = `agentic-remote-answer-${randomUUID()}`
-        const socket = tmuxTargetSocket(owner.target)
-        try {
-          await loadTmuxBuffer(buffer, answer, { socket })
+        for (let index = 0; index < row; index += 1) {
+          await execTmux(['send-keys', '-t', owner.target, 'Down'])
+          await new Promise((resolve) => setTimeout(resolve, 40))
+        }
+        const latestOwner = await this.boundOwner(sessionId)
+        const verified = latestOwner?.target === owner.target &&
+          latestOwner.pid === owner.pid && latestOwner.rootPid === owner.rootPid
+          ? parseTerminalQuestion(await captureQuestion(), reference)
+          : undefined
+        if (buffer !== undefined) {
+          if (!verified?.editable || verified.visibleQuestion !== current.visibleQuestion ||
+              (verified.paneRows.length !== 1 && (verified.paneRequest?.requestId !== current.paneRequest?.requestId ||
+                !verified.paneRequest || verified.focusedRow !== row))) {
+            throw new Error('The terminal text field could not be verified. Answer in the terminal.')
+          }
           await execTmux([
             'paste-buffer',
             '-p',
@@ -1598,21 +1598,14 @@ export class TmuxTerminalSessionController
             '-t',
             owner.target,
           ])
-        } catch (error) {
-          // A failed paste leaves the answer in tmux; -d deletes it on success.
-          await execTmux([
-            'delete-buffer',
-            '-b',
-            buffer,
-          ], { timeout: 2_000, socket }).catch(() => undefined)
-          throw error
+          buffers.pasted(buffer)
+        } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
+            verified.focusedRow !== row || verified.editable) {
+          throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
         }
-      } else if (!verified || (paneOnly ? verified.paneRequest?.requestId : verified.request.requestId) !== request.requestId ||
-          verified.focusedRow !== row || verified.editable) {
-        throw new Error('The highlighted terminal choice could not be verified. Answer in the terminal.')
-      }
-      await execTmux(['send-keys', '-t', owner.target, 'Enter'])
-      return true
+        await execTmux(['send-keys', '-t', owner.target, 'Enter'])
+        return true
+      })
     })
   }
 
@@ -2203,12 +2196,8 @@ export class TmuxTerminalSessionController
         }
       }
       if (terminalFormShowsFields(pane, form)) {
-        const socket = tmuxTargetSocket(owner.target)
-        const loaded: string[] = []
-        let operationFailed = false
-        let operationError: unknown
-        try {
-          result = await operation({
+        result = await withTmuxBuffers(tmuxTargetSocket(owner.target), async (buffers) => {
+          const closed = await operation({
             capture,
             press: async (key, field) => {
               await validateInput(field)
@@ -2220,33 +2209,22 @@ export class TmuxTerminalSessionController
             },
             load: async (value) => {
               live()
-              const buffer = `agentic-remote-form-${randomUUID()}`
-              await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket }).catch((error: unknown) => {
+              return await buffers.load('agentic-remote-form', value, { timeout: 2_000 }).catch((error: unknown) => {
                 if (error instanceof TerminalPasteRefusedError && !attempted) progress.refused = error
                 throw error
               })
-              loaded.push(buffer)
-              return buffer
             },
             paste: async (buffer, field) => {
               await validateInput(field)
               // -d: tmux deletes the text as it pastes it.
               await sendInput(`paste-buffer -p -d -b ${buffer} -t ${tmuxTargetId(owner.target)}`)
-              loaded.splice(loaded.indexOf(buffer), 1)
+              buffers.pasted(buffer)
             },
           })
-          progress.closed = result
-        } catch (error) {
-          operationFailed = true
-          operationError = error
-        }
-        // Only text a failure left unpasted remains. Deleting it is best
-        // effort and must not replace the operation's outcome, such as a
-        // confirmed reply or a fixed paste refusal.
-        for (const buffer of loaded) {
-          await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
-        }
-        if (operationFailed) throw operationError
+          // Before any cleanup, which can be slow, so a deadline reads it.
+          progress.closed = closed
+          return closed
+        })
       }
     } catch (error) {
       failure = error
@@ -2774,10 +2752,8 @@ export class TmuxTerminalSessionController
       })
       this.automaticStartupSessions.delete(sessionId)
       assertTerminalMessageFits(content)
-      const buffer = `agentic-remote-${randomUUID()}`
-      const socket = tmuxTargetSocket(currentOwner.target)
-      await loadTmuxBuffer(buffer, content, { socket })
-      try {
+      return await withTmuxBuffers(tmuxTargetSocket(currentOwner.target), async (buffers) => {
+        const buffer = await buffers.load('agentic-remote', content)
         if (existingInput) {
           paneBeforePaste = await this.clearComposerForReplacement(
             sessionId,
@@ -2862,6 +2838,7 @@ export class TmuxTerminalSessionController
             owner.target,
           ])
           pasteAcknowledged = true
+          buffers.pasted(buffer)
           return await this.finishSend(
             sessionId,
             currentOwner,
@@ -2893,13 +2870,7 @@ export class TmuxTerminalSessionController
             { statusCode: 409, uncertainDelivery: true, cause: error },
           )
         }
-      } finally {
-        await execTmux([
-          'delete-buffer',
-          '-b',
-          buffer,
-        ], { timeout: 2_000, socket }).catch(() => undefined)
-      }
+      })
     })
   }
 
@@ -6615,6 +6586,42 @@ async function loadTmuxBuffer(
     // Nothing was pasted. tmux's own error repeats its command line, so it
     // is not passed on, as the cause or otherwise.
     throw new TerminalPasteRefusedError()
+  }
+}
+
+interface TmuxBuffers {
+  /** Loads text into a new named buffer and returns its name. */
+  load(prefix: string, text: string, options?: { timeout?: number }): Promise<string>
+  /** Records a buffer that `paste-buffer -d` has already deleted. */
+  pasted(buffer: string): void
+}
+
+/**
+ * Runs `use` with buffers it loads, and deletes any it did not paste. A
+ * buffer counts from before its load: a load can fail or time out after tmux
+ * stored the text. Deletion is best effort and never replaces the outcome.
+ */
+async function withTmuxBuffers<T>(
+  socket: string | undefined,
+  use: (buffers: TmuxBuffers) => Promise<T>,
+): Promise<T> {
+  const unpasted = new Set<string>()
+  try {
+    return await use({
+      load: async (prefix, text, options = {}) => {
+        const buffer = `${prefix}-${randomUUID()}`
+        unpasted.add(buffer)
+        await loadTmuxBuffer(buffer, text, { ...options, socket })
+        return buffer
+      },
+      pasted: (buffer) => {
+        unpasted.delete(buffer)
+      },
+    })
+  } finally {
+    for (const buffer of unpasted) {
+      await execTmux(['delete-buffer', '-b', buffer], { timeout: 2_000, socket }).catch(() => undefined)
+    }
   }
 }
 

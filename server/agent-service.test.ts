@@ -22,6 +22,7 @@ import {
   type CopilotClientLike,
   type CopilotSessionLike,
   foregroundTurnOpen,
+  SessionEventProjection,
   terminalFormSteps,
 } from './agent-service.js'
 // Each transcript, pending question, status and runtime is also projected a few
@@ -37,7 +38,7 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
-import { CARRIED_FROM_BEFORE_WINDOW } from './event-log.js'
+import { CARRIED_FROM_BEFORE_WINDOW, setLogWindowStart } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
@@ -12695,6 +12696,12 @@ describe('AgentService deletion', () => {
         capture: vi.fn(async () => current.pane),
         cancel: vi.fn(async () => true),
       }
+      // Each logged event takes `eventBytes` of the file. The reader's window
+      // begins at event `windowFrom`; the first `carriedCount` it returns are
+      // records it carried from before that.
+      const eventBytes = 100
+      let windowFrom = 0
+      let carriedCount = 0
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
         client,
@@ -12703,11 +12710,16 @@ describe('AgentService deletion', () => {
           updatedAt: new Date().toISOString(),
         }],
         async () => undefined,
-        async () => events,
+        async () => {
+          setLogWindowStart(events, windowFrom * eventBytes)
+          return events
+        },
         async () => version,
         terminal,
         async () => undefined,
         async () => undefined,
+        undefined,
+        async () => (windowFrom + events.length - carriedCount) * eventBytes,
       )
       const published: Array<SessionDetail['queueState']> = []
       service.on('event', (event: ServerEvent) => {
@@ -12742,6 +12754,8 @@ describe('AgentService deletion', () => {
       // The log reader's window moves past its first `count` events, carrying
       // the lifecycle records at `carried` in front of it as the reader does.
       const forget = (count: number, carried: readonly number[] = []) => {
+        windowFrom += Math.max(0, count - carriedCount)
+        carriedCount = carried.length
         events = [
           ...carried.map((index) => Object.assign({ ...events[index] }, { [CARRIED_FROM_BEFORE_WINDOW]: true })),
           ...events.slice(count),
@@ -13002,8 +13016,9 @@ describe('AgentService deletion', () => {
         harness.current.keyAt = keyAt
         await harness.endTurn()
         expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
+        // The log held its first three events, 100 bytes each, before the key.
         expect(harness.service.store.terminalHandoff(harness.sessionId))
-          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString() })
+          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString(), keyLogSize: 300 })
         harness.log('user.message', { content: turnMessage }, keyAt - startedBeforeKey)
         harness.log('assistant.turn_start', {}, keyAt - startedBeforeKey + 1)
         await harness.service.refreshTranscripts()
@@ -13509,6 +13524,37 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([expect.objectContaining({
           content: expect.stringContaining('did not start a recorded turn'),
         })])
+      })
+
+      it('takes no stop as a drop from a window past its unread message though the clock stepped back', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it.
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        forget(logged())
+        // The clock stepped back: the window's first event is dated before the key.
+        log('tool.execution_complete', {}, keyAt - 2_000)
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('takes a stop as a drop from a log window that begins right at its key', async () => {
+        const { service, sessionId, log, keyAt, forget, wait } = await deliveredBehindTurn()
+
+        // The window begins at the first event logged after the key.
+        forget(3)
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
       it('takes no stop as a drop when only records carried from before the window precede its key', async () => {
@@ -18038,6 +18084,36 @@ describe('AgentService recoverable close', () => {
 
     expect(store.get(created.id)).toBeUndefined()
     expect(existsSync(files)).toBe(false)
+  })
+})
+
+describe('SessionEventProjection.reachesBack', () => {
+  const event = (type: string, index: number, carried = false) => Object.assign(
+    { type, id: `${type}-${index}`, parentId: null, timestamp: new Date(1_000 + index).toISOString(), data: {} },
+    carried ? { [CARRIED_FROM_BEFORE_WINDOW]: true } : {},
+  ) as SessionEvent
+  const projected = (events: SessionEvent[], windowStart?: number) => {
+    if (windowStart !== undefined) setLogWindowStart(events, windowStart)
+    const projection = new SessionEventProjection()
+    projection.takeIn(events)
+    return projection
+  }
+
+  it('reaches back to a log size at or after where the window begins', () => {
+    const projection = projected([event('assistant.turn_start', 0), event('assistant.turn_end', 1)], 500)
+
+    expect(projection.reachesBack(499)).toBe(false)
+    expect(projection.reachesBack(500)).toBe(true)
+    expect(projection.reachesBack(800)).toBe(true)
+    // A delivery recorded without a size reaches back only from the log's start.
+    expect(projection.reachesBack(undefined)).toBe(false)
+    expect(projected([event('assistant.turn_start', 0)], 0).reachesBack(undefined)).toBe(true)
+  })
+
+  it('takes a log read from its start as reaching back without an offset, but not a slid window behind a carried start', () => {
+    expect(projected([event('session.start', 0), event('assistant.turn_start', 1)]).reachesBack(400)).toBe(true)
+    expect(projected([event('session.start', 0, true), event('assistant.turn_start', 1)]).reachesBack(400)).toBe(false)
+    expect(projected([event('assistant.turn_start', 1)]).reachesBack(400)).toBe(false)
   })
 })
 

@@ -1933,10 +1933,12 @@ Questions and permissions are the highest-priority UI state.
   the queue goes on. Its start is kept once seen: the log reader holds only
   the log's newest part, with a few lifecycle records carried from before it,
   and after the confirming message has left it any root turn completion in
-  the contiguous part ends the delivery (the carried records never count). When the contiguous part
-  begins after the key (the carried records do not count), a stop in it is
-  no evidence of a drop; only a message with exactly its text confirms it
-  there. Every way the log is read, live
+  the contiguous part ends the delivery (the carried records never count). The
+  log's size is read before anything is typed and kept with the key time.
+  When the contiguous part begins past that byte offset (the carried records
+  do not count), by place in the file and never by time, a stop in it is no
+  evidence of a drop; only a message with exactly its text confirms it there.
+  A delivery kept without a size reaches back only from the log's own start. Every way the log is read, live
   transcript or not, records these outcomes the same way, and an outcome
   whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
   expires the handoff: a message that started there ends it without a notice
@@ -1974,11 +1976,6 @@ Questions and permissions are the highest-priority UI state.
   idle footer, since Copilot holds Ctrl+Q until shells finish; an offer to
   clear the prompt is not idle, and a pane with no footer gives no sign, so
   both take Ctrl+Q like everything else.
-- What delivery confirmation doesn't promise: when the event log has slid
-  past the message (over 16 MB within one turn) AND the computer's clock
-  stepped backwards meanwhile, a delivered message can be reported as not
-  sent. #1113. Before this confirmation, a queue delivery was not confirmed
-  from the log at all.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

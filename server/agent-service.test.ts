@@ -13234,19 +13234,42 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('counts a command as it is typed, with one space after its name, before the recovery is claimed', async () => {
+  it('counts a command as it is typed, with one space after its name', async () => {
     const { service, sessionId, typed } = await externalTerminalService()
     // A tab counts as four spaces, so only the text as written is over the limit.
     const argument = 'o'.repeat(20_480 - '/plan '.length)
     const written = `/plan\t${argument}`
     try {
       await service.start()
+
+      await service.executeCommand(sessionId, written, false)
+      expect(typed()).toEqual([`/plan ${argument}`])
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('reserves room for an alias written out in full before a recovered command claims its recovery', async () => {
+    const { service, sessionId, typed } = await externalTerminalService()
+    // 20,478 bytes as written; /allow-all, written out after the claim, makes it 20,483.
+    const nearLimit = `/yolo ${'\u20ac'.repeat(6_824)}`
+    try {
+      await service.start()
       await service.store.update(sessionId, (session) => {
-        session.failedPrompt = { content: written, failedAt: 'resend:tabbed', uncertain: false }
+        session.failedPrompt = { content: nearLimit, failedAt: 'resend:alias', uncertain: false }
       })
 
-      await service.executeCommand(sessionId, written, false, 'resend:tabbed')
-      expect(typed()).toEqual([`/plan ${argument}`])
+      await expect(service.executeCommand(sessionId, nearLimit, false, 'resend:alias')).rejects.toMatchObject({
+        statusCode: 413,
+        uncertainDelivery: false,
+        message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+      })
+      expect(service.store.recoveryResend(sessionId)).toBeUndefined()
+      expect(typed()).toEqual([])
+
+      // Shorter, the same recovery decision goes through on the first try.
+      await service.executeCommand(sessionId, '/yolo on', false, 'resend:alias')
+      expect(typed()).toEqual(['/allow-all on'])
     } finally {
       await service.stop()
     }

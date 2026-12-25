@@ -7494,8 +7494,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
     // Before the recovery is claimed, which a refusal could not take back.
     // Counted as it is typed; dispatchCommand checks an expanded alias again.
+    // A recovered command's name counts as 64 bytes: an alias is written out only after the claim.
     const written = slashCommandParts(command)
-    this.assertFitsTerminal(sessionId, typedSlashCommand(written.name, written.argument))
+    const answersRecovery =
+      acknowledgedFailure !== undefined || this.store.get(sessionId)?.failedPrompt !== undefined
+    this.assertFitsTerminal(sessionId, typedSlashCommand(
+      answersRecovery ? written.name.padEnd(64) : written.name,
+      written.argument,
+    ))
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate

@@ -2133,7 +2133,11 @@ Questions and permissions are the highest-priority UI state.
   is only for a catalog that answered. A free-text or form answer that would
   be typed after its question is dismissed is checked before the dismissal,
   so its card stays, even while the session's tmux owner is briefly not
-  found. These checks only advise for a session the hub does not yet know is
+  found. A slash command that answers a recovery is checked before its
+  recovery token is used, with its name counted as at least 64 bytes because
+  an alias is written out in full only afterwards; one within about 60 bytes
+  of the limit is refused then, and a shorter one can still use the token.
+  These checks only advise for a session the hub does not yet know is
   in a terminal; the check when the text is typed is the rule. One queued by
   an older version, or accepted before the hub knew the session was in a
   terminal, is held with the same reason when its

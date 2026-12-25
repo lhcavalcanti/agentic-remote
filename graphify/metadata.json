@@ -2051,7 +2051,7 @@
     "server/session-store-durability.test.ts": "98c102fdc1cf166869c510cd4bf1ed96f5692926d48e9dda56cff90c58e325e6",
     "server/session-store-providers.test.ts": "c0c0f9e5db0618b35e53b9080580b8f3712c880dac675c9c17844638505c5470",
     "server/session-store-serialization.test.ts": "71282d420e93f3c58082becfd38e0f5b7698f303412db76eb9c65a2b5853016c",
-    "server/session-store.test.ts": "1b8d61cc99780710866e423e1ebb018f33f41e426d4615e92f25932d8f9b4559",
+    "server/session-store.test.ts": "47da44b6fafd862804dbefbb8ae4aaa648cb4bb17283737c400a4da7c983edfa",
     "server/session-store.ts": "18eefcd383b3357fe864a91ce0ee0f44c3b4cee25ee64cd9481852a1e924f71d",
     "server/session-unread-tracker.test.ts": "cc894db2105329abb7a20d782454def4608cd19ac0eaf1d92d517bb8929ef9ca",
     "server/session-unread-tracker.ts": "e126fbb9d5bb6d23ab98a62a2848ec0586bcf64797f1350488285e11312d03b7",
@@ -2999,42 +2999,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "18e8421d0438b5505b7a057d4ed12c62f766d8b4b5af4b2098386c2dc928da99",
+    "GRAPH_REPORT.md": "5e63e33873dc20150cf35a6eab8d888f14eb79949495ce4c4220d2a0fc5366c5",
     "communities.json": "a9b13b8eaaa0c8c2724675b704455c3dbd253ea37d5a5da4ecc66ad618ff03b7",
-    "graph.html": "7b0c7eb1fd58db939a82a99856d7490e47e4ab0d022f55335164aec0e033fe92",
-    "graph.json": "b53d8207d049dcf5763efb3dfa3ac5b48cd129738414189c88ec179c82f84fed"
+    "graph.html": "bc5f0dd5938addb03e78f8d87699e304e5f87d60fe0496e190ec4924d7b1ddea",
+    "graph.json": "14696fd01fa2697c353bd8e7bd8e30da97eb269548c0e5d8b688c8ac706b4168"
   },
   "schema_version": 1,
-  "source_commit": "01199328da9d7f71fcdc5d3f90a9ad62e57db56c",
-  "source_fingerprint": "7dd0c1a7edd0475df0570152dd28d54f726198dc2555d4f6b7dd61fdf43d1182",
+  "source_commit": "7741591cc6bd11b2b354430a448eff49bb6031bc",
+  "source_fingerprint": "0ee0a2f1f851be925ead01d4a2c95b7be39347952411778190f26ca9fe155ebb",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
-    "server/claude-agent-service.ts",
-    "server/computer-manager.ts",
-    "server/hub-routes.ts",
-    "server/multi-node.test.ts",
-    "server/node-routes.ts",
-    "server/provider-session-service.ts",
-    "server/queued-prompt-input.ts",
-    "server/remote-node-client.ts",
-    "server/session-service.ts",
-    "server/session-store.test.ts",
-    "server/session-store.ts",
-    "shared/contracts.ts",
-    "src/App.test.tsx",
-    "src/App.tsx",
-    "src/api.ts",
-    "src/composer/Composer.tsx",
-    "src/composer/QueueHoldLine.tsx",
-    "src/composer/types.ts",
-    "src/index.css",
-    "src/queue-hold.test.ts",
-    "src/queue-hold.ts",
-    "src/session-actions-focus.ts",
-    "src/session-presentation.test.ts",
-    "src/session-presentation.ts",
-    "src/ui/v2/composer.css"
+    "server/session-store.test.ts"
   ]
 }

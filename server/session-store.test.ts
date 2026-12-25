@@ -2309,6 +2309,23 @@ describe('SessionStore', () => {
       expect(store.get('held')?.messages).toEqual([])
       expect(store.get('held')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
     })
+
+    it('refuses while the queue head it names is still being delivered, as clearing it is', async () => {
+      const { store } = await createStore()
+      await store.create({
+        id: 'delivering', cwd: '/tmp/project', title: 'Project',
+        updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      for (const id of ['head', 'behind']) {
+        await store.enqueuePrompt('delivering', { id, content: `${id} text`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      const { dispatch } = await store.claimTerminalQueuedPrompt(
+        'delivering', store.get('delivering')!.queuedPrompts![0], () => true,
+      )
+      await expect(store.skipFailedPrompt('delivering', dispatch.startedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store.get('delivering')?.failedPrompt?.failedAt).toBe(dispatch.startedAt)
+      expect(store.get('delivering')?.messages).toEqual([])
+    })
   })
 
   it('persists every mutation in a burst that shares one write', async () => {

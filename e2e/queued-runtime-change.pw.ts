@@ -86,7 +86,7 @@ async function queueFastModel(page: Page, sessionPath: string) {
 }
 
 const pendingSummary = (page: Page) =>
-  page.getByRole('status').filter({ hasText: 'Reasoning model → Fast model after this turn' })
+  page.getByRole('status').filter({ hasText: 'fixture-model → fixture-fast after this turn' })
 const cancelPending = (page: Page) =>
   page.getByRole('button', { name: 'Cancel the queued model change', exact: true })
 

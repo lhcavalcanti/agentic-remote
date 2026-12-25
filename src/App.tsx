@@ -490,7 +490,6 @@ import { NewSessionDialog, type SessionStartRequest } from './session-setup/NewS
 import { ForkOrigin, ForkSessionDialog } from './session-setup/ForkSessionDialog'
 import type { ForkSessionInput } from '../shared/session-fork'
 import { RuntimeDialog } from './session-setup/RuntimeDialog'
-import { useRuntimeModelNames } from './session-setup/use-runtime-model-names'
 import {
   compactTokens,
   computerProviders,
@@ -6561,7 +6560,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     hasActiveBackgroundTasks(selectedBackgroundTasks)
   const selectedAttachedBackgroundTasks =
     attachedActiveBackgroundTasks(selectedBackgroundTasks?.tasks ?? [])
-  const selectedRuntimeModelNames = useRuntimeModelNames(selected)
   const foregroundHandoff = useForegroundHandoff(
     selected, selected ? sessionEventSequenceRef.current.get(sessionKey(selected)) || 0 : 0,
   )
@@ -17565,7 +17563,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             selectedComputerOnline={selectedComputerOnline}
             supportsQueuedPromptDispatch={selectedProviderCapability?.supportsQueuedPromptDispatch === true}
             providerCapability={selectedProviderCapability}
-            runtimeModelNames={selectedRuntimeModelNames}
             attachedBackgroundTasks={selectedAttachedBackgroundTasks}
             pendingRuntimeBusy={settlingPendingRuntime}
             onCancelPendingRuntime={() => void cancelSelectedPendingRuntime()}

@@ -124,8 +124,6 @@ export type ComposerProps = {
   onEditHeldMessage?: (id: string) => void
   onRemoveHeldMessage?: (id: string) => void
   onRetryHeldMessages?: () => void
-  /** Display names of the session's runtime models, by id. */
-  runtimeModelNames?: Record<string, string>
   /** Queued or running background tasks a relaunch would stop. */
   attachedBackgroundTasks?: number
   /** Cancelling the queued runtime change is in flight. */

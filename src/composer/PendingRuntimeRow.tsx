@@ -3,15 +3,14 @@ import type { ComposerProps } from './types'
 /** The runtime change queued for when the agent is free, with what can be done about it. */
 export function PendingRuntimeRow({
   selected,
-  runtimeModelNames,
   attachedBackgroundTasks = 0,
   pendingRuntimeBusy,
   onCancelPendingRuntime,
 }: ComposerProps) {
   const pending = selected.pendingRuntime
   if (!pending) return null
-  const name = (model: string | undefined) =>
-    model ? runtimeModelNames?.[model] || model : 'Current model'
+  // The ids the session record carries; the runtime dialog shows catalog names.
+  const name = (model: string | undefined) => model || 'Current model'
   // Typed as /model: only Copilot's log settles it now, so it can't be cancelled.
   const switching = pending.typedAt !== undefined
   const waitsForBackgroundWork = Boolean(pending.restart) && attachedBackgroundTasks > 0

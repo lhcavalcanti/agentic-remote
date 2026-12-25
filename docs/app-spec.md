@@ -3105,7 +3105,8 @@ computer. See [the design](design/speech-to-text-models.md).
   dialog MUST say, as a polite live line, whether applying switches in place or
   needs a restart, and how many attached background tasks a restart waits for.
 - The composer MUST summarize a queued runtime change above the queue
-  (`<Old> → <New> after this turn`) with **Cancel**. A terminal restart waiting
+  (`<Old> → <New> after this turn`, naming each model by the id the session
+  record carries) with **Cancel**. A terminal restart waiting
   on attached background tasks reads `after the background work ends`, with
   **Cancel** as its only action. Detached background shells are never
   counted.

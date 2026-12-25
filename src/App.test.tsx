@@ -23766,7 +23766,7 @@ describe('App', () => {
       await waitFor(() =>
         expect(screen.queryByRole('dialog', { name: 'Model and context' })).not.toBeInTheDocument(),
       )
-      expect(await screen.findByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+      expect(await screen.findByText('fixture-model → other-model after this turn')).toBeInTheDocument()
     })
 
     it('preselects the effort a newly picked model defaults to', async () => {
@@ -23874,11 +23874,11 @@ describe('App', () => {
       vi.mocked(cancelPendingRuntime).mockResolvedValue({ ...pending, pendingRuntime: undefined })
       render(<App />)
 
-      expect(await screen.findByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+      expect(await screen.findByText('fixture-model → other-model after this turn')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel the queued model change' }))
       await waitFor(() => expect(cancelPendingRuntime).toHaveBeenCalledWith('computer-1', 'session-1'))
       await waitFor(() =>
-        expect(screen.queryByText('Fixture Model → Other Model after this turn')).not.toBeInTheDocument(),
+        expect(screen.queryByText('fixture-model → other-model after this turn')).not.toBeInTheDocument(),
       )
       expect(window.confirm).not.toHaveBeenCalled()
     })
@@ -23893,7 +23893,7 @@ describe('App', () => {
       render(<App />)
 
       expect(
-        await screen.findByText('Fixture Model → Fixture Model after the background work ends'),
+        await screen.findByText('fixture-model → fixture-model after the background work ends'),
       ).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeEnabled()
     })
@@ -23905,10 +23905,10 @@ describe('App', () => {
         pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh', contextTier: 'default', requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
       }, 0)
       render(<App />)
-      expect(await screen.findByText('Fixture Model → Fixture Model · Restarts when idle')).toBeInTheDocument()
+      expect(await screen.findByText('fixture-model → fixture-model · Restarts when idle')).toBeInTheDocument()
       // The status line counts the detached shell only once the task snapshot is applied.
       expect(await screen.findByRole('button', { name: '1 background task running' })).toBeInTheDocument()
-      expect(screen.getByText('Fixture Model → Fixture Model · Restarts when idle')).toBeInTheDocument()
+      expect(screen.getByText('fixture-model → fixture-model · Restarts when idle')).toBeInTheDocument()
     })
 
     it('shows a failed cancel as the composer shows its errors', async () => {
@@ -23922,7 +23922,7 @@ describe('App', () => {
       render(<App />)
       fireEvent.click(await screen.findByRole('button', { name: 'Cancel the queued model change' }))
       expect((await screen.findAllByText('The change was already applied')).length).toBeGreaterThan(0)
-      expect(screen.getByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+      expect(screen.getByText('fixture-model → other-model after this turn')).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeEnabled()
     })
   })

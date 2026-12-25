@@ -4549,7 +4549,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         id,
         stored.cwd,
         configuration,
-        relaunchRuntime(stored.runtime, this.runtimeModels),
+        relaunchRuntime(await this.currentRuntime(id), this.runtimeModels),
       ))) {
         throw new Error('External terminal is no longer available')
       }
@@ -4807,14 +4807,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async restartSession(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
-    // A `/model` that has just finished is in the runtime the relaunch starts.
-    if (this.externalSessionIds.has(id)) {
-      await this.syncSessionTranscript(id).catch((error: unknown) => this.publishError(id, error))
-    }
     return this.publicSession(await this.serializeLifecycle(id, () => this.restartSerialized(id)))
   }
 
+  // What a relaunch starts: the stored runtime with what the terminal's log
+  // names since it was last taken in, such as a `/model` that has just
+  // finished. Only read: taking the log in could deliver the next queued row.
+  private async currentRuntime(id: string): Promise<SessionRuntimeInfo | undefined> {
+    const stored = () => this.store.inspect(id, (session) => session.runtime)
+    if (!this.externalSessionIds.has(id)) return stored()
+    try {
+      const events = await this.sessionEventReader(id)
+      if (!events.length) return stored()
+      return this.eventProjection(id, events).runtime()(stored(), this.modelPromptLimits)
+    } catch {
+      return stored()
+    }
+  }
+
   private async restartSerialized(id: string): Promise<SessionDetail> {
+    // Read before the checks below, so they still hold when it relaunches.
+    const runtime = await this.currentRuntime(id)
     const stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
@@ -4837,7 +4850,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         terminalRestarted =
           Boolean(this.terminalController.restart) &&
-          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(stored.runtime, this.runtimeModels))
+          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(runtime, this.runtimeModels))
       } catch (error) {
         restartError = error
       }
@@ -5099,6 +5112,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     observed: TranscriptObservation,
     recoveryReason?: SessionRecoveryReason,
   ): Promise<SessionDetail> {
+    // Read before the checks below, so they still hold when it relaunches.
+    const current = await this.currentRuntime(id)
     const stored = await this.store.readAfterWrites(id)
     // Clearing builds a live replacement; from a retained record it would be
     // live yet hidden behind the archive or interruption.
@@ -5148,7 +5163,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : []),
         ])
       : undefined
-    const runtime = relaunchRuntime(stored.runtime, this.runtimeModels)
+    const runtime = relaunchRuntime(current, this.runtimeModels)
     const replacementId = randomUUID()
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)

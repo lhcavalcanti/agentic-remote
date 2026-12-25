@@ -6583,9 +6583,9 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  // A `/model` that has just finished may not be taken in yet; a restart
-  // reads the log first, so it relaunches what the session runs now.
-  it('restarts on a model change logged since the last sync', async () => {
+  // A `/model` that has just finished may not be taken in yet; a relaunch
+  // reads the log first, so it starts what the session runs now.
+  async function switchedTerminal(terminal: Record<string, unknown>) {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6598,12 +6598,6 @@ describe('AgentService deletion', () => {
       supportedReasoningEfforts: undefined,
       defaultReasoningEffort: undefined,
     }]
-    const terminal = {
-      has: vi.fn(async () => true),
-      send: vi.fn(async () => true),
-      cancel: vi.fn(async () => true),
-      restart: vi.fn(async () => true),
-    }
     const events = [{
       type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
       data: { sessionId: 'switched', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
@@ -6616,17 +6610,27 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => events,
       async () => version,
-      terminal,
+      { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
     )
     await service.start()
     await service.refreshTranscripts()
     expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
-
-    events.push({
+    // Logged, not taken in: the relaunch reads it without a sync.
+    const log = (event: Record<string, unknown>) => {
+      events.push(event as unknown as SessionEvent)
+      version = `v${events.length}`
+    }
+    log({
       type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
       data: { previousModel: 'fixture-configurable', newModel: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context' },
-    } as unknown as SessionEvent)
-    version = 'v2'
+    })
+    return { service, directory, log }
+  }
+
+  it('restarts on a model change logged since the last sync', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, directory, log } = await switchedTerminal(terminal)
+
     await service.restartSession('switched')
 
     expect(terminal.restart).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
@@ -6636,15 +6640,38 @@ describe('AgentService deletion', () => {
     expect(terminal.restart.mock.calls[0]).not.toHaveProperty('2.mode')
 
     // A model the catalog offers no effort for: the old effort flag goes.
-    events.push({
+    log({
       type: 'session.model_change', id: 'plain', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
       data: { previousModel: 'fixture-switched', newModel: 'fixture-plain', reasoningEffort: null, contextTier: 'default' },
-    } as unknown as SessionEvent)
-    version = 'v3'
+    })
     await service.restartSession('switched')
     expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
       model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
     })
+    await service.stop()
+  })
+
+  it('rolls a settings change back to a model change logged since the last sync', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, directory } = await switchedTerminal(terminal)
+
+    await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.anything(), expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
+  it('clears onto a model change logged since the last sync', async () => {
+    const terminal = { reset: vi.fn(async () => false) }
+    const { service, directory } = await switchedTerminal(terminal)
+
+    await service.clearConversation('switched').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalledWith('switched', expect.any(String), directory, expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }), expect.anything())
     await service.stop()
   })
 
@@ -12743,6 +12770,22 @@ describe('AgentService deletion', () => {
       await endTurn()
 
       await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
+    })
+
+    // Restart reads the log without taking it in, so a turn end it finds there
+    // doesn't start the queue: the /model stays queued for after the restart.
+    it('does not deliver a queued /model by restarting', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, log } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+      log('assistant.turn_end')
+      log('session.idle')
+
+      await service.restartSession(sessionId).catch(() => undefined)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
     })
 
     // The shells' busy row after a /model is no turn, so Copilot's refusal

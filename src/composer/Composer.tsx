@@ -117,9 +117,10 @@ export function Composer(props: ComposerProps) {
         belongs = own.identity === holdIdentity
       } else {
         // A click that names no press of its own cannot say which one it ends:
-        // it answers only when every press kept began on this hold.
+        // it answers only when every press kept began on this hold. It may end
+        // any press whose pointer is up; a finger still down keeps its own.
         belongs = [...records.values()].every((record) => record.identity === holdIdentity)
-        records.clear()
+        for (const [id, record] of records) if (record.up) records.delete(id)
       }
     }
     if (queueHoldDisabled || !belongs) return

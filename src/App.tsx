@@ -4710,7 +4710,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [queueHoldPending, setQueueHoldPending] = useState(false)
   // This tab's latest send that came back waiting behind a hold, and the
   // session it went to; the hold line says it once.
-  const [queueHoldOwnSend, setQueueHoldOwnSend] = useState<{ key: string, id: number, count: number }>()
+  const [queueHoldOwnSend, setQueueHoldOwnSend] = useState<{ key: string, id: number, count: number, acknowledges: string }>()
   // The session that answer is for. Its hold is gone at the hub before the
   // messages behind it drain, so a Send there joins the queue rather than
   // being refused for the older prompts still waiting.
@@ -13357,8 +13357,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       const liveKey = followReplacementsRef.current(targetKey)
       const heldBehind = heldReply(response)
-      if (heldBehind) {
-        setQueueHoldOwnSend((last) => ({ key: liveKey, id: (last?.id ?? 0) + 1, count: heldBehind.count }))
+      // The news is for the session open when the reply comes.
+      if (heldBehind && selectedKeyStateRef.current === liveKey) {
+        setQueueHoldOwnSend((last) => ({
+          key: liveKey, id: (last?.id ?? 0) + 1, count: heldBehind.count, acknowledges: heldBehind.acknowledges,
+        }))
       }
       // The terminal took it, but Copilot may hold it as pending and log it
       // only later. A send the app queued instead is already shown in the

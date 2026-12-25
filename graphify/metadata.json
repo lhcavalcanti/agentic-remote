@@ -2222,8 +2222,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "e50cb244179c4a8c424e45adab1c4b262bc0556f3a56a26798145dd310a40c1d",
-    "src/App.tsx": "3fd33cd566a92c66588bb8c2de0d0142fa95c8c5c2dd7489aaf6e0e7bf947bbe",
+    "src/App.test.tsx": "f6b4736977acee8fec72b1a206f230ab8a58ad239c527bbf358d26b4beb272b3",
+    "src/App.tsx": "facd858a01dc39e97fece5c48520871c3c9e5fc1d91d356f48bb60bf4cc46877",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2295,13 +2295,13 @@
     "src/components/dialog-stack.ts": "bc617380ca770874775678f61a86a464b61bf4820bc1c8bb7e35b5a239eb5dd7",
     "src/composer-sizing.ts": "287d9a67a40dffb32161e6867173ffd3d51ae35d7942b7b0c456478bf2082d8d",
     "src/composer/AttachmentStrip.tsx": "248c6e58cce38bfc7b6d241f6baaec95e9112a80f67601ab3166786d71183941",
-    "src/composer/Composer.test.tsx": "a2b7f49630e4340e942746373e3986dfecdd9b40a34fa1c7f936a6e6ae3abd80",
-    "src/composer/Composer.tsx": "eaa70e42f469dadf4ada50b0804043a7933e3e58a369453200170db0c19c9e9d",
+    "src/composer/Composer.test.tsx": "82ef2a59434e7bda9f816a1b185dc8454c5731ed5f1051171e94a82df8d01ccf",
+    "src/composer/Composer.tsx": "99ffb7ec386eb002cb578d3bb72c9c6724c8ae82f4a573149b658a1d36ecc61b",
     "src/composer/ComposerActions.test.tsx": "24ccae527d2231fb8d771af6a76e9ee5a1dc1a2d2239dea4cf8129d6cb004cbb",
     "src/composer/ComposerActions.tsx": "77d4410a34ee6ea4b80ec7aacd9d86f0d950d69dcd7469a6d1f4f6d60e65667f",
     "src/composer/ContextRing.tsx": "c732bba8225410dd60b6eb61a60b539ccbe130e539682c218e6f114b8ccc53b4",
     "src/composer/HeldMessageList.tsx": "4ce63a1b789aa463cd6048d6997fc1471db8f93323edc32ad999985862663e04",
-    "src/composer/QueueHoldLine.tsx": "83a630a358e7f9833d5ace895f603068420686ce6f02950a3990648895e8b189",
+    "src/composer/QueueHoldLine.tsx": "84cb707a719dad587ec8351d18da181da55511b70c794db441503f8132c91595",
     "src/composer/QueuedPromptList.tsx": "730a0d18cb8158e56009cf5f0339cab7234bdd286df54543028fe8e9c9bacd15",
     "src/composer/RuntimeStatus.test.tsx": "7339516c35a118abb69b650910d48070f3a12e4d6a4a69906d83e90e8bc3d219",
     "src/composer/RuntimeStatus.tsx": "26790cfa4f117dca268a3a7a493b6acf4c0873f179de66a234b74d79a7468b21",
@@ -2313,7 +2313,7 @@
     "src/composer/SlashCommandMenu.tsx": "c7000859b8e7b076ff1a791a5783f0d5ec5863bb9aa6a25ca77dcd69d8762911",
     "src/composer/composer-state.test.ts": "b50cab0d02d0bc1121b3aa39ca1fe0e39ea545c5d6aef9dfd918c2940c7d916d",
     "src/composer/composer-state.ts": "d9b9d2b0aa6260e3c1898da05bf50ee168d002e557484f7c732f29da078e54da",
-    "src/composer/types.ts": "cab0847b8b1055e62289bc965a2effee97b46bf1d487ba43396dbd7844a5581b",
+    "src/composer/types.ts": "1fa95bfd5c8eeea61e00b95cdf30f78bd8723dcb7439460f05e7de0ad02c4f70",
     "src/composer/use-foreground-handoff.test.tsx": "ea3ae6826b313171d8220983b5f13de5d5d611167cd22d7f2966c627cc06e0f6",
     "src/composer/use-foreground-handoff.ts": "944fa6360a152fef019b1137d592589de7516948404529b3ba8c845c726e5022",
     "src/computers/ComputersDialog.test.tsx": "34700764310b952bab7c07764d4111b634aa55d8e454755fe462a5469c55292d",
@@ -3001,22 +3001,20 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b1b4b2e0dc122ff627ec09225071c7662687fe8ff1f1a9401841d366873aa565",
+    "GRAPH_REPORT.md": "43e31f977b0927c0bff1eb02de7167f25c5fcb6fcf43b48e7d5986ea37884e16",
     "communities.json": "6e045f6eb4ce692737ea3cf08adb999c5d74b23670d15dfc4e713705f74cf3eb",
-    "graph.html": "4eced83b493c602a8d83cbc1b23ce50b1ca7d2e8219da4025d0cf209fd9603dd",
-    "graph.json": "18876a0200910e381bf48a53ac0f26b3d6d578ee5d4862371b6eedafbbb19d4c"
+    "graph.html": "e50cf3a0ab5d4728121807043ba065bf7d7eec749729b7c2b697bb8df088bc6e",
+    "graph.json": "55cb8cd82659798c45b24864a075fa70fe0dcd4dd40718dc343bdb2908062c83"
   },
   "schema_version": 1,
-  "source_commit": "49a182fc082386421be8513dddd7fa3ad0c5fa36",
-  "source_fingerprint": "138e4980acbacc37b6854c9c1b63ca1e23f776ec69587f48d9d49e938404fcfb",
+  "source_commit": "cb4d853fce62ddbd53513ee2a64550c480a2cb59",
+  "source_fingerprint": "81a2228f7f83817f886740637e81faf69e808b2925e5f21bb8b6c3b8ca01d5fd",
   "working_tree_changes": [
-    "server/hub-routes.ts",
-    "server/multi-node.test.ts",
-    "server/node-routes.ts",
-    "server/recovery-resend-durability.test.ts",
-    "server/remote-node-client.ts",
+    "src/App.test.tsx",
+    "src/App.tsx",
     "src/composer/Composer.test.tsx",
     "src/composer/Composer.tsx",
-    "src/composer/QueueHoldLine.tsx"
+    "src/composer/QueueHoldLine.tsx",
+    "src/composer/types.ts"
   ]
 }

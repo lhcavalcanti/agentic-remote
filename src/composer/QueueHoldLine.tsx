@@ -26,8 +26,9 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, o
    *  pointerId: the click's own pointer, where the browser gives one. */
   onResolve: (action: QueueHoldAction, fromKey: boolean, pointerId?: number) => void
   onFocusLost?: () => void
-  /** This tab's latest send that came back held; each new one is said once. */
-  ownSend?: { id: number, count: number }
+  /** This tab's latest send that came back held, and the hold it named;
+   *  each new one is said once, and only over that hold. */
+  ownSend?: { id: number, count: number, acknowledges: string }
   /** The last own send said, kept by the parent so it outlives this keyed
    *  line: a send that brings the line with it is still news. */
   ownSendAnnounced?: { current: number | undefined }
@@ -67,7 +68,7 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, o
   // instead.
   useEffect(() => {
     if (announced.current === hold.acknowledges) return
-    if (ownSend && ownAnnounced.current !== ownSend.id) return
+    if (ownSend && ownSend.acknowledges === hold.acknowledges && ownAnnounced.current !== ownSend.id) return
     setAnnouncement('')
     const timer = window.setTimeout(() => {
       announced.current = hold.acknowledges
@@ -77,9 +78,10 @@ export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost, o
   }, [hold.acknowledges, reason, ownSend, ownAnnounced])
   // A send of this tab's that came back held is said once, politely; one
   // already said, or there when the composer appeared, is not news, and
-  // neither is a count someone else changed.
+  // neither is a count someone else changed. News about another hold than
+  // the one showing is old, and is dropped.
   useEffect(() => {
-    if (!ownSend || ownAnnounced.current === ownSend.id) return
+    if (!ownSend || ownSend.acknowledges !== hold.acknowledges || ownAnnounced.current === ownSend.id) return
     setAnnouncement('')
     const timer = window.setTimeout(() => {
       ownAnnounced.current = ownSend.id

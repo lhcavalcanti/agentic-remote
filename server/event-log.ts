@@ -154,6 +154,20 @@ function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   )
 }
 
+/**
+ * Set on each lifecycle event the reader carries over from before its retained
+ * window. Those come first; the log is contiguous from the first event without
+ * it.
+ */
+export const CARRIED_FROM_BEFORE_WINDOW = 'carriedFromBeforeWindow'
+
+/** Where the contiguous part of a read log begins: after the events carried over from before its window. */
+export function contiguousLogStart(events: readonly SessionEvent[]): number {
+  let index = 0
+  while ((events[index] as Record<string, unknown> | undefined)?.[CARRIED_FROM_BEFORE_WINDOW] === true) index += 1
+  return index
+}
+
 function lifecycleEvent(line: Buffer): SessionEvent | undefined {
   if (!lifecycleTypeNeedles.some((needle) => line.includes(needle))) return undefined
   try {
@@ -214,7 +228,7 @@ async function readLifecycleEventsBefore(
         if (foregroundLifecycleResetTypes.has(event.type)) {
           events.length = 0
         } else {
-          events.push(event)
+          events.push(Object.assign(event, { [CARRIED_FROM_BEFORE_WINDOW]: true }))
           if (events.length > maxRetainedLifecycleEvents) events.shift()
         }
       }

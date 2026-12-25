@@ -13260,12 +13260,14 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
-      it.each(['session.shutdown', 'session.resume'])('is dropped when Copilot logs %s after its key', async (type) => {
-        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+      it.each(['session.shutdown', 'session.resume'])('is dropped in the same pass when Copilot logs %s after its key', async (type) => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        // The process ended: no message of ours can follow, and its terminal is closed.
+        terminal.capture.mockRejectedValue(new Error('synthetic closed terminal'))
 
         log(type, {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await stopSettled(service)
+        await service.refreshTranscripts()
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13707,6 +13709,24 @@ describe('AgentService deletion', () => {
         })])
       })
 
+      it('is not expired by a blank repaint, and is by the next pane read idle', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = ''
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        current.pane = composer
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
       it('expires by its start timeout when the pane is idle', async () => {
         const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
 
@@ -13867,6 +13887,37 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
         expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('keeps its settle wait for a stop when the log window moves', async () => {
+        const { service, sessionId, log, wait, forget } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        await wait(1_000)
+        // The stop's place in the window moves; it is the same stop.
+        forget(1)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(1_100)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped after 2 s though the clock steps back an hour after the stop and the log stays unchanged', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        vi.setSystemTime(Date.now() - 3_600_000)
+
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
       it('is dropped by a stop once 2 s of monotonic time passed, the wait started again after a restart', async () => {

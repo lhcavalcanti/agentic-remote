@@ -1180,8 +1180,10 @@ interface KeyMark {
   /** Its place in the log. */
   index: number
   kind: 'message' | 'stop'
-  /** The message's log event ID. */
+  /** The message's or stop's log event ID. */
   id?: string
+  /** A stop that ended the process (shutdown or resume), not an abort. */
+  ended?: boolean
   /** Whether the transcript shows the message. */
   shown?: boolean
   /** A digest of the message's text, as `deliveredTextDigest` takes it. */
@@ -1299,7 +1301,9 @@ export class SessionEventProjection {
       }
       // Copilot's own queue dies with a stop or with the process.
       if (event.type === 'abort' || event.type === 'session.shutdown' || event.type === 'session.resume') {
-        this.keyMarks.push({ at: Date.parse(event.timestamp), index, kind: 'stop' })
+        this.keyMarks.push({
+          at: Date.parse(event.timestamp), index, kind: 'stop', id: event.id, ended: event.type !== 'abort',
+        })
       } else if (event.type === 'user.message') {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
@@ -1451,7 +1455,7 @@ function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
 function deliveryOutcome(
   projection: SessionEventProjection,
   handoff: TerminalHandoff,
-): { kind: 'started' | 'dropped'; index: number; at: number; id?: string } | undefined {
+): { kind: 'started' | 'dropped'; index: number; at: number; id?: string; ended?: boolean } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
   const keyAt = Date.parse(handoff.keyAt)
@@ -1469,7 +1473,7 @@ function deliveryOutcome(
       const ran = marks.slice(index + 1).find((later) => candidateMessage(later, handoff) && later.text === own)
       return ran
         ? { kind: 'started', index: ran.index, at: ran.at, id: ran.id }
-        : { kind: 'dropped', index: mark.index, at: mark.at, id: mark.id }
+        : { kind: 'dropped', index: mark.index, at: mark.at, id: mark.id, ended: mark.ended }
     }
   }
   return undefined
@@ -2946,7 +2950,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // once, even inside the watcher's interval, until that message is logged.
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
   // When a handoff's outcome is read again though its log has not changed: a
-  // stop read too early, or a write of the outcome that failed.
+  // stop read too early, or a write of the outcome that failed. In monotonic
+  // time (`performance.now()`), so a clock step moves no recheck.
   private readonly terminalHandoffRechecks = new Map<string, number>()
   // By session: the stop that decides its handoff, and when, in monotonic
   // time, it was first read. Kept in memory only: a restart waits again.
@@ -11011,8 +11016,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!version || this.eventLogVersions.get(sessionId) === version) {
       const handoff = this.store.terminalHandoff(sessionId)
       const recheck = this.terminalHandoffRechecks.get(sessionId)
-      // A recheck set for later is honoured before the log is read again.
-      const due = handoff && Date.now() >= (recheck ?? this.terminalHandoffStartDue(handoff))
+      // A recheck set for later is honoured before the log is read again;
+      // rechecks are in monotonic time, the start's due time on the clock.
+      const due = handoff && (recheck !== undefined
+        ? performance.now() >= recheck
+        : Date.now() >= this.terminalHandoffStartDue(handoff))
       if (handoff && due) {
         const readAt = performance.now()
         const events = await this.sessionEventReader(sessionId)
@@ -11260,7 +11268,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       return await this.settleTerminalHandoffOnce(sessionId, observed, handoff, projection, events, options)
     } catch (error) {
-      this.terminalHandoffRechecks.set(sessionId, Date.now() + TRANSCRIPT_POLL_MS)
+      this.terminalHandoffRechecks.set(sessionId, performance.now() + TRANSCRIPT_POLL_MS)
       throw error
     }
   }
@@ -11291,7 +11299,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           await this.store.confirmTerminalHandoffStart(sessionId, handoff.id, outcome.id)
         }
         // An unchanged log is read again a start timeout later; a changed one at once.
-        this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
       }
       const finished = await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, {
@@ -11311,9 +11319,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true }))
     }
     const outcome = deliveryOutcome(projection, handoff)
-    if (outcome?.kind === 'dropped') {
-      // A stop decides only on a read begun the settle wait, in monotonic
-      // time, after it was first read; the wall clock can step.
+    if (outcome?.kind === 'dropped' && !outcome.ended) {
+      // An abort decides only on a read begun the settle wait, in monotonic
+      // time, after it was first read; the wall clock can step. The process
+      // ending decides at once: no message of ours can follow it.
       const key = `${handoff.id}\n${outcome.id ?? outcome.index}`
       const seen = this.terminalDropsSeen.get(sessionId)
       const firstReadAt = seen?.key === key ? seen.at : performance.now()
@@ -11321,7 +11330,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const left = firstReadAt + TERMINAL_DROP_SETTLE_MS - readAt
       if (left > 0) {
         // Undecided: the next pass reads the log again then.
-        this.terminalHandoffRechecks.set(sessionId, Date.now() + left)
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + left)
         return
       }
     }
@@ -11330,7 +11339,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // timeout from now while Copilot holds it.
       const due = this.terminalHandoffStartDue(handoff, { projection, events })
       if (Date.now() < due) {
-        this.terminalHandoffRechecks.set(sessionId, Math.min(due, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS))
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + Math.min(due - Date.now(), TERMINAL_HANDOFF_START_TIMEOUT_MS))
         return
       }
     }
@@ -11339,18 +11348,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // shows, as a background task whose start left its window. Before it
       // expires by time, the pane is looked at once a start timeout.
       const recheck = this.terminalHandoffRechecks.get(sessionId)
-      if (recheck !== undefined && Date.now() < recheck) return
+      if (recheck !== undefined && performance.now() < recheck) return
       const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
-      // Only a pane read and showing no held work expires it.
-      if (pane === undefined || terminalHoldsQueuedText(pane)) {
-        this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+      // Only a pane read with a live prompt and no held work expires it: one
+      // that can't be read, or a blank repaint, says nothing.
+      if (pane === undefined || terminalHoldsQueuedText(pane) || !terminalInputReady(pane, true)) {
+        this.terminalHandoffRechecks.set(sessionId, performance.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
       }
     }
     // A log changed since `events` were read can hold its message: the next
     // pass reads it before anything expires.
     if ((await this.sessionEventVersion(sessionId)) !== version) {
-      this.terminalHandoffRechecks.set(sessionId, Date.now())
+      this.terminalHandoffRechecks.set(sessionId, performance.now())
       return
     }
     // A busy-pane handoff may have joined an earlier real turn. Only

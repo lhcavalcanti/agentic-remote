@@ -6741,8 +6741,8 @@ export function queuedSubmitKey(
  * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
- * marker the confirmation drew. Otherwise what every drawing keeps, all but
- * whitespace, combining marks and format characters, decides: it must be the
+ * marker the confirmation drew. Otherwise what every drawing keeps, all a
+ * person sees but whitespace and variation selectors, decides: it must be the
  * paste's, or a part of it, scrolled, long enough to be it (at least 32
  * characters, or all of a shorter paste's) or unchanged since the
  * confirmation drew it. A paste without any must be drawn as its
@@ -6770,12 +6770,13 @@ export function composerContradictsPaste(
 }
 
 /**
- * What every drawing of a text keeps: all of it but whitespace, combining
- * marks (accents taken apart, variation selectors) and format and control
- * characters. tmux gives symbols and emoji back as they are.
+ * What every drawing of a text keeps: everything a person sees, accents and
+ * symbols included (tmux gives them back as they are), composed canonically.
+ * Only whitespace (the prompt wraps lines), control and format characters
+ * and variation selectors go.
  */
 function visible(value: string): string {
-  return value.normalize('NFKD').replace(/[\s\p{M}\p{C}]/gu, '')
+  return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\uFE00-\uFE0F]/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

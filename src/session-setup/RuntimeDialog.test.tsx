@@ -167,6 +167,32 @@ it.each([
   expect(onConfigured.mock.calls[0]).toEqual([returned])
 })
 
+// The row this Apply added decides, not an older one for the same model.
+it('announces a switch when only an older /model row for the same model has a queue error', async () => {
+  const before = [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }]
+  const returned = {
+    ...terminal,
+    queuedPrompts: [...before, { ...waitingSwitch('gpt-6.2-sol'), id: 'switch-3' }],
+    queueState: { state: 'error' as const, promptId: 'switch', message: 'Copilot refused it.', updatedAt: '2026-12-23T00:00:01.000Z' },
+  }
+  vi.mocked(executeCommand).mockResolvedValue(returned)
+  const { dialog, pick, onConfigured } = await show({ ...terminal, queuedPrompts: before })
+
+  pick('gpt-6.2-sol')
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply after the queue' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(returned, 'Model change queued: GPT 6.2 Sol.'))
+})
+
+it('runs another switch after several waiting ones, and counts them', async () => {
+  const { pick, line } = await show({
+    ...terminal, queuedPrompts: [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }],
+  })
+
+  pick('no-default')
+  expect(line()).toHaveTextContent('2 model switches are waiting in the queue; this one runs after them.')
+  expect(line()).not.toHaveTextContent('is waiting in the queue; this one runs after it.')
+})
+
 it('knows a waiting /model by its model, however it was spaced', async () => {
   const { dialog, pick, line } = await show({
     ...terminal, queuedPrompts: [{ ...waitingSwitch('x'), content: '/model   gpt-6.2-sol ' }],

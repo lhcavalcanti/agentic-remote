@@ -145,6 +145,7 @@ export function RuntimeDialog({
     setError(undefined)
     try {
       if (plan?.kind === 'switch' && selectedModel) {
+        const queuedBefore = new Set(queued.map((prompt) => prompt.id))
         const returned = await executeCommand(targetSession.computerId, targetSession.id, {
           command: `/model ${selectedModel.id}`,
           enqueue: true,
@@ -153,14 +154,17 @@ export function RuntimeDialog({
         // speaks through the session's own message.
         const isThis = (content?: string) =>
           content !== undefined && modelSwitchTarget(content) === selectedModel.id
-        const erred = returned.queueState?.state === 'error' && returned.queuedPrompts?.some(
-          (prompt) => prompt.id === returned.queueState?.promptId && isThis(prompt.content),
+        // The row this Apply added, not an older one for the same model.
+        const row = returned.queuedPrompts?.find(
+          (prompt) => !queuedBefore.has(prompt.id) && prompt.command && isThis(prompt.content),
         )
+        const erred = row !== undefined && returned.queueState?.state === 'error' &&
+          returned.queueState.promptId === row.id
         const failed =
           isThis(returned.failedPrompt?.content) ||
           (returned.queuedDispatch?.state === 'uncertain' && isThis(returned.queuedDispatch.content)) ||
           erred
-        const waits = returned.queuedPrompts?.some((prompt) => prompt.command && isThis(prompt.content))
+        const waits = row !== undefined
         if (failed) {
           onConfigured(returned)
         } else {
@@ -590,9 +594,11 @@ function settingsPlan({
     : model.reasoningEfforts.length > 0
       ? ` Effort becomes this model’s own default${long}.`
       : long ? ' The context becomes its long window.' : ''
-  const waiting = waitingSwitch
-    ? ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
-    : ''
+  const waiting = !waitingSwitch
+    ? ''
+    : waitingSwitches > 1
+      ? ` ${waitingSwitches} model switches are waiting in the queue; this one runs after them.`
+      : ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
   return {
     kind: 'switch',
     line: `Switches ${when}without a restart.${effort}${waiting}`,

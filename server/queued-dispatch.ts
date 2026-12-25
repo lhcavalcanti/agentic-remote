@@ -5,7 +5,7 @@ import type {
   QueuedPromptDispatchResult,
   SessionDetail,
 } from '../shared/contracts.js'
-import { assertSessionNotRetained, type SessionStore } from './session-store.js'
+import { assertSessionNotRetained, type SessionStore, StaleQueuedPromptReservationError } from './session-store.js'
 
 export interface QueuedDispatchTarget {
   promptId: string
@@ -346,6 +346,8 @@ export class QueuedDispatches {
           assertSessionNotRetained(session, 'dispatching its queue')
           if (session.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
           assertIdle(session)
+          // An automatic drain delivers only the head; one put ahead meanwhile goes first.
+          if (!target && session.queuedPrompts?.[0]?.id !== original.id) throw new StaleQueuedPromptReservationError()
           if (
             session.queuedDispatch || session.failedPrompt ||
             !session.queuedPrompts?.some((entry) =>

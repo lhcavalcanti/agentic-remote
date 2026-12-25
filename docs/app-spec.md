@@ -1869,7 +1869,11 @@ Questions and permissions are the highest-priority UI state.
   one store write that clears the question puts the answer first in the queue,
   behind a failed head, and wakes the queue, which delivers it at the next idle
   prompt. The reply answers once that write is done; a refused write keeps the
-  card and can be retried. A closed session refuses the write; an interrupted
+  card and can be retried, and after a dismissal it also keeps the answer, so a
+  retry queues it even once the tool has completed. The write is admitted like
+  any queue write (Stop and Clear refuse it) and wakes the terminal queue when
+  the reply found a terminal owner. An automatic drain claims only the queue's
+  current head. A closed session refuses the write; an interrupted
   or archived one keeps the answer queued until it is reopened.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe

@@ -16593,7 +16593,7 @@ describe('AgentService deletion', () => {
       { answer: 'Growth', wasFreeform: false },
     )
     expect(answered.pendingUserInput).toBeUndefined()
-    expect(client.session.sentPrompts).toEqual(['Growth'])
+    await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Growth']))
     client.session.resolvePrompt()
     await vi.waitFor(() =>
       expect(service.store.get(client.session.sessionId)?.status).toBe('idle'),

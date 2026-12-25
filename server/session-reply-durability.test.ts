@@ -119,7 +119,7 @@ async function fallbackFormFixture() {
   // Queue first (#1083): the answer is queued with the card's clear, and the
   // drain types it; the wakes are stubbed so nothing is typed here.
   const service = f.service as never as {
-    queueClearedAnswer: (sessionId: string, requestId: string, answer: string) => Promise<SessionDetail>
+    queueClearedAnswer: (sessionId: string, requestId: string, answer: string, terminalOwner: boolean) => Promise<SessionDetail>
     resumeQueueAfterMutation: () => void
     wakeDeferredQueue: () => void
   }
@@ -469,7 +469,7 @@ describe('Reply durability regressions', () => {
 
       f.complete.mockResolvedValue(true)
       await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
-      expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionId, f.requestId, retainedAnswer)
+      expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionId, f.requestId, retainedAnswer, true)
       expect(f.queued()).toEqual([retainedAnswer])
       expect(f.dismiss).toHaveBeenCalledExactlyOnceWith(sessionId, {
         question: 'Confirm the full synthetic question?', fields: ['Confirm'],
@@ -845,6 +845,7 @@ describe('Reply durability regressions', () => {
       sessionId,
       f.requestId,
       'Answering the question you just asked, from the Agentic Remote app:\n- confirm: true\n- detail: **Literal** `payload` > 1\nkeep: false',
+      true,
     )
     expect(f.queued()).toHaveLength(1)
     expect(f.dismiss).toHaveBeenCalledOnce()
@@ -886,7 +887,7 @@ describe('Reply durability regressions', () => {
     await f.store.clearPendingRequest(sessionId, 'pendingUserInput', f.requestId, { status: 'idle' })
     f.complete.mockResolvedValue(true)
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
-    expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionId, f.requestId, retainedAnswer)
+    expect(f.send).toHaveBeenCalledExactlyOnceWith(sessionId, f.requestId, retainedAnswer, true)
     expect(f.queued()).toEqual([retainedAnswer])
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
@@ -2052,10 +2053,13 @@ describe('Answers queued with the clear of their question', () => {
   }
 
   function stubWake(f: { service: AgentService }) {
-    const service = f.service as never as { resumeQueueAfterMutation: () => void, wakeDeferredQueue: () => void }
+    const service = f.service as never as {
+      resumeQueueAfterMutation: () => void, wakeDeferredQueue: () => void, wakeSdkQueue: () => void,
+    }
     return {
       resume: vi.spyOn(service, 'resumeQueueAfterMutation').mockImplementation(() => {}),
       deferred: vi.spyOn(service, 'wakeDeferredQueue').mockImplementation(() => {}),
+      sdk: vi.spyOn(service, 'wakeSdkQueue').mockImplementation(() => {}),
     }
   }
 
@@ -2075,8 +2079,8 @@ describe('Answers queued with the clear of their question', () => {
       expect(f.send).not.toHaveBeenCalled()
       expect(queuedContents(f)).toEqual([f.content, ...olderContents])
       expect(f.store.get(sessionId)?.queuedCount).toBe(3)
-      expect(wake.resume).toHaveBeenCalledOnce()
-      expect(wake.deferred).toHaveBeenCalledOnce()
+      expect(wake.resume).toHaveBeenCalledExactlyOnceWith(sessionId, expect.anything(), true)
+      expect(wake.sdk).not.toHaveBeenCalled()
       expect(f.service['terminalFormContinuations'].size).toBe(0)
       // A retry of the same reply finds no question and queues nothing again.
       await expect(f.reply()).rejects.toThrow()
@@ -2174,6 +2178,87 @@ describe('Answers queued with the clear of their question', () => {
     expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
     expect(queuedContents(f)).toEqual(olderContents)
     expect(wake.resume).not.toHaveBeenCalled()
+  })
+
+  it('retains a free-text answer whose write failed after the dismissal and queues it once the tool has completed', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    const clear = vi.spyOn(f.store, 'clearPendingRequest')
+    f.dismiss.mockImplementationOnce(async () => {
+      await f.store.update(sessionId, (session) => { session.launchStopping = true })
+      return true
+    })
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
+    await f.store.update(sessionId, (session) => { session.launchStopping = undefined })
+    f.complete.mockResolvedValue(true)
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(clear).not.toHaveBeenCalled()
+    expect(queuedContents(f)).toEqual([f.content, ...olderContents])
+    expect(f.dismiss).toHaveBeenCalledOnce()
+    expect(f.service['terminalFormContinuations'].size).toBe(0)
+  })
+
+  it('answers once the write is committed even if publishing it fails, and a retry queues nothing more', async () => {
+    const f = await clearedAnswerFixture('form')
+    await queueOlder(f)
+    stubWake(f)
+    const service = f.service as never as { publish: (session: SessionDetail) => void }
+    const publish = service.publish.bind(f.service)
+    let failed = false
+    vi.spyOn(service, 'publish').mockImplementation((session) => {
+      if (!failed && session.queuedPrompts?.some((prompt) => prompt.content === f.content)) {
+        failed = true
+        throw new Error('Synthetic listener failure')
+      }
+      publish(session)
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(failed).toBe(true)
+    expect(f.service['terminalFormContinuations'].size).toBe(0)
+    await expect(f.reply()).rejects.toThrow()
+    expect(queuedContents(f)).toEqual([f.content, ...olderContents])
+  })
+
+  it.each(['stop', 'clear'] as const)(
+    'refuses the answer and keeps its card when %s holds the session at the write', async (holder) => {
+      const f = await clearedAnswerFixture('free-text')
+      await queueOlder(f)
+      const wake = stubWake(f)
+      let release = () => {}
+      const held = new Promise<void>((resolve) => { release = resolve })
+      let clearing: Promise<unknown> | undefined
+      f.dismiss.mockImplementationOnce(async () => {
+        if (holder === 'stop') f.service['admissions'].blockLaunch(sessionId)
+        else clearing = f.service['admissions'].exclusive(sessionId, () => held)
+        return true
+      })
+
+      await expect(f.reply()).rejects.toMatchObject({ statusCode: 409 })
+
+      expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
+      expect(queuedContents(f)).toEqual(olderContents)
+      expect(wake.resume).not.toHaveBeenCalled()
+      release()
+      await clearing
+    },
+  )
+
+  it('types the answer in the pane its reply probe found, even before discovery classifies the owner', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    expect(f.service['externalSessionIds'].has(sessionId)).toBe(false)
+    const sdkWake = vi.spyOn(f.service as never as { wakeSdkQueue: () => void }, 'wakeSdkQueue')
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    await vi.waitFor(() => expect(f.send).toHaveBeenCalled(), { timeout: 10_000 })
+    expect(f.send.mock.calls[0]?.[1]).toBe(f.content)
+    expect(sdkWake).not.toHaveBeenCalled()
+    expect(f.service['liveTerminalAdmissions'].has(sessionId)).toBe(true)
   })
 
   it('queues one answer when two tabs send the same reply at once', async () => {

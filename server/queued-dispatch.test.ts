@@ -10,7 +10,7 @@ import {
   type CopilotSessionLike,
 } from './agent-service.js'
 import { preparePrompt, QueuedDispatches, QueuedDelivery } from './queued-dispatch.js'
-import { SessionStore } from './session-store.js'
+import { SessionStore, StaleQueuedPromptReservationError } from './session-store.js'
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>()
@@ -354,6 +354,32 @@ describe('Queued dispatch claims', () => {
     expect(store.get('session')?.queuedPrompts).toEqual([
       prompt('last'), prompt('first'), prompt('middle'),
     ])
+  })
+
+  it('looks again when a prompt is put ahead of an automatic drain\'s head during preflight', async () => {
+    const { store } = await fixture()
+    const claims = new QueuedDispatches(store, () => {})
+    const began = deferred()
+    const gate = deferred()
+    const dispatch = vi.fn(accept)
+    const result = claims.run('session', undefined, async (text) => {
+      began.resolve()
+      await gate.promise
+      return text
+    }, dispatch, idle)
+    const stale = expect(result).rejects.toBeInstanceOf(StaleQueuedPromptReservationError)
+    await began.promise
+    await store.update('session', (session) => {
+      session.queuedPrompts!.unshift(prompt('answer'))
+      session.queuedCount = session.queuedPrompts!.length
+    })
+    gate.resolve()
+    await stale
+    expect(dispatch).not.toHaveBeenCalled()
+    expect(store.get('session')?.queuedDispatch).toBeUndefined()
+    expect(await claims.run('session', undefined, normalize, dispatch, idle))
+      .toMatchObject({ outcome: 'sent', promptId: 'answer' })
+    expect(store.get('session')?.queuedPrompts?.map((entry) => entry.id)).toEqual(['first', 'middle', 'last'])
   })
 
   it.each(['content', 'createdAt', 'command', 'removal'] as const)(

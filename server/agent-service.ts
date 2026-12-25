@@ -6753,12 +6753,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private resumeQueueAfterMutation(
     sessionId: string,
     session: SessionDetail,
+    // A live owner the caller's probe just found, which discovery may not have classified yet.
+    terminalOwner = false,
   ): void {
     this.clearTerminalQueueRetry(sessionId)
     if (!session.queueState) this.forgetTerminalQueueWait(sessionId)
     const next = session.queuedPrompts?.[0]
     if (!next) return
-    const terminalBacked =
+    const terminalBacked = terminalOwner ||
       this.store.backend(sessionId) === 'terminal' ||
       this.externalSessionIds.has(sessionId)
     if (!terminalBacked) return
@@ -6825,32 +6827,45 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
-    // Every caller found the owner live, but only discovery grants it
-    // recovery (see liveTerminalAdmissions). Recorded before the write so a
-    // pass that lands with it still sees the admission.
+    // Marks the committed write: publishing it can still throw, and the
+    // admission is then what lets discovery grant the accepted work recovery.
+    const boundary = delivery ?? { accepted: false }
+    const queued = await this.admitLiveTerminal(sessionId, () => this.enqueuePrompt(
+      sessionId,
+      content,
+      command,
+      answers,
+      boundary,
+      steer,
+      priority,
+      folderTrust,
+    ), () => boundary.accepted)
+    if (!wasIdle || folderTrust) {
+      // Nothing else drains mid-turn, so the queue is polled for the composer.
+      if (steer) this.retryTerminalQueueClaim(sessionId)
+      return queued
+    }
+    await this.drainTerminalQueue(sessionId, true)
+    return this.store.get(sessionId) || queued
+  }
+
+  // Every caller found the owner live, but only discovery grants it
+  // recovery (see liveTerminalAdmissions). Recorded before the write so a
+  // pass that lands with it still sees the admission.
+  private async admitLiveTerminal<T>(
+    sessionId: string, write: () => Promise<T>, committed: () => boolean,
+  ): Promise<T> {
     const previousAdmission = this.liveTerminalAdmissions.get(sessionId)
     const admission = this.store.isManagedOpen(sessionId)
       ? undefined
       : ++this.liveTerminalAdmissionSequence
     if (admission !== undefined) this.liveTerminalAdmissions.set(sessionId, admission)
-    // Marks the committed write: publishing it can still throw, and the
-    // admission is then what lets discovery grant the accepted work recovery.
-    const boundary = delivery ?? { accepted: false }
-    let queued: SessionDetail
+    let written: T
     try {
-      queued = await this.enqueuePrompt(
-        sessionId,
-        content,
-        command,
-        answers,
-        boundary,
-        steer,
-        priority,
-        folderTrust,
-      )
+      written = await write()
     } catch (error) {
       if (
-        !boundary.accepted && admission !== undefined &&
+        !committed() && admission !== undefined &&
         this.liveTerminalAdmissions.get(sessionId) === admission
       ) {
         if (previousAdmission === undefined) this.liveTerminalAdmissions.delete(sessionId)
@@ -6859,13 +6874,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle || folderTrust) {
-      // Nothing else drains mid-turn, so the queue is polled for the composer.
-      if (steer) this.retryTerminalQueueClaim(sessionId)
-      return queued
-    }
-    await this.drainTerminalQueue(sessionId, true)
-    return this.store.get(sessionId) || queued
+    return written
   }
 
   // Asked when the pane neither offers the interrupt key nor shows an idle
@@ -9288,9 +9297,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     // Escape only freed the keyboard; it did not deliver these values. A
     // refused write keeps both the card and this continuation for a retry.
-    const queued = await this.queueClearedAnswer(sessionId, requestId, receipt.content)
-    this.terminalFormContinuations.delete(key)
-    return queued
+    return this.queueClearedAnswer(sessionId, requestId, receipt.content, true)
   }
 
   /**
@@ -9299,19 +9306,35 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * here, so a busy terminal, a drain, Send now or Stop delays it but cannot
    * lose it, and a refused write leaves the card for a retry.
    */
-  private async queueClearedAnswer(sessionId: string, requestId: string, answer: string): Promise<SessionDetail> {
+  private async queueClearedAnswer(
+    sessionId: string, requestId: string, answer: string, terminalOwner: boolean,
+  ): Promise<SessionDetail> {
     const content = answer.trim()
     if (!content) throw new Error('Message cannot be empty')
     this.assertFitsTerminal(sessionId, content)
-    const queued = await this.store.clearQuestionWithAnswer(sessionId, requestId, {
-      id: randomUUID(), content, createdAt: new Date().toISOString(),
+    // Admitted like any queue write: Stop's fence and Clear refuse it, and
+    // Clear waits for one already running.
+    const write = () => this.admissions.run(sessionId, async () => {
+      const written = await this.store.clearQuestionWithAnswer(sessionId, requestId, {
+        id: randomUUID(), content, createdAt: new Date().toISOString(),
+      })
+      this.admissions.markCommitted(sessionId)
+      return written
     })
-    this.admissions.markCommitted(sessionId)
-    if (this.externalSessionIds.has(sessionId)) this.terminalDrainRequested.add(sessionId)
-    else this.sdkDrainRequested.add(sessionId)
-    this.publish(queued)
-    this.resumeQueueAfterMutation(sessionId, queued)
-    this.wakeDeferredQueue(sessionId)
+    const queued = terminalOwner ? await this.admitLiveTerminal(sessionId, write, () => false) : await write()
+    // Committed: nothing is left to retain or retry, and nothing below refuses the reply.
+    this.terminalFormContinuations.delete(JSON.stringify([sessionId, requestId]))
+    if (terminalOwner || this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal') {
+      this.terminalDrainRequested.add(sessionId)
+      this.resumeQueueAfterMutation(sessionId, queued, true)
+    } else {
+      this.wakeSdkQueue(sessionId)
+    }
+    try {
+      this.publish(queued)
+    } catch (error) {
+      this.publishError(sessionId, error)
+    }
     return queued
   }
 
@@ -9734,11 +9757,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           await this.waitForToolCompletion(sessionId, toolCallId)
         }
       }
-      return this.queueClearedAnswer(
-        sessionId,
-        requestId,
-        request.form ? persistedFormAnswer(request, input.values || {}) : answer,
-      )
+      const content = request.form ? persistedFormAnswer(request, input.values || {}) : answer
+      try {
+        return await this.queueClearedAnswer(sessionId, requestId, content, terminalBacked)
+      } catch (error) {
+        // The dismissal may have completed the tool, which a plain retry
+        // reads as answered in the terminal. Retained, a retry queues it.
+        const card = this.store.get(sessionId)?.pendingUserInput
+        if (terminalBacked && card?.requestId === requestId) {
+          this.terminalFormContinuations.set(JSON.stringify([sessionId, requestId]), {
+            input: structuredClone(input), request: structuredClone(card), content, dismissed: true,
+            dismissalError: new TerminalFormReplyError('The question was dismissed; retry this answer.', 'uncertain'),
+          })
+        }
+        throw error
+      }
     } else {
       if (!this.terminalController.replyUserInput) {
         throw new Error('Terminal user input is not available')

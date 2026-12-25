@@ -5,6 +5,7 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import type { ManagedSession, RuntimeModelOption, SessionRuntimeInfo } from '../../shared/contracts'
 import { configureRuntime, executeCommand, getRuntimeOptions } from '../api'
 import { RuntimeDialog } from './RuntimeDialog'
+import { switchesModelInPlace } from './runtime-presentation'
 
 vi.mock('../api', () => ({
   configureRuntime: vi.fn(),
@@ -191,7 +192,7 @@ it.each([
   const { dialog, pick, onConfigured } = await show({ ...terminal, ...older })
 
   pick('gpt-6.2-sol')
-  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  fireEvent.click(dialog.getByRole('button', { name: /^Apply/ }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(returned, 'Model change queued: GPT 6.2 Sol.'))
 })
 
@@ -218,7 +219,8 @@ it('announces nothing for a new failure after an older one for the same model', 
   const { dialog, pick, onConfigured } = await show({ ...terminal, ...oldFailure })
 
   pick('gpt-6.2-sol')
-  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  // An older failure blocks the queue.
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply after the queue' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalled())
   expect(onConfigured.mock.calls[0]).toEqual([returned])
 })
@@ -331,7 +333,6 @@ it('restarts as today for an effort change while idle, and says so', async () =>
 
 it.each([
   ['too large', 50_000],
-  ['of unknown size', undefined],
 ])('never sends /model for a conversation %s for the new model', async (_case, contextTokens) => {
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...runtime, contextTokens }, models }))
   const session = { ...terminal, runtime: { ...runtime, contextTokens } }
@@ -407,10 +408,16 @@ it('keeps the pick and the focus when the session starts or ends a turn', async 
 })
 
 it.each([
-  ['SDK sessions', { ...terminal, executionMode: 'sdk' as const }, true],
-  ['a computer that cannot queue /model', terminal, false],
-])('leaves %s as they are', async (_case, session, modelSwitch) => {
-  const { dialog, pick, effort, onConfigured } = await show(session, modelSwitch)
+  ['SDK', { ...terminal, executionMode: 'sdk' as const }, true, false],
+  ['Claude', { ...terminal, provider: 'claude' as const }, true, false],
+  ['terminal Copilot', terminal, false, false],
+  ['terminal Copilot', terminal, true, true],
+])('switches a %s session in place only where the computer queues /model (%s)', (_case, session, supported, expected) => {
+  expect(switchesModelInPlace(session, { supportsModelSwitchCommand: supported })).toBe(expected)
+})
+
+it('leaves sessions as they are on a computer that cannot queue /model', async () => {
+  const { dialog, pick, effort, onConfigured } = await show(terminal, false)
 
   pick('gpt-6.2-sol')
 
@@ -724,4 +731,96 @@ it('keeps the current effort on a computer that cannot queue /model when the sho
 
   expect(model).toHaveValue('gpt-5.6-luna')
   expect(effort()).toHaveValue('high')
+})
+
+// Only a turn in progress holds a change back; an error leaves the session as idle does.
+it('treats a session in error as idle: switches now and allows restart changes', async () => {
+  const { dialog, pick, effort, line } = await show({ ...terminal, status: 'error' })
+
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent('Switches without a restart.')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent('Changing effort restarts Copilot now. The conversation is kept.')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('applies settings to a session in error on a computer that cannot queue /model', async () => {
+  const { dialog, effort } = await show({ ...terminal, status: 'error' }, false)
+
+  fireEvent.change(effort(), { target: { value: 'low' } })
+  expect(dialog.queryByText(/Finish or stop the current response/)).not.toBeInTheDocument()
+  expect(dialog.getByRole('button', { name: 'Apply runtime settings' })).toBeEnabled()
+})
+
+it.each([
+  ['a failed message', { failedPrompt: { content: 'Run the tests', failedAt: '2026-12-23T00:00:01.000Z' } }],
+  ['a queue error on its head', {
+    queuedPrompts: [message('q1', 'Run the tests')],
+    queueState: { state: 'error' as const, promptId: 'q1', message: 'Delivery failed.', updatedAt: '2026-12-23T00:00:01.000Z' },
+  }],
+])('says the queue waits on a failed message when it is blocked by %s', async (_, blocked) => {
+  const { dialog, pick, line } = await show({ ...terminal, ...blocked })
+
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent('The queue is waiting on a message that failed.')
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
+})
+
+it('says a waiting /model changes the model again after a restart change', async () => {
+  const { pick, effort, line } = await show({ ...terminal, queuedPrompts: [waitingSwitch('small-model')] })
+
+  pick('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent(
+    'Changing effort restarts Copilot now. The conversation is kept. Change only the model to switch after the queue. ' +
+    '/model small-model runs after this and changes the model again. Remove it to keep GPT 6.2 Sol.',
+  )
+  expect(line()).not.toHaveTextContent('Remove it there to stay on')
+})
+
+it('restarts for a model pick while the conversation’s size is not known, and promises no switch', async () => {
+  const unsized = { ...runtime, contextTokens: undefined }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...unsized }, models }))
+  const { dialog, pick, line } = await show({ ...terminal, runtime: unsized })
+
+  expect(line()).toHaveTextContent('The conversation’s size isn’t known yet, so a model change restarts Copilot.')
+  expect(line()).not.toHaveTextContent('without a restart')
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent(
+    'The conversation’s size isn’t known yet, so this restarts Copilot. The conversation is kept.',
+  )
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(configureRuntime).toHaveBeenCalled())
+  expect(executeCommand).not.toHaveBeenCalled()
+})
+
+it.each([
+  [150_000, 'Switches without a restart.'],
+  [170_000, 'This conversation may not fit No default'],
+])('leaves room for an estimated size of %i', async (contextTokens, expected) => {
+  const estimated = { ...runtime, contextTokens, contextEstimated: true }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...estimated }, models }))
+  const { pick, line } = await show({ ...terminal, runtime: estimated })
+
+  pick('no-default')
+  expect(line()).toHaveTextContent(expected)
+})
+
+it('says it sets the shown model when the current one is not known', async () => {
+  const unknown = { ...runtime, model: undefined }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...unknown }, models }))
+  const { line } = await show({ ...terminal, runtime: unknown })
+
+  expect(line().textContent).toMatch(/^The current model isn’t known; this sets GPT 5\.6 Luna\. Switches without a restart\./)
+})
+
+it('announces a failed Apply as an alert', async () => {
+  vi.mocked(configureRuntime).mockRejectedValue(new Error('Copilot did not restart.'))
+  const { dialog, effort } = await show()
+
+  fireEvent.change(effort(), { target: { value: 'low' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  expect(await dialog.findByRole('alert')).toHaveTextContent('Copilot did not restart.')
 })

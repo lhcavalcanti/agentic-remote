@@ -3054,7 +3054,7 @@ computer. See [the design](design/speech-to-text-models.md).
   runs with is dropped. The restart MUST wait until attached background tasks
   end, so it never stops a background agent. Detached background shells
   neither delay nor count toward it. A restart that waits for background
-  tasks can only be cancelled; forcing it is a follow-up.
+  tasks can only be cancelled; forcing it is a follow-up (#1096).
   Right before relaunching, after the catalog read, the owner MUST check again
   that no turn is open, no attached task runs (a log that cannot be read keeps
   the change and tries again), the prompt is empty and ready, and the change

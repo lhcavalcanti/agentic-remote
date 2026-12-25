@@ -24,15 +24,17 @@ export function canonicalSlashCommand(command: string): string {
 /**
  * Whether a send is the same recovery as a saved failure. Whether either is a
  * command comes from its stored flag and the route it came by, never from a
- * leading slash: two commands compare in their one form, anything else as
- * the text that was written.
+ * leading slash: two commands compare in their one form, with the saved
+ * one's name written out, anything else as the text that was written.
  */
 export function sameRecoveryText(
   saved: { content: string, command?: boolean },
   submitted: string,
   submittedCommand: boolean,
+  /** Writes a saved command's name out in full, as the submitted one already is. */
+  writeOut: (command: string) => string = canonicalSlashCommand,
 ): boolean {
   if (saved.content.trim() === submitted.trim()) return true
   return saved.command === true && submittedCommand &&
-    canonicalSlashCommand(saved.content.trim()) === canonicalSlashCommand(submitted.trim())
+    canonicalSlashCommand(writeOut(saved.content.trim())) === canonicalSlashCommand(submitted.trim())
 }

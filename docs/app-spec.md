@@ -2385,8 +2385,9 @@ Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
-receipt marked stopped, with a notice. A restart that clears a held failure
-leaves the same quoted notice, since the line was its only place. Send again on an SDK session first
+receipt marked stopped, with a notice. A restart that clears a failure while any
+hold shows leaves the same quoted notice, since no failure goes into the
+message box during a hold; a failed head stays in the queue and needs none. Send again on an SDK session first
 checks a held command against the session's commands; one it does not have is
 refused with 409 and the hold stays, so Skip it still works. A tab that never
 saw the hold (another window, offline) may still hold the spent token: the
@@ -2421,15 +2422,23 @@ one form from the moment it arrives, a queued edit and Send now included:
 "/name argument" with the catalog's full name, one space and the argument
 untouched, as it would be typed. It is resolved once where it arrives; the
 failure, the queue, recovery comparisons, Send again, the queue's
-10,000-character limit and the terminal's length check all see that text, and
-a failed command saved in another form, an alias included, goes back to the
-queue written out. A queued command whose session's commands cannot be read is
+10,000-character limit (checked once, on the written-out text) and the
+terminal's length check all see that text, and a failed command saved in
+another form, an alias included, goes back to the queue written out and is
+compared written out. The message box compares a held command with its draft
+the same way, from the session's command list when it has one, and as written
+otherwise. A queued command whose session's commands cannot be read is
 refused with 409 and nothing is stored; an app-only command cannot wait in the
 queue and is refused with a 409 in its own words: "/cwd can't wait in the
 queue; run it when nothing is waiting."
 Whether a send is a command comes from how it was sent and the failure's own
 flag, never from a leading slash: plain messages compare as written. A failed queued
-send keeps the kind of what was sent, a rewrite included. That tab hears once, politely, "Queued behind your earlier message.
+send keeps the kind of what was sent, a rewrite included. When the queue's own
+drain (SDK or Claude) is refused for good, before or after it claims its head,
+that head is held as not sent, with Send again and Skip it, as a terminal's is;
+a session that is only busy at that moment (running, changing state, another
+dispatch, a preflight that timed out) is not a refusal, and the head waits for
+its turn. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is
 the one open when the reply arrives; otherwise it is dropped, because returning

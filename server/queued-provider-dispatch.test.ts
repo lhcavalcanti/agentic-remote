@@ -392,6 +392,54 @@ describe('provider queued delivery', () => {
     },
   )
 
+  // #1069: the queue's own drain refused its head for good. It is held as not
+  // sent, with Send again and Skip it, as the terminal drain holds one, rather
+  // than put back with nothing to answer and everything behind it waiting.
+  it.each([
+    ['copilot', 'message'], ['copilot', 'command'], ['claude', 'command'],
+  ] as const)('holds a %s %s the drain refused as not sent, and Send again sends it first', async (provider, kind) => {
+    const fixture = provider === 'copilot' ? await copilotFixture() : await claudeFixture()
+    const { service, store } = fixture
+    const sdk = provider === 'copilot' ? (fixture as Awaited<ReturnType<typeof copilotFixture>>).sdk : undefined
+    await store.update('session', (session) => {
+      session.queuedPrompts![0] = kind === 'command'
+        ? { ...originalQueue[0], content: '/synthetic-unknown later', command: true }
+        : originalQueue[0]
+    })
+    if (kind === 'message') sdk!.send.mockRejectedValueOnce(Object.assign(new Error('Invalid prompt'), { code: -32602 }))
+    const drain = () => service instanceof AgentService
+      ? (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+      : (service as unknown as { drainQueue(id: string): Promise<unknown> }).drainQueue('session')
+    await drain()
+    const hold = service.getSession('session')?.queueHold
+    expect(hold).toMatchObject({ reason: 'failed', count: 2 })
+    expect(store.get('session')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['first', 'middle', 'last'])
+    // Held, it is not tried again by itself.
+    await drain()
+    if (sdk) expect(sdk.send).toHaveBeenCalledTimes(kind === 'message' ? 1 : 0)
+    if (kind === 'command') {
+      await service.resolveQueueHold('session', hold!.acknowledges, 'skip')
+      expect(store.get('session')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['middle', 'last'])
+      return
+    }
+    await service.resolveQueueHold('session', hold!.acknowledges, 'send')
+    await vi.waitFor(() => expect(sdk!.send).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+    expect(sdk!.send).toHaveBeenLastCalledWith({ prompt: 'original first', mode: 'immediate' })
+  })
+
+  // #1069: a session that is busy at that moment is no reason to hold the
+  // head; it waits for its turn as before.
+  it('leaves the head waiting, not held, when the session is busy as the drain sends it', async () => {
+    const { service, store, sdk } = await copilotFixture()
+    sdk.send.mockRejectedValueOnce(Object.assign(new Error('The session is already running; queue this message instead.'), {
+      statusCode: 409, busy: true, uncertainDelivery: false,
+    }))
+    await (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+    expect(service.getSession('session')?.queueHold).toBeUndefined()
+    expect(store.get('session')?.queueState).toBeUndefined()
+    expect(store.get('session')?.queuedPrompts).toEqual(originalQueue)
+  })
+
   it('keeps a lost SDK receipt uncertain and allows only queue additions, not automatic dispatch', async () => {
     const { service, sdk, store } = await copilotFixture()
     sdk.send.mockRejectedValueOnce(new Error('Connection reset after submission'))

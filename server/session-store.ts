@@ -3510,8 +3510,9 @@ export class SessionStore {
   }
 
   /**
-   * On restart, a failure the hold's line was showing, its only place
-   * (#1069), is left quoted in the conversation, as Skip leaves it.
+   * On restart, a failure cleared while any hold shows is left quoted in the
+   * conversation, as Skip leaves it: the box shows no failure during a hold,
+   * so the line was its only place (#1069). A failed head stays queued.
    */
   async clearFailedPrompt(
     sessionId: string,
@@ -3525,9 +3526,8 @@ export class SessionStore {
       if (stored.terminalQueueDispatch || stored.sdkQueueAdmission) {
         throw Object.assign(new Error('The queued prompt is still awaiting delivery confirmation'), { statusCode: 409 })
       }
-      const hold = queueHoldOf(stored)
-      if (restarting && stored.failedPrompt && hold?.acknowledges === stored.failedPrompt.failedAt) {
-        noteDroppedMessage(stored, hold.reason === 'unconfirmed'
+      if (restarting && stored.failedPrompt && queueHoldOf(stored)) {
+        noteDroppedMessage(stored, stored.failedPrompt.uncertain
           ? 'The restart dropped a message that may already have arrived.'
           : 'The restart dropped a message that was not sent.', stored.failedPrompt.content, this.now())
       }

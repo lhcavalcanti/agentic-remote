@@ -679,6 +679,7 @@ describe('Durable recovery resend ownership', () => {
     ['saved with a tab, sent with a space', '/usage\tlater', '/usage later'],
     ['saved with a space, sent with a tab', '/usage later', '/usage\tlater'],
     ['saved written out, sent as its alias', '/usage later', '/u\tlater'],
+    ['saved as its alias by an older version, sent written out', '/u\tlater', '/usage later'],
   ])('refuses an unresolved recovery command behind a hold when %s', async (_label, saved, sent) => {
     const context = await fixture('command')
     const token = 'resend:synthetic'
@@ -728,6 +729,20 @@ describe('Durable recovery resend ownership', () => {
     })
     expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
     expect(context.pastes).toEqual([])
+  })
+
+  // #1069: the limit is checked in one place, on the written-out text, so a
+  // queued edit that only its alias keeps within it is refused as well.
+  it('refuses a queued edit that only its alias keeps within the limit', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'queued-command', content: '/usage later', createdAt: originalToken, command: true,
+    })
+    const argument = 'x'.repeat(10_000 - '/u '.length)
+    await expect(context.service.updateQueuedPrompt(sessionId, 'queued-command', `/u ${argument}`))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('10000') })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['/usage later'])
   })
 
   // #1069: a queued command is stored written out, so a catalog that cannot
@@ -820,6 +835,27 @@ describe('Durable recovery resend ownership', () => {
     const notices = stored.messages.filter((message) => message.role === 'notice')
     expect(notices).toHaveLength(1)
     expect(notices[0]!.content).toContain(context.original)
+  })
+
+  // #1069: while a failed head holds the queue, the box shows no failure
+  // either, so a separate failure a restart clears is left quoted too; the
+  // failed head itself stays in the queue.
+  it('leaves a separate failure quoted when a restart clears it behind a failed head', async () => {
+    const context = await sdkFixture()
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    await context.service.store.update(sessionId, (session) => {
+      session.queueState = { state: 'error', promptId: 'earlier', message: 'Synthetic refusal.', updatedAt: originalToken }
+    })
+    expect(context.service.getSession(sessionId)?.queueHold?.acknowledges).not.toBe(originalToken)
+    await context.service.restartSession(sessionId)
+    const stored = context.service.store.get(sessionId)!
+    expect(stored.failedPrompt).toBeUndefined()
+    const notices = stored.messages.filter((message) => message.role === 'notice')
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.content).toContain(context.original)
+    expect(notices[0]!.content).not.toContain('Synthetic earlier message')
   })
 
   // #1069: whether text is a command comes from how it was sent, never from

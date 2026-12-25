@@ -730,6 +730,25 @@ function slashShortcut(value: string): string {
     : ''
 }
 
+/**
+ * A command with its name written out from a session's command list, by name,
+ * alias or shortcut, as the hub's resolver writes it (#1069); the argument is
+ * kept as written, after one space.
+ */
+function writtenOutCommand(text: string, commands: readonly SlashCommand[]): string {
+  const body = text.trim().slice(1)
+  const name = body.split(/\s+/, 1)[0] ?? ''
+  const argument = body.slice(name.length).replace(/^\s/, '')
+  const wanted = name.toLowerCase()
+  const known = wanted
+    ? commands.find((command) =>
+      command.name.toLowerCase() === wanted ||
+      command.aliases?.some((alias) => alias.toLowerCase() === wanted) ||
+      slashShortcut(command.name) === wanted)
+    : undefined
+  return `/${known?.name ?? name}${argument ? ` ${argument}` : ''}`
+}
+
 const SIDEBAR_WIDTH_KEY = 'agentic-remote:sidebar-width'
 const SIDEBAR_WIDTH_DEFAULT = 320
 const SIDEBAR_WIDTH_MIN = 220
@@ -4683,6 +4702,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // it as though it described the session now open let a command only the
   // previous provider has be saved into this one's queue.
   const [commandsKey, setCommandsKey] = useState<string>()
+  // For effects that compare a held command with a draft (#1069).
+  const commandListRef = useRef<{ key?: string, commands: readonly SlashCommand[] }>({ commands: [] })
+  useEffect(() => {
+    commandListRef.current = { key: commandsKey, commands }
+  }, [commands, commandsKey])
   const [selectedCommandIndex, setSelectedCommandIndex] = useState(0)
   const [loading, setLoading] = useState(true)
   const [sessionLoadError, setSessionLoadError] = useState<string>()
@@ -9897,9 +9921,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // box (#1052), on every pass, so a token bound again meanwhile goes too.
   // Once per hold (clearText), text still equal to the held message, pastes
   // expanded and ends trimmed, goes with them: the line names it, and sending
-  // it would be a second copy. Anything else stays as an ordinary draft, with
-  // no token and with any warning it carries.
-  function releaseHeldRecovery(key: string, held: { content: string, failedAt: string }, clearText: boolean) {
+  // it would be a second copy. A held command compares with its name and the
+  // draft's written out from the session's command list, when this tab has
+  // that session's list. Anything else stays as an ordinary draft, with no
+  // token and with any warning it carries.
+  function releaseHeldRecovery(
+    key: string,
+    held: { content: string, failedAt: string, command?: boolean },
+    clearText: boolean,
+  ) {
     const existing = composerDraftsRef.current[key]
     const draft = existing ? durableComposerDraft(key, existing) : undefined
     // Only this failure's copy: not a queued rewrite, and restored for this
@@ -9910,8 +9940,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       failedSubmissionBindings.current[key] === held.failedAt ||
       Boolean(draft?.deliveryUncertain)
     )
-    if (clearText && failureCopy && draft?.text &&
-        expandComposerPastes(draft.text, draft.pastes).trim() === held.content.trim()) {
+    const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
+    const list = commandListRef.current
+    const sameText = Boolean(written) && (written === held.content.trim() || (
+      held.command === true && written.startsWith('/') && list.key === key &&
+      writtenOutCommand(written, list.commands) === writtenOutCommand(held.content, list.commands)
+    ))
+    if (clearText && failureCopy && sameText) {
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
@@ -9955,7 +9990,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (failed?.content && session.queueHold) {
         const firstPass = releasedHolds.current.get(key) !== stamped
         if (firstPass) releasedHolds.current.set(key, stamped)
-        releaseHeldRecovery(key, { content: failed.content, failedAt: stamped }, firstPass)
+        releaseHeldRecovery(key, { content: failed.content, failedAt: stamped, command: failed.command }, firstPass)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&

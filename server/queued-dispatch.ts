@@ -17,6 +17,41 @@ export function queueConflict(message: string): Error {
   return Object.assign(new Error(message), { statusCode: 409 })
 }
 
+/**
+ * A refusal because of what the session was doing at that moment, not because
+ * of the message: a queue head refused this way waits and is tried again,
+ * rather than being held as one that was not sent (#1069).
+ */
+export function busyRefusal(message: string): Error {
+  return Object.assign(queueConflict(message), { busy: true })
+}
+
+function isBusyRefusal(error: unknown): boolean {
+  return error instanceof QueuedSubmissionDeferredError ||
+    Boolean(error && typeof error === 'object' && Reflect.get(error, 'busy') === true)
+}
+
+/**
+ * The queue's own drain refused its head for good: it is held as not sent,
+ * with Send again and Skip it, as the terminal drain holds one. Put back with
+ * nothing to answer, it kept everything behind it waiting (#1069). A busy
+ * session only means it waits for its turn.
+ */
+function refusedHeadState(promptId: string, error: unknown): QueueState {
+  const reason = errorMessage(error)
+  return {
+    state: 'error',
+    promptId,
+    message: `${reason}${reason.endsWith('.') ? '' : '.'} The queued prompt was not sent.`,
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+/** The queue's first message carries an error and waits for a decision (#1052). */
+export function queueHeadHeld(session: Pick<SessionDetail, 'queueState' | 'queuedPrompts'>): boolean {
+  return session.queueState?.state === 'error' && session.queueState.promptId === session.queuedPrompts?.[0]?.id
+}
+
 export function hasUncertainDelivery(error: unknown): boolean {
   return Boolean(error && typeof error === 'object' &&
     Reflect.get(error, 'uncertainDelivery') === true)
@@ -50,7 +85,7 @@ function errorMessage(error: unknown): string {
 
 async function preflight<T>(operation: () => Promise<T>, deadline: number): Promise<T> {
   const remaining = deadline - Date.now()
-  const expired = () => queueConflict('Queued dispatch preflight timed out. Nothing was sent.')
+  const expired = () => busyRefusal('Queued dispatch preflight timed out. Nothing was sent.')
   if (remaining <= 0) throw expired()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -213,7 +248,7 @@ export class QueuedDispatches {
   assertAvailable(sessionId: string, attemptId?: string): void {
     const claim = this.store.get(sessionId)?.queuedDispatch
     if (claim && claim.attemptId !== attemptId) {
-      throw queueConflict(
+      throw busyRefusal(
         'A queued dispatch is unconfirmed. Check the provider and discard that queue item before sending more work.',
       )
     }
@@ -258,6 +293,26 @@ export class QueuedDispatches {
     })
     this.publish(result)
     return result
+  }
+
+  /** A head the drain refused before claiming it is held as not sent, as one refused after. */
+  private async holdRefusedHead(
+    sessionId: string,
+    original: QueuedPrompt,
+    error: unknown,
+  ): Promise<QueuedPromptDispatchResult> {
+    const held = await this.store.update(sessionId, (session) => {
+      if (!session.launchStopping && !session.queuedDispatch && session.queuedPrompts?.[0]?.id === original.id &&
+          session.queuedPrompts[0].content === original.content) {
+        session.queueState = refusedHeadState(original.id, error)
+      }
+    })
+    this.publish(held)
+    return {
+      outcome: 'refused', restored: true, promptId: original.id,
+      session: this.view(held),
+      message: `${errorMessage(error)} The queued message was not sent.`,
+    }
   }
 
   async run(
@@ -316,9 +371,15 @@ export class QueuedDispatches {
     const command = target
       ? target.content.trimStart().startsWith('/')
       : original.command === true
-    const content = await preflight(
-      () => normalize(target?.content ?? original.content, command), deadline,
-    )
+    let content: string
+    try {
+      content = await preflight(
+        () => normalize(target?.content ?? original.content, command), deadline,
+      )
+    } catch (error) {
+      if (target || isBusyRefusal(error)) throw error
+      return this.holdRefusedHead(sessionId, original, error)
+    }
     const attemptId = randomUUID()
     const previousRecoveryAt = Math.max(
       Date.parse(before.failedPrompt?.failedAt || '') || 0,
@@ -347,7 +408,7 @@ export class QueuedDispatches {
           if (session.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
           assertIdle(session)
           if (
-            session.queuedDispatch || session.failedPrompt ||
+            session.queuedDispatch || session.failedPrompt || (!target && queueHeadHeld(session)) ||
             !session.queuedPrompts?.some((entry) =>
               entry.id === original.id && entry.content === expectedContent &&
               entry.createdAt === original.createdAt && entry.command === original.command &&
@@ -475,6 +536,10 @@ export class QueuedDispatches {
               if (continuation === undefined && previousQueueState &&
                   queue[0]?.id === previousQueueState.promptId) {
                 session.queueState = previousQueueState
+              }
+              if (!target && !deferred && !session.launchStopping && !isBusyRefusal(error) &&
+                  queue[0]?.id === original.id) {
+                session.queueState = refusedHeadState(original.id, error)
               }
               if (ownsDispatchRecovery(session)) session.failedPrompt = undefined
               session.queuedDispatch = undefined

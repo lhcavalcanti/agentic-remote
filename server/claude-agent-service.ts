@@ -65,12 +65,14 @@ import { SessionAdmissions, type PendingQueueAdmission } from './session-admissi
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
 import {
   acceptanceReceipt,
+  busyRefusal,
   explicitlyRefused,
   preparePrompt,
   queueConflict,
   QueuedDelivery,
   QueuedDispatches,
   type QueuedDispatchTarget,
+  queueHeadHeld,
 } from './queued-dispatch.js'
 import {
   listWorkspace,
@@ -1189,7 +1191,7 @@ export class ClaudeAgentService
               current.status === 'waiting' || current.pendingPermission ||
               current.pendingUserInput || this.startingQueries.has(sessionId)
             ) {
-              throw queueConflict('Claude Agent is already running; queue this message instead')
+              throw busyRefusal('Claude Agent is already running; queue this message instead')
             }
           },
           delivery,
@@ -2834,7 +2836,8 @@ export class ClaudeAgentService
     }
     // A retained queue waits, untouched, for Reopen.
     if (session.interruption || session.archivedAt || session.closedAt) return undefined
-    if (!session.queuedPrompts?.length) {
+    // A head the drain refused waits for Send again or Skip it (#1069).
+    if (!session.queuedPrompts?.length || queueHeadHeld(session)) {
       return undefined
     }
     const assertIdle = (current: SessionDetail) => {

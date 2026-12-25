@@ -7264,6 +7264,52 @@ describe('App', () => {
     })
   })
 
+  // #1069: a held command is compared with its name written out, as the hub
+  // writes it, from the session's command list: the alias in the box is the
+  // same command, and goes. Without the list the text is left as it is.
+  it.each([
+    { list: true, expected: '' },
+    { list: false, expected: '/yolo on' },
+  ])('compares a held command by its written-out name (list $list)', async ({ list, expected }) => {
+    if (!list) vi.mocked(listCommands).mockResolvedValue([])
+    const token = 'synthetic-token'
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: '/yolo on', pastes: [] },
+    }))
+    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: '/allow-all on', failedAt: token, uncertain: true, command: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await waitFor(() => expect(listCommands).toHaveBeenCalled())
+    await waitFor(() => expect(box()).toHaveValue('/yolo on'))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    current = {
+      ...current,
+      revision: 91,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+      .toEqual({}))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue(expected)
+  })
+
   // Equal words the user wrote themselves are not the failure's copy.
   it('keeps equal text in the box that is not the held failure\'s copy', async () => {
     localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({

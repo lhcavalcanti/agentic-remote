@@ -23130,7 +23130,7 @@ describe('App', () => {
     expect(getRuntimeOptions).toHaveBeenLastCalledWith('computer-1', 'session-1')
     expect(configureRuntime).not.toHaveBeenCalled()
 
-    fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Apply runtime settings' }))
     await waitFor(() =>
       expect(configureRuntime).toHaveBeenCalledWith(
         'computer-1',
@@ -23559,7 +23559,9 @@ describe('App', () => {
       fireEvent.change(screen.getByLabelText('Agent mode'), {
         target: { value: 'autopilot' },
       })
-      fireEvent.click(screen.getByRole('button', { name: 'Apply' }))
+      fireEvent.click(
+        screen.getByRole('button', { name: 'Apply runtime settings' }),
+      )
       await waitFor(() =>
         expect(configureRuntime).toHaveBeenCalledWith(
           'computer-1',
@@ -23654,15 +23656,14 @@ describe('App', () => {
       }),
     )
 
-    fireEvent.change(await screen.findByLabelText('Agent mode'), {
-      target: { value: 'interactive' },
-    })
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeDisabled()
     expect(
-      within(screen.getByRole('dialog', { name: 'Model and context' })).getByRole('status'),
-    ).toHaveTextContent(
-      'Changing the agent mode restarts Copilot, so it applies only while idle.',
-    )
+      await screen.findByRole('button', { name: 'Apply runtime settings' }),
+    ).toBeDisabled()
+    expect(
+      screen.getByText(
+        'Finish or stop the current response before changing runtime settings.',
+      ),
+    ).toBeInTheDocument()
   })
 
   it('opens background tasks by shortcut when the status line is off', async () => {
@@ -24467,10 +24468,14 @@ describe('App', () => {
       }),
     )
 
-    fireEvent.change(await screen.findByLabelText('Agent mode'), {
-      target: { value: 'interactive' },
-    })
-    expect(screen.getByRole('button', { name: 'Apply' })).toBeEnabled()
+    expect(
+      await screen.findByRole('button', { name: 'Apply runtime settings' }),
+    ).toBeEnabled()
+    expect(
+      screen.queryByText(
+        'Finish or stop the current response before changing runtime settings.',
+      ),
+    ).not.toBeInTheDocument()
   })
 
   it('applies the persisted computer order without mutating the loaded array', async () => {

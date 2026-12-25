@@ -2929,10 +2929,6 @@ export class SessionStore {
     requireManagedTerminal = false,
     // A steer typed into the running turn: the turn's status is left alone.
     midTurnSteer = false,
-    // `/model <id>`, typed in once the foreground turn is over by the log,
-    // beside any background work: it starts no turn, so the status is left
-    // to the log as well.
-    modelSwitch = false,
   ): Promise<{ session: SessionDetail; dispatch: TerminalQueueDispatch }> {
     this.lastTerminalQueueDispatchAt = Math.max(Date.now(), this.lastTerminalQueueDispatchAt + 1)
     const dispatch = {
@@ -2946,9 +2942,7 @@ export class SessionStore {
       const head = stored.queuedPrompts?.[0]
       if (
         !isCurrent() || stored.launchStopping ||
-        (midTurnSteer ? stored.status !== 'running' || head?.steer !== true
-          : modelSwitch ? (stored.status !== 'idle' && stored.status !== 'running') || head?.command !== true
-          : stored.status !== 'idle') ||
+        (midTurnSteer ? stored.status !== 'running' || head?.steer !== true : stored.status !== 'idle') ||
         (requireManagedTerminal && (!stored.isOpen || stored.managedOpen !== true || stored.backend !== 'terminal')) ||
         stored.pendingPermission || stored.pendingUserInput || stored.recoverySeed ||
         stored.terminalQueueDispatch || stored.failedPrompt ||
@@ -2967,7 +2961,7 @@ export class SessionStore {
       stored.terminalQueueDispatch = dispatch
       const receipt = stored.promptReceipts?.find((entry) => entry.promptId === head.id)
       if (receipt) receipt.state = 'accepted'
-      if (midTurnSteer || modelSwitch) return
+      if (midTurnSteer) return
       stored.queueDispatchAt = dispatch.startedAt
       stored.status = 'running'
       stored.activity = 'Dispatching queued prompt'

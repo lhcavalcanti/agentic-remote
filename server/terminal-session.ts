@@ -16,6 +16,7 @@ import {
   isNativeTerminalApproval, terminalApprovalPresentation, terminalEventPermissionPrefix, type TerminalNativeApproval,
 } from './terminal-approval-events.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
+import { isModelSwitchCommand } from '../shared/queued-commands.js'
 import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
@@ -72,13 +73,6 @@ export interface BackgroundShellsEvidence {
   turnOver: boolean
   /** A background shell is still running. */
   shellsRunning: boolean
-  /**
-   * For `/model <id>`, which Copilot runs at once beside background work:
-   * turnOver means only that the foreground turn is over, background agents
-   * and shells may run on, and any live prompt takes it. Its key is Enter
-   * while the turn is over, else Ctrl+Q, which runs it after a turn begun since.
-   */
-  foregroundOnly?: true
 }
 
 export interface TerminalSendOptions {
@@ -4213,10 +4207,9 @@ async function backgroundShellsAllow(
   backgroundShellsOnly: NonNullable<TerminalSendOptions['backgroundShellsOnly']>,
 ): Promise<string | undefined> {
   const log = await backgroundShellsOnly.eventLog()
-  if (!log.turnOver && !log.foregroundOnly) return undefined
+  if (!log.turnOver) return undefined
   const pane = await capture()
   if (!terminalInputReady(pane, true)) return undefined
-  if (log.foregroundOnly) return pane
   const reading = idleButForBackgroundShells(pane)
   return reading === 'idle' || (reading === 'shells' && log.shellsRunning) ? pane : undefined
 }
@@ -6625,8 +6618,7 @@ type SubmitKey = 'Enter' | 'queue'
 /**
  * The key that submits a confirmed queued paste, from the last reading: Enter
  * while the event log and then the pane show only background shells running,
- * or, for `/model <id>`, while the log has the foreground turn over, since
- * Copilot would hold Ctrl+Q until background work ends; otherwise Ctrl+Q, which sends
+ * since Copilot would hold Ctrl+Q until they end; otherwise Ctrl+Q, which sends
  * from an idle prompt and waits behind a turn started since, so no reading can
  * be outrun. Nothing when a question, another view or no prompt has the
  * keyboard, or the prompt is visibly empty or holds somebody's text too.
@@ -6643,10 +6635,12 @@ async function queuedSubmitKey(
     composerContradictsPaste(composer?.body, pasted)) {
     return undefined
   }
-  // Ctrl+Q would be held until the background work ends.
-  const besideBackgroundWork = log?.turnOver === true && (log.foregroundOnly === true ||
-    (log.shellsRunning && idleButForBackgroundShells(pane) !== undefined))
-  return besideBackgroundWork ? 'Enter' : 'queue'
+  // `/model <id>` is one short line, always wholly visible: the prompt has to
+  // hold exactly it.
+  if (isModelSwitchCommand(pasted) && composer?.body.trim() !== pasted.trim()) return undefined
+  const besideShells = log?.turnOver === true && log.shellsRunning &&
+    idleButForBackgroundShells(pane) !== undefined
+  return besideShells ? 'Enter' : 'queue'
 }
 
 /**

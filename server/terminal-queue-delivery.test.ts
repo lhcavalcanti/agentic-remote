@@ -215,6 +215,8 @@ const question = (answer) => [
 const draw = (name, text = '') => process.stdout.write('\\x1b[2J\\x1b[H' + {
   shells: () => composer('', shells),
   typing: () => composer(text, typing),
+  // The paste drawn short of its end, as a wrapped or scrolled prompt can be.
+  cut: () => composer(text.slice(0, -3), typing),
   draft: () => composer('My own unsent draft', typing),
   question: () => question('Type your answer...'),
   answered: () => question(text),
@@ -363,30 +365,23 @@ draw(screens.start)
     expect(await copilot.received()).toEqual({ pastes: [], submits: 0 })
   }, 15_000)
 
-  // A queued /model needs only the foreground turn over by the log and a live,
-  // empty prompt; whatever background work the footer names keeps running.
-  const agents = {
-    shells: ' ◉ Waiting for background agents ctrl+c stop agents',
-    typing: ' ◉ Waiting f… ctrl+c stop agents · ctrl+q enqueue',
-  }
-  it('submits a /model beside background agents once the foreground turn is over by the log', async () => {
-    const copilot = await startCopilot(
-      { start: 'shells', pasted: 'typing', opened: 'overlay', rows: agents }, 'background agents',
-    )
-    const foregroundOver = async () => ({ turnOver: true, shellsRunning: false, foregroundOnly: true as const })
-    await expect(copilot.send('/model gpt-6.2-sol', foregroundOver)).resolves.toBe(true)
+  // `/model <id>` switches in place, so it goes in beside the shells too.
+  it('submits a /model beside background shells with Enter', async () => {
+    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', opened: 'overlay' }, 'shells')
+    await expect(copilot.send('/model gpt-6.2-sol')).resolves.toBe(true)
     await copilot.drained()
     expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 1 })
   }, 15_000)
 
-  // Copilot holds a Ctrl+Q message behind a turn begun since and then runs it:
-  // the switch the user asked for, after that turn.
-  it('queues a /model with Ctrl+Q behind a turn running again by the log', async () => {
-    const copilot = await startCopilot({ start: 'shells', pasted: 'typing', opened: 'overlay', rows: agents }, 'background agents')
-    const turnOpen = async () => ({ turnOver: false, shellsRunning: false, foregroundOnly: true as const })
-    await expect(copilot.send('/model gpt-6.2-sol', turnOpen)).resolves.toBe(true)
-    await copilot.drained()
-    expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 0, queued: 1 })
+  // A /model is one short line, always wholly visible: a prompt holding
+  // anything other than exactly it is not taken for it.
+  it('presses no key when the prompt does not hold exactly the /model', async () => {
+    const copilot = await startCopilot({ start: 'shells', pasted: 'cut' }, 'shells')
+    await expect(copilot.send('/model gpt-6.2-sol')).rejects.toMatchObject({
+      statusCode: 409,
+      uncertainDelivery: true,
+    })
+    expect(await copilot.received()).toEqual({ pastes: ['/model gpt-6.2-sol'], submits: 0 })
   }, 15_000)
 
   it('does not press Enter when a question opens while the event log is read after the paste', async () => {

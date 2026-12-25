@@ -5,6 +5,7 @@ import type {
   ManagedSession,
   RuntimeModelOption,
   RuntimeOptions,
+  SessionRuntimeInfo,
 } from '../../shared/contracts'
 import { isModelSwitchCommand } from '../../shared/queued-commands'
 import { configureRuntime, executeCommand, getRuntimeOptions } from '../api'
@@ -30,26 +31,20 @@ export function RuntimeDialog({
   onConfigured: (session: ManagedSession, announcement?: string) => void
 }) {
   const [options, setOptions] = useState<RuntimeOptions>()
-  const [configuration, setConfiguration] = useState<ConfigureRuntimeInput>()
-  const [initial, setInitial] = useState<ConfigureRuntimeInput>()
+  // Only what the user changed; the form is the session's settings with these on top.
+  const [edits, setEdits] = useState<Partial<ConfigureRuntimeInput>>({})
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
   // The latest information wins: the status read with the options counts
   // until the session's own status changes.
   const [loadedStatus, setLoadedStatus] = useState<ManagedSession['status']>()
-  // A model picked by the user; until then the form follows the live model.
-  const [picked, setPicked] = useState(false)
   const computerId = session?.computerId
   const sessionId = session?.id
   const sessionStatus = session?.status
   const lastStatus = useRef(sessionStatus)
   const statusChanges = useRef(0)
-  const liveModel = session?.runtime?.model
-  const followedModel = useRef(liveModel)
   const runtimeStatus = loadedStatus ?? sessionStatus
-  // The model the session is on: read with the options, then followed live.
-  const [currentModelId, setCurrentModelId] = useState<string>()
   // Copilot's own /model switches a terminal session in place.
   const switchable =
     modelSwitch && session?.provider !== 'claude' && session?.executionMode === 'tmux'
@@ -70,10 +65,8 @@ export function RuntimeDialog({
     let active = true
     setLoading(true)
     setOptions(undefined)
-    setConfiguration(undefined)
-    setInitial(undefined)
+    setEdits({})
     setLoadedStatus(undefined)
-    setPicked(false)
     setError(undefined)
     const changes = statusChanges.current
     void getRuntimeOptions(computerId, sessionId)
@@ -81,40 +74,10 @@ export function RuntimeDialog({
         if (!active) {
           return
         }
-        const current = loaded.models.find((entry) => entry.id === loaded.current.model)
-        const model = current || loaded.models[0]
         setOptions(loaded)
-        setCurrentModelId(loaded.current.model)
         // An answer older than a status change is no news of the status.
         if (loaded.status && statusChanges.current === changes) {
           setLoadedStatus(loaded.status)
-        }
-        if (model) {
-          // A model not in the catalog is shown as what /model to the
-          // fallback would give, which is a change.
-          const known = current && isRuntimeReasoningEffort(loaded.current.reasoningEffort) &&
-            model.reasoningEfforts.includes(loaded.current.reasoningEffort)
-            ? loaded.current.reasoningEffort
-            : undefined
-          const loadedConfiguration: ConfigureRuntimeInput = {
-            model: model.id,
-            reasoningEffort:
-              known ??
-              (switchable ? model.defaultReasoningEffort : model.reasoningEfforts[0]),
-            contextTier: !current && switchable
-              ? slashModelContextTier(model)
-              : loaded.current.contextTier === 'long_context' &&
-                  model.contextTiers.includes('long_context')
-                ? 'long_context'
-                : 'default',
-            mode:
-              loaded.current.mode === 'plan' ||
-              loaded.current.mode === 'autopilot'
-                ? loaded.current.mode
-                : 'interactive',
-          }
-          setConfiguration(loadedConfiguration)
-          setInitial(loadedConfiguration)
         }
       })
       .catch((caught: unknown) => {
@@ -130,62 +93,28 @@ export function RuntimeDialog({
     return () => {
       active = false
     }
-  }, [computerId, open, sessionId, switchable])
-
-  // A model switched while the dialog is open: an edit without a pick of its
-  // own applies to that model, not the one the dialog opened on.
-  useEffect(() => {
-    if (!open || !options || !initial || !configuration) {
-      followedModel.current = liveModel
-      return
-    }
-    if (liveModel === undefined || liveModel === followedModel.current) return
-    followedModel.current = liveModel
-    setCurrentModelId(liveModel)
-    const model = options.models.find((entry) => entry.id === liveModel)
-    if (picked || !model) return
-    const live = session?.runtime
-    const effort = (value: unknown) => isRuntimeReasoningEffort(value) && model.reasoningEfforts.includes(value)
-      ? value
-      : undefined
-    const tier = (value: unknown) => value === 'long_context' && model.contextTiers.includes('long_context')
-      ? 'long_context' as const
-      : 'default' as const
-    const followed: ConfigureRuntimeInput = {
-      model: model.id,
-      reasoningEffort: effort(live?.reasoningEffort) ??
-        (switchable ? model.defaultReasoningEffort : model.reasoningEfforts[0]),
-      contextTier: tier(live?.contextTier),
-      mode: initial.mode,
-    }
-    setInitial(followed)
-    setConfiguration({
-      ...configuration,
-      model: model.id,
-      reasoningEffort: configuration.reasoningEffort === initial.reasoningEffort
-        ? followed.reasoningEffort
-        : effort(configuration.reasoningEffort) ?? followed.reasoningEffort,
-      contextTier: configuration.contextTier === initial.contextTier
-        ? followed.contextTier
-        : tier(configuration.contextTier),
-    })
-  }, [configuration, initial, liveModel, open, options, picked, session?.runtime, switchable])
+  }, [computerId, open, sessionId])
 
   if (!open || !session) {
     return null
   }
   const targetSession = session
 
+  // Read live on every render, so a late answer or a switch that lands
+  // can't leave the form on a model the session has left.
+  const currentModelId = session.runtime?.model ?? options?.current.model
+  const currentModel = options?.models.find((model) => model.id === currentModelId)
+  const base = options ? baseSettings(options, session.runtime, switchable) : undefined
+  const configuration = options && base ? shownSettings(options.models, base, edits, switchable) : undefined
   const selectedModel = options?.models.find(
     (model) => model.id === configuration?.model,
   )
   const queued = session.queuedPrompts || []
-  const currentModel = options?.models.find((model) => model.id === currentModelId)
   const plan =
-    switchable && options && configuration && initial && selectedModel
+    switchable && options && configuration && base && selectedModel
       ? changePlan({
           configuration,
-          initial,
+          base,
           currentKnown: Boolean(currentModel),
           current: currentModel?.name ?? currentModelId,
           model: selectedModel,
@@ -264,28 +193,12 @@ export function RuntimeDialog({
                 if (!model) {
                   return
                 }
-                setPicked(true)
-                if (switchable) {
-                  // What /model gives: the model's own defaults.
-                  setConfiguration(
-                    model.id === initial?.model
-                      ? { ...initial, mode: configuration.mode }
-                      : {
-                          model: model.id,
-                          reasoningEffort: model.defaultReasoningEffort,
-                          contextTier: slashModelContextTier(model),
-                          mode: configuration.mode,
-                        },
-                  )
-                  return
-                }
-                setConfiguration({
+                // A new model starts from its own defaults; only the mode
+                // (and, without /model, the context) carries over.
+                setEdits({
                   model: model.id,
-                  reasoningEffort: model.reasoningEfforts[0],
-                  contextTier: model.contextTiers.includes('long_context')
-                    ? configuration.contextTier
-                    : 'default',
-                  mode: configuration.mode,
+                  contextTier: switchable ? undefined : edits.contextTier,
+                  mode: edits.mode,
                 })
               }}
               value={configuration.model}
@@ -304,15 +217,9 @@ export function RuntimeDialog({
                 className="dialog-select"
                 onChange={(event) => {
                   if (isRuntimeReasoningEffort(event.target.value)) {
-                    setConfiguration({
-                      ...configuration,
-                      reasoningEffort: event.target.value,
-                    })
+                    setEdits({ ...edits, reasoningEffort: event.target.value })
                   } else if (!event.target.value) {
-                    setConfiguration({
-                      ...configuration,
-                      reasoningEffort: undefined,
-                    })
+                    setEdits({ ...edits, reasoningEffort: undefined })
                   }
                 }}
                 value={configuration.reasoningEffort ?? ''}
@@ -333,8 +240,8 @@ export function RuntimeDialog({
             <select
               className="dialog-select"
               onChange={(event) =>
-                setConfiguration({
-                  ...configuration,
+                setEdits({
+                  ...edits,
                   contextTier: event.target.value as
                     | 'default'
                     | 'long_context',
@@ -354,8 +261,8 @@ export function RuntimeDialog({
             <select
               className="dialog-select"
               onChange={(event) =>
-                setConfiguration({
-                  ...configuration,
+                setEdits({
+                  ...edits,
                   mode: event.target.value as
                     | 'interactive'
                     | 'plan'
@@ -429,6 +336,94 @@ function slashModelContextTier(model: RuntimeModelOption): 'default' | 'long_con
   return model.contextTiers.includes('long_context') ? 'long_context' : 'default'
 }
 
+/** A newly picked model's settings: what `/model` gives, or today's restart defaults. */
+function pickedDefaults(
+  model: RuntimeModelOption,
+  base: ConfigureRuntimeInput,
+  switchable: boolean,
+): ConfigureRuntimeInput {
+  return switchable
+    ? {
+        model: model.id,
+        reasoningEffort: model.defaultReasoningEffort,
+        contextTier: slashModelContextTier(model),
+        mode: base.mode,
+      }
+    : {
+        model: model.id,
+        reasoningEffort: model.reasoningEfforts[0],
+        contextTier: base.contextTier,
+        mode: base.mode,
+      }
+}
+
+/**
+ * The session's settings as the untouched form shows them: live where the
+ * session carries a value, otherwise as read with the options. A model not in
+ * the catalog is shown as what a pick of the fallback would give.
+ */
+function baseSettings(
+  options: RuntimeOptions,
+  live: SessionRuntimeInfo | undefined,
+  switchable: boolean,
+): ConfigureRuntimeInput | undefined {
+  const current = options.models.find((entry) => entry.id === (live?.model ?? options.current.model))
+  const model = current ?? options.models[0]
+  if (!model) {
+    return undefined
+  }
+  const effort = live?.reasoningEffort ?? options.current.reasoningEffort
+  const tier = live?.contextTier ?? options.current.contextTier
+  const mode = live?.mode ?? options.current.mode
+  const settings: ConfigureRuntimeInput = {
+    model: model.id,
+    reasoningEffort: model.reasoningEfforts[0],
+    contextTier: tier === 'long_context' && model.contextTiers.includes('long_context')
+      ? 'long_context'
+      : 'default',
+    mode: mode === 'plan' || mode === 'autopilot' ? mode : 'interactive',
+  }
+  const defaults = pickedDefaults(model, settings, switchable)
+  return {
+    ...settings,
+    reasoningEffort:
+      current && isRuntimeReasoningEffort(effort) && model.reasoningEfforts.includes(effort)
+        ? effort
+        : defaults.reasoningEffort,
+    contextTier: current ? settings.contextTier : defaults.contextTier,
+  }
+}
+
+/** The form: the session's settings, or a picked model's, with the user's edits on top. */
+function shownSettings(
+  models: RuntimeModelOption[],
+  base: ConfigureRuntimeInput,
+  edits: Partial<ConfigureRuntimeInput>,
+  switchable: boolean,
+): ConfigureRuntimeInput | undefined {
+  const model = models.find((entry) => entry.id === (edits.model ?? base.model))
+  if (!model) {
+    return undefined
+  }
+  // With /model, picking the session's model again restores its settings.
+  const start = edits.model === undefined || (switchable && model.id === base.model)
+    ? base
+    : pickedDefaults(model, base, switchable)
+  const effortEdited = 'reasoningEffort' in edits && (
+    edits.reasoningEffort === undefined
+      ? switchable && !model.defaultReasoningEffort
+      : model.reasoningEfforts.includes(edits.reasoningEffort)
+  )
+  return {
+    model: model.id,
+    reasoningEffort: effortEdited ? edits.reasoningEffort : start.reasoningEffort,
+    contextTier: edits.contextTier && model.contextTiers.includes(edits.contextTier)
+      ? edits.contextTier
+      : model.contextTiers.includes(start.contextTier) ? start.contextTier : 'default',
+    mode: edits.mode ?? start.mode,
+  }
+}
+
 /** How a terminal Copilot session takes the chosen settings, and the line that says so. */
 function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
   const plan = settingsPlan(input)
@@ -439,7 +434,7 @@ function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
 
 function settingsPlan({
   configuration,
-  initial,
+  base,
   currentKnown,
   current,
   model,
@@ -449,7 +444,8 @@ function settingsPlan({
   contextTokens,
 }: {
   configuration: ConfigureRuntimeInput
-  initial: ConfigureRuntimeInput
+  /** The session's settings, as the form shows them untouched. */
+  base: ConfigureRuntimeInput
   currentKnown: boolean
   /** The current model's name, or its id when the catalog lacks it. */
   current?: string
@@ -460,13 +456,13 @@ function settingsPlan({
   waitingSwitch?: string
   contextTokens?: number
 }): ChangePlan {
-  const modelChanged = configuration.model !== initial.model || !currentKnown
+  const modelChanged = configuration.model !== base.model || !currentKnown
   const restarts = [
     configuration.reasoningEffort !==
-      (modelChanged ? model.defaultReasoningEffort : initial.reasoningEffort) && 'effort',
-    configuration.contextTier !== (modelChanged ? slashModelContextTier(model) : initial.contextTier) &&
+      (modelChanged ? model.defaultReasoningEffort : base.reasoningEffort) && 'effort',
+    configuration.contextTier !== (modelChanged ? slashModelContextTier(model) : base.contextTier) &&
       'the context size',
-    configuration.mode !== initial.mode && 'the agent mode',
+    configuration.mode !== base.mode && 'the agent mode',
   ].filter((entry): entry is string => Boolean(entry))
   const stay = waitingSwitch
     ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`

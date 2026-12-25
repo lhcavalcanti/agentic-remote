@@ -359,6 +359,52 @@ it('follows the session’s live model until a model is picked, and applies an e
   expect(picked.model).toHaveValue('small-model')
 })
 
+// The form is the session's live settings with the user's edits on top.
+it('shows a switch that landed while the options loaded, and applies an effort edit to it', async () => {
+  let answer: (options: Awaited<ReturnType<typeof getRuntimeOptions>>) => void = () => undefined
+  vi.mocked(getRuntimeOptions).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const onConfigured = vi.fn()
+  const dialogFor = (session: ManagedSession) =>
+    <RuntimeDialog open session={session} modelSwitch onClose={vi.fn()} onConfigured={onConfigured} />
+  const { rerender } = render(dialogFor(terminal))
+  rerender(dialogFor({ ...terminal, runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium' } }))
+  answer({ current: { ...runtime }, models })
+
+  const dialog = within(screen.getByRole('dialog', { name: 'Model and context' }))
+  expect(await dialog.findByRole('combobox', { name: 'Model' })).toHaveValue('gpt-6.2-sol')
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Reasoning effort' }), { target: { value: 'high' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+  })
+})
+
+it('counts a pick of the opening model as a change once a switch has landed', async () => {
+  const { dialog, pick, again, onConfigured } = await show()
+  pick('small-model')
+  again({ ...terminal, runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium' } })
+
+  pick('gpt-5.6-luna')
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(executeCommand).toHaveBeenCalledWith('computer-1', 'session-1', {
+    command: '/model gpt-5.6-luna', enqueue: true,
+  })
+})
+
+it('applies a mode edit to the model a switch landed on', async () => {
+  const { dialog, again, onConfigured } = await show()
+  fireEvent.change(dialog.getByRole('combobox', { name: 'Agent mode' }), { target: { value: 'plan' } })
+  again({ ...terminal, runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium' } })
+
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'gpt-6.2-sol', reasoningEffort: 'medium', contextTier: 'default', mode: 'plan',
+  })
+})
+
 // An unknown effort is no change of its own; a model not in the catalog is.
 it('preselects the default effort for an unknown one and has nothing to apply untouched', async () => {
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({

@@ -13639,6 +13639,55 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
       })
 
+      it('is held past its start timeout while the pane shows Copilot waiting on background shells', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        // The turn ahead ends; the start of the background task it left
+        // running is no longer in the log's window.
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('expires by its start timeout when the pane is idle', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('is finished by its own end, not a later repeat of its text, once confirmed', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: `${prompt} (as logged)` }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+        forget(aheadEnd)
+
+        // Its turn ends, and the same text, sent again, starts the next one.
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        log('user.message', { content: prompt }, keyAt + 4_000)
+        log('assistant.turn_start', {}, keyAt + 4_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
       it('keeps its stop recheck until the drop is written', async () => {
         const { service, sessionId, log, wait } = await deliveredBehindTurn()
         const stopAt = Date.now()

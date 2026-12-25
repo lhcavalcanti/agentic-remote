@@ -2972,7 +2972,7 @@ export class TmuxTerminalSessionController
         // harm if that reading picks Enter.
         const { keyAt, key } = await withoutFlowControl(target, async () => {
           const log = await queueDelivery.shellEvidence()
-          const key = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
+          const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
           if (!key) throw new Error('The terminal changed before queued submission')
           return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
         })
@@ -4175,6 +4175,14 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
     shells = true
   }
   return shells ? 'shells' : 'idle'
+}
+
+/**
+ * Whether the pane shows Copilot still at work: a turn, background agents, or
+ * its wait for background shells. Queued text stays held while it does.
+ */
+export function terminalHoldsQueuedText(pane: string): boolean {
+  return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells'
 }
 
 /**
@@ -6710,15 +6718,16 @@ export type SubmitKey = 'Enter' | 'queue'
  *
  * The last reading takes a live prompt by the same rule as the reading before
  * the paste, a prompt without a footer included: a stricter one would leave a
- * typed message unsent.
+ * typed message unsent. `confirmed` is the prompt as the paste's confirmation
+ * drew it, without whitespace.
  */
 export function queuedSubmitKey(
   pane: string,
   log: BackgroundShellsEvidence | undefined,
   pasted: string,
-  collapsed = false,
+  confirmed?: string,
 ): SubmitKey | undefined {
-  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, collapsed)) {
+  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, confirmed)) {
     return undefined
   }
   const reading = idleButForBackgroundShells(pane)
@@ -6731,34 +6740,34 @@ export function queuedSubmitKey(
 }
 
 /**
- * Whether the prompt, read without its own marker, visibly is not this paste
- * as its confirmation saw it. Empty contradicts either way. A paste confirmed
- * as one collapse marker must still be exactly one marker with its line
- * count. A paste confirmed as text contradicts with all of it and something
- * else, with only a marker, or with a marker it does not itself contain; one
- * not wholly visible -- scrolled, wrapped or drawn differently -- proves
- * nothing, and must not hold a queue.
+ * Whether the prompt, read without its own marker and compared without
+ * whitespace, visibly is not this paste as its confirmation saw it
+ * (`confirmed`). Unread, nothing is known. Empty contradicts. Drawn as the
+ * confirmation drew it, a paste drawn differently or as one marker, it stays
+ * what was confirmed. Otherwise only a marker is not the confirmed one, and
+ * anything else must be a part of the paste long enough to be it, scrolled:
+ * the whole paste, or at least 32 characters of it. A draft typed over the
+ * paste, or beside it, is not.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
   pasted: string,
-  collapsed = false,
+  confirmed?: string,
 ): boolean {
   if (composer === undefined) return false
   const bare = composer.trim()
   if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
-  const compact = (value: string) => value.replace(/\s+/gu, '')
-  const drawn = compact(composer)
-  if (collapsed) {
-    const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
-    return markers.length !== 1 || markers[0][0] !== drawn || !markerCountsPaste(markers[0], pasted)
-  }
-  const own = compact(pasted)
-  if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
+  const drawn = compactComposer(composer)
+  if (drawn === confirmed) return false
   const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
-  // Text does not turn into a marker by itself, quoted or not.
   if (markers.length === 1 && markers[0][0] === drawn) return true
-  return markers.some((marker) => !own.includes(marker[0]))
+  const own = compactComposer(pasted)
+  return !(own.includes(drawn) && drawn.length >= Math.min(own.length, 32))
+}
+
+/** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */
+function compactComposer(value: string): string {
+  return value.replace(/\s+/gu, '')
 }
 
 /**
@@ -6854,8 +6863,8 @@ async function waitForComposerPaste(
   elapsedMs: number
   composerReadable: boolean
   working?: boolean
-  /** Shown as one collapse marker rather than as its text. */
-  collapsed?: boolean
+  /** The prompt as the confirming reading drew it, without whitespace, when it could be read. */
+  composer?: string
 }> {
   const started = Date.now()
   let previousMatch: string | undefined
@@ -6869,12 +6878,13 @@ async function waitForComposerPaste(
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
+        const body = readComposer(pane)?.body
         return {
           confirmed: true,
           elapsedMs: Date.now() - started,
           composerReadable: drawn !== undefined,
           working,
-          collapsed: shown === 'collapsed',
+          ...(body !== undefined ? { composer: compactComposer(body) } : {}),
         }
       }
       previousMatch = rendered

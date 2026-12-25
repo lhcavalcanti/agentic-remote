@@ -195,6 +195,7 @@ import {
   isTerminalVisiblyIdle,
   terminalMayBeWaitingForBackgroundShells,
   terminalDraftMayBeBesideBackgroundShells,
+  terminalHoldsQueuedText,
   terminalCommandOutput,
   terminalFormReplyBudget,
   TmuxTerminalSessionController,
@@ -1484,16 +1485,18 @@ function handoffStarted(projection: SessionEventProjection, handoff: TerminalHan
 /**
  * A queue delivery is finished by a root turn completion, or Copilot shutting
  * down or resuming, logged after the message that confirmed it, by place in
- * the log. A confirmed message no longer read as its outcome is found by its
- * kept time; once it has left the log's contiguous part, every event there
- * came after it, and the records carried in front of it never count.
+ * the log. A confirmed message is found by its kept time, never read again
+ * as an outcome a later repeat of its text could take; once it has left the
+ * log's contiguous part, every event there came after it, and the records
+ * carried in front of it never count.
  */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
+  if (handoff.startedAt !== undefined) {
+    const echo = projection.messageLoggedAt(Date.parse(handoff.startedAt))
+    return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
+  }
   const outcome = deliveryOutcome(projection, handoff)
-  if (outcome?.kind === 'started') return projection.endedAfter(outcome.index)
-  if (handoff.startedAt === undefined) return false
-  const echo = projection.messageLoggedAt(Date.parse(handoff.startedAt))
-  return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
+  return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -11292,6 +11295,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return
     }
     if (!this.terminalHandoffStartExpired(handoff, projection)) return settled()
+    if (handoff.keyAt !== undefined && outcome?.kind !== 'dropped') {
+      // Copilot can hold a queue delivery behind work the log no longer
+      // shows, as a background task whose start left its window. Before it
+      // expires by time, the pane is looked at once a start timeout.
+      const recheck = this.terminalHandoffRechecks.get(sessionId)
+      if (recheck !== undefined && Date.now() < recheck) return
+      const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
+      if (pane && terminalHoldsQueuedText(pane)) {
+        this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
+        return
+      }
+    }
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&

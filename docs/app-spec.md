@@ -1930,7 +1930,8 @@ Questions and permissions are the highest-priority UI state.
   completion, or Copilot shutting down or resuming, logged after the
   confirming message (by place in the log, not by time); the session then
   takes the status its log shows, unless a question or permission is up, and
-  the queue goes on. Its start is kept once seen: the log reader holds only
+  the queue goes on. Its start is kept once seen and then decides its end, so
+  a later message with the same text never stands in for it: the log reader holds only
   the log's newest part, with a few lifecycle records carried from before it,
   and after the confirming message has left it any root turn completion in
   the contiguous part ends the delivery (the carried records never count). The
@@ -1945,7 +1946,12 @@ Questions and permissions are the highest-priority UI state.
   or failure. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's
   turn), or background shells or agents running; its start
-  timeout counts from when the last of them ended. A steer sent while it
+  timeout counts from when the last of them ended. Before it expires by that
+  timeout (not when dropped), the pane is read once: while it shows Copilot
+  working, background agents or its wait for background shells, which the log
+  may no longer show once their start has left the reader's window, it is
+  held, and the pane is read again a start timeout later; no pane, or an idle
+  one, expires it. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before
   the key; restoring flow control is best effort and never makes a sent key
@@ -1953,13 +1959,13 @@ Questions and permissions are the highest-priority UI state.
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
-  so a `>` somebody typed counts as text): empty; for a paste confirmed as one
-  collapse placeholder, anything but exactly one placeholder with the paste's
-  line count (`- L lines` or the legacy `+L lines`); for a paste confirmed as
-  text, other text beside it, only a placeholder, or a placeholder the message
-  itself does not contain. The confirmation takes a placeholder the message itself contains as
-  its text, unless it is all the prompt shows, which only a collapse can draw.
-  A paste the prompt does not show whole proves nothing and is pressed. The last reading
+  so a `>` somebody typed counts as text, and compared without whitespace):
+  empty. A prompt drawn exactly as the confirming reading drew it, a paste
+  drawn differently or as one collapse placeholder, is that paste. Otherwise
+  only a placeholder is not, and anything else must be a part of the paste,
+  scrolled, at least 32 characters long or the whole paste: a draft typed over
+  the paste or beside it, however short, is not. The confirmation takes a placeholder the message itself contains as
+  its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message
   unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,

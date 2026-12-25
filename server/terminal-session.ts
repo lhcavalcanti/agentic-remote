@@ -516,6 +516,9 @@ const REPLACEMENT_COMPOSER_TIMEOUT_MS = 30_000
 const PASTE_CONFIRMATION_TIMEOUT_MS = 30_000
 // Polling slows down, and a confirmation is logged as slow, after this long.
 const SLOW_PASTE_CONFIRMATION_MS = 5_000
+// How often, and how far apart, a last reading that chooses no key is taken again.
+const LAST_READING_RETRIES = 10
+const LAST_READING_RETRY_MS = 50
 // Copilot CLI 1.0.129 saves a longer paste to a file in its session and shows
 // only a reference to it, which cannot be confirmed as this message (#1073).
 // It counts UTF-8 bytes after turning each tab into four spaces.
@@ -2971,10 +2974,15 @@ export class TmuxTerminalSessionController
         // before the key: the log, then the pane, then the owner. It does no
         // harm if that reading picks Enter.
         const { keyAt, key } = await withoutFlowControl(target, async () => {
-          const log = await queueDelivery.shellEvidence()
-          const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
-          if (!key) throw new Error('The terminal changed before queued submission')
-          return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+          // One blank repaint must not leave the message in the prompt: a
+          // refusal is read again, the log and the pane, a few times first.
+          for (let reading = 0; ; reading += 1) {
+            const log = await queueDelivery.shellEvidence()
+            const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
+            if (key) return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+            if (reading >= LAST_READING_RETRIES) throw new Error('The terminal changed before queued submission')
+            await new Promise((resolve) => setTimeout(resolve, LAST_READING_RETRY_MS))
+          }
         })
         onSubmitted?.(paste.working, keyAt, key)
         return true
@@ -6609,9 +6617,11 @@ async function captureTerminal(
 export function composerTookPaste(
   paneBefore: string,
   paneAfter: string,
-  expected: string,
-  pasted = expected,
+  expectedText: string,
+  pastedText = expectedText,
 ): boolean {
+  const expected = asDrawn(expectedText)
+  const pasted = asDrawn(pastedText)
   const compact = (value: string) => value.replace(/\s+/gu, '')
   const wanted = compact(expected)
   if (!wanted) {
@@ -6754,10 +6764,10 @@ export function queuedSubmitKey(
  * that way. A collapse marker our text doesn't quote is ours only as the one
  * marker the confirmation drew. Otherwise what every drawing keeps, all a
  * person sees but whitespace and variation selectors, decides: it must be the
- * paste's, or a part of it, scrolled, long enough to be it (at least 32
- * characters, or all of a shorter paste's) or unchanged since the
- * confirmation drew it. A paste without any must be drawn as its
- * confirmation drew it.
+ * paste's, or its end scrolled into view (a paste leaves the cursor there),
+ * long enough to be it (at least 32 characters, or all of a shorter paste's)
+ * or unchanged since the confirmation drew it. A paste without any must be
+ * drawn as its confirmation drew it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6768,7 +6778,8 @@ export function composerContradictsPaste(
   const bare = composer.trim()
   if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
   const drawn = compactComposer(composer)
-  const own = compactComposer(pasted)
+  // tmux draws a lone surrogate as the replacement character.
+  const own = compactComposer(asDrawn(pasted))
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
@@ -6776,7 +6787,7 @@ export function composerContradictsPaste(
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn)
   if (drawnVisible === ownVisible) return false
-  return !(ownVisible.includes(drawnVisible) &&
+  return !(ownVisible.endsWith(drawnVisible) &&
     (drawnVisible.length >= Math.min(ownVisible.length, 32) || drawn === confirmed))
 }
 
@@ -6788,6 +6799,16 @@ export function composerContradictsPaste(
  */
 function visible(value: string): string {
   return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
+}
+
+/**
+ * A message as Copilot draws it: a lone surrogate reaches it as the
+ * replacement character (`String.prototype.toWellFormed`, which the ES2023
+ * library this builds against does not declare), and colour codes as colours.
+ */
+export function asDrawn(value: string): string {
+  // eslint-disable-next-line no-control-regex -- an escape sequence is what it removes
+  return value.replace(/\p{Cs}/gu, '\ufffd').replace(/\u001b\[[0-9;:]*m/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

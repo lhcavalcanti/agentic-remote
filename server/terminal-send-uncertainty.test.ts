@@ -161,7 +161,7 @@ describe('Native send effect classification', () => {
 let restoreFails = false
 async function submitQueued(
   content: string,
-  last: (content: string) => string,
+  last: (content: string, reading: number) => string,
   shown = (content: string) => composer(content),
   ownerAfterFlowControl?: { pid: number; target: string; rootPid: number },
   shellEvidence?: () => Promise<{ turnOver: boolean; shellsRunning: boolean }>,
@@ -190,7 +190,7 @@ async function submitQueued(
       if (!pasted) return output(before)
       readsAfterPaste += 1
       if (readsAfterPaste > 2) lastReadWithoutFlowControl = stty.at(-1) === '-ixon'
-      return output(readsAfterPaste <= 2 ? shown(content) : last(content))
+      return output(readsAfterPaste <= 2 ? shown(content) : last(content, readsAfterPaste - 2))
     }
     if (args[0] === 'load-buffer') {
       await input()
@@ -254,10 +254,23 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
-  it('presses nothing, and says so, when the last reading refuses', async () => {
-    const sent = await submitQueued(text, () => question)
+  it('presses nothing, and says so, when the last reading refuses ten times more', async () => {
+    let logReads = 0
+    const sent = await submitQueued(text, () => question, undefined, undefined,
+      async () => { logReads += 1; return { turnOver: false, shellsRunning: false } })
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
+    expect([sent.readsAfterPaste - 2, logReads]).toEqual([11, 11])
     expect(sent.keys).toEqual([])
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
+  })
+
+  it('reads the log and the pane again past a blank repaint, and then presses Ctrl+Q', async () => {
+    let logReads = 0
+    const sent = await submitQueued(text, (content, reading) => reading === 1 ? '' : composer(content), undefined, undefined,
+      async () => { logReads += 1; return { turnOver: false, shellsRunning: false } })
+    expect(sent.result).toEqual({ value: true })
+    expect([sent.readsAfterPaste - 2, logReads]).toEqual([2, 2])
+    expect(sent.keys).toEqual([['-H', '11']])
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
@@ -356,7 +369,6 @@ describe('queuedSubmitKey', () => {
     ['collapsed, a message quoting its own marker', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, 'queue', marker12],
     // Drawn as its confirmation drew it, a paste stays what was confirmed.
     ['a message quoting a marker, unchanged since its confirmation', composer(drawnWhole(quotesOwnMarker)), undefined, quotesOwnMarker, 'queue', seen(quotesOwnMarker)],
-    ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, 'queue', seen(lines.split('\n').slice(-3).join(''))],
     // Every drawing keeps all a person sees but whitespace and variation selectors.
     ['a short scrolled tail, as its confirmation drew it', composer('Synthetic line 12'), undefined, lines, 'queue', seen('Synthetic line 12')],
     ['an é typed as e and its accent, drawn as one character, and a tab', composer('Caf\u00e9 🎉 ready to ship'), undefined, 'Cafe\u0301 🎉\tready to ship', 'queue'],
@@ -365,6 +377,8 @@ describe('queuedSubmitKey', () => {
     ['an ideograph drawn without its variation selector', composer('葛 synthetic note'), undefined, '葛\u{e0100} synthetic note', 'queue'],
     ['a composer with a right side, as its confirmation drew it', rounded(text), undefined, text, 'queue', seen(text)],
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
+    ['a lone surrogate, drawn as the replacement character', composer('Synthetic \ufffd check'), undefined, 'Synthetic \ud800 check', 'queue'],
+    ['colour codes, drawn as their colours', composer('Synthetic red check'), undefined, 'Synthetic \u001b[31mred\u001b[0m check', 'queue'],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
     ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],
@@ -410,6 +424,9 @@ describe('queuedSubmitKey', () => {
     ['a draft beside the paste since before its confirmation', composer(`${text} and my own words`), undefined, text, undefined, seen(`${text} and my own words`)],
     ['a draft beside its marker since before its confirmation', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined, seen('[Paste #1 - 12 lines] and my own words')],
     ['a short scrolled tail the confirmation did not draw', composer('Synthetic line 12'), undefined, lines, undefined],
+    // A paste leaves the cursor at its end, so the prompt shows its end.
+    ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, undefined, seen(lines.split('\n').slice(-3).join(''))],
+    ['a middle part of the paste, as its confirmation drew it', composer('Synthetic line 6'), undefined, lines, undefined, seen('Synthetic line 6')],
     // A drawing is not trusted for what its visible characters contradict.
     ['an edited earlier line with the last line intact, as its confirmation drew it', composer(scrolled.replace('First', 'Edited').split('\n').join('\n┃ ')), undefined, scrolled, undefined, seen(scrolled.replace('First', 'Edited'))],
     ['a sign changed on an earlier line with the last line intact, as its confirmation drew it', composer(signed.replace('+100', '-100').split('\n').join('\n┃ ')), undefined, signed, undefined, seen(signed.replace('+100', '-100'))],
@@ -450,6 +467,13 @@ describe('composerTookPaste with a message quoting a placeholder', () => {
     ['current, scrolled', quotesCurrent, drawnScrolled],
   ])('confirms the %s message', (_, content, drawn) => {
     expect(composerTookPaste(composer(), composer(drawn(content)), content)).toBe(true)
+  })
+
+  it.each([
+    ['colour codes, drawn as their colours', 'Synthetic \u001b[1;31mred\u001b[0m check', 'Synthetic red check'],
+    ['a lone surrogate, drawn as the replacement character', 'Synthetic \ud800 check', 'Synthetic \ufffd check'],
+  ])('confirms %s', (_, content, drawn) => {
+    expect(composerTookPaste(composer(), composer(drawn), content)).toBe(true)
   })
 
   it('takes the lone marker it quotes as its collapse only with its line count', () => {

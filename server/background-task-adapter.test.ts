@@ -2088,6 +2088,64 @@ describe('background task projector', () => {
   })
 })
 
+describe('a background task projector seeded from the one before', () => {
+  const at = (minute: number) => `2026-09-03T08:${String(minute).padStart(2, '0')}:00.000Z`
+  const started = (id: string, minute: number) => lifecycleEvent(`${id}-start`, 'subagent.started', at(minute), {
+    toolCallId: `${id}-call`, agentId: id, executionMode: 'background',
+  })
+  const idle = (id: string, minute: number) => lifecycleEvent(`${id}-idle-${minute}`, 'system.notification', at(minute), {
+    kind: { type: 'agent_idle', agentId: id },
+  })
+  const woken = (id: string, minute: number) => lifecycleEvent(`${id}-wake-${minute}`, 'user.message', at(minute), {
+    content: 'Synthetic follow-up',
+  }, id)
+  // The projection of `before`, then `after` taken in by a projector seeded from it.
+  const seeded = (before: unknown[], after: unknown[]) => {
+    const previous = createBackgroundTaskProjector({ assumeBackground: true })
+    previous.apply(before as SessionEvent[])
+    const next = createBackgroundTaskProjector({ assumeBackground: true })
+    next.seed(previous.agents())
+    next.apply(after as SessionEvent[])
+    return Object.fromEntries(next.tasks(Infinity).map((task) => [task.id, task.status]))
+  }
+
+  it.each([
+    ['still running', [], { 'a-call': 'running' }],
+    ['its completion, by agent ID', [lifecycleEvent('done', 'subagent.completed', at(9), { agentId: 'a' })], { 'a-call': 'completed' }],
+    ['its idling, by agent ID', [idle('a', 9)], { 'a-call': 'completed' }],
+    ['a process start', [lifecycleEvent('start', 'session.start', at(9), {})], { 'a-call': 'failed' }],
+    ['a shutdown', [lifecycleEvent('end', 'session.shutdown', at(9), {})], { 'a-call': 'failed' }],
+  ])('ends a running agent whose start it never saw by %s', (_case, after, expected) => {
+    expect(seeded([started('a', 1)], after)).toEqual(expected)
+  })
+
+  it('ends a woken agent whose wake it never saw by its own turn end or idling', () => {
+    const before = [started('a', 1), idle('a', 2), woken('a', 3)]
+    expect(seeded(before, [])).toEqual({ 'a-call': 'running' })
+    expect(seeded(before, [lifecycleEvent('end', 'assistant.turn_end', at(9), {}, 'a')])).toEqual({ 'a-call': 'completed' })
+    expect(seeded(before, [idle('a', 9)])).toEqual({ 'a-call': 'completed' })
+  })
+
+  it('wakes an idle agent whose idling it never saw', () => {
+    expect(seeded([started('a', 1), idle('a', 2)], [woken('a', 9)])).toEqual({ 'a-call': 'running' })
+  })
+
+  it('takes over neither finished agents nor shells', () => {
+    const before = [
+      started('a', 1), lifecycleEvent('done', 'subagent.completed', at(2), { toolCallId: 'a-call', agentId: 'a' }),
+      lifecycleEvent('shell', 'tool.execution_start', at(3), {
+        toolCallId: 'shell-call', toolName: 'bash', arguments: { command: 'true', mode: 'async' },
+      }),
+    ]
+    expect(seeded(before, [])).toEqual({})
+  })
+
+  it('reads its own log the same way over a window that still holds the seed\'s events', () => {
+    const log = [started('a', 1), idle('a', 2), woken('a', 3), started('b', 4), idle('a', 5)]
+    expect(seeded(log.slice(0, 4), log.slice(2))).toEqual({ 'a-call': 'completed', 'b-call': 'running' })
+  })
+})
+
 function lifecycleEvent(
   id: string,
   type: string,

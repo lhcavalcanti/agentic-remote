@@ -1913,108 +1913,56 @@ Questions and permissions are the highest-priority UI state.
   refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
-  deleted. The first user message or stop of the root session, in log order
-  from the first one timed at or after its key, that bears on it decides it, and nothing is decided before its delivery is settled. A
-  message the transcript shows, or one with exactly its text (CRLF as LF, a
-  tab as four spaces, ends trimmed), confirms it, but never one an agent sent,
-  an autopilot continuation, or, behind Ctrl+Q, a steer (Copilot logs a
-  Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
-  Copilot shutting down or resuming, drops it with Copilot's own queue, unless
-  a later message with exactly its text would confirm it; an abort decides
-  only on a read begun at least 2 seconds of monotonic time after the hub
-  first read it, whatever the wall clock does (a hub restart starts that wait
-  again), while the process ending (a shutdown or resume) decides at once, and
-  until then the delivery is undecided and the log is read again then: the notice quotes it ("This message
-  was waiting behind the agent's turn when that turn was stopped, so it was
-  not sent."), the session takes the status its log shows unless a question
-  or permission is up, which stays as it is, and the queue goes on when the
-  session is idle. Its handoff and dispatch end together with a turn
-  completion, or Copilot shutting down or resuming, logged after the
-  confirming message (by place in the log, not by time); the session then
-  takes the status its log shows, unless a question or permission is up, and
-  the queue goes on. The confirming message's log event ID is kept once seen
-  and then decides its end, so a later message with the same text or time
-  never stands in for it: the log reader holds only
-  the log's newest part, with a few lifecycle records carried from before it,
-  and after the confirming message has left it any root turn completion in
-  the contiguous part ends the delivery (the carried records never count). The
-  log's size is read before anything is typed and kept with the key time.
-  When the contiguous part begins past that byte offset (the carried records
-  do not count), by place in the file and never by time, a stop in it is no
-  evidence of a drop; only a message with exactly its text confirms it there.
-  A delivery kept without a size reaches back only from the log's own start. Every way the log is read, live
-  transcript or not, records these outcomes the same way, and an outcome
-  whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
-  expires the handoff (a log it cannot read shows no start, and the restart still finishes): a message that started there ends it without a notice
-  or failure. When its terminal is gone (discovery no longer lists it,
-  opening the session finds no owner, or recovery's probe finds none), the log
-  as it stands decides before the session is marked interrupted, also when a
-  hub restart already marked it so: a message that started there ends it
-  without a notice, and otherwise it is dropped with the notice, as Copilot's
-  process and queue went with the terminal (a log that can't be read shows no
-  start). Closing, clearing or deleting the session discards it without one. It never expires while the log shows a turn running or
-  waiting on a card (an agent's own start or resume does not end the root's
-  turn), nor a Ctrl+Q one while background shells or agents run, as only a
-  Ctrl+Q message waits for them; its start timeout counts from when the last
-  of them ended. A background agent still running when the reader's window
-  moves past its start stays running, in the hub's memory only, for this and
-  in the session's task list, until its own completion is logged or the
-  process ends (a shutdown or resume in the new part); shells are not carried,
-  as one can end only through another's output, and after a hub restart the
-  pane is the fallback. An Enter one is held only by the root's own turn, open or
-  waiting on a card; background agents and shells don't hold it. Until it is
-  due, and while its confirmed turn runs, an unchanged log is read again at
-  most once a start timeout. Before a Ctrl+Q one expires by
-  that timeout (not when dropped), the pane is read once: while it shows
-  Copilot working, background agents (their busy row, whole or cut, or their footer, an older `esc esc stop agents` included) or its wait for
-  background shells, which the log may no longer show once their start has
-  left the reader's window, it is held, and the pane is read again a start
-  timeout later, as it is when the pane cannot be read or shows no live
-  prompt (a blank repaint); only a pane read with a live prompt and no held
-  work expires it. Rechecks run on monotonic time, so a clock step moves
-  none. When the log's version
-  differs from the one read, a version that could not be read included, nothing expires before the next read. A steer sent while it
-  waits joins the running turn and leaves its handoff and dispatch in place. Flow control
-  goes off before the last reading, so that reading is the one right before
-  the key; restoring flow control is best effort and never makes a sent key
-  uncertain. Ctrl+Q MUST NOT be pressed, and the send is
-  uncertain with nothing cleared, when the last reading before it finds a
-  question, another view or no live prompt, or a prompt that visibly is not
-  the paste as its confirmation saw it (read without the prompt's own marker,
-  so a `>` somebody typed counts as text, and without its frame's sides, the
-  right one only where the frame draws one, so a `│` typed at the end of a
-  one-sided prompt counts too, and compared without whitespace):
-  empty, or the whole paste and anything more, even when the confirmation saw
-  it so. A placeholder the paste does not quote is that paste only when the
-  prompt is that one placeholder alone, drawn as the confirming reading drew
-  it. Otherwise everything a person sees counts, accents, symbols and emoji
-  included, as tmux gives them back as they are, composed canonically (NFC,
-  so `é` typed either way is the same and `²` is not `2`); only whitespace,
-  control and format characters and every variation selector go. It must be the paste's, or a part of it,
-  scrolled, at least 32 characters or all of the paste's, or unchanged since
-  the confirming reading drew it, and a paste without any must be drawn as the
-  confirming reading drew it. A draft typed over the paste or beside it,
-  however short, is not the paste, nor an earlier line edited since, a changed
-  sign, symbol, accent or emoji included. What it doesn't promise: a change
-  of spaces or line breaks alone in the prompt isn't seen, because the
-  prompt wraps its text. The confirmation takes a placeholder the message itself contains as
-  its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
-  takes a live prompt by the same rule as the reading before the paste, a
-  prompt without a footer included: a stricter one would leave a typed message
-  unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
-  alone or before its queue key, whole or cut down to `ctrl+c clear`) is such
-  a footer, over text, for every composer. A selection hint (`↑/↓ to select ·
-  enter to confirm`, whole or cut anywhere after its Enter key) among the lines below
-  the prompt means something is open over it, for both readings; the same
-  words in the transcript or the prompt's own text do not. A divider row is
-  not a footer, and a flat prompt starts and ends at rules drawn at column 0,
-  so dashes typed inside it are text. The key is chosen from that last
-  reading and the event log, read for every such send, not from how the send
-  was admitted: Enter only when the log shows the turn over with shells
-  running and no agent and the pane itself shows the shells' wait or a drawn
-  idle footer, since Copilot holds Ctrl+Q until shells finish; an offer to
-  clear the prompt is not idle, and a pane with no footer gives no sign, so
-  both take Ctrl+Q like everything else.
+  deleted. Enter is used instead only when the log shows the turn over with
+  background shells running and no agent and the pane shows their wait or an
+  idle footer, as Copilot holds Ctrl+Q until shells finish.
+- The root session's log decides such a delivery, by what follows its key in
+  log order, never by clock time. Its own message (the same text, but never
+  one an agent sent, an autopilot continuation or a steer) starts it, and the
+  delivery lasts until that turn completes or Copilot shuts down or resumes;
+  the session then takes the status its log shows, unless a question or
+  permission is up, and the queue goes on. The confirming message is kept by
+  its event ID, so a later message with the same text never stands in for it,
+  also after it has left the part of the log the hub still reads.
+- A stop, or Copilot shutting down or resuming, before its message drops it
+  with Copilot's own queue, unless its own message follows. An abort is
+  trusted after a short settle wait; the process ending decides at once. The
+  person sees the message quoted in a notice ("This message was waiting
+  behind the agent's turn when that turn was stopped, so it was not sent."),
+  the session takes the status its log shows, and the queue goes on when the
+  session is idle.
+- It never expires while the log shows the root's turn running or waiting on
+  a card; a Ctrl+Q one also waits for background shells and agents, and for
+  any the pane still shows when their start has left the hub's view of the
+  log (a pane that can't be read, or shows no live prompt, keeps waiting). Its
+  start timeout counts from when that work ended, and then it gets the
+  uncertain notice. A background agent still running when the hub's view of
+  the log moves on stays running, for this and in the session's task list,
+  until its own completion or idling is logged or the process ends; after a
+  hub restart the pane is the fallback. Clock steps move none of these waits.
+- A restart reads the log the same way before it expires the delivery. When
+  its terminal is gone after its key was pressed (discovery no longer lists
+  it, opening finds no owner, or recovery's probe finds none, and a fresh
+  look agrees), the log decides before the session is marked interrupted: its
+  own message ends it without a notice, otherwise it is dropped with the
+  notice, and a log that can't be read leaves it uncertain. Closing, clearing
+  or deleting the session discards it without a notice.
+- Ctrl+Q MUST NOT be pressed, and the send is uncertain with nothing cleared,
+  when the last reading right before the key finds a question, another view,
+  no live prompt, or a prompt that visibly is not the paste as its
+  confirmation saw it: empty, the whole paste and anything more, a draft typed
+  over or beside it however short, or an earlier line edited since, a changed
+  sign, symbol, accent or emoji included. A blank repaint is not a refusal:
+  the log and the pane are read again, briefly, before the send is refused.
+  The prompt may show the paste's end scrolled into view, or a placeholder for
+  it, drawn as its confirmation drew it. A message is compared, on the screen
+  and in the log, as Copilot draws it: colour codes as colours, a broken
+  character as the replacement character. What it doesn't promise: a change of
+  spaces or line breaks alone in the prompt isn't seen, because the prompt
+  wraps its text. Copilot's offer to clear the prompt (`ctrl+c clear input`)
+  is a footer over text, and a selection hint below the prompt means
+  something is open over it. Flow control goes off before that last reading;
+  restoring it is best effort and never makes a sent key uncertain.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

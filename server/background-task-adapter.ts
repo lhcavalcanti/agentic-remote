@@ -1118,6 +1118,24 @@ export interface BackgroundTaskProjector {
    * projector's own unless given, live ones first and then the newest.
    */
   tasks(limit?: number): BackgroundTask[]
+  /** The background agents still working or idle, to seed another projector with. */
+  agents(): BackgroundAgentSeed
+  /**
+   * Takes over agents another projector of the same session saw start, before
+   * this one takes in a later part of the log that no longer holds their
+   * start, so the events there still end or wake them.
+   */
+  seed(agents: BackgroundAgentSeed): void
+}
+
+/** Background agents one projector hands on to the next. */
+export interface BackgroundAgentSeed {
+  /** Each agent under the id the projector keeps it by. */
+  tasks: [string, BackgroundTask][]
+  /** Other ids, such as the agent ID, each naming one of the tasks. */
+  aliases: [string, string][]
+  idle: string[]
+  woken: string[]
 }
 
 /** Projects a whole log at once. */
@@ -2309,11 +2327,45 @@ export function createBackgroundTaskProjector(
       )
   }
 
+  const agents = (): BackgroundAgentSeed => {
+    const open = new Map<string, BackgroundTask>()
+    for (const [id, task] of tasks) {
+      if (task.type === 'agent' && (isLiveTaskStatus(task.status) || idleAgents.has(id))) {
+        open.set(id, task)
+      }
+    }
+    const copies = new Map<BackgroundTask, BackgroundTask>()
+    return {
+      tasks: [...open].map(([id, task]) => [id, copies.get(task) ?? copies.set(task, copyTask(task)).get(task)!]),
+      aliases: [...aliases].filter(([alias]) => open.has(taskIdAlias(aliases, alias))),
+      idle: [...idleAgents].filter((id) => open.has(id)),
+      woken: [...wokenAgents].filter((id) => open.has(id)),
+    }
+  }
+
+  const seed = (agents: BackgroundAgentSeed): void => {
+    const taken = new Set<string>()
+    const copies = new Map<BackgroundTask, BackgroundTask>()
+    for (const [id, task] of agents.tasks) {
+      if (tasks.has(id)) continue
+      tasks.set(id, copies.get(task) ?? copies.set(task, copyTask(task)).get(task)!)
+      taken.add(id)
+    }
+    for (const [alias, id] of agents.aliases) {
+      if (!aliases.has(alias)) aliases.set(alias, id)
+    }
+    for (const id of agents.idle) if (taken.has(id)) idleAgents.add(id)
+    for (const id of agents.woken) if (taken.has(id)) wokenAgents.add(id)
+    if (taken.size > 0) settledTasks = undefined
+  }
+
   return {
     apply,
     tasks: (limit = options.limit ?? MAX_BACKGROUND_TASKS) => {
       settledTasks ??= settle()
       return settledTasks.slice(0, limit).map(copyTask)
     },
+    agents,
+    seed,
   }
 }

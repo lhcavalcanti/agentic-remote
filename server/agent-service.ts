@@ -204,6 +204,7 @@ import {
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
   assertTerminalMessageFits,
+  asDrawn,
   type BackgroundShellsEvidence,
   type SubmitKey,
   type TerminalFormStep,
@@ -1206,9 +1207,6 @@ export class SessionEventProjection {
   // reader carried from before its window.
   private contiguousStart?: number
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
-  // Background agents still running when the window moved past their start.
-  private carried: BackgroundTask[] = []
-  private lastProcessEndIndex = -1
   private readonly transcript = createTranscriptBuilder()
   private readonly question = createPendingUserInputTracker()
   // An empty-response notice is judged by the tasks as of the notice itself,
@@ -1231,7 +1229,12 @@ export class SessionEventProjection {
   // Where the marks from a key time start: found once, as marks are only appended.
   private markStart: { time: number; start?: number; read: number } = { time: NaN, read: 0 }
 
-  constructor(readonly metadataStart = 0) {}
+  /**
+   * `previous` is the projection this one replaces as the log's window moved:
+   * the background agents it still had working or idle are taken over, so
+   * their ending is still seen once their start is out of the window.
+   */
+  constructor(readonly metadataStart = 0, private previous?: SessionEventProjection) {}
 
   /**
    * Whether `events` continue the log taken in so far: the same first event,
@@ -1252,15 +1255,7 @@ export class SessionEventProjection {
     const appended = events.slice(this.count)
     this.transcript.apply(appended)
     this.runtimeTracker.apply(appended, Math.max(0, this.metadataStart - this.count))
-    // Split after each empty-response notice, so the status reads the tasks
-    // as of the notice rather than as of the end of what was appended.
-    let start = Math.max(this.metadataStart, this.count)
-    for (let index = start; index < events.length; index += 1) {
-      if (!isEmptyResponseNotice(events[index])) continue
-      this.apply(events.slice(start, index + 1), start)
-      start = index + 1
-    }
-    if (start < events.length) this.apply(events.slice(start), start)
+    const from = Math.max(this.metadataStart, this.count)
     if (this.count === 0) {
       this.firstId = events[0]?.id
       // Without an offset from the reader, only a log read from its own
@@ -1268,12 +1263,37 @@ export class SessionEventProjection {
       this.windowStart = logWindowStart(events) ??
         (contiguousLogStart(events) === 0 && events[0]?.type === 'session.start' ? 0 : undefined)
     }
+    const previous = this.previous
+    this.previous = undefined
+    // Seeded behind what the reader carried from before the window, which the
+    // previous projection had already taken in, and only when the window still
+    // holds that projection's last event: past a gap the agents may have ended.
+    const seedAt = Math.max(from, contiguousLogStart(events))
+    if (previous?.lastId && !this.reachesBack(0) && events.slice(seedAt).some(({ id }) => id === previous.lastId)) {
+      this.applySplit(events, from, seedAt)
+      this.backgroundTasks.seed(previous.backgroundTasks.agents())
+      this.applySplit(events, seedAt, events.length)
+    } else {
+      this.applySplit(events, from, events.length)
+    }
     if (this.contiguousStart === undefined) {
       const start = contiguousLogStart(events)
       if (start < events.length) this.contiguousStart = start
     }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
+  }
+
+  // Split after each empty-response notice, so the status reads the tasks
+  // as of the notice rather than as of the end of what was appended.
+  private applySplit(events: readonly SessionEvent[], from: number, to: number): void {
+    let start = from
+    for (let index = start; index < to; index += 1) {
+      if (!isEmptyResponseNotice(events[index])) continue
+      this.apply(events.slice(start, index + 1), start)
+      start = index + 1
+    }
+    if (start < to) this.apply(events.slice(start, to), start)
   }
 
   private apply(events: readonly SessionEvent[], offset: number): void {
@@ -1307,7 +1327,6 @@ export class SessionEventProjection {
         this.keyMarks.push({
           at: Date.parse(event.timestamp), index, kind: 'stop', id: event.id, ended: event.type !== 'abort',
         })
-        if (event.type !== 'abort') this.lastProcessEndIndex = index
       } else if (event.type === 'user.message') {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
@@ -1336,23 +1355,8 @@ export class SessionEventProjection {
     }
   }
 
-  /**
-   * Takes over from the projection this one replaced, as the log's window
-   * moved, the background agents it still had running. Shells are not: one
-   * can end only through another's output, which this one may never see.
-   */
-  carry(previous: SessionEventProjection): void {
-    if (this.reachesBack(0)) return
-    this.carried = previous.tasks(Infinity).filter((task) => task.type === 'agent' && isLiveTask(task))
-  }
-
   tasks(limit?: number): BackgroundTask[] {
-    // Each until its own completion is logged, or the process ends.
-    const own = this.backgroundTasks.tasks(this.carried.length ? Infinity : limit)
-    if (!this.carried.length || this.lastProcessEndIndex >= (this.contiguousStart ?? 0)) return own.slice(0, limit)
-    const carried = this.carried.filter((task) => !own.some(({ id }) => id === task.id))
-    const live = own.filter(isLiveTask).length
-    return [...own.slice(0, live), ...carried, ...own.slice(live)].slice(0, limit ?? MAX_BACKGROUND_TASKS)
+    return this.backgroundTasks.tasks(limit)
   }
 
   messages(): ChatMessage[] {
@@ -1445,7 +1449,8 @@ export class SessionEventProjection {
 
 /** A message's text as Copilot logs it: CRLF as LF, each tab as four spaces, ends trimmed. */
 function deliveredTextDigest(content: string): string {
-  const text = content.replace(/\r\n?/g, '\n').replaceAll('\t', '    ').trim()
+  // Copilot logs a message as it drew it.
+  const text = asDrawn(content).replace(/\r\n?/g, '\n').replaceAll('\t', '    ').trim()
   return createHash('sha256').update(text).digest('base64')
 }
 
@@ -1474,7 +1479,7 @@ function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
 function deliveryOutcome(
   projection: SessionEventProjection,
   handoff: TerminalHandoff,
-): { kind: 'started' | 'dropped'; index: number; at: number; id?: string; ended?: boolean } | undefined {
+): { kind: 'started' | 'dropped'; index: number; id?: string; ended?: boolean } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
   const keyAt = Date.parse(handoff.keyAt)
@@ -1483,19 +1488,19 @@ function deliveryOutcome(
     // What came first after the key is no longer in the window: only our
     // own text, logged since, is evidence.
     const ran = marks.find((mark) => candidateMessage(mark, handoff) && mark.text === own)
-    return ran && { kind: 'started', index: ran.index, at: ran.at, id: ran.id }
+    return ran && { kind: 'started', index: ran.index, id: ran.id }
   }
   for (const [index, mark] of marks.entries()) {
     const outcome = afterKey(mark, handoff, own)
-    if (outcome === 'started') return { kind: 'started', index: mark.index, at: mark.at, id: mark.id }
+    if (outcome === 'started') return { kind: 'started', index: mark.index, id: mark.id }
     if (outcome === 'dropped') {
       const later = marks.slice(index + 1)
       const ran = later.find((next) => candidateMessage(next, handoff) && next.text === own)
       // A stop the process ending follows in the same read ends it too.
       return ran
-        ? { kind: 'started', index: ran.index, at: ran.at, id: ran.id }
+        ? { kind: 'started', index: ran.index, id: ran.id }
         : {
-          kind: 'dropped', index: mark.index, at: mark.at, id: mark.id,
+          kind: 'dropped', index: mark.index, id: mark.id,
           ended: mark.ended || later.some((next) => next.kind === 'stop' && next.ended),
         }
     }
@@ -8839,6 +8844,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.startupTerminalQueues.delete(sessionId)
     this.workspaceVersions.delete(sessionId)
     this.transcriptTakeInCosts.delete(sessionId)
+    this.terminalHandoffRechecks.delete(sessionId)
+    this.terminalDropsSeen.delete(sessionId)
     this.backgroundTaskSyncs.delete(sessionId)
     this.backgroundTaskTracker.remove(sessionId)
     this.liveActivityEvents.delete(sessionId)
@@ -10960,19 +10967,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Whether a session's changes were taken in too recently to take in again
-   * at `at`, unless a message just handed to it is still to be logged or a
-   * handoff recheck is due.
+   * at `at`, unless a message just handed to it is still to be logged. Either
+   * way round, so a clock stepped back holds nothing for longer.
    */
   private transcriptPaced(sessionId: string, at: number): boolean {
-    const recheck = this.terminalHandoffRechecks.get(sessionId)
-    if (recheck !== undefined && performance.now() >= recheck) return false
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined) {
-      if (at - handedAt <= TRANSCRIPT_ECHO_WAIT_MS) return false
+      if (Math.abs(at - handedAt) <= TRANSCRIPT_ECHO_WAIT_MS) return false
       this.awaitedTranscriptEchoes.delete(sessionId)
     }
     const takenAt = this.transcriptChangesTakenAt.get(sessionId)
-    return takenAt !== undefined && at - takenAt < this.transcriptPace(sessionId)
+    return takenAt !== undefined && Math.abs(at - takenAt) < this.transcriptPace(sessionId)
   }
 
   /** How long after taking a session's changes in it waits to take more. */
@@ -11429,15 +11434,26 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   /**
-   * Settles a delivery whose terminal is gone, before the session is marked
-   * interrupted, which nothing settles afterwards. A log that can't be read
-   * shows no start.
+   * Settles a delivery whose key was pressed and whose terminal a fresh look
+   * finds gone, before the session is marked interrupted, which nothing
+   * settles afterwards. A log that can't be read leaves it uncertain.
    */
   private async settleOwnerlessHandoff(sessionId: string): Promise<void> {
     const handoff = this.store.terminalHandoff(sessionId)
-    if (!handoff) return
+    if (handoff?.keyAt === undefined) return
+    if (await this.terminalController.has(sessionId).catch(() => true)) return
     const observed = this.store.observeTranscript(sessionId)
-    const events = await this.sessionEventReader(sessionId).catch((): SessionEvent[] => [])
+    let events: SessionEvent[]
+    try {
+      events = await this.sessionEventReader(sessionId)
+    } catch {
+      this.terminalHandoffRechecks.delete(sessionId)
+      this.terminalDropsSeen.delete(sessionId)
+      const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { ownerGone: true })
+        .catch((error: unknown) => this.publishError(sessionId, error))
+      if (expired) this.publish(expired)
+      return
+    }
     await this.settleTerminalHandoff(sessionId, observed, handoff, this.eventProjection(sessionId, events), events, {
       ownerGone: true,
     }).catch((error: unknown) => this.publishError(sessionId, error))
@@ -12222,9 +12238,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): SessionEventProjection {
     const cached = this.eventProjections.get(sessionId)
     this.eventProjections.delete(sessionId)
-    const projection = cached?.continues(events) ? cached : new SessionEventProjection(this.forkMetadataStart(sessionId, events))
+    const projection = cached?.continues(events)
+      ? cached
+      : new SessionEventProjection(this.forkMetadataStart(sessionId, events), cached)
     projection.takeIn(events)
-    if (cached && projection !== cached) projection.carry(cached)
     // Not kept for a session on its way out, which nothing would forget again.
     if (this.deletedSessionIds.has(sessionId)) return projection
     this.eventProjections.set(sessionId, projection)

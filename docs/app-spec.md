@@ -1891,8 +1891,10 @@ Questions and permissions are the highest-priority UI state.
   restarts between saving it and pressing the dismissal key, or when
   withdrawing it fails after a definite refusal (both can deliver it twice);
   delivery ahead of a recovered replacement's recovery seed; survival of an
-  SDK-only clear across a crash; or that a second reply to an open form with
-  an answer already saved fills it rather than declining it.
+  SDK-only clear across a crash; that a second reply to an open form with
+  an answer already saved fills it rather than declining it; or that it
+  steers its turn when Restart or a runtime change relaunches Copilot first:
+  the relaunched session then takes it as an ordinary message.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

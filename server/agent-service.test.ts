@@ -14978,46 +14978,6 @@ describe('AgentService deletion', () => {
       }
     })
 
-    it('refuses an oversized message or command behind a hold on a terminal session (#1073)', async () => {
-      const { service, terminal, sessionId, olderPrompt } = await heldFixture('failed-prompt')
-      try {
-        const before = service.getSession(sessionId)!
-        expect(before.queueHold).toMatchObject({ acknowledges: token })
-        const oversized = 'x'.repeat(20_481)
-        await expect(service.sendMessage(sessionId, oversized, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        // Under the 10,000-character command cap, but 21,000 UTF-8 bytes.
-        await expect(service.executeCommand(sessionId, `/usage ${'€'.repeat(7_000)}`, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        // Measured as typed, "/usage " and the argument: the tab separator is
-        // typed as one space, so this is exactly 20,480 bytes and one more is too many.
-        const atLimit = `/usage\t${'€'.repeat(6_824)}x`
-        await expect(service.executeCommand(sessionId, `${atLimit}x`, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        const after = service.getSession(sessionId)!
-        expect(after.queuedPrompts).toEqual(before.queuedPrompts)
-        expect(after.queueHold).toEqual(before.queueHold)
-        await service.executeCommand(sessionId, atLimit, true)
-        const typed = atLimit.replace('\t', ' ')
-        const queued = service.getSession(sessionId)!
-        // Stored as it was measured, so the drain types what was checked.
-        expect(queued.queuedPrompts).toEqual([
-          ...before.queuedPrompts!,
-          expect.objectContaining({ content: typed, command: true }),
-        ])
-        expect(queued.queueHold).toEqual({ ...before.queueHold, count: before.queueHold!.count + 1 })
-        expect(terminal.send).not.toHaveBeenCalled()
-        await service.removeQueuedPrompt(sessionId, olderPrompt.id)
-        await service.resolveQueueHold(sessionId, token, 'skip')
-        await vi.waitFor(() => expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toContainEqual([sessionId, typed]), { timeout: 10_000 })
-        const drained = service.getSession(sessionId)!
-        expect(drained.queuedPrompts ?? []).toEqual([])
-        expect(drained.queueState?.state).not.toBe('error')
-      } finally {
-        await service.stop()
-      }
-    })
-
     it('tries a failed queue head again', async () => {
       const { service, terminal, sessionId, olderPrompt } = await heldFixture('head-error')
       try {

@@ -83,11 +83,11 @@ export function Composer(props: ComposerProps) {
   useEffect(() => {
     const pressed = pressedHolds.current
     const pointerDown = (event: PointerEvent) => {
+      // A press whose pointer is up never clicked (dragged off); any new press drops it.
+      for (const [pointerId, record] of pressed) if (record.up) pressed.delete(pointerId)
       if (event.target instanceof Element && event.target.closest('.queue-hold')) {
         pressed.delete(event.pointerId)
         pressed.set(event.pointerId, { identity: currentHold.current, up: false })
-      } else {
-        for (const [pointerId, record] of pressed) if (record.up) pressed.delete(pointerId)
       }
     }
     const pointerUp = (event: PointerEvent) => {

@@ -12,6 +12,7 @@ export function heldMessageText(session: HeldSession): string | undefined {
 }
 
 const quoteLength = 30
+const wordSlack = 10
 const attachmentLine = /^Attached file: `[^`\n]*`[ \t]*$/gm
 const pasteLabel = /\[Paste #\d+ - \d+ lines\]/g
 // A character that continues the one before it: a joiner, a variation
@@ -35,7 +36,8 @@ function cutAt(characters: string[], limit: number): number {
 /**
  * The start of the held message, as the line names it: the words the user
  * wrote (not an upload's line or a collapsed paste's label), whitespace
- * collapsed, cut at about 30 characters without halving one.
+ * collapsed, cut at about 30 characters without halving one, at the end of a
+ * word when one ends close by.
  */
 export function queueHoldQuote(session: HeldSession): string | undefined {
   const content = heldMessageText(session)
@@ -44,7 +46,14 @@ export function queueHoldQuote(session: HeldSession): string | undefined {
   if (!words) return undefined
   const characters = Array.from(words)
   if (characters.length <= quoteLength) return words
-  const cut = characters.slice(0, cutAt(characters, quoteLength)).join('')
+  let at = cutAt(characters, quoteLength)
+  // End on a word when one ends close to the cut; a long word or a URL is
+  // cut where it is.
+  if (characters[at] !== ' ') {
+    const space = characters.lastIndexOf(' ', at - 1)
+    if (space > 0 && at - space <= wordSlack) at = space
+  }
+  const cut = characters.slice(0, at).join('')
   return `${cut.trimEnd()}…`
 }
 

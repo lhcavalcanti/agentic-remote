@@ -2278,7 +2278,9 @@ settles during a discovery pass MUST NOT be interrupted by it.
 An explicit recovery token MUST match the current failed prompt. For Claude,
 accepting a token-bearing retry MUST atomically retain one canonical FIFO entry
 and consume that recovery, including retries requested while idle. Replayed or stale tokens
-MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
+MUST NOT dispatch or enqueue another copy, or clear a newer recovery; their 409
+carries `code: "recovery-decision-spent"` and `uncertainDelivery: false`, on
+the hub and through a node, since nothing was sent. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 
@@ -2299,7 +2301,8 @@ state wins; a running turn reads Working, not Error. The composer says how many
 messages wait behind the held one (a failed head is not counted among them),
 names it by quoting its start (whitespace collapsed; an upload's line or a
 collapsed paste's label skipped for the words the user wrote; cut at about 30
-characters, never inside an emoji or accent; isolated with `<bdi>` and wrapping
+characters, never inside an emoji or accent, and at a word's end when one ends
+within the last 10 (a long word or URL is cut where it is); isolated with `<bdi>` and wrapping
 rather than widening the line; "your earlier message" when nothing is left),
 says why, and offers "Send again" and "Skip it", at least 40
 px tall (44 px on phones) and wrapping at 320 px. One visible sentence, which
@@ -2337,7 +2340,12 @@ failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Send again on an SDK session first
 checks a held command against the session's commands; one it does not have is
-refused with 409 and the hold stays, so Skip it still works. A send while an
+refused with 409 and the hold stays, so Skip it still works. A tab that never
+saw the hold (another window, offline) may still hold the spent token: the
+hub's refusal of it carries that code, and the message box then keeps the text
+as an ordinary draft, says "That message was already handled. Check the
+conversation; Send sends this text as a new message.", and the next Send
+carries no token. A send while an
 answer is out carries no token, so it is only the next message in the queue. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then

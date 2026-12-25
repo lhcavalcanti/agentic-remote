@@ -7,6 +7,7 @@ import { contextSizeLabel } from '../shared/context-size.js'
 import { createSessionForkWorktree } from './session-fork-worktree.js'
 import {
   deliveryUncertaintyFromError,
+  RECOVERY_DECISION_SPENT,
   SubmissionError,
   terminalDraftConflictFromError,
 } from '../shared/submission-error.js'
@@ -5473,11 +5474,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
-      throw Object.assign(
-        new Error(
-          'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
-        ),
-        { statusCode: 409 },
+      throw new SubmissionError(
+        'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+        409, undefined, { code: RECOVERY_DECISION_SPENT, uncertainDelivery: false },
       )
     }
     if (!stored) {

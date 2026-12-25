@@ -31,6 +31,13 @@ describe('the held message named in a hold (#1052)', () => {
     expect(emoji).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
   })
 
+  it('ends the quote at a word when a space is close to the cut, and cuts a long word where it is', () => {
+    const quote = (content: string) => queueHoldQuote({ queueHold: hold, failedPrompt: { content, failedAt: 'synthetic-token' } })
+    expect(quote('Please verify these links still work today')).toBe('Please verify these links…')
+    const url = quote('See https://synthetic.example.invalid/a/long/path')!
+    expect(url).toBe(`${Array.from('See https://synthetic.example.invalid').slice(0, 30).join('')}…`)
+  })
+
   it('quotes the words the user wrote, not an attachment line or a collapsed paste', () => {
     const attached = 'Attached file: `/synthetic/upload.png`\nPlease look at this'
     expect(queueHoldQuote({ queueHold: hold, failedPrompt: { content: attached, failedAt: 'synthetic-token' } }))

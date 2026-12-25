@@ -6803,6 +6803,119 @@ describe('App', () => {
     expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
   })
 
+  // A token bound again while the hold still names its failure -- here a
+  // retyped copy refused with the hold's token -- is given up again: only the
+  // text is cleared once per hold, the token every time (#1052).
+  it('gives up a held failure\'s token bound again during its hold', async () => {
+    const token = 'synthetic-token'
+    const content = 'Synthetic held text'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 80,
+      messages: [],
+      failedPrompt: { content, failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const bindings = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    expect(box()).toHaveValue('')
+    fireEvent.change(box(), { target: { value: content } })
+    vi.mocked(sendMessage).mockRejectedValueOnce(new SubmissionError(
+      'Synthetic refusal', 409, { sessionId: session.id, failedAt: token, accepted: false }, { uncertainDelivery: false },
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    expect(vi.mocked(sendMessage).mock.calls[0]![2]).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    await waitFor(() => expect(box()).toHaveValue(content))
+    await waitFor(() => expect(bindings()).toEqual({}))
+    fireEvent.change(box(), { target: { value: 'Synthetic edited text' } })
+    vi.mocked(sendMessage).mockResolvedValueOnce({ ...current, revision: 81 })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[1]!
+    expect(sent).toMatchObject({ content: 'Synthetic edited text' })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+  })
+
+  // A tab that never sees the hold -- answered in another window, or while
+  // this one was offline -- still has its restored draft bound to the spent
+  // token. The hub's refusal says so, once; the text then sends as a new
+  // message (#1052). The same holds on main when another window resends.
+  it.each([
+    { via: 'another window', edited: false },
+    { via: 'another window', edited: true },
+    { via: 'a reload', edited: false },
+    { via: 'a reload', edited: true },
+  ])('sends a restored draft as new once the hub refuses its spent token, released through $via (edited $edited)', async ({ via, edited }) => {
+    const token = 'synthetic-token'
+    const content = 'Synthetic restored text'
+    const expected = edited ? 'Synthetic edited text' : content
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 100,
+      messages: [],
+      failedPrompt: { content, failedAt: token, uncertain: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Synthetic lost response'))
+    const view = render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const bindings = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+    const upsert = async (next: ManagedSession) => {
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: next }),
+        } as MessageEvent)
+      })
+    }
+    await waitFor(() => expect(box()).toHaveValue(content))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    await waitFor(() => expect(bindings()).toEqual({ 'computer-1:session-1': token }))
+    await waitFor(() => expect(box()).toHaveValue(content))
+    if (edited) fireEvent.change(box(), { target: { value: expected } })
+    // Held and released elsewhere; this tab never saw the hold.
+    const released: ManagedSession = { ...current, revision: 102, failedPrompt: undefined }
+    current = released
+    if (via === 'a reload') {
+      view.unmount()
+      render(<App />)
+    } else {
+      await upsert(released)
+    }
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+    await waitFor(() => expect(box()).toHaveValue(expected))
+
+    vi.mocked(sendMessage).mockRejectedValueOnce(new SubmissionError(
+      'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+      409, undefined, { code: 'recovery-decision-spent', uncertainDelivery: false },
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(sendMessage).mock.calls[1]![2]).toMatchObject({ content: expected, acknowledgesFailure: token })
+    await waitFor(() => expect(document.querySelector('.error-banner')).toHaveTextContent(
+      'That message was already handled. Check the conversation; Send sends this text as a new message.',
+    ))
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    expect(bindings()).toEqual({})
+
+    vi.mocked(sendMessage).mockResolvedValueOnce({ ...released, revision: 103 })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3))
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[2]!
+    expect(sent).toMatchObject({ content: expected })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+  })
+
   // Its waiting messages removed, the hold goes while the failure stays; the
   // message comes back to the box as it always has.
   it('restores a held message to the box once its hold goes and the failure stays', async () => {

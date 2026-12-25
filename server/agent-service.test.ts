@@ -11092,9 +11092,14 @@ describe('AgentService deletion', () => {
     // A second window was still showing the same recovered text. Reaching the
     // check after the marker had gone, it found nothing to reserve and sent
     // the prompt a second time.
+    // Spent, and said so in a form the browser reads without the words: it
+    // keeps the text as a new message instead of the token (#1052).
     await expect(
       service.sendMessage(created.id, 'the one that failed', true, failedAt),
-    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+    ).rejects.toMatchObject({
+      statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+      message: expect.stringContaining('already been used'),
+    })
   })
 
   it.each([
@@ -11138,7 +11143,10 @@ describe('AgentService deletion', () => {
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({
+          statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+          message: expect.stringContaining('already been used'),
+        })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()

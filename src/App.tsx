@@ -311,6 +311,7 @@ import {
 } from '../shared/knowledge-path'
 import {
   deliveryUncertaintyFromError,
+  recoveryDecisionSpentFromError,
   SubmissionError,
   submissionReceiptFromError,
 } from '../shared/submission-error'
@@ -4703,10 +4704,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
-  // The session whose hold is being answered. Its Send waits meanwhile, so an
-  // answer and a send for the same session never overlap (#1052).
+  // An answer to a hold is out: the line's two buttons are busy. Send stays
+  // free; a send meanwhile carries no token and only joins the queue (#1052).
   const [queueHoldPending, setQueueHoldPending] = useState(false)
-  // The hold each session's message box last gave its held message up to.
+  // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
@@ -9867,15 +9868,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
-  // A held message's text, its token and what was remembered about it leave
-  // the message box (#1052). Text still equal to the held message, pastes
+  // A held message's token and what was remembered about it leave the message
+  // box (#1052), on every pass, so a token bound again meanwhile goes too.
+  // Once per hold (clearText), text still equal to the held message, pastes
   // expanded and ends trimmed, goes with them: the line names it, and sending
   // it would be a second copy. Anything else stays as an ordinary draft, with
   // no token and with any warning it carries.
-  function releaseHeldRecovery(key: string, held: string) {
+  function releaseHeldRecovery(key: string, held: string, clearText: boolean) {
     const existing = composerDraftsRef.current[key]
     const draft = existing ? durableComposerDraft(key, existing) : undefined
-    if (draft?.text && expandComposerPastes(draft.text, draft.pastes).trim() === held.trim()) {
+    if (clearText && draft?.text && expandComposerPastes(draft.text, draft.pastes).trim() === held.trim()) {
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
@@ -9913,12 +9915,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       )
       // While a hold names this failure, its message is only in the line
       // (#1052): the box gives up the failure's token, and its untouched text.
-      // Once per hold: the same words typed again afterwards are the user's.
+      // The text once per hold: the same words typed again afterwards are the
+      // user's. The token every time.
       if (failed?.content && session.queueHold?.acknowledges === failed.failedAt) {
-        if (releasedHolds.current.get(key) !== failed.failedAt) {
-          releasedHolds.current.set(key, failed.failedAt)
-          releaseHeldRecovery(key, failed.content)
-        }
+        const firstPass = releasedHolds.current.get(key) !== failed.failedAt
+        if (firstPass) releasedHolds.current.set(key, failed.failedAt)
+        releaseHeldRecovery(key, failed.content, firstPass)
         // The warning this tab already gave for it gives way to the line.
         if (
           selectedRef.current &&
@@ -13422,6 +13424,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         )
       }
       const receipt = submissionReceiptFromError(caught)
+      // The hub's own word that the token this send answered is spent --
+      // answered, released or replaced, here or anywhere -- and that nothing
+      // was sent. It is the one place that knows, whatever this tab saw.
+      const spent = !held && acknowledgedFailure !== undefined && recoveryDecisionSpentFromError(caught)
       const awaitingReplacement = receipt && receipt.sessionId !== target.id && liveKey === targetKey &&
         !removedSessions.current.has(`${target.computerId}:${receipt.sessionId}`)
       const refusal: HeldDeliveryOutcome = {
@@ -13471,6 +13477,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
+        } else if (spent) {
+          // The text is the user's again; the next Send is a new message.
+          if (restoredDraftStamps.current[liveKey] === acknowledgedFailure ||
+              failedSubmissionBindings.current[liveKey] === acknowledgedFailure) {
+            forgetRestoredDraft(liveKey)
+          }
+          if (restoredFailures.current.get(liveKey) === acknowledgedFailure) restoredFailures.current.delete(liveKey)
+          if (unshownFailures.current.get(liveKey)?.stamp === acknowledgedFailure) unshownFailures.current.delete(liveKey)
+          restoreComposerSubmission(targetKey, submission, false)
         } else {
           const token =
             receipt?.failedAt ??
@@ -13494,7 +13509,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             (!selectedRef.current && selectedKey === liveKey)
           )
         ) {
-          setError(caught instanceof Error ? caught.message : String(caught))
+          setError(spent
+            ? 'That message was already handled. Check the conversation; Send sends this text as a new message.'
+            : caught instanceof Error ? caught.message : String(caught))
         }
       } else if (held) {
         // Its session is gone, and its queue with it.

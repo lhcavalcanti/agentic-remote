@@ -33,6 +33,7 @@ import {
   launchIdentitySchema, promptAcceptanceReceiptSchema, terminationAcknowledgementSchema,
   type LaunchReconciliation, type PromptAcceptanceReceipt, type TerminationAcknowledgement,
 } from '../shared/launch-identity.js'
+import { RECOVERY_DECISION_SPENT } from '../shared/submission-error.js'
 
 export interface DiscoveredSession {
   id: string
@@ -3369,7 +3370,9 @@ export class SessionStore {
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       if (!token || session.failedPrompt?.failedAt !== token || session.lastClaimedRecovery === token) {
-        throw Object.assign(new Error('That recovery has already been handled or replaced; refresh before retrying.'), { statusCode: 409 })
+        throw Object.assign(new Error('That recovery has already been handled or replaced; refresh before retrying.'), {
+          statusCode: 409, code: RECOVERY_DECISION_SPENT, uncertainDelivery: false,
+        })
       }
       if (session.launchStopping || session.recoverySeed || session.terminalQueueDispatch || session.sdkQueueAdmission ||
           !isCurrent(session)) {

@@ -508,6 +508,22 @@ describe('Reply durability regressions', () => {
     expect(f.service['terminalFormContinuations'].size).toBe(0)
   })
 
+  it('types nothing and drops the continuation when withdrawing the saved answer of a stale form fails', async () => {
+    const f = await staleFormFixture()
+    const save = f.store.saveAnswer.bind(f.store)
+    vi.spyOn(f.store, 'saveAnswer').mockImplementation(async (id, request, content) => {
+      if (content === undefined) throw new Error('disk full')
+      return save(id, request, content)
+    })
+
+    await expect(f.reply()).rejects.toThrow('disk full')
+
+    expect(f.send).not.toHaveBeenCalled()
+    expect(f.service['terminalFormContinuations'].size).toBe(0)
+    expect(f.service['answeredPersistedInputs'].has(sessionId)).toBe(false)
+    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(retainedAnswer)
+  })
+
   it('does not send a continuation when the missed form completes after the readiness probe', async () => {
     const f = await staleFormFixture()
     f.inputReady.mockImplementation(async () => {
@@ -870,15 +886,16 @@ describe('Reply durability regressions', () => {
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
 
-  it('keeps an unclassified fallback dismissal uncertain even if the tool completes later', async () => {
+  it('keeps an unclassified fallback dismissal uncertain until the tool completes, then queues the answer once', async () => {
     const f = await fallbackFormFixture()
     f.dismiss.mockRejectedValueOnce(new Error('Unknown owner/delivery failure'))
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
-    f.complete.mockResolvedValue(true)
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
     expect(f.queued()).toEqual([])
+    f.complete.mockResolvedValue(true)
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(f.queued()).toEqual([retainedAnswer])
     expect(f.dismiss).toHaveBeenCalledOnce()
-    f.service['forgetSdkReplies'](sessionId)
     expect(f.service['terminalFormContinuations'].size).toBe(0)
   })
 
@@ -894,20 +911,19 @@ describe('Reply durability regressions', () => {
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
 
-  it.each(['request', 'question', 'fields'] as const)('does not clear or send into changed %s identity after the fallback completion arrives', async (changed) => {
+  it('answers, leaving the newer question alone, when the refresh that showed it queued the declined form\'s answer', async () => {
     const f = await fallbackFormFixture()
     f.dismiss.mockRejectedValueOnce(new TerminalFormReplyError('Unconfirmed fallback Escape', 'uncertain'))
     await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
-    await f.store.update(sessionId, (session) => {
-      if (changed === 'request') session.pendingUserInput!.requestId = 'persisted-user-input:next-form'
-      if (changed === 'question') session.pendingUserInput!.question = 'A different question with the same fields?'
-      if (changed === 'fields') session.pendingUserInput!.form!.fields[0].name = 'otherConfirmation'
-    })
-    const pending = f.store.get(sessionId)?.pendingUserInput
+    const next = { requestId: 'persisted-user-input:next-form', question: 'A newer question?', choices: [], allowFreeform: true }
+    await f.store.replaceTranscript(sessionId, (session) => session.messages, 'waiting', undefined, undefined, undefined, false, next)
+    expect(f.queued()).toEqual([retainedAnswer])
     f.complete.mockResolvedValue(true)
-    await expect(f.reply()).rejects.toMatchObject({ uncertainDelivery: true })
-    expect(f.store.get(sessionId)?.pendingUserInput).toEqual(pending)
-    expect(f.queued()).toEqual([])
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: { requestId: next.requestId } })
+
+    expect(f.queued()).toEqual([retainedAnswer])
+    expect(f.service['terminalFormContinuations'].size).toBe(0)
     expect(f.dismiss).toHaveBeenCalledOnce()
   })
 
@@ -2214,13 +2230,12 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual([f.content, ...olderContents])
   })
 
-  it('answers once the write is committed even if publishing it and reporting that fail, and a retry queues nothing more', async () => {
+  it('answers once the write is committed even if publishing it fails, and a retry queues nothing more', async () => {
     const f = await clearedAnswerFixture('form')
     await queueOlder(f)
     stubWake(f)
-    const service = f.service as never as { publish: (session: SessionDetail) => void, publishError: () => void }
-    vi.spyOn(service, 'publishError').mockImplementation(() => { throw new Error('Synthetic error listener failure') })
-    vi.spyOn(console, 'error').mockImplementation(() => {})
+    const service = f.service as never as { publish: (session: SessionDetail) => void }
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
     const publish = service.publish.bind(f.service)
     let failed = false
     vi.spyOn(service, 'publish').mockImplementation((session) => {
@@ -2233,6 +2248,7 @@ describe('Answers queued with the clear of their question', () => {
 
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
     expect(failed).toBe(true)
+    expect(logged).toHaveBeenCalled()
     expect(f.service['terminalFormContinuations'].size).toBe(0)
     await expect(f.reply()).rejects.toThrow()
     expect(queuedContents(f)).toEqual([f.content, ...olderContents])
@@ -2382,17 +2398,19 @@ describe('Answers queued with the clear of their question', () => {
     expect(queuedContents(f)).toEqual(olderContents)
   })
 
-  it.each(['cancel', 'decline'] as const)('refuses to %s a question whose answer is already saved', async (action) => {
+  it.each(['cancel', 'decline'] as const)('withdraws a saved answer nothing is delivering and goes on to %s the question', async (action) => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
-    await f.store.update(sessionId, (session) => {
-      session.pendingUserInput!.savedAnswer = { content: f.content, at: '2026-09-06T00:00:05.000Z' }
-    })
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    const save = f.store.saveAnswer.bind(f.store)
+    vi.spyOn(f.store, 'saveAnswer').mockRejectedValueOnce(new Error('disk full')).mockImplementation(save)
+    const dismissal = () => f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action })
 
-    await expect(f.service.replyUserInput(sessionId, f.requestId, { answer: '', wasFreeform: false, action }))
-      .rejects.toMatchObject({ statusCode: 409 })
-
+    await expect(dismissal()).rejects.toThrow('disk full')
     expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(f.content)
+
+    await expect(dismissal()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(queuedContents(f) ?? []).toEqual([])
     expect(f.dismiss).not.toHaveBeenCalled()
   })
 
@@ -2419,6 +2437,125 @@ describe('Answers queued with the clear of their question', () => {
 
     expect(f.fill).not.toHaveBeenCalled()
     expect(queuedContents(f)).toEqual([f.content])
+  })
+
+  it('steers the answer into the turn that goes on after a declined form', async () => {
+    const f = await clearedAnswerFixture('form')
+    f.service['externalSessionIds'].add(sessionId)
+    // Declining completes the tool, so Copilot carries on with its turn.
+    f.dismiss.mockImplementationOnce(async () => {
+      f.capture.mockResolvedValue(workingComposer)
+      return true
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(f.store.get(sessionId)?.queuedPrompts?.[0]).toMatchObject({ content: f.content, steer: true })
+
+    // The log shows the turn running.
+    await f.store.update(sessionId, (session) => { session.status = 'running' })
+    f.service['resumeQueueAfterMutation'](sessionId, f.store.get(sessionId)!)
+    await vi.waitFor(() => expect(f.send).toHaveBeenCalledExactlyOnceWith(
+      sessionId, f.content, false, { allowDuringAgentExecution: true },
+    ), { timeout: 10_000 })
+  })
+
+  it('keeps a question whose answer is saved while the log still waits on it, whatever the pane shows', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    f.terminal.pendingUserInput = vi.fn(async () => ({
+      requestId: 'terminal:ask', question: 'Which branch?', choices: ['main'], allowFreeform: true,
+    })) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+
+    await f.service['syncTerminalUserInput'](sessionId)
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
+    expect(queuedContents(f) ?? []).toEqual([])
+
+    f.complete.mockResolvedValue(true)
+    await f.service['syncTerminalUserInput'](sessionId)
+    expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe('terminal:ask')
+    expect(queuedContents(f)).toEqual([f.content])
+  })
+
+  it('refuses before saving anything when the terminal session\'s owner is not found', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    f.service['externalSessionIds'].add(sessionId)
+    vi.mocked(f.terminal.has).mockResolvedValue(false)
+    stubWake(f)
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+
+    expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
+    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
+    expect(queuedContents(f) ?? []).toEqual([])
+    expect(f.dismiss).not.toHaveBeenCalled()
+  })
+
+  it('drops the answer in the one write that clears its question when the tool completed without a dismissal', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.complete.mockResolvedValueOnce(false).mockResolvedValue(true)
+    f.dismiss.mockImplementationOnce(async () => {
+      vi.mocked(rename).mockRejectedValueOnce(new Error('disk full'))
+      return false
+    })
+
+    await expect(f.reply()).rejects.toThrow('disk full')
+
+    expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('keeps the saved answer and says so when the dismissal throws and the tool does not complete', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.dismiss.mockRejectedValueOnce(new Error('tmux went away'))
+    f.wait.mockResolvedValue(false)
+
+    await expect(f.reply()).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: true, message: expect.stringContaining('answer is saved'),
+    })
+
+    expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer?.content).toBe(f.content)
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('queues the saved answer when the dismissal throws but the tool completes', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    f.dismiss.mockRejectedValueOnce(new Error('tmux went away'))
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    expect(queuedContents(f)).toEqual([f.content])
+  })
+
+  it('does not queue a saved answer into a launch that is stopping', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    await f.store.update(sessionId, (session) => { (session as { launchStopping?: boolean }).launchStopping = true })
+
+    await f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
+
+    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
+    expect(queuedContents(f) ?? []).toEqual([])
+  })
+
+  it('wakes the SDK queue once discovery drops the admission of a terminal owner that left', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f, (session: { pendingUserInput?: unknown, status?: string }) => {
+      session.pendingUserInput = undefined
+      session.status = 'idle'
+    })
+    f.service['liveTerminalAdmissions'].set(sessionId, 0)
+    const sdk = vi.spyOn(f.service as never as { wakeSdkQueue: (id: string) => void }, 'wakeSdkQueue')
+      .mockImplementation(() => {})
+
+    await f.service.refreshDiscovery()
+
+    expect(f.service['liveTerminalAdmissions'].has(sessionId)).toBe(false)
+    expect(sdk).toHaveBeenCalledWith(sessionId)
   })
 
   it.each(['before', 'during'] as const)(

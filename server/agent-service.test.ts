@@ -419,6 +419,9 @@ beforeEach(() => {
   vi.spyOn(TmuxTerminalSessionController.prototype, 'cancel').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'restart').mockResolvedValue(false)
   vi.spyOn(TmuxTerminalSessionController.prototype, 'ownerStopped').mockResolvedValue(false)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'pendingPermission').mockResolvedValue(undefined)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'pendingUserInput').mockResolvedValue(undefined)
+  vi.spyOn(TmuxTerminalSessionController.prototype, 'updateNotice').mockResolvedValue(undefined)
 })
 
 describe('AgentService launch identity', () => {
@@ -12706,7 +12709,7 @@ describe('AgentService deletion', () => {
 
       await service.executeCommand(sessionId, command, true)
 
-      expect(terminal.send.mock.calls.some((call) => call[1] === command)).toBe(false)
+      expect(terminal.send.mock.calls.some((call: unknown[]) => call[1] === command)).toBe(false)
       expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
     })
 

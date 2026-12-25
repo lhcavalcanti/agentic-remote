@@ -5206,6 +5206,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       } else {
         original = this.sessions.get(id)
+        // The SDK takes a model and tier together, or neither.
+        const full = runtime?.model && runtime.contextTier
+          ? { model: runtime.model, contextTier: runtime.contextTier, reasoningEffort: runtime.reasoningEffort ?? undefined, mode: runtime.mode ?? undefined }
+          : undefined
         try {
           fresh = await this.client.createSession({
             ...COPILOT_SDK_SESSION_DISCOVERY,
@@ -5213,8 +5217,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             sessionId: replacementId,
             workingDirectory: stored.cwd,
             streaming: true,
-            model: runtime?.model,
-            contextTier: runtime?.contextTier,
+            model: full?.model,
+            contextTier: full?.contextTier,
             onPermissionRequest: stored.runtime?.allowAllPermissions
               ? async () => ({ kind: this.stopped ? 'user-not-available' : 'approve-once' })
               : (request, invocation) =>
@@ -5231,12 +5235,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.installSdkOwner(fresh, replacementId)
           this.hydratedSessions.add(replacementId)
         }
-        if (fresh && runtime) {
+        if (fresh && full) {
           await fresh.rpc.model
             .switchTo({
-              modelId: runtime.model,
-              reasoningEffort: runtime.reasoningEffort,
-              contextTier: runtime.contextTier,
+              modelId: full.model,
+              reasoningEffort: full.reasoningEffort,
+              contextTier: full.contextTier,
             })
             .catch((error: unknown) =>
               this.publishError(replacementId, error),
@@ -5244,8 +5248,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         // A session can keep a mode without a model, and a fresh one always
         // starts Interactive.
-        const storedMode = runtime?.mode || agentMode(stored.runtime?.mode)
-        if (fresh && (runtime || (storedMode && storedMode !== 'interactive'))) {
+        const storedMode = full?.mode || agentMode(stored.runtime?.mode)
+        if (fresh && (full || (storedMode && storedMode !== 'interactive'))) {
           await fresh.rpc.mode
             .set({ mode: storedMode || 'interactive' })
             .catch((error: unknown) =>

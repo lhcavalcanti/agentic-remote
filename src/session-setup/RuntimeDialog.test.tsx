@@ -167,6 +167,40 @@ it.each([
   expect(onConfigured.mock.calls[0]).toEqual([returned])
 })
 
+// Only what this Apply changed speaks: an older failure for the same model does not.
+const oldFailure = { failedPrompt: { content: '/model gpt-6.2-sol', failedAt: '2026-12-22T00:00:01.000Z' } }
+const oldDispatch = {
+  queuedDispatch: {
+    attemptId: 'a0', promptId: 'old', content: '/model gpt-6.2-sol', command: true,
+    startedAt: '2026-12-22T00:00:01.000Z', state: 'uncertain' as const,
+  },
+}
+it.each([
+  ['an older failed switch', oldFailure],
+  ['an older uncertain dispatch', oldDispatch],
+])('announces the queued switch over %s for the same model', async (_, older) => {
+  const returned = { ...terminal, ...older, queuedPrompts: [waitingSwitch('gpt-6.2-sol')] }
+  vi.mocked(executeCommand).mockResolvedValue(returned)
+  const { dialog, pick, onConfigured } = await show({ ...terminal, ...older })
+
+  pick('gpt-6.2-sol')
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(returned, 'Model change queued: GPT 6.2 Sol.'))
+})
+
+it('announces nothing for a new failure after an older one for the same model', async () => {
+  const returned = {
+    ...terminal, failedPrompt: { content: '/model gpt-6.2-sol', failedAt: '2026-12-23T00:00:02.000Z' },
+  }
+  vi.mocked(executeCommand).mockResolvedValue(returned)
+  const { dialog, pick, onConfigured } = await show({ ...terminal, ...oldFailure })
+
+  pick('gpt-6.2-sol')
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(onConfigured.mock.calls[0]).toEqual([returned])
+})
+
 // The row this Apply added decides, not an older one for the same model.
 it('announces a switch when only an older /model row for the same model has a queue error', async () => {
   const before = [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }]

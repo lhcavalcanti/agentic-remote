@@ -145,7 +145,10 @@ export function RuntimeDialog({
     setError(undefined)
     try {
       if (plan?.kind === 'switch' && selectedModel) {
+        // Only what this Apply changed speaks, not an older failure or row.
         const queuedBefore = new Set(queued.map((prompt) => prompt.id))
+        const failedBefore = targetSession.failedPrompt?.failedAt
+        const dispatchBefore = targetSession.queuedDispatch?.attemptId
         const returned = await executeCommand(targetSession.computerId, targetSession.id, {
           command: `/model ${selectedModel.id}`,
           enqueue: true,
@@ -154,15 +157,15 @@ export function RuntimeDialog({
         // speaks through the session's own message.
         const isThis = (content?: string) =>
           content !== undefined && modelSwitchTarget(content) === selectedModel.id
-        // The row this Apply added, not an older one for the same model.
         const row = returned.queuedPrompts?.find(
           (prompt) => !queuedBefore.has(prompt.id) && prompt.command && isThis(prompt.content),
         )
         const erred = row !== undefined && returned.queueState?.state === 'error' &&
           returned.queueState.promptId === row.id
         const failed =
-          isThis(returned.failedPrompt?.content) ||
-          (returned.queuedDispatch?.state === 'uncertain' && isThis(returned.queuedDispatch.content)) ||
+          (returned.failedPrompt?.failedAt !== failedBefore && isThis(returned.failedPrompt?.content)) ||
+          (returned.queuedDispatch?.state === 'uncertain' &&
+            returned.queuedDispatch.attemptId !== dispatchBefore && isThis(returned.queuedDispatch.content)) ||
           erred
         const waits = row !== undefined
         if (failed) {

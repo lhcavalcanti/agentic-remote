@@ -3075,9 +3075,10 @@ computer. See [the design](design/speech-to-text-models.md).
   the session's own model undoes the model pick. Without the capability the
   form keeps the old dialog's choices. After Apply it
   announces "Model change queued: <model>." when the returned queue holds
-  the row this Apply added, nothing when the returned session reports the switch failed,
-  refused, or that row in error (its own failure message speaks; an older row
-  for the same model does not count), and "Switching to <model>."
+  the row this Apply added, nothing when the returned session reports a new
+  failure, refusal, or that row in error for the switch (its own failure
+  message speaks; a failure, refusal or row that was there before Apply does
+  not count), and "Switching to <model>."
   otherwise.
 - What a queued model switch doesn't promise:
   - When a turn starts at the last moment, the hub refuses the switch as an

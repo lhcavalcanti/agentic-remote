@@ -443,16 +443,20 @@ interface ContextTierState {
   tier?: ContextTier
   /** A tier no event named, until a window reported after it answers. */
   open: boolean
-  /** The model changed since the last measured limit. */
+  /** The measured limit belongs to another model or tier. */
   limitStale: boolean
+  /** The stored runtime the log is read onto; its tier is a choice for its model. */
+  saved: { model?: string; tier?: ContextTier }
 }
 
 /**
  * What the log names wins. A model change without a tier opens the question
- * with a provisional tier, what `/model` gives: the long tier where the model
- * offers it. A start or resume of another model without one opens it with the
- * standard tier; of the same model it says nothing, so the stored tier stays.
- * The first positive window reported after it answers it.
+ * with a provisional tier, what `/model` gives: the long tier where the
+ * loaded catalog offers it, otherwise the standard one. A start or resume of
+ * another model without one opens it with the standard tier; of the same model
+ * with the stored tier when the stored runtime is that model's, otherwise the
+ * tier it had. A change of model or tier drops the measured limit, and the
+ * first positive window reported after it answers both.
  */
 function reduceContextTier(
   state: ContextTierState,
@@ -473,16 +477,24 @@ function reduceContextTier(
   }
   const model = step.model ?? state.model
   const otherModel = Boolean(step.model && state.model && step.model !== state.model)
-  const limitStale =
-    state.limitStale || step.kind === 'session.model_change' || otherModel
-  if (step.tier) return { model, tier: step.tier, open: false, limitStale }
+  const { saved } = state
   const limits = model ? modelLimits.get(model) : undefined
   // A restart leaves the tier out for the standard one.
   const tier =
-    step.kind === 'session.model_change'
-      ? limits ? (limits.longContext ? 'long_context' : 'default') : state.tier
-      : otherModel ? 'default' : undefined
-  return { model, tier, open: true, limitStale }
+    step.tier ??
+    (step.kind === 'session.model_change'
+      ? modelLimits.size === 0
+        ? state.tier
+        : limits?.longContext ? 'long_context' : 'default'
+      : otherModel
+        ? 'default'
+        : saved.model === model && saved.tier ? saved.tier : state.tier)
+  const limitStale =
+    state.limitStale ||
+    step.kind === 'session.model_change' ||
+    otherModel ||
+    tier !== state.tier
+  return { model, tier, open: !step.tier, limitStale, saved }
 }
 
 interface CreationRuntime {
@@ -2384,6 +2396,10 @@ export function createRuntimeTracker(): RuntimeTracker {
             tier: previousTier === 'default' || previousTier === 'long_context' ? previousTier : undefined,
             open: false,
             limitStale: false,
+            saved: {
+              model: previous?.model,
+              tier: previousTier === 'default' || previousTier === 'long_context' ? previousTier : undefined,
+            },
           } as ContextTierState,
         )
         if (tierState.tier) runtime.contextTier = tierState.tier
@@ -4533,7 +4549,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         id,
         stored.cwd,
         configuration,
-        relaunchRuntime(stored.runtime, this.runtimeModels),
+        relaunchRuntime(await this.currentRuntime(id), this.runtimeModels),
       ))) {
         throw new Error('External terminal is no longer available')
       }
@@ -4791,14 +4807,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async restartSession(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
-    // A `/model` that has just finished is in the runtime the relaunch starts.
-    if (this.externalSessionIds.has(id)) {
-      await this.syncSessionTranscript(id).catch((error: unknown) => this.publishError(id, error))
-    }
     return this.publicSession(await this.serializeLifecycle(id, () => this.restartSerialized(id)))
   }
 
+  // What a relaunch starts: the stored runtime with what the terminal's log
+  // names since it was last taken in, such as a `/model` that has just
+  // finished. Only read: taking the log in could deliver the next queued row.
+  private async currentRuntime(id: string): Promise<SessionRuntimeInfo | undefined> {
+    const stored = () => this.store.inspect(id, (session) => session.runtime)
+    if (!this.externalSessionIds.has(id)) return stored()
+    try {
+      const events = await this.sessionEventReader(id)
+      if (!events.length) return stored()
+      return this.eventProjection(id, events).runtime()(stored(), this.modelPromptLimits)
+    } catch {
+      return stored()
+    }
+  }
+
   private async restartSerialized(id: string): Promise<SessionDetail> {
+    // Read before the checks below, so they still hold when it relaunches.
+    const runtime = await this.currentRuntime(id)
     const stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
@@ -4821,7 +4850,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         terminalRestarted =
           Boolean(this.terminalController.restart) &&
-          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(stored.runtime, this.runtimeModels))
+          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(runtime, this.runtimeModels))
       } catch (error) {
         restartError = error
       }
@@ -5083,6 +5112,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     observed: TranscriptObservation,
     recoveryReason?: SessionRecoveryReason,
   ): Promise<SessionDetail> {
+    // Read before the checks below, so they still hold when it relaunches.
+    const current = await this.currentRuntime(id)
     const stored = await this.store.readAfterWrites(id)
     // Clearing builds a live replacement; from a retained record it would be
     // live yet hidden behind the archive or interruption.
@@ -5132,7 +5163,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : []),
         ])
       : undefined
-    const runtime = relaunchRuntime(stored.runtime, this.runtimeModels)
+    const runtime = relaunchRuntime(current, this.runtimeModels)
     const replacementId = randomUUID()
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)
@@ -7902,10 +7933,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       !catalog.session &&
       enqueue &&
-      // A model switch never passes the messages queued before it, whatever
-      // the session's status.
+      // A model switch never passes the messages queued before it, or a
+      // failed one the queue waits on, whatever the session's status.
       ((isModelSwitchCommand(canonicalCommand) &&
-        Boolean(this.store.get(sessionId)?.queuedPrompts?.length)) ||
+        Boolean(this.store.get(sessionId)?.queuedPrompts?.length || this.store.get(sessionId)?.failedPrompt)) ||
         (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(

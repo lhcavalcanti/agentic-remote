@@ -4556,9 +4556,17 @@ describe('AgentService deletion', () => {
       ['a resume naming another model without a tier forgets the old window and tier', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model')], 'default', 1_000],
       ['the first window after such a resume answers', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('long-model'), usage(2_000)], 'long_context', 2_000],
       ['a plain resume keeps the tier it had', () => [resume('fixture-test', 'long_context'), usage(128_000), resume('fixture-test'), usage(128_000)], 'long_context', 128_000],
-    ] as const)('%s', (_, events, contextTier, contextTokenLimit) => {
-      expect(runtimeInfoFromEvents(events() as unknown as SessionEvent[], undefined, limits))
-        .toMatchObject({ contextTier, contextTokenLimit })
+      // The stored tier is a choice for the stored model only.
+      ['a resume read with the switch before it keeps the switch’s tier', () => [change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'fixture-test', contextTier: 'default' }],
+      ['a resume of the stored model without a stored tier keeps the switch’s tier', () => [resume('fixture-test', 'default'), change('long-model'), resume('long-model')], 'long_context', 2_000, { model: 'long-model' }],
+      ['a restart to standard drops the long window reported before it', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model')], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
+      ['a standard window after that restart answers', () => [resume('long-model', 'long_context'), usage(2_000), resume('long-model'), usage(1_000)], 'default', 1_000, { model: 'long-model', contextTier: 'default' }],
+      ['a switch to a model the loaded catalog doesn’t list takes the standard tier', () => [change('unknown-model')], 'default', undefined, { model: 'long-model', contextTier: 'long_context' }],
+      ['without a catalog a switch keeps the tier', () => [change('unknown-model')], 'long_context', undefined, { model: 'long-model', contextTier: 'long_context' }, new Map()],
+    ] as Array<[string, () => unknown[], string, number | undefined, Parameters<typeof runtimeInfoFromEvents>[1]?, Parameters<typeof runtimeInfoFromEvents>[2]?]>)('%s', (_, events, contextTier, contextTokenLimit, saved, catalog) => {
+      const runtime = runtimeInfoFromEvents(events() as unknown as SessionEvent[], saved, catalog ?? limits)
+      expect(runtime?.contextTier).toBe(contextTier)
+      expect(runtime?.contextTokenLimit).toBe(contextTokenLimit)
     })
 
     // A start or resume of the same model without a tier says nothing about
@@ -6575,9 +6583,9 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  // A `/model` that has just finished may not be taken in yet; a restart
-  // reads the log first, so it relaunches what the session runs now.
-  it('restarts on a model change logged since the last sync', async () => {
+  // A `/model` that has just finished may not be taken in yet; a relaunch
+  // reads the log first, so it starts what the session runs now.
+  async function switchedTerminal(terminal: Record<string, unknown>) {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6590,12 +6598,6 @@ describe('AgentService deletion', () => {
       supportedReasoningEfforts: undefined,
       defaultReasoningEffort: undefined,
     }]
-    const terminal = {
-      has: vi.fn(async () => true),
-      send: vi.fn(async () => true),
-      cancel: vi.fn(async () => true),
-      restart: vi.fn(async () => true),
-    }
     const events = [{
       type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
       data: { sessionId: 'switched', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
@@ -6608,17 +6610,27 @@ describe('AgentService deletion', () => {
       async () => undefined,
       async () => events,
       async () => version,
-      terminal,
+      { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
     )
     await service.start()
     await service.refreshTranscripts()
     expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
-
-    events.push({
+    // Logged, not taken in: the relaunch reads it without a sync.
+    const log = (event: Record<string, unknown>) => {
+      events.push(event as unknown as SessionEvent)
+      version = `v${events.length}`
+    }
+    log({
       type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
       data: { previousModel: 'fixture-configurable', newModel: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context' },
-    } as unknown as SessionEvent)
-    version = 'v2'
+    })
+    return { service, directory, log }
+  }
+
+  it('restarts on a model change logged since the last sync', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, directory, log } = await switchedTerminal(terminal)
+
     await service.restartSession('switched')
 
     expect(terminal.restart).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
@@ -6628,15 +6640,38 @@ describe('AgentService deletion', () => {
     expect(terminal.restart.mock.calls[0]).not.toHaveProperty('2.mode')
 
     // A model the catalog offers no effort for: the old effort flag goes.
-    events.push({
+    log({
       type: 'session.model_change', id: 'plain', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
       data: { previousModel: 'fixture-switched', newModel: 'fixture-plain', reasoningEffort: null, contextTier: 'default' },
-    } as unknown as SessionEvent)
-    version = 'v3'
+    })
     await service.restartSession('switched')
     expect(terminal.restart).toHaveBeenLastCalledWith('switched', directory, {
       model: 'fixture-plain', reasoningEffort: null, contextTier: 'default',
     })
+    await service.stop()
+  })
+
+  it('rolls a settings change back to a model change logged since the last sync', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service, directory } = await switchedTerminal(terminal)
+
+    await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.anything(), expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
+  it('clears onto a model change logged since the last sync', async () => {
+    const terminal = { reset: vi.fn(async () => false) }
+    const { service, directory } = await switchedTerminal(terminal)
+
+    await service.clearConversation('switched').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalledWith('switched', expect.any(String), directory, expect.objectContaining({
+      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    }), expect.anything())
     await service.stop()
   })
 
@@ -12711,6 +12746,46 @@ describe('AgentService deletion', () => {
 
       expect(terminal.send.mock.calls.some((call: unknown[]) => call[1] === command)).toBe(false)
       expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([prompt, command])
+    })
+
+    // A failed message holds the queue as queued rows do.
+    it('queues a /model behind a failed message with nothing else queued, and runs it once that is answered', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
+      await endTurn()
+      const failedAt = new Date().toISOString()
+      await service.store.update(sessionId, (stored) => {
+        stored.failedPrompt = { content: prompt, failedAt }
+      })
+      await service.store.updateStatus(sessionId, 'error')
+
+      await service.executeCommand(sessionId, command, true)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
+
+      // The answer goes out first, and the switch after its turn.
+      await service.sendMessage(sessionId, prompt, true, failedAt)
+      await vi.waitFor(() => expect(terminal.send.mock.calls.map((call: unknown[]) => call[1])).toEqual([prompt]), { timeout: 10_000 })
+      await endTurn()
+
+      await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
+    })
+
+    // Restart reads the log without taking it in, so a turn end it finds there
+    // doesn't start the queue: the /model stays queued for after the restart.
+    it('does not deliver a queued /model by restarting', async () => {
+      const command = '/model gpt-6.2-sol'
+      const { service, terminal, sessionId, log } = await queuedBehindTurn(
+        pane(shellsWaits[0]), (service, sessionId) => service.executeCommand(sessionId, command, true),
+      )
+      log('assistant.turn_end')
+      log('session.idle')
+
+      await service.restartSession(sessionId).catch(() => undefined)
+
+      expect(terminal.send).not.toHaveBeenCalled()
+      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
     })
 
     // The shells' busy row after a /model is no turn, so Copilot's refusal

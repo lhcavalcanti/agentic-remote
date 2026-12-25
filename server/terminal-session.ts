@@ -100,6 +100,7 @@ export interface TerminalSendOptions {
    * Set only by the queue's own message deliveries. Right before the key,
    * `shellEvidence` and then the pane choose it: Enter while the turn is over
    * with only shells running and the pane shows nothing more than that wait,
+   * the turn still over when `shellEvidence` is read once more after the pane,
    * otherwise Ctrl+Q at a live prompt holding this paste, otherwise nothing.
    * Every other send keeps Enter after the checks above.
    */
@@ -2489,6 +2490,7 @@ export class TmuxTerminalSessionController
     idleOnly: boolean,
     options: TerminalSendOptions = {},
   ): Promise<boolean> {
+    content = typedText(content)
     return this.serialize(sessionId, async () => {
       // Beside background shells, anything in the way before the paste is
       // refused quietly: nothing was typed, so the queued prompt waits.
@@ -2636,7 +2638,7 @@ export class TmuxTerminalSessionController
       // What the pane already holds is not evidence that this message
       // arrived: the same text may have been sent before, and an earlier
       // large paste leaves a placeholder of its own.
-      const confirmation = content.split('\n').at(-1) || content
+      const confirmation = confirmationLine(content)
       let paneBeforePaste = await capturePane(owner.target)
       // The previous submitted/queued prompt may still be awaiting repaint.
       // Wait briefly without typing, but never overwrite a draft that remains.
@@ -2978,7 +2980,14 @@ export class TmuxTerminalSessionController
           // refusal is read again, the log and the pane, a few times first.
           for (let reading = 0; ; reading += 1) {
             const log = await queueDelivery.shellEvidence()
-            const key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
+            let key = queuedSubmitKey(await capturePane(target), log, content, paste.composer)
+            // The pane can't tell the shells' wait from a turn begun after the
+            // log was read: Copilot 1.0.122 at 80 to 100 columns, with a mode
+            // hint and text in the prompt, cuts that wait's row to its bare
+            // key, as it does a turn's. Requiring the row to name the wait
+            // left the message behind the shells; the log read again after
+            // the pane tells them apart.
+            if (key === 'Enter' && !(await queueDelivery.shellEvidence()).turnOver) key = 'queue'
             if (key) {
               await pressSubmitKey(target, key, sameOwner)
               return key
@@ -6608,6 +6617,14 @@ async function captureTerminal(
 }
 
 /**
+ * The line a paste's confirmation waits for: its last that draws anything.
+ * One of only escape codes, such as a trailing `ESC[0m`, never shows.
+ */
+export function confirmationLine(content: string): string {
+  return content.split('\n').findLast((line) => drawnText(line) !== '') ?? content
+}
+
+/**
  * Whether the composer has taken this paste, judged by what changed in it.
  *
  * Counting occurrences across the whole pane credits chrome the CLI was
@@ -6622,7 +6639,8 @@ export function composerTookPaste(
   expectedText: string,
   pastedText = expectedText,
 ): boolean {
-  const expected = asDrawn(expectedText)
+  // A line that draws nothing is no sign of the paste.
+  const expected = asDrawn(drawnText(expectedText) ? expectedText : confirmationLine(pastedText))
   const pasted = asDrawn(pastedText)
   // What every drawing keeps, as the last reading and the log compare it.
   const compact = visible
@@ -6730,9 +6748,10 @@ export type SubmitKey = 'Enter' | 'queue'
  * The key that submits a confirmed queued paste, from the last reading, the
  * event log read before the pane: Enter only when both show background shells
  * as all that runs -- the log's turn over with a shell running and no agent,
- * and the pane's shells row naming its wait -- since Copilot would hold Ctrl+Q
- * until they end. Without that row Copilot is idle, or the row cannot tell the
- * wait from a turn started since; Ctrl+Q sends from an idle prompt and waits
+ * and the pane's busy row, which may be that wait -- since Copilot would hold
+ * Ctrl+Q until they end. Cut to its key, the row may also be a turn begun
+ * since the log was read, so the caller reads the log again before Enter.
+ * Without the row Copilot is idle: Ctrl+Q sends from an idle prompt and waits
  * behind a turn, so no reading can be outrun. Nothing when no live prompt has
  * the keyboard, or the prompt visibly is not this paste.
  *
@@ -6750,13 +6769,7 @@ export function queuedSubmitKey(
   if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, confirmed)) {
     return undefined
   }
-  const besideShells = log?.turnOver === true && log.shellsRunning &&
-    idleButForBackgroundShells(pane) === 'shells' &&
-    // Cut to its spinner or its key, a busy row may be a turn's.
-    terminalControlLines(pane).slice(-6).some((line) => {
-      const row = parseCopilotBusyRow(line)
-      return row !== undefined && (row.keyless === true || busyRowStatus(row) !== '')
-    })
+  const besideShells = log?.turnOver === true && log.shellsRunning && idleButForBackgroundShells(pane) === 'shells'
   return besideShells ? 'Enter' : 'queue'
 }
 
@@ -6836,6 +6849,15 @@ export function stripAnsi(value: string): string {
  */
 function asDrawn(value: string): string {
   return stripAnsi(value).replace(/\p{Cs}/gu, '\ufffd')
+}
+
+/**
+ * A message as it is typed: every line break one line feed. tmux pastes each
+ * line feed as a carriage return, so a CRLF would arrive as two breaks, and
+ * Copilot's collapse marker would count lines the message doesn't have.
+ */
+export function typedText(value: string): string {
+  return value.replace(/\r\n|[\r\u0085\u2028\u2029]/gu, '\n')
 }
 
 /**

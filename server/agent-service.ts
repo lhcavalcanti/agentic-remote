@@ -203,6 +203,7 @@ import {
   terminalOnlyApproval,
   assertTerminalMessageFits,
   drawnText,
+  typedText,
   stripAnsi,
   type BackgroundShellsEvidence,
   type SubmitKey,
@@ -1447,7 +1448,7 @@ export class SessionEventProjection {
 
 /** A digest of a message's text as the prompt's last reading compares it: Copilot logs a message as it drew it. */
 function deliveredTextDigest(content: string): string {
-  return createHash('sha256').update(drawnText(content)).digest('base64')
+  return createHash('sha256').update(drawnText(typedText(content))).digest('base64')
 }
 
 /**

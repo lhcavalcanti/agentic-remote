@@ -1914,8 +1914,10 @@ Questions and permissions are the highest-priority UI state.
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
   deleted. Enter is used instead only when the log shows the turn over with
-  background shells running and no agent and the pane shows the row naming
-  their wait, as Copilot holds Ctrl+Q until shells finish.
+  background shells running and no agent, the pane's busy row could be only
+  their wait (older Copilot cuts it to its key at 80 to 100 columns), and the
+  log, read again after the pane, still shows the turn over: Copilot holds
+  Ctrl+Q until shells finish.
 - The root session's log decides such a delivery, by the events logged after
   the last one read right before its key, never by clock time or file size;
   once that event has left the part of the log the hub still reads, only its
@@ -1965,7 +1967,10 @@ Questions and permissions are the highest-priority UI state.
   confirmation drew it. A message is compared, on the screen
   and in the log, as Copilot draws it: escape codes as what they draw,
   control characters as nothing, a broken character as the replacement
-  character. What it doesn't promise: a change of
+  character, every line break one line feed. Its confirmation waits for the
+  last line that draws anything. A prompt that shrinks between the
+  confirmation and that last reading, its whole paste once seen and now only
+  a part, is refused even when nobody typed. What it doesn't promise: a change of
   spaces or line breaks alone in the prompt isn't seen, because the prompt
   wraps its text. Copilot's offer to clear the prompt (`ctrl+c clear input`)
   is a footer over text, and a selection hint below the prompt means

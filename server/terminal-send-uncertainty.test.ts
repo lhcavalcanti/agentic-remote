@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { composerTookPaste, queuedSubmitKey, TmuxTerminalSessionController } from './terminal-session.js'
+import { composerTookPaste, confirmationLine, queuedSubmitKey, TmuxTerminalSessionController, typedText } from './terminal-session.js'
 
 const processAdapter = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('node:child_process', () => {
@@ -179,6 +179,7 @@ async function submitQueued(
   let lastReadWithoutFlowControl: boolean | undefined
   const keys: string[][] = []
   const stty: string[] = []
+  const loaded: string[] = []
   const output = (stdout = '') => ({ stdout, stderr: '' })
   processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
     if (file === 'stty') {
@@ -193,7 +194,7 @@ async function submitQueued(
       return output(readsAfterPaste <= 2 ? shown(content) : last(content, readsAfterPaste - 2))
     }
     if (args[0] === 'load-buffer') {
-      await input()
+      loaded.push(await input())
       return output()
     }
     if (args[0] === 'delete-buffer') return output()
@@ -213,7 +214,7 @@ async function submitQueued(
   const onSubmitted = (_working: boolean | undefined, key: string) => { submitted.push(key) }
   const result = await controller.sendWhenIdle('owned', content, { queueDelivery, onSubmitted })
     .then((value) => ({ value }), (error: unknown) => ({ error }))
-  return { result, keys, stty, readsAfterPaste, pasted, lastReadWithoutFlowControl, submitted }
+  return { result, keys, stty, readsAfterPaste, pasted, lastReadWithoutFlowControl, submitted, loaded }
 }
 
 describe('The last reading before a queued message is submitted', () => {
@@ -281,6 +282,48 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.keys).toEqual([['Enter']])
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
     expect(sent.submitted).toEqual(['Enter'])
+  })
+
+  it.each([
+    ['still over', true, [['Enter']], 'Enter'],
+    ['a new turn', false, [['-H', '11']], 'queue'],
+  ])('reads the log again after a busy row cut to its key, and finds the turn %s', async (_, stillOver, keys, key) => {
+    let logReads = 0
+    const sent = await submitQueued(text, (content) => footer(content, '  ctrl+c interrupt'), undefined, undefined,
+      async () => {
+        logReads += 1
+        return { turnOver: logReads === 1 || stillOver, shellsRunning: true }
+      })
+    expect(sent.result).toEqual({ value: true })
+    expect(logReads).toBe(2)
+    expect(sent.keys).toEqual(keys)
+    expect(sent.submitted).toEqual([key])
+  })
+
+  it('types a CRLF message with one break per line, so its collapse marker counts its lines', async () => {
+    const lines = Array.from({ length: 12 }, (_, index) => `Synthetic line ${index + 1}`)
+    const marker = () => composer('[Paste #1 - 12 lines]')
+    const sent = await submitQueued(lines.join('\r\n'), marker, marker)
+    expect(sent.loaded).toEqual([lines.join('\n')])
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.keys).toEqual([['-H', '11']])
+  })
+
+  it.each([
+    ['a carriage return', '\r'],
+    ['NEL', '\u0085'],
+    ['a line separator', '\u2028'],
+    ['a paragraph separator', '\u2029'],
+  ])('types %s as one line feed', (_, separator) => {
+    expect(typedText(`Synthetic first${separator}Synthetic second\r\n`)).toBe('Synthetic first\nSynthetic second\n')
+  })
+
+  it('confirms a message on its last line that draws anything', async () => {
+    const content = 'Synthetic first line\n\u001b[0m'
+    expect(confirmationLine(content)).toBe('Synthetic first line')
+    const sent = await submitQueued(content, () => composer('Synthetic first line'), () => composer('Synthetic first line'))
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.keys).toEqual([['-H', '11']])
   })
 
   it.each([
@@ -408,10 +451,11 @@ describe('queuedSubmitKey', () => {
     ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],
     ['the log, the shells row cut short', footer(text, ' ● Waiting for backgr ctrl+c interrupt'), shells, text, 'Enter'],
     ['the log and the keyless shells row', footer(text, ' ● Waiting for background shells · 1m 06s'), shells, text, 'Enter'],
+    // 1.0.122 at 80 to 100 columns cuts the wait's row this far; the log read again decides.
+    ['the log, the busy row cut to its key', footer(text, '  ctrl+c interrupt'), shells, text, 'Enter'],
+    ['the log, the busy row cut to its spinner', footer(text, ' ● ctrl+c interrupt'), shells, text, 'Enter'],
     // Without its row Copilot is idle, and Ctrl+Q at an idle prompt sends at once.
     ['the log and an idle footer', composer(text), shells, text, 'queue'],
-    ['the log, the busy row cut to its key', footer(text, '  ctrl+c interrupt'), shells, text, 'queue'],
-    ['the log, the busy row cut to its spinner', footer(text, ' ● ctrl+c interrupt'), shells, text, 'queue'],
     ['the log and a clear-input footer', marked(text, idleDraftRow), shells, text, 'queue'],
     ['the log and background agents', marked(text, agentsRow), shells, text, 'queue'],
     ['the log and a turn running', footer(text, ' ◉ Working ctrl+c interrupt'), shells, text, 'queue'],
@@ -496,5 +540,11 @@ describe('composerTookPaste with a message quoting a placeholder', () => {
   it('takes the lone marker it quotes as its collapse only with its line count', () => {
     expect(composerTookPaste(composer(), composer('[Paste #1 - 12 lines]'), quotesOwnMarker)).toBe(true)
     expect(composerTookPaste(composer(), composer('[Paste #1 - 9 lines]'), quotesOtherMarker)).toBe(false)
+  })
+
+  it('does not take a line that draws nothing as the paste arriving', () => {
+    const content = 'Synthetic first line\n\u001b[0m'
+    expect(composerTookPaste(composer(), composer(), '\u001b[0m', content)).toBe(false)
+    expect(composerTookPaste(composer(), composer('Synthetic first line'), '\u001b[0m', content)).toBe(true)
   })
 })

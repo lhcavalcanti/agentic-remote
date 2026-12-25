@@ -3103,7 +3103,8 @@ computer. See [the design](design/speech-to-text-models.md).
   the effort unset, shown as "This model's own default", which a terminal
   switches in place. For a Copilot terminal session the
   dialog MUST say, as a polite live line, whether applying switches in place or
-  needs a restart, and how many attached background tasks a restart waits for.
+  needs a restart, and whether a restart waits for attached background tasks
+  (`High effort needs a restart. It waits until background tasks finish.`).
 - The composer MUST summarize a queued runtime change above the queue
   (`<Old> → <New> after this turn`, naming each model by the id the session
   record carries) with **Cancel**. A terminal restart waiting

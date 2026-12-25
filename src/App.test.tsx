@@ -23811,8 +23811,7 @@ describe('App', () => {
     })
 
     it.each([
-      { attached: 2, waits: ' It waits until 2 background tasks finish.' },
-      { attached: 1, waits: ' It waits until 1 background task finishes.' },
+      { attached: 1, waits: ' It waits until background tasks finish.' },
       { attached: 0, waits: '' },
     ])('says what applying does in a terminal session with $attached attached tasks', async ({ attached, waits }) => {
       serveSession({ ...session, runtime }, attached)

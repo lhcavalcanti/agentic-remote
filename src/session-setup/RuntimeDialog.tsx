@@ -37,7 +37,7 @@ function terminalConsequence(
   current: SessionRuntimeInfo,
   model: RuntimeModelOption,
   input: ConfigureRuntimeInput,
-  attachedBackgroundTasks: number,
+  backgroundTasksAttached: boolean,
 ): string | undefined {
   const kind = terminalRuntimeChangeKind(current, model, input)
   if (kind === 'none') return undefined
@@ -49,27 +49,22 @@ function terminalConsequence(
       : 'Switches without a restart. Effort becomes this model\'s own default.'
   }
   const subject = restartReason(current, model, input) || 'This change'
-  const waits = attachedBackgroundTasks === 1
-    ? ' It waits until 1 background task finishes.'
-    : attachedBackgroundTasks > 1
-      ? ` It waits until ${attachedBackgroundTasks} background tasks finish.`
-      : ''
-  return `${subject} needs a restart.${waits}`
+  return `${subject} needs a restart.${backgroundTasksAttached ? ' It waits until background tasks finish.' : ''}`
 }
 
 export function RuntimeDialog({
   open,
   session,
   providerCapability,
-  attachedBackgroundTasks = 0,
+  backgroundTasksAttached = false,
   onClose,
   onConfigured,
 }: {
   open: boolean
   session?: ManagedSession
   providerCapability?: AgentProviderCapability
-  /** Queued or running background tasks a relaunch would stop. */
-  attachedBackgroundTasks?: number
+  /** Whether queued or running background tasks would hold a relaunch back. */
+  backgroundTasksAttached?: boolean
   onClose: () => void
   onConfigured: (session: ManagedSession) => void
 }) {
@@ -153,7 +148,7 @@ export function RuntimeDialog({
   const explainsConsequence = queuesChange && session.provider !== 'claude' &&
     session.executionMode === 'tmux'
   const consequence = options && configuration && selectedModel && explainsConsequence
-    ? terminalConsequence(options.current, selectedModel, configuration, attachedBackgroundTasks)
+    ? terminalConsequence(options.current, selectedModel, configuration, backgroundTasksAttached)
     : undefined
 
   async function submit(event: FormEvent) {

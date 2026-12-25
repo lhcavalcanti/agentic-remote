@@ -1917,15 +1917,21 @@ Questions and permissions are the highest-priority UI state.
   view or no live prompt, or a prompt visibly empty or holding other text
   beside the paste (read without the prompt's own marker, so a `>` somebody
   typed counts as text), or a paste placeholder this paste cannot have
-  produced; a paste the prompt does not show whole proves nothing and is
-  pressed. A live prompt is recognised by its footer, and Copilot's offer to
-  clear the prompt's text (`ctrl+c clear input`, alone or before its queue key,
-  whole or cut down to `ctrl+c clear`) is one, over text, for every composer.
-  The key is chosen from that last reading and the event log, read for every
-  such send, not from how the send was admitted: Enter only when the log shows
-  the turn over with shells running and no agent and the pane shows the shells'
-  wait or an idle footer, since Copilot holds Ctrl+Q until shells finish; an
-  offer to clear the prompt is not idle, and takes Ctrl+Q like everything else.
+  produced (its line count, `- L lines` or the legacy `+L lines`, is the
+  paste's); a placeholder the message itself contains is its text, not a
+  collapse, for the paste's confirmation as for this reading. A paste the
+  prompt does not show whole proves nothing and is pressed. The last reading
+  takes a live prompt by the same rule as the reading before the paste, a
+  prompt without a footer included: a stricter one would leave a typed message
+  unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
+  alone or before its queue key, whole or cut down to `ctrl+c clear`) is such
+  a footer, over text, for every composer. The key is chosen from that last
+  reading and the event log, read for every such send, not from how the send
+  was admitted: Enter only when the log shows the turn over with shells
+  running and no agent and the pane itself shows the shells' wait or a drawn
+  idle footer, since Copilot holds Ctrl+Q until shells finish; an offer to
+  clear the prompt is not idle, and a pane with no footer gives no sign, so
+  both take Ctrl+Q like everything else.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

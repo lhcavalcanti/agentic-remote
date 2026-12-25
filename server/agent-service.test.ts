@@ -6690,8 +6690,9 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  // A /model taken in before the catalog was there is read again once it is.
-  it('restarts with the tier /model gives when the catalog loads after the log was taken in', async () => {
+  // A /model taken in before the catalog was there gets its tier once the
+  // catalog loads; only the runtime is refreshed, not the transcript.
+  async function lateCatalog() {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -6701,7 +6702,15 @@ describe('AgentService deletion', () => {
       type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
       data: { sessionId: 'late', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
     }, {
-      type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
+      type: 'user.message', id: 'ask', parentId: 'start', timestamp: '2026-07-22T00:00:00.100Z', data: { content: 'Hello' },
+    }, {
+      type: 'assistant.turn_start', id: 'turn', parentId: 'ask', timestamp: '2026-07-22T00:00:00.200Z', data: { turnId: '0' },
+    }, {
+      type: 'assistant.message', id: 'answer', parentId: 'turn', timestamp: '2026-07-22T00:00:00.300Z', data: { messageId: 'answer', content: 'Hi' },
+    }, {
+      type: 'assistant.turn_end', id: 'end', parentId: 'answer', timestamp: '2026-07-22T00:00:00.400Z', data: { turnId: '0' },
+    }, {
+      type: 'session.model_change', id: 'model', parentId: 'end', timestamp: '2026-07-22T00:00:01.000Z',
       data: { previousModel: 'fixture-configurable', newModel: 'fixture-long', reasoningEffort: null, contextTier: null, source: 'model_command' },
     }] as unknown as SessionEvent[]
     const terminal = { restart: vi.fn(async () => true) }
@@ -6716,15 +6725,53 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     await service.refreshTranscripts()
-    expect(service.getSession('late')?.runtime).toMatchObject({ model: 'fixture-long', contextTier: 'default' })
+    expect(service.getSession('late')).toMatchObject({
+      status: 'idle', runtime: { model: 'fixture-long', contextTier: 'default' },
+    })
+    const loadCatalog = async () => {
+      client.listModelsError = undefined
+      await service.providerRuntimeOptions('copilot')
+    }
+    return { service, directory, terminal, loadCatalog }
+  }
 
-    client.listModelsError = undefined
-    await service.providerRuntimeOptions('copilot')
+  it('restarts with the tier /model gives when the catalog loads after the log was taken in', async () => {
+    const { service, directory, terminal, loadCatalog } = await lateCatalog()
+
+    await loadCatalog()
     await service.restartSession('late')
 
     expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
       model: 'fixture-long', contextTier: 'long_context',
     }))
+    await service.stop()
+  })
+
+  it('gives the late catalog\'s tier to a restart while a live reply holds the transcript', async () => {
+    const { service, directory, terminal, loadCatalog } = await lateCatalog()
+    ;(service as unknown as { liveTranscriptWatermarks: Map<string, string> })
+      .liveTranscriptWatermarks.set('late', '2026-07-23T00:00:00.000Z')
+
+    await loadCatalog()
+    await service.restartSession('late')
+
+    expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
+      model: 'fixture-long', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
+  it('keeps a renamed session in its place when the late catalog refreshes its tier', async () => {
+    const { service, loadCatalog } = await lateCatalog()
+    const renamed = await service.renameSession('late', 'Renamed')
+
+    await loadCatalog()
+    await service.refreshTranscripts()
+
+    const session = service.getSession('late')
+    expect(session?.runtime?.contextTier).toBe('long_context')
+    expect(session?.updatedAt).toBe(renamed.updatedAt)
+    expect(session?.title).toBe('Renamed')
     await service.stop()
   })
 
@@ -6742,6 +6789,7 @@ describe('AgentService deletion', () => {
   it('keeps configured settings over the log’s older events', async () => {
     const terminal = { configure: vi.fn(async () => true) }
     const { service, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
     await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
     log({ type: 'session.mode_changed', id: 'mode', parentId: 'model', timestamp: new Date().toISOString(), data: { newMode: 'interactive' } })
 
@@ -6753,14 +6801,31 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('rolls a settings change back to a model change logged since the last sync', async () => {
+  // The dialog's Apply names the model it knew; a /model in the unread log
+  // would be undone by it.
+  it('refuses a settings change over a model change logged since the last sync, then applies on the new model', async () => {
     const terminal = { configure: vi.fn(async () => true) }
-    const { service, directory } = await switchedTerminal(terminal)
+    const { service, directory, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    log({
+      type: 'session.model_change', id: 'back', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', source: 'model_command' },
+    })
+
+    // An effort-only change on the model the dialog knew.
+    await expect(service.configureRuntime('switched', { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context' }))
+      .rejects.toMatchObject({
+        statusCode: 409, reasonCode: 'terminal-log-changed',
+        message: 'The session had new activity meanwhile, so nothing was changed. Try again.',
+      })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
 
     await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
-
-    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.anything(), expect.objectContaining({
-      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'high',
+    }), expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
     }))
     await service.stop()
   })
@@ -6928,6 +6993,24 @@ describe('AgentService deletion', () => {
     })
 
     await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses with the log-unavailable answer when the log’s version can’t be read', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      syncSessionTranscript: (id: string) => Promise<void>
+      sessionEventVersion: (id: string) => Promise<string | undefined>
+    }
+    vi.spyOn(internals, 'syncSessionTranscript').mockResolvedValue(undefined)
+    vi.spyOn(internals, 'sessionEventVersion').mockRejectedValue(new Error('EACCES'))
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+    })
     expect(terminal.restart).not.toHaveBeenCalled()
     await service.stop()
   })

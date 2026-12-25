@@ -2386,6 +2386,20 @@ function runtimeInfoMatches(
   )
 }
 
+/**
+ * A terminal session's stored runtime as its log is folded over. usage_info
+ * never reaches a terminal's log, so its context is always the log's estimate:
+ * an exact count from its SDK days doesn't stand, and without an estimate there
+ * is no size rather than the old count.
+ */
+function terminalLogBase(runtime: SessionRuntimeInfo | undefined): SessionRuntimeInfo | undefined {
+  return runtime && {
+    ...runtime,
+    ...(runtime.contextEstimated === false ? { contextTokens: undefined } : {}),
+    contextEstimated: true,
+  }
+}
+
 function isMissingSessionError(error: unknown): boolean {
   const details = recordValue(error)
   const nestedDetails = recordValue(details.error)
@@ -4421,15 +4435,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { cause: error },
       )
     }
+    // The model the dialog knew: a /model in the log not read yet would be
+    // undone by settings that name it.
+    const knownModel = this.store.get(id)?.runtime?.model
     return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
-      () => this.configureRuntimeSerialized(id, input),
+      () => this.configureRuntimeSerialized(id, input, knownModel),
     ))
   }
 
   private async configureRuntimeSerialized(
     id: string,
     input: ConfigureRuntimeInput,
+    knownModel: string | undefined,
   ): Promise<SessionDetail> {
     let stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
@@ -4439,6 +4457,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       'Runtime settings can only change while the session is idle',
       409,
     ))
+    if (this.externalSessionIds.has(id) && stored.runtime?.model !== knownModel) {
+      throw lifecycleRefusal(
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
+      )
+    }
     const model = this.runtimeModels.get(input.model)
     if (!model) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
@@ -4803,7 +4827,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     notIdle: () => Error,
   ): Promise<SessionDetail> {
     const external = this.externalSessionIds.has(id)
-    const version = external ? await this.sessionEventVersion(id) : undefined
+    let version: string | undefined
+    try {
+      version = external ? await this.sessionEventVersion(id) : undefined
+    } catch (error) {
+      throw lifecycleRefusal(
+        'The session log could not be read, so nothing was changed. Try again.',
+        'terminal-log-unavailable',
+        503,
+        error,
+      )
+    }
     // Read after the version, with no await after it: a send that started
     // meanwhile counts.
     const stored = this.store.get(id)
@@ -10929,11 +10963,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
-    if (this.isTerminalRecoveryPending(sessionId)) return
-    if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.delete(sessionId)) {
-      this.eventLogFingerprints.delete(sessionId)
-      this.eventLogVersions.delete(sessionId)
+    if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.has(sessionId)) {
+      await this.refreshRuntimeWithCatalog(sessionId)
     }
+    if (this.isTerminalRecoveryPending(sessionId)) return
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
     if (pendingHandoff) {
       const current = this.store.get(sessionId)
@@ -10997,6 +11030,27 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
+  /**
+   * Gives a terminal log taken in without the model catalog what the catalog
+   * says, such as the tier a /model gives. Only the runtime changes; the note
+   * stays until a read and write succeed.
+   */
+  private async refreshRuntimeWithCatalog(sessionId: string): Promise<void> {
+    try {
+      const runtimeFromLog = this.eventProjection(sessionId, await this.sessionEventReader(sessionId)).runtime()
+      const updated = await this.store.updateIf(sessionId, (session) => {
+        const next = runtimeFromLog(terminalLogBase(session.runtime), this.modelPromptLimits)
+        if (isDeepStrictEqual(next, session.runtime)) return false
+        session.runtime = next
+        return true
+      })
+      this.takenInWithoutCatalog.delete(sessionId)
+      if (updated) this.publish(updated)
+    } catch {
+      // The next pass tries again.
+    }
+  }
+
   /** Reads, projects, installs and publishes a session's changed event log. */
   private async takeInTranscript(
     sessionId: string,
@@ -11005,7 +11059,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     takeIn: { endedAt?: number },
   ): Promise<void> {
     const events = await this.sessionEventReader(sessionId)
-    if (this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
       event.type === 'user.message' && Date.parse(event.timestamp) >= handedAt)) {
@@ -11016,6 +11069,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const projection = this.externalSessionIds.has(sessionId)
       ? this.eventProjection(sessionId, events)
       : undefined
+    if (projection && this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
     const metadataStart = projection?.metadataStart ?? this.forkMetadataStart(sessionId, events)
     const metadata = !projection && metadataStart ? events.slice(metadataStart) : events
     if (projection) {
@@ -11118,17 +11172,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      // usage_info never reaches a terminal's log, so its context is always
-      // the log's estimate; an exact count from its SDK days doesn't stand.
       (session) => runtimeFromLog(
-        external && session.runtime
-          ? {
-              ...session.runtime,
-              // Without an estimate there is no size, not the old count.
-              ...(session.runtime.contextEstimated === false ? { contextTokens: undefined } : {}),
-              contextEstimated: true,
-            }
-          : session.runtime,
+        external ? terminalLogBase(session.runtime) : session.runtime,
         this.modelPromptLimits,
       ),
       (session) => projection

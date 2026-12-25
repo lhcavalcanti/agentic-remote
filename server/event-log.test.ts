@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { filterSentMessages } from '../src/composer/composer-state.js'
 import { checkedMessagesFromHistory as messagesFromHistory } from './transcript-test-helpers.js'
 import {
+  contiguousLogStart,
   findFirstSessionEvent,
   forgetSessionEvents,
   readSessionEvents,
@@ -159,6 +160,9 @@ describe('readSessionEvents', () => {
     expect(events.some(({ id }) => id === 'foreground-start')).toBe(true)
     expect(events.some(({ id }) => id === 'background-idle')).toBe(false)
     expect(events.at(-1)?.id).toBe('message-19')
+    // The reader says where the contiguous tail begins, after what it carried.
+    expect(events[0]?.id).toBe('foreground-start')
+    expect(contiguousLogStart(events)).toBe(1)
   })
 
   it('drops lifecycle state from before the latest session reset', async () => {

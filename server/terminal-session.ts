@@ -92,9 +92,18 @@ export interface TerminalSendOptions {
    * full-screen view included, is refused quietly: nothing was typed, so the
    * queued prompt waits at the head of its queue. With replaceExistingInput, a
    * draft is cleared instead, beside that wait only while the same evidence
-   * holds before and after the clear and before the paste.
+   * holds before and after the clear and before the paste. A queue delivery's
+   * key is chosen by `queueDelivery` instead.
    */
   backgroundShellsOnly?: { eventLog: () => Promise<BackgroundShellsEvidence> }
+  /**
+   * Set only by the queue's own message deliveries. Right before the key,
+   * `shellEvidence` and then the pane choose it: Enter while the turn is over
+   * with only shells running and the pane shows nothing more than that wait,
+   * otherwise Ctrl+Q at a live prompt holding this paste, otherwise nothing.
+   * Every other send keeps Enter after the checks above.
+   */
+  queueDelivery?: { shellEvidence: () => Promise<BackgroundShellsEvidence> }
   /**
    * Runs synchronously immediately before each step that changes the pane's
    * input (clearing a draft, pasting), inside the send lock, so a caller can
@@ -102,8 +111,11 @@ export interface TerminalSendOptions {
    * Whatever it throws is rethrown with nothing typed.
    */
   confirm?: () => void
-  /** Reports the last confirmed composer frame only after submission succeeds. */
-  onSubmitted?: (working: boolean | undefined) => void
+  /**
+   * Reports the last confirmed composer frame only after submission succeeds,
+   * with the time taken right before the key was sent.
+   */
+  onSubmitted?: (working: boolean | undefined, keyAt: number, key: SubmitKey) => void
 }
 
 export interface TerminalCancelOptions {
@@ -278,7 +290,11 @@ export interface TerminalSessionController {
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean>
-  sendWhenIdle?(sessionId: string, content: string): Promise<boolean>
+  sendWhenIdle?(
+    sessionId: string,
+    content: string,
+    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'>,
+  ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
   canHandleStartupPrompt?(
@@ -2345,8 +2361,12 @@ export class TmuxTerminalSessionController
     return this.sendInternal(sessionId, content, enqueue, options.idleOnly === true, options)
   }
 
-  async sendWhenIdle(sessionId: string, content: string): Promise<boolean> {
-    return this.sendInternal(sessionId, content, false, true)
+  async sendWhenIdle(
+    sessionId: string,
+    content: string,
+    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'> = {},
+  ): Promise<boolean> {
+    return this.sendInternal(sessionId, content, false, true, options)
   }
 
   /** Whether the session's terminal is still owned as `owner` records. */
@@ -2857,6 +2877,7 @@ export class TmuxTerminalSessionController
             enqueue,
             idleOnly,
             options.backgroundShellsOnly,
+            options.queueDelivery,
             options.onSubmitted,
           )
         } catch (error) {
@@ -2890,8 +2911,9 @@ export class TmuxTerminalSessionController
     confirmation: string,
     paneBeforePaste: string,
     enqueue: boolean,
-    idleOnly = false,
-    backgroundShellsOnly?: TerminalSendOptions['backgroundShellsOnly'],
+    idleOnly: boolean,
+    backgroundShellsOnly: TerminalSendOptions['backgroundShellsOnly'],
+    queueDelivery: TerminalSendOptions['queueDelivery'],
     onSubmitted?: TerminalSendOptions['onSubmitted'],
   ): Promise<boolean> {
       const target = owner.target
@@ -2941,57 +2963,39 @@ export class TmuxTerminalSessionController
           `Copilot took ${paste.elapsedMs} ms to show a paste in session ${sessionId} (${readable})`,
         )
       }
-      let paneTty = ''
-      let restoreIxon = false
-      if (enqueue) {
-        paneTty = (
-          await execTmux([
-            'display-message',
-            '-p',
-            '-t',
-            target,
-            '#{pane_tty}',
-          ])
-        ).stdout.trim()
-        if (paneTty) {
-          const terminalState = (
-            await execFileAsync('stty', ['-F', paneTty, '-a'])
-          ).stdout
-          restoreIxon = /(^|[\s;])ixon([\s;]|$)/.test(terminalState)
-          if (restoreIxon) {
-            await execFileAsync('stty', ['-F', paneTty, '-ixon'])
-          }
+      // The paste may have been awaited for many seconds, and the event
+      // log read since: the key goes only to the owner the paste was typed in.
+      const sameOwner = () => this.sameOwner(sessionId, owner)
+      if (queueDelivery) {
+        // Flow control goes off first, so the last reading is the one right
+        // before the key: the log, then the pane, then the owner. It does no
+        // harm if that reading picks Enter.
+        const { keyAt, key } = await withoutFlowControl(target, async () => {
+          const log = await queueDelivery.shellEvidence()
+          const key = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
+          if (!key) throw new Error('The terminal changed before queued submission')
+          return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+        })
+        onSubmitted?.(paste.working, keyAt, key)
+        return true
+      }
+      if (backgroundShellsOnly) {
+        // Enter goes to whatever has the keyboard, so only a live prompt
+        // with nothing open over it, captured once the event log has been
+        // read, is pressed.
+        if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
+          throw new Error('The terminal changed before queued submission')
+        }
+      } else if (idleOnly) {
+        const current = await capturePane(target)
+        if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
+          throw new Error('The terminal changed before queued submission')
         }
       }
-      try {
-        if (backgroundShellsOnly) {
-          // Enter goes to whatever has the keyboard, so only a live prompt
-          // with nothing open over it, captured once the event log has been
-          // read, is pressed.
-          if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-            throw new Error('The terminal changed before queued submission')
-          }
-        } else if (idleOnly) {
-          const current = await capturePane(target)
-          if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
-            throw new Error('The terminal changed before queued submission')
-          }
-        }
-        // The paste may have been awaited for many seconds, and the event
-        // log read since: Enter goes only to the owner the paste was typed in.
-        if (!(await this.sameOwner(sessionId, owner))) {
-          throw new Error('The terminal owner changed before the message was submitted')
-        }
-        await execTmux(enqueue
-            ? ['send-keys', '-t', target, '-H', '11']
-            : ['send-keys', '-t', target, 'Enter'],
-        )
-      } finally {
-        if (restoreIxon && paneTty) {
-          await execFileAsync('stty', ['-F', paneTty, 'ixon'])
-        }
-      }
-      onSubmitted?.(paste.working)
+      const keyAt = enqueue
+        ? await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
+        : await pressSubmitKey(target, 'Enter', sameOwner)
+      onSubmitted?.(paste.working, keyAt, enqueue ? 'queue' : 'Enter')
       return true
   }
 
@@ -3712,7 +3716,8 @@ function isTerminalChrome(line: string): boolean {
 // that. Copilot uses either a bordered box or two horizontal separators around
 // the prompt, depending on its version.
 const COMPOSER_TOP = /^\s*[╻╭][\u2580-\u259f\u2500-\u257f]*\s*$/u
-const FLAT_COMPOSER_EDGE = /^\s*[─━]{8,}\s*$/u
+// Both edges of a flat composer are full rules at column 0; its text is indented.
+const FLAT_COMPOSER_EDGE = /^[─━]{8,}\s*$/u
 const FLAT_COMPOSER_STATUS = /\bSession:\s+\d+(?:\.\d+)?\s+AIC used\s*$/u
 
 interface TerminalComposerFrame {
@@ -3722,6 +3727,9 @@ interface TerminalComposerFrame {
   // Set only on a frame found by where the cursor was rather than by its
   // glyphs: the character drawn in front of the prompt, or '' for none.
   marker?: string
+  // The marker a frame found by its glyphs opens with, '' for none: always
+  // one for a flat frame, never one for a heavy box.
+  promptMarker?: string
 }
 
 // For the frames found by the cursor. Line and block characters only ever
@@ -3731,6 +3739,7 @@ interface TerminalComposerFrame {
 const COMPOSER_RULE = /^\s*[\u2500-\u259f]{8,}\s*$/u
 const COMPOSER_SIDE_BAR = /^[\u2500-\u259f]/u
 const COMPOSER_MARKER = /^([^\p{L}\p{N}\s\u2500-\u259f])(?:\s|$)/u
+const PROMPT_MARKER = /^([>\u276f])(?:\s|$)/u
 
 function isTerminalContextFooter(line: string): boolean {
   const parts = line.trim().split('·').map((part) => part.trim())
@@ -4024,7 +4033,8 @@ const FOOTER_QUESTION = /\?|\[[^\]]*\/[^\]]*\]|\([^)]*\/[^)]*\)|\b(?:y|yes)\s*\/
 const FOOTER_QUEUE_KEYS = ['ctrl+q enqueue', 'ctrl+enter enqueue']
 
 interface CopilotBusyRow {
-  kind: 'working' | 'background'
+  /** `clear`: Copilot's offer to clear the prompt's text, at a live prompt. */
+  kind: 'working' | 'background' | 'clear'
   /** The status after the spinner as drawn, cut to fit; none without a spinner. */
   status?: string
   /** Copilot draws no interrupt key on its wait for background shells. */
@@ -4034,16 +4044,18 @@ interface CopilotBusyRow {
 /**
  * What Copilot 1.0.106's busy row offers Ctrl+C for: `working` while a turn
  * runs, `background` once only background agents are left and a message
- * starts a new turn, or undefined for any other row.
+ * starts a new turn, `clear` where it clears the prompt's text (1.0.129 at a
+ * prompt holding text, idle or beside background agents), or undefined for
+ * any other row.
  *
  * The row is the hints, a spinner and status, Ctrl+C and its word, the queue
  * key while the prompt holds text, then the model hint. To fit, Copilot
  * shrinks the status to its spinner or to nothing, wraps the word and the
- * queue key away or cuts them mid-word, and drops the hints. Ctrl+C clearing
- * the prompt or leaving shell mode is not this row. From Copilot 1.0.123 the
- * wait for background shells draws it without Ctrl+C.
+ * queue key away or cuts them mid-word, and drops the hints; `clear input` is
+ * known down to `clear`. Ctrl+C leaving shell mode is not this row. From
+ * Copilot 1.0.123 the wait for background shells draws it without Ctrl+C.
  */
-function copilotBusyRow(line: string): 'working' | 'background' | undefined {
+function copilotBusyRow(line: string): CopilotBusyRow['kind'] | undefined {
   return parseCopilotBusyRow(line)?.kind
 }
 
@@ -4070,6 +4082,7 @@ function parseCopilotBusyRow(line: string): CopilotBusyRow | undefined {
     }
     if (!action || 'interrupt'.startsWith(action)) return { kind: 'working', status }
     if ('stop agents'.startsWith(action)) return { kind: 'background', status }
+    if (action.length >= 'clear'.length && 'clear input'.startsWith(action)) return { kind: 'clear', status }
   }
   return undefined
 }
@@ -4385,9 +4398,18 @@ function flatComposerFrame(
       if (!FLAT_COMPOSER_EDGE.test(lines[top])) {
         continue
       }
-      const frame = { top, bottom, flat: true }
-      if (/^[>❯](?:\s|$)/u.test(composerFrameText(lines, frame))) {
-        return frame
+      // Text inside the prompt is indented, so the first edge after its top
+      // closes it; a divider drawn below follows.
+      const edge = lines.findIndex((line, index) => index > top && FLAT_COMPOSER_EDGE.test(line))
+      // Everything below the true edge is footer, save the divider itself.
+      if (requireLive && edge < bottom &&
+          !isTerminalComposerFooter([...lines.slice(edge + 1, bottom), ...lines.slice(bottom + 1)], tolerateUnknownFooter)) {
+        continue
+      }
+      const frame = { top, bottom: edge, flat: true }
+      const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
+      if (promptMarker) {
+        return { ...frame, promptMarker }
       }
     }
   }
@@ -4417,18 +4439,17 @@ function boxedComposerFrame(
     return undefined
   }
   const frame = { top, bottom, flat: false }
-  if (requireLive && !heavy) {
-    // Rounded frames also surround dialog fields. Only the legacy prompt
-    // marker or its exact placeholder identifies one as a composer.
-    const text = composerFrameText(lines, frame)
-    if (
-      !/^[>❯](?:\s|$)/u.test(text) &&
-      !COMPOSER_PLACEHOLDERS.some((placeholder) => placeholder.test(text))
-    ) {
-      return undefined
-    }
+  const text = composerFrameText(lines, frame)
+  const promptMarker = heavy ? '' : PROMPT_MARKER.exec(text)?.[1] ?? ''
+  // Rounded frames also surround dialog fields. Only the legacy prompt
+  // marker or its exact placeholder identifies one as a composer.
+  if (
+    requireLive && !heavy && !promptMarker &&
+    !COMPOSER_PLACEHOLDERS.some((placeholder) => placeholder.test(text))
+  ) {
+    return undefined
   }
-  return frame
+  return { ...frame, promptMarker }
 }
 
 /**
@@ -4609,6 +4630,22 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
   return (
     hasLiveTerminalComposer(pane) &&
     (allowWorking || !isTerminalAgentWorking(pane)) &&
+    nothingOpenOverPrompt(pane) &&
+    // Copilot offers to clear the prompt only while it holds text.
+    (!terminalControlLines(pane).slice(-6).some((line) => copilotBusyRow(line) === 'clear') ||
+      composerHoldsText(pane))
+  )
+}
+
+// A picker's or confirmation's own selection hint, as Copilot draws it, whole
+// or cut anywhere after its Enter key.
+const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter\b/iu
+
+function nothingOpenOverPrompt(pane: string): boolean {
+  return (
+    // Below the composer only: the transcript and the prompt's own text may
+    // quote a hint.
+    !terminalControlLines(pane, true).some((line) => SELECTION_HINT.test(line)) &&
     !isTerminalOverlay(pane) &&
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
@@ -4632,7 +4669,7 @@ function stripTerminalStatus(pane: string): string[] {
   return lines.slice(0, status)
 }
 
-function terminalControlLines(pane: string): string[] {
+function terminalControlLines(pane: string, belowComposerOnly = false): string[] {
   const lines = pane.split('\n')
   while (lines.length > 0 && !lines[lines.length - 1].trim()) {
     lines.pop()
@@ -4649,7 +4686,8 @@ function terminalControlLines(pane: string): string[] {
   const repaint = lines.findLastIndex((line) =>
     /^\s*╻[\u2580-\u259f\u2500-\u257f]*\s*$/u.test(line),
   )
-  return lines.slice(Math.max(composer, repaint) + 1)
+  const bottom = Math.max(composer, repaint)
+  return bottom < 0 && belowComposerOnly ? [] : lines.slice(bottom + 1)
 }
 
 export function hasClippedTerminalFormFooter(pane: string): boolean {
@@ -6250,7 +6288,7 @@ export function paneEvidenceCount(
   const rendered = compact(
     pane.split('\n').map(cleanDialogLine).join(''),
   )
-  const haystack = rendered.replace(PASTED_PLACEHOLDERS, '')
+  const haystack = withoutPlaceholders(rendered, pasted)
   for (;;) {
     const at = haystack.indexOf(wanted, index)
     if (at < 0) {
@@ -6364,10 +6402,10 @@ export function composerHoldsOtherText(
   const couldHavePlaceholder = pasteCouldCollapse(pasted)
   if (
     couldHavePlaceholder &&
-    pastedPlaceholderCount(remainder) - pastedPlaceholderCount(before) === 1 &&
+    pastedPlaceholderCount(remainder, pasted) - pastedPlaceholderCount(before, pasted) === 1 &&
     qualifyingPasteCount(remainder, pasted) - qualifyingPasteCount(before, pasted) === 1
   ) {
-    remainder = remainder.replace(PASTED_PLACEHOLDER, ' ')
+    remainder = remainder.replace(drawnPlaceholders(remainder, pasted)[0][0], ' ')
   }
   // Likewise for the text itself, and at most once per line. This paste put
   // each line there once, so a second copy is somebody else typing the same
@@ -6395,8 +6433,28 @@ export function composerHoldsOtherText(
 const PASTE_ECHO_LIMIT = 800
 const PASTE_LINE_LIMIT = 10
 
-const PASTED_PLACEHOLDER = /\[(?:Pastedtext[^\]]*|Paste#\d+-(\d+)lines?)\]/u
+// The legacy form names its line count as `+L lines`, the current one as
+// `- L lines`; both count every line of the paste.
+const PASTED_PLACEHOLDER = /\[(?:Pastedtext(?:#\d+)?(?:\+(\d+)lines?)?[^\]]*|Paste#\d+-(\d+)lines?)\]/u
 const PASTED_PLACEHOLDERS = new RegExp(PASTED_PLACEHOLDER.source, 'gu')
+
+/**
+ * The placeholders drawn in compacted `text` that the CLI can have put there:
+ * one the pasted text itself contains is that text, quoted, not a collapse,
+ * unless it is all the text holds, which only a collapse can show.
+ */
+function drawnPlaceholders(text: string, pasted: string): RegExpExecArray[] {
+  const own = pasted.replace(/\s+/gu, '')
+  const all = [...text.matchAll(PASTED_PLACEHOLDERS)]
+  const lone = all.length === 1 && text.replace(/^[>\u276f]/u, '') === all[0][0]
+  return all.filter((match) => lone || !own.includes(match[0]))
+}
+
+/** Compacted `text` without the placeholders `drawnPlaceholders` counts. */
+function withoutPlaceholders(text: string, pasted: string): string {
+  const drawn = new Set(drawnPlaceholders(text, pasted).map((match) => match[0]))
+  return text.replace(PASTED_PLACEHOLDERS, (placeholder) => drawn.has(placeholder) ? '' : placeholder)
+}
 
 function pasteCouldCollapse(pasted: string): boolean {
   return pasted.length > PASTE_ECHO_LIMIT ||
@@ -6404,19 +6462,22 @@ function pasteCouldCollapse(pasted: string): boolean {
 }
 
 function qualifyingPasteCount(text: string, pasted: string): number {
+  return drawnPlaceholders(text, pasted).filter((match) => markerCountsPaste(match, pasted)).length
+}
+
+/** Whether this collapse marker, its line count included, can be `pasted`'s. */
+function markerCountsPaste(match: RegExpExecArray, pasted: string): boolean {
   if (!pasteCouldCollapse(pasted)) {
-    return 0
+    return false
   }
   const lineCounts = new Set([
     pasted.split('\n').length,
     pasted.trimEnd().split('\n').length,
     pasted.trim().split('\n').length,
   ])
-  return [...text.matchAll(PASTED_PLACEHOLDERS)].filter(
-    (match) => match[1] === undefined
-      ? pasted.length > PASTE_ECHO_LIMIT
-      : lineCounts.has(Number(match[1])),
-  ).length
+  return match[2] !== undefined
+    ? lineCounts.has(Number(match[2]))
+    : pasted.length > PASTE_ECHO_LIMIT && (match[1] === undefined || lineCounts.has(Number(match[1])))
 }
 
 function occurrences(text: string, needle: string): number {
@@ -6426,21 +6487,29 @@ function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1
 }
 
-function pastedPlaceholderCount(text: string): number {
-  return (text.match(PASTED_PLACEHOLDERS) || []).length
+function pastedPlaceholderCount(text: string, pasted: string): number {
+  return drawnPlaceholders(text, pasted).length
 }
 
-/** The composer's contents, or nothing when the pane cannot be read. */
-function composerText(pane: string): string | undefined {
+/** The composer's text, and whether it opened with the prompt's own marker. */
+function readComposer(pane: string): { marker: boolean; body: string } | undefined {
   const lines = pane.split('\n').map((line) => line.trimEnd())
   const frame = terminalComposerFrame(lines, false, composerFocusWitnessed(pane))
   if (!frame) return undefined
   const text = composerFrameText(lines, frame)
+  const marker = frame.marker ?? frame.promptMarker
+  return marker && text.startsWith(marker)
+    ? { marker: true, body: text.slice(marker.length) }
+    : { marker: false, body: text }
+}
+
+/** The composer's contents, or nothing when the pane cannot be read. */
+function composerText(pane: string): string | undefined {
+  const read = readComposer(pane)
+  if (!read) return undefined
   // An unfamiliar marker is read as the familiar one, so the checks below
   // still tell the prompt's own marker from somebody's writing.
-  return frame.marker && text.startsWith(frame.marker)
-    ? `\u276f${text.slice(frame.marker.length)}`
-    : text
+  return read.marker ? `\u276f${read.body}` : read.body
 }
 
 export function composerHoldsText(pane: string): boolean {
@@ -6514,10 +6583,20 @@ export function composerTookPaste(
   expected: string,
   pasted = expected,
 ): boolean {
+  return composerShowsPaste(paneBefore, paneAfter, expected, pasted) !== undefined
+}
+
+/** How the composer shows the paste: as text, as one collapse marker, or not. */
+function composerShowsPaste(
+  paneBefore: string,
+  paneAfter: string,
+  expected: string,
+  pasted: string,
+): 'text' | 'collapsed' | undefined {
   const compact = (value: string) => value.replace(/\s+/gu, '')
   const wanted = compact(expected)
   if (!wanted) {
-    return true
+    return 'text'
   }
   const drawnAfter = composerText(paneAfter)
   const drawnBefore = composerText(paneBefore)
@@ -6528,27 +6607,27 @@ export function composerTookPaste(
     const compactAfter = compact(paneAfter)
     const compactBefore = compact(paneBefore)
     const allAdded =
-      pastedPlaceholderCount(compactAfter) -
-      pastedPlaceholderCount(compactBefore)
+      pastedPlaceholderCount(compactAfter, pasted) -
+      pastedPlaceholderCount(compactBefore, pasted)
     if (allAdded > 0) {
-      return (
-        allAdded === 1 &&
+      return allAdded === 1 &&
         qualifyingPasteCount(compactAfter, pasted) -
           qualifyingPasteCount(compactBefore, pasted) ===
           1
-      )
+        ? 'collapsed'
+        : undefined
     }
-    return (
-      paneEvidenceCount(paneAfter, expected, pasted) >
+    return paneEvidenceCount(paneAfter, expected, pasted) >
       paneEvidenceCount(paneBefore, expected, pasted)
-    )
+      ? 'text'
+      : undefined
   }
   // The CLI's own hint is not anybody's text, on either side of the paste.
   // Read as content it made a composer that is empty look like one holding
   // the very words being waited for.
   const after = composerHoldsText(paneAfter) ? compact(drawnAfter || '') : ''
   if (!after) {
-    return false
+    return undefined
   }
   // A composer holding only the CLI's own hint is holding nothing of anyone's,
   // and the hint names files and commands. Counted as text that was already
@@ -6557,13 +6636,15 @@ export function composerTookPaste(
   const before = composerHoldsText(paneBefore) ? compact(drawnBefore || '') : ''
   // A paste too large to echo is shown as a placeholder instead of its text,
   // and only a send big enough to have produced one may claim it.
-  const plainAfter = after.replace(PASTED_PLACEHOLDERS, '').replace(/^[>\u276f]/u, '')
-  const plainBefore = before.replace(PASTED_PLACEHOLDERS, '').replace(/^[>\u276f]/u, '')
-  const newPlaceholders = pastedPlaceholderCount(after) - pastedPlaceholderCount(before)
+  const plainAfter = withoutPlaceholders(after, pasted).replace(/^[>\u276f]/u, '')
+  const plainBefore = withoutPlaceholders(before, pasted).replace(/^[>\u276f]/u, '')
+  const newPlaceholders = pastedPlaceholderCount(after, pasted) - pastedPlaceholderCount(before, pasted)
   if (newPlaceholders > 0) {
     return newPlaceholders === 1 &&
       qualifyingPasteCount(after, pasted) - qualifyingPasteCount(before, pasted) === 1 &&
       plainAfter === plainBefore
+      ? 'collapsed'
+      : undefined
   }
   const occurrences = (haystack: string, needle: string) => {
     let found = 0
@@ -6580,7 +6661,7 @@ export function composerTookPaste(
   // One more than the composer already held. The same text may have been
   // typed there and left, and its mere presence would prove nothing.
   if (occurrences(plainAfter, wanted) > occurrences(plainBefore, wanted)) {
-    return true
+    return 'text'
   }
   // Long logical lines scroll within the CLI's bounded composer. An empty
   // composer gaining a substantial suffix of the paste is still evidence;
@@ -6590,6 +6671,8 @@ export function composerTookPaste(
     plainAfter.length >= 64 &&
     plainAfter.length < wanted.length &&
     wanted.endsWith(plainAfter)
+    ? 'text'
+    : undefined
 }
 
 /**
@@ -6610,6 +6693,111 @@ async function loadTmuxBuffer(
     // Nothing was pasted. tmux's own error repeats its command line, so it
     // is not passed on, as the cause or otherwise.
     throw new TerminalPasteRefusedError()
+  }
+}
+
+export type SubmitKey = 'Enter' | 'queue'
+
+/**
+ * The key that submits a confirmed queued paste, from the last reading, the
+ * event log read before the pane: Enter only when both show background shells
+ * as all that runs -- the log's turn over with a shell running and no agent,
+ * and the pane's own sign, its shells row or a drawn idle footer -- since
+ * Copilot would hold Ctrl+Q until they end. Otherwise Ctrl+Q, which sends
+ * from an idle prompt and waits behind a turn started since, so no reading
+ * can be outrun. Nothing when no live prompt has the keyboard, or the prompt
+ * visibly is not this paste.
+ *
+ * The last reading takes a live prompt by the same rule as the reading before
+ * the paste, a prompt without a footer included: a stricter one would leave a
+ * typed message unsent.
+ */
+export function queuedSubmitKey(
+  pane: string,
+  log: BackgroundShellsEvidence | undefined,
+  pasted: string,
+  collapsed = false,
+): SubmitKey | undefined {
+  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted, collapsed)) {
+    return undefined
+  }
+  const reading = idleButForBackgroundShells(pane)
+  const controls = terminalControlLines(pane)
+  const footerDrawn = controls.some((line, index) =>
+    /[^\s\u2500-\u259f]/u.test(line) && isKnownTerminalFooterRow(controls, index, undefined))
+  const besideShells = log?.turnOver === true && log.shellsRunning &&
+    (reading === 'shells' || (reading === 'idle' && footerDrawn))
+  return besideShells ? 'Enter' : 'queue'
+}
+
+/**
+ * Whether the prompt, read without its own marker, visibly is not this paste
+ * as its confirmation saw it. Empty contradicts either way. A paste confirmed
+ * as one collapse marker must still be exactly one marker with its line
+ * count. A paste confirmed as text contradicts with all of it and something
+ * else, with only a marker, or with a marker it does not itself contain; one
+ * not wholly visible -- scrolled, wrapped or drawn differently -- proves
+ * nothing, and must not hold a queue.
+ */
+export function composerContradictsPaste(
+  composer: string | undefined,
+  pasted: string,
+  collapsed = false,
+): boolean {
+  if (composer === undefined) return false
+  const bare = composer.trim()
+  if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
+  const compact = (value: string) => value.replace(/\s+/gu, '')
+  const drawn = compact(composer)
+  if (collapsed) {
+    const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
+    return markers.length !== 1 || markers[0][0] !== drawn || !markerCountsPaste(markers[0], pasted)
+  }
+  const own = compact(pasted)
+  if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
+  const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
+  // Text does not turn into a marker by itself, quoted or not.
+  if (markers.length === 1 && markers[0][0] === drawn) return true
+  return markers.some((marker) => !own.includes(marker[0]))
+}
+
+/**
+ * Presses Enter, or Copilot's queue key Ctrl+Q, checking the owner right
+ * before it, and returns the time taken right before the key. A terminal with
+ * flow control on takes Ctrl+Q as XON before Copilot sees it, so it is off for
+ * that key.
+ */
+async function pressSubmitKey(
+  target: string,
+  key: SubmitKey,
+  sameOwner: () => Promise<boolean>,
+): Promise<number> {
+  const press = async (keys: string[]) => {
+    if (!(await sameOwner())) {
+      throw new Error('The terminal owner changed before the message was submitted')
+    }
+    const keyAt = Date.now()
+    await execTmux(['send-keys', '-t', target, ...keys])
+    return keyAt
+  }
+  // Ctrl+Q needs flow control off: see `withoutFlowControl`.
+  return press(key === 'Enter' ? ['Enter'] : ['-H', '11'])
+}
+
+/**
+ * Runs `run` with the pane's flow control off, so Ctrl+Q reaches Copilot, and
+ * restores it. Restoring is best effort: it never turns a key that was sent
+ * into an uncertain delivery.
+ */
+async function withoutFlowControl<T>(target: string, run: () => Promise<T>): Promise<T> {
+  const paneTty = (await execTmux(['display-message', '-p', '-t', target, '#{pane_tty}'])).stdout.trim()
+  const restoreIxon = paneTty !== '' &&
+    /(^|[\s;])ixon([\s;]|$)/.test((await execFileAsync('stty', ['-F', paneTty, '-a'])).stdout)
+  if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, '-ixon'])
+  try {
+    return await run()
+  } finally {
+    if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon']).catch(() => undefined)
   }
 }
 
@@ -6661,21 +6849,33 @@ async function waitForComposerPaste(
   pasted: string,
   timeoutMs: number,
   observeWorking: boolean,
-): Promise<{ confirmed: boolean; elapsedMs: number; composerReadable: boolean; working?: boolean }> {
+): Promise<{
+  confirmed: boolean
+  elapsedMs: number
+  composerReadable: boolean
+  working?: boolean
+  /** Shown as one collapse marker rather than as its text. */
+  collapsed?: boolean
+}> {
   const started = Date.now()
   let previousMatch: string | undefined
   for (;;) {
     const pane = await capturePane(target)
     const drawn = composerText(pane)
-    if (
-      composerTookPaste(paneBefore, pane, expected, pasted)
-    ) {
+    const shown = composerShowsPaste(paneBefore, pane, expected, pasted)
+    if (shown) {
       const rendered = drawn ?? pane
       if (rendered === previousMatch) {
         const working = observeWorking
           ? isTerminalAgentWorking(pane) ? true : isTerminalVisiblyIdle(pane) ? false : undefined
           : undefined
-        return { confirmed: true, elapsedMs: Date.now() - started, composerReadable: drawn !== undefined, working }
+        return {
+          confirmed: true,
+          elapsedMs: Date.now() - started,
+          composerReadable: drawn !== undefined,
+          working,
+          collapsed: shown === 'collapsed',
+        }
       }
       previousMatch = rendered
     } else {

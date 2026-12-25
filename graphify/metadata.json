@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 379,
+  "communities": 395,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45904,
+  "edges": 45906,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2093,11 +2093,11 @@
     "server/terminal-form-deadline.test.ts": "4bc2e334984cff8b7ca539cd62886e2ca18d866b6c3e2689e0cce092d91a2522",
     "server/terminal-form-viewport.test.ts": "da5626030960f492c51168957fd0d514af8039f306ee72b36802c7e37022d7e6",
     "server/terminal-process-roots.test.ts": "4dcb5e7333623e53d543a590b06e88712837ba887caa1bf7f04246697a56ce15",
-    "server/terminal-question.test.ts": "fe714e3a027eedbe9a76adbc34bdc0df4c39ee7272c4f3533ff672bcbfb78304",
+    "server/terminal-question.test.ts": "e4bf8e38b3659a4688d772e0f83170c10c057acb9a5a5a1feb1a07a4c7ebf49a",
     "server/terminal-queue-delivery.test.ts": "fc45db8cfc844669d8b567c22c8f3da63f7ab00ad8f305be1fcdc70f0259fa23",
-    "server/terminal-send-uncertainty.test.ts": "555414e50a003ffc0d7665b9ea03514ef1985444323608cf12a639a888704b1f",
+    "server/terminal-send-uncertainty.test.ts": "f261c0bbff35184eec65a47f18ea3e123286e8b53f85b2b620f8b475de040f91",
     "server/terminal-session.test.ts": "83bdf78c3058534f50d7312465bc713272bb13682d2dee8481ec72723c72f0d0",
-    "server/terminal-session.ts": "95fe2d65704a0412d0b5cc5c837484b4c0550aed201b62bf3dc946867e07b121",
+    "server/terminal-session.ts": "0368ef8537e2720e859bf6d7a7a886e9689d3a812951891e4e397cfab2448187",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2549,7 +2549,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15888,
+  "nodes": 15889,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2993,13 +2993,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "41978f73f14aa56f2822f8a70a2a5d428c57ab6d8a9a0286a3a2c9d297d70a8c",
-    "communities.json": "163741e73ebed4490a754810e1db456dca48e9790560ee67c8ed2368e8e780d3",
-    "graph.html": "2852643c36b32a0951a43da3cee2e00abc444b86967b125ef57b5265f3be9872",
-    "graph.json": "18b6064613984d3621cdf10df312f27acd76d7042c9ee865b6d56c12f841e3df"
+    "GRAPH_REPORT.md": "7a13935927def47a6444740be9085db4b82f3c89eb832eb5f4690be98fe42e58",
+    "communities.json": "1257e5879dac3308a5088db07840c6491cfe131145eb4c832609664526f09b2c",
+    "graph.html": "044c22d7172fc1242d1a2e19bb2e4710d854c1298150c844662becb9b5350beb",
+    "graph.json": "0f8ce9e3c990b0fa9d4c14be8590b3fbc34c91e4f465c2b7abc23b1857b9ca6f"
   },
   "schema_version": 1,
-  "source_commit": "e82dfc8aee775601aff8ed87b2a884f9b12deb6c",
-  "source_fingerprint": "ea9f6a6da88bb5d39bb551ec5ae6aaaf0348b56492e533f5fb1aaa4c21230a30",
+  "source_commit": "00d5c92d411229a6894fc4b8b1669c71115b772f",
+  "source_fingerprint": "55139d2e77ef9971b507c925c6c99f8c84f2a723a58a7caec07837061d3aaa43",
   "working_tree_changes": []
 }

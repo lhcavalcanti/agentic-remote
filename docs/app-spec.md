@@ -1930,8 +1930,13 @@ Questions and permissions are the highest-priority UI state.
   completion, or Copilot shutting down or resuming, logged after the
   confirming message (by place in the log, not by time); the session then
   takes the status its log shows, unless a question or permission is up, and
-  the queue goes on. Every way the log is read, live transcript or not,
-  records these outcomes the same way. A restart reads the log by the same rule before it
+  the queue goes on. Its start is kept once seen: the log reader holds only
+  the log's newest part, and after the confirming message has left it any
+  root turn completion still in it ends the delivery. When that part begins
+  after the key, a stop in it is no evidence of a drop; only a message with
+  exactly its text confirms it there. Every way the log is read, live
+  transcript or not, records these outcomes the same way, and an outcome
+  whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
   expires the handoff: a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's

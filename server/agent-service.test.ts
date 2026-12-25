@@ -12718,12 +12718,14 @@ describe('AgentService deletion', () => {
       await service.store.updateStatus(sessionId, 'running')
       if (queue) await service.sendMessage(sessionId, prompt, true)
       current.pane = paneAfterTurn
+      let serial = events.length
       const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000) => {
         events = JSON.parse(JSON.stringify([...events, {
-          type, id: `${type}-${events.length}`, parentId: events.at(-1)?.id ?? null,
+          type, id: `${type}-${serial}`, parentId: events.at(-1)?.id ?? null,
           timestamp: new Date(at).toISOString(), data,
         }])) as SessionEvent[]
-        version = `events-v${events.length}`
+        serial += 1
+        version = `events-v${serial}`
       }
       const endTurn = async () => {
         log('assistant.turn_end')
@@ -12736,7 +12738,13 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
       }
       const shown = () => service.getSession(sessionId)?.queueState
-      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown }
+      // The log reader's window moves past its first `count` events.
+      const forget = (count: number) => {
+        events = events.slice(count)
+        version = `events-v${serial}-from-${count}`
+      }
+      const logged = () => events.length
+      return { service, terminal, current, sessionId, published, log, endTurn, wait, shown, forget, logged }
     }
 
     it.each([
@@ -13452,6 +13460,67 @@ describe('AgentService deletion', () => {
 
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
         expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('stays confirmed, and finishes, after its message leaves the log window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+
+        forget(logged())
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('takes no stop as a drop from a log window that starts after its key', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it.
+        forget(logged())
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('keeps its stop recheck until the drop is written', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+        const stopAt = Date.now()
+
+        log('abort', {}, stopAt)
+        log('session.idle', {}, stopAt + 1)
+        await service.refreshTranscripts()
+        const expire = vi.spyOn(service.store, 'expireTerminalHandoff')
+          .mockRejectedValueOnce(new Error('Synthetic write failure'))
+        await wait(2_500)
+        await wait(800)
+
+        expect(expire.mock.calls.length).toBeGreaterThanOrEqual(2)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
       it('is not hidden by a pass that began before the delivery was settled', async () => {
@@ -17913,6 +17982,10 @@ describe('foregroundTurnOpen', () => {
         event('assistant.turn_start', 'agent-1'),
       ]),
     ).toBe(false)
+  })
+
+  it.each(['session.start', 'session.resume'])('keeps the root turn open through an agent\'s %s', (type) => {
+    expect(foregroundTurnOpen([event('assistant.turn_start'), event(type, 'agent-1')])).toBe(true)
   })
 })
 

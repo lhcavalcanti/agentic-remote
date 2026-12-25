@@ -1192,6 +1192,9 @@ export class SessionEventProjection {
   private firstId?: string
   private lastId?: string
   private count = 0
+  // Whether the events taken in begin the log, and when the first was logged.
+  private wholeLog = false
+  private firstAt = NaN
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
   private readonly transcript = createTranscriptBuilder()
   private readonly question = createPendingUserInputTracker()
@@ -1243,7 +1246,11 @@ export class SessionEventProjection {
       start = index + 1
     }
     if (start < events.length) this.apply(events.slice(start), start)
-    if (this.count === 0) this.firstId = events[0]?.id
+    if (this.count === 0) {
+      this.firstId = events[0]?.id
+      this.wholeLog = events[0]?.type === 'session.start'
+      this.firstAt = Date.parse(events[0]?.timestamp ?? '')
+    }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
   }
@@ -1363,6 +1370,14 @@ export class SessionEventProjection {
     return this.latestCompletion
   }
 
+  /**
+   * Whether the events taken in reach back to `time`. The log reader keeps
+   * only its newest part, which may begin after it.
+   */
+  reachesBack(time: number): boolean {
+    return this.wholeLog || this.firstAt <= time
+  }
+
   /** Whether a turn ended (completed, or Copilot shut down or resumed) after the log's `index`th event. */
   endedAfter(index: number): boolean {
     return this.lastEndIndex > index
@@ -1403,7 +1418,14 @@ function deliveryOutcome(
 ): { kind: 'started' | 'dropped'; index: number; at: number } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
-  const marks = projection.marksFrom(Date.parse(handoff.keyAt))
+  const keyAt = Date.parse(handoff.keyAt)
+  const marks = projection.marksFrom(keyAt)
+  if (!projection.reachesBack(keyAt)) {
+    // What came first after the key is no longer in the window: only our
+    // own text, logged since, is evidence.
+    const ran = marks.find((mark) => candidateMessage(mark, handoff) && mark.text === own)
+    return ran && { kind: 'started', index: ran.index, at: ran.at }
+  }
   for (const [index, mark] of marks.entries()) {
     const outcome = afterKey(mark, handoff, own)
     if (outcome === 'started') return { kind: 'started', index: mark.index, at: mark.at }
@@ -1417,21 +1439,24 @@ function deliveryOutcome(
 
 /**
  * Whether a handoff's message started a turn. A queue delivery counts only by
- * its own message after its key, which no turn begun before it can have.
+ * its own message after its key, which no turn begun before it can have, or
+ * by its start kept once seen.
  */
 function handoffStarted(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   return handoff.keyAt === undefined
     ? projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))
-    : deliveryOutcome(projection, handoff)?.kind === 'started'
+    : handoff.startedAt !== undefined || deliveryOutcome(projection, handoff)?.kind === 'started'
 }
 
 /**
- * A queue delivery is finished by a turn completion, or Copilot shutting down
- * or resuming, logged after the message that confirmed it.
+ * A queue delivery is finished by a root turn completion, or Copilot shutting
+ * down or resuming, logged after the message that confirmed it. Once that
+ * message has left the log's window, every event still in it came after it.
  */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   const outcome = deliveryOutcome(projection, handoff)
-  return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
+  if (outcome?.kind === 'started') return projection.endedAfter(outcome.index)
+  return handoff.startedAt !== undefined && projection.endedAfter(-1)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -1880,6 +1905,11 @@ function eventAgentId(event: SessionEvent): string | undefined {
   )
 }
 
+/** Copilot's own process starting or resuming the session; an agent's start or resume is not. */
+function rootProcessStart(event: SessionEvent): boolean {
+  return (event.type === 'session.start' || event.type === 'session.resume') && !eventAgentId(event)
+}
+
 function isForegroundLifecycleEvent(event: SessionEvent): boolean {
   return !eventAgentId(event) && foregroundLifecycleEvents.has(event.type)
 }
@@ -2004,7 +2034,7 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
       for (const event of events) {
         const index = applied
         applied += 1
-        if ((event.type === 'session.start' || event.type === 'session.resume') && !eventAgentId(event)) {
+        if (rootProcessStart(event)) {
           workingAgents.clear()
           status = 'idle'
           emptyResponse = undefined
@@ -2097,7 +2127,7 @@ export function createStatusTracker(tasksLive?: () => boolean): StatusTracker {
 export function foregroundTurnOpen(events: readonly SessionEvent[], start = 0): boolean {
   for (let index = events.length - 1; index >= start; index -= 1) {
     const event = events[index]
-    if (event.type === 'session.start' || event.type === 'session.resume') {
+    if (rootProcessStart(event)) {
       return false
     }
     if (isForegroundLifecycleEvent(event)) {
@@ -2871,8 +2901,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // Sessions just handed a message, and when: their changes are taken in at
   // once, even inside the watcher's interval, until that message is logged.
   private readonly awaitedTranscriptEchoes = new Map<string, number>()
-  // When a stop read too early can decide a queue delivery.
-  private readonly terminalDropChecks = new Map<string, number>()
+  // When a handoff's outcome is read again though its log has not changed: a
+  // stop read too early, or a write of the outcome that failed.
+  private readonly terminalHandoffRechecks = new Map<string, number>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -5290,7 +5321,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
-      this.terminalDropChecks.delete(id)
+      this.terminalHandoffRechecks.delete(id)
       this.workspaceVersions.delete(id)
       this.backgroundTaskSyncs.delete(id)
       this.backgroundTaskTracker.remove(id)
@@ -10928,8 +10959,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     if (!version || this.eventLogVersions.get(sessionId) === version) {
       const handoff = this.store.terminalHandoff(sessionId)
-      const dropCheck = this.terminalDropChecks.get(sessionId)
-      if (handoff && (this.terminalHandoffStartExpired(handoff) || (dropCheck !== undefined && Date.now() >= dropCheck))) {
+      const recheck = this.terminalHandoffRechecks.get(sessionId)
+      if (handoff && (this.terminalHandoffStartExpired(handoff) || (recheck !== undefined && Date.now() >= recheck))) {
         const readAt = Date.now()
         const events = await this.sessionEventReader(sessionId)
         const projection = this.eventProjection(sessionId, events)
@@ -11151,6 +11182,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * session is what the log says and the queue goes on; dropped or expired, as
    * `expireTerminalHandoff` says. A restart ends the turn it started, and sets
    * the session idle and wakes its queue itself.
+   *
+   * A recheck is dropped only once what it waited for is written: a write
+   * that fails keeps one due a poll later, so even an unchanged log is read
+   * again.
    */
   private async settleTerminalHandoff(
     sessionId: string,
@@ -11159,23 +11194,50 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
     // `readAt`: when the read of `events` began.
-    { afterRestart = false, readAt = Date.now() }: { afterRestart?: boolean; readAt?: number } = {},
+    options: { afterRestart?: boolean; readAt?: number } = {},
   ): Promise<SessionDetail | undefined> {
     if (this.store.terminalQueueDispatch(sessionId)) return
-    this.terminalDropChecks.delete(sessionId)
+    try {
+      return await this.settleTerminalHandoffOnce(sessionId, observed, handoff, projection, events, options)
+    } catch (error) {
+      this.terminalHandoffRechecks.set(sessionId, Date.now() + TRANSCRIPT_POLL_MS)
+      throw error
+    }
+  }
+
+  private async settleTerminalHandoffOnce(
+    sessionId: string,
+    observed: TranscriptObservation,
+    handoff: TerminalHandoff,
+    projection: SessionEventProjection,
+    events: readonly SessionEvent[],
+    { afterRestart = false, readAt = Date.now() }: { afterRestart?: boolean; readAt?: number },
+  ): Promise<SessionDetail | undefined> {
+    const settled = (detail?: SessionDetail) => {
+      this.terminalHandoffRechecks.delete(sessionId)
+      return detail
+    }
     if (handoffStarted(projection, handoff)) {
       if (handoff.keyAt === undefined && !afterRestart) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
-        return
+        return settled()
       }
-      // A queue delivery's handoff lasts until the turn its message started ends.
-      if (!afterRestart && !handoffFinished(projection, handoff)) return
+      // A queue delivery's handoff lasts until the turn its message started
+      // ends. Its start is kept, as the log's window can move past its message.
+      if (!afterRestart && !handoffFinished(projection, handoff)) {
+        const outcome = deliveryOutcome(projection, handoff)
+        if (handoff.startedAt === undefined && outcome?.kind === 'started') {
+          await this.store.confirmTerminalHandoffStart(sessionId, handoff.id, new Date(outcome.at).toISOString())
+        }
+        return settled()
+      }
       const finished = await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed, {
         endDispatch: true,
         logged: afterRestart ? undefined : {
           status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart),
         },
       })
+      settled()
       if (finished && !afterRestart) {
         this.publish(finished)
         this.wakeTerminalQueue(sessionId)
@@ -11183,15 +11245,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return finished
     }
     if (afterRestart) {
-      return this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true })
+      return settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true }))
     }
     const outcome = deliveryOutcome(projection, handoff)
     if (outcome?.kind === 'dropped' && readAt < outcome.at + TERMINAL_DROP_SETTLE_MS) {
       // Undecided: the next pass reads the log again then.
-      this.terminalDropChecks.set(sessionId, outcome.at + TERMINAL_DROP_SETTLE_MS)
+      this.terminalHandoffRechecks.set(sessionId, outcome.at + TERMINAL_DROP_SETTLE_MS)
       return
     }
-    if (!this.terminalHandoffStartExpired(handoff, projection)) return
+    if (!this.terminalHandoffStartExpired(handoff, projection)) return settled()
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
@@ -11201,7 +11263,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const dropped = outcome?.kind === 'dropped'
       ? { status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart) }
       : undefined
-    const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped })
+    const expired = settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped }))
     if (expired) this.publish(expired)
     // Copilot dropped it with the turn it waited behind: nothing holds the queue.
     if (expired && dropped) this.wakeTerminalQueue(sessionId)

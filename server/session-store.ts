@@ -200,10 +200,10 @@ export interface TerminalHandoff {
   /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
   submitKey?: 'Enter' | 'queue'
   /**
-   * When the message that confirmed a queue delivery was logged, kept once
+   * The log event ID of the message that confirmed a queue delivery, kept once
    * seen: the log reader's window can move past that message before its turn ends.
    */
-  startedAt?: string
+  startedEventId?: string
 }
 
 export interface TerminalPlanDelivery {
@@ -3461,10 +3461,10 @@ export class SessionStore {
     })
   }
 
-  async confirmTerminalHandoffStart(sessionId: string, handoffId: string, startedAt: string): Promise<void> {
+  async confirmTerminalHandoffStart(sessionId: string, handoffId: string, startedEventId: string): Promise<void> {
     await this.mutate(sessionId, (session) => {
-      if (session.terminalHandoff) session.terminalHandoff.startedAt = startedAt
-    }, (session) => session.terminalHandoff?.id === handoffId && session.terminalHandoff.startedAt === undefined)
+      if (session.terminalHandoff) session.terminalHandoff.startedEventId = startedEventId
+    }, (session) => session.terminalHandoff?.id === handoffId && session.terminalHandoff.startedEventId === undefined)
   }
 
   async acknowledgeTerminalHandoff(

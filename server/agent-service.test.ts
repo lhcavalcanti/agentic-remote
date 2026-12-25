@@ -12733,12 +12733,14 @@ describe('AgentService deletion', () => {
       current.pane = paneAfterTurn
       let serial = events.length
       const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000) => {
+        const id = `${type}-${serial}`
         events = JSON.parse(JSON.stringify([...events, {
-          type, id: `${type}-${serial}`, parentId: events.at(-1)?.id ?? null,
+          type, id, parentId: events.at(-1)?.id ?? null,
           timestamp: new Date(at).toISOString(), data,
         }])) as SessionEvent[]
         serial += 1
         version = `events-v${serial}`
+        return id
       }
       const endTurn = async () => {
         log('assistant.turn_end')
@@ -13491,7 +13493,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         forget(logged())
         log('tool.execution_complete', {}, keyAt + 2_000)
@@ -13580,7 +13582,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         // The echo leaves the window; the reader carries both turns' starts
         // and the end of the turn ahead.
@@ -13628,7 +13630,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         // The window slides past the key, keeping the turn ahead's end and
         // the message after it.
@@ -13639,14 +13641,17 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
       })
 
-      it('is held past its start timeout while the pane shows Copilot waiting on background shells', async () => {
+      it.each([
+        ['background shells', ' ● Waiting for background shells ctrl+c interrupt'],
+        ['background agents', ' ◉ Waiting for background agents ctrl+c stop agents'],
+      ])('is held past its start timeout while the pane shows Copilot waiting on %s', async (_case, row) => {
         const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
 
         // The turn ahead ends; the start of the background task it left
         // running is no longer in the log's window.
         log('assistant.turn_end', {}, keyAt + 500)
         log('session.idle', {}, keyAt + 501)
-        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+        current.pane = `${composer}\n${row}`
         await wait(65_000)
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
         await wait(65_000)
@@ -13666,6 +13671,97 @@ describe('AgentService deletion', () => {
         })])
       })
 
+      it('expires by its start timeout when Enter sent it beside a running shell', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('does not expire on a read the log has changed since', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        // Its message is logged while the pane is looked at, after the read.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log only when its recheck is due', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('decides at once a stop dated past the settle wait, the clock set back after it', async () => {
+        const { service, sessionId, log } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 10_000)
+        log('session.idle', {}, Date.now() + 10_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('finds its confirming message by its ID, not another logged at the same time', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        // A message the transcript hides runs and ends in the same millisecond
+        // as ours is logged.
+        log('user.message', { content: '<system_reminder>Synthetic</system_reminder>' }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        const ours = log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: ours })
+
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+      })
+
       it('is finished by its own end, not a later repeat of its text, once confirmed', async () => {
         const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
 
@@ -13675,7 +13771,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
         forget(aheadEnd)
 
         // Its turn ends, and the same text, sent again, starts the next one.

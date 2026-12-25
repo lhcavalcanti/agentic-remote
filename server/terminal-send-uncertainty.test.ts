@@ -395,6 +395,9 @@ describe('queuedSubmitKey', () => {
     ['a draft that replaced the paste, its confirmation unread', composer('An unrelated synthetic draft'), undefined, text, undefined],
     ['a short draft that occurs in the paste', composer('ok'), undefined, 'The synthetic plan looks ok to ship', undefined, seen('The synthetic plan looks ok to ship')],
     ['the paste with words typed after it since its confirmation', composer(`${text} and more`), undefined, text, undefined, seen(text)],
+    // All of the paste plus anything else is never ours alone, even confirmed that way.
+    ['a draft beside the paste since before its confirmation', composer(`${text} and my own words`), undefined, text, undefined, seen(`${text} and my own words`)],
+    ['a draft beside its marker since before its confirmation', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined, seen('[Paste #1 - 12 lines] and my own words')],
     ['a short scrolled tail the confirmation did not draw', composer('Synthetic line 12'), undefined, lines, undefined],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],
     ['confirmed as text, now only the placeholder it quotes', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, undefined],

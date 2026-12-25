@@ -4151,6 +4151,9 @@ function busyRowStatus(row: CopilotBusyRow): string {
   return cells.join(' · ').replace(/…$/u, '').trimEnd()
 }
 
+/** Background agents in the footer: their offer to stop them or, once the prompt holds text, their status. */
+const BACKGROUND_AGENTS_FOOTER = /\bstop\s+ag|Waiting for background a/i
+
 /**
  * How the footer reads when it names nothing running but, at most, Copilot's
  * wait for background shells: `shells` for a busy row that may be that wait,
@@ -4160,9 +4163,9 @@ function busyRowStatus(row: CopilotBusyRow): string {
  */
 function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined {
   const controls = terminalControlLines(pane).slice(-6)
-  // An older Copilot's Esc key for work, and background agents: their offer
-  // to stop them or, once the prompt holds text, their status.
-  if (/esc\s+(?:interrupt|edit\s+prompt)|\bstop\s+ag|Waiting for background a/i.test(controls.join(' '))) {
+  const footer = controls.join(' ')
+  // An older Copilot's Esc key for work, and background agents.
+  if (/esc\s+(?:interrupt|edit\s+prompt)/i.test(footer) || BACKGROUND_AGENTS_FOOTER.test(footer)) {
     return undefined
   }
   let shells = false
@@ -4182,7 +4185,8 @@ function idleButForBackgroundShells(pane: string): 'idle' | 'shells' | undefined
  * its wait for background shells. Queued text stays held while it does.
  */
 export function terminalHoldsQueuedText(pane: string): boolean {
-  return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells'
+  return isTerminalAgentWorking(pane) || idleButForBackgroundShells(pane) === 'shells' ||
+    BACKGROUND_AGENTS_FOOTER.test(terminalControlLines(pane).slice(-6).join(' '))
 }
 
 /**
@@ -6591,20 +6595,10 @@ export function composerTookPaste(
   expected: string,
   pasted = expected,
 ): boolean {
-  return composerShowsPaste(paneBefore, paneAfter, expected, pasted) !== undefined
-}
-
-/** How the composer shows the paste: as text, as one collapse marker, or not. */
-function composerShowsPaste(
-  paneBefore: string,
-  paneAfter: string,
-  expected: string,
-  pasted: string,
-): 'text' | 'collapsed' | undefined {
   const compact = (value: string) => value.replace(/\s+/gu, '')
   const wanted = compact(expected)
   if (!wanted) {
-    return 'text'
+    return true
   }
   const drawnAfter = composerText(paneAfter)
   const drawnBefore = composerText(paneBefore)
@@ -6618,24 +6612,24 @@ function composerShowsPaste(
       pastedPlaceholderCount(compactAfter, pasted) -
       pastedPlaceholderCount(compactBefore, pasted)
     if (allAdded > 0) {
-      return allAdded === 1 &&
+      return (
+        allAdded === 1 &&
         qualifyingPasteCount(compactAfter, pasted) -
           qualifyingPasteCount(compactBefore, pasted) ===
           1
-        ? 'collapsed'
-        : undefined
+      )
     }
-    return paneEvidenceCount(paneAfter, expected, pasted) >
+    return (
+      paneEvidenceCount(paneAfter, expected, pasted) >
       paneEvidenceCount(paneBefore, expected, pasted)
-      ? 'text'
-      : undefined
+    )
   }
   // The CLI's own hint is not anybody's text, on either side of the paste.
   // Read as content it made a composer that is empty look like one holding
   // the very words being waited for.
   const after = composerHoldsText(paneAfter) ? compact(drawnAfter || '') : ''
   if (!after) {
-    return undefined
+    return false
   }
   // A composer holding only the CLI's own hint is holding nothing of anyone's,
   // and the hint names files and commands. Counted as text that was already
@@ -6651,8 +6645,6 @@ function composerShowsPaste(
     return newPlaceholders === 1 &&
       qualifyingPasteCount(after, pasted) - qualifyingPasteCount(before, pasted) === 1 &&
       plainAfter === plainBefore
-      ? 'collapsed'
-      : undefined
   }
   const occurrences = (haystack: string, needle: string) => {
     let found = 0
@@ -6669,7 +6661,7 @@ function composerShowsPaste(
   // One more than the composer already held. The same text may have been
   // typed there and left, and its mere presence would prove nothing.
   if (occurrences(plainAfter, wanted) > occurrences(plainBefore, wanted)) {
-    return 'text'
+    return true
   }
   // Long logical lines scroll within the CLI's bounded composer. An empty
   // composer gaining a substantial suffix of the paste is still evidence;
@@ -6679,8 +6671,6 @@ function composerShowsPaste(
     plainAfter.length >= 64 &&
     plainAfter.length < wanted.length &&
     wanted.endsWith(plainAfter)
-    ? 'text'
-    : undefined
 }
 
 /**
@@ -6742,12 +6732,13 @@ export function queuedSubmitKey(
 /**
  * Whether the prompt, read without its own marker and compared without
  * whitespace, visibly is not this paste as its confirmation saw it
- * (`confirmed`). Unread, nothing is known. Empty contradicts. Drawn as the
- * confirmation drew it, a paste drawn differently or as one marker, it stays
- * what was confirmed. Otherwise only a marker is not the confirmed one, and
- * anything else must be a part of the paste long enough to be it, scrolled:
- * the whole paste, or at least 32 characters of it. A draft typed over the
- * paste, or beside it, is not.
+ * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
+ * paste plus anything else is never ours alone, even when it was confirmed
+ * that way. A collapse marker our text doesn't quote is ours only as the one
+ * marker the confirmation drew. Drawn as the confirmation drew it, a paste
+ * drawn differently stays what was confirmed. Anything else must be a part of
+ * the paste long enough to be it, scrolled: at least 32 characters of it, or
+ * all of a shorter paste.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6758,10 +6749,11 @@ export function composerContradictsPaste(
   const bare = composer.trim()
   if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
   const drawn = compactComposer(composer)
-  if (drawn === confirmed) return false
-  const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
-  if (markers.length === 1 && markers[0][0] === drawn) return true
   const own = compactComposer(pasted)
+  if (own && drawn.includes(own)) return drawn !== own
+  const markers = drawnPlaceholders(drawn, pasted)
+  if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
+  if (drawn === confirmed) return false
   return !(own.includes(drawn) && drawn.length >= Math.min(own.length, 32))
 }
 
@@ -6871,8 +6863,9 @@ async function waitForComposerPaste(
   for (;;) {
     const pane = await capturePane(target)
     const drawn = composerText(pane)
-    const shown = composerShowsPaste(paneBefore, pane, expected, pasted)
-    if (shown) {
+    if (
+      composerTookPaste(paneBefore, pane, expected, pasted)
+    ) {
       const rendered = drawn ?? pane
       if (rendered === previousMatch) {
         const working = observeWorking

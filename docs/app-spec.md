@@ -1921,8 +1921,9 @@ Questions and permissions are the highest-priority UI state.
   Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
   Copilot shutting down or resuming, drops it with Copilot's own queue, unless
   a later message with exactly its text would confirm it; a stop decides only
-  on a read begun at least 2 seconds after it, and until then the delivery is
-  undecided and the log is read again then: the notice quotes it ("This message
+  on a read begun at least 2 seconds after it, or at once when it is dated
+  more than 2 seconds after the read (the clock set back since), and until
+  then the delivery is undecided and the log is read again then: the notice quotes it ("This message
   was waiting behind the agent's turn when that turn was stopped, so it was
   not sent."), the session takes the status its log shows unless a question
   or permission is up, which stays as it is, and the queue goes on when the
@@ -1930,8 +1931,9 @@ Questions and permissions are the highest-priority UI state.
   completion, or Copilot shutting down or resuming, logged after the
   confirming message (by place in the log, not by time); the session then
   takes the status its log shows, unless a question or permission is up, and
-  the queue goes on. Its start is kept once seen and then decides its end, so
-  a later message with the same text never stands in for it: the log reader holds only
+  the queue goes on. The confirming message's log event ID is kept once seen
+  and then decides its end, so a later message with the same text or time
+  never stands in for it: the log reader holds only
   the log's newest part, with a few lifecycle records carried from before it,
   and after the confirming message has left it any root turn completion in
   the contiguous part ends the delivery (the carried records never count). The
@@ -1945,13 +1947,16 @@ Questions and permissions are the highest-priority UI state.
   expires the handoff: a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's
-  turn), or background shells or agents running; its start
-  timeout counts from when the last of them ended. Before it expires by that
-  timeout (not when dropped), the pane is read once: while it shows Copilot
-  working, background agents or its wait for background shells, which the log
-  may no longer show once their start has left the reader's window, it is
-  held, and the pane is read again a start timeout later; no pane, or an idle
-  one, expires it. A steer sent while it
+  turn), nor a Ctrl+Q one while background shells or agents run, as only a
+  Ctrl+Q message waits for them; its start timeout counts from when the last
+  of them ended, and an Enter one expires a start timeout after its turn
+  ahead ended whatever runs in the background. Before a Ctrl+Q one expires by
+  that timeout (not when dropped), the pane is read once: while it shows
+  Copilot working, background agents (their footer) or its wait for
+  background shells, which the log may no longer show once their start has
+  left the reader's window, it is held, and the pane is read again a start
+  timeout later; no pane, or an idle one, expires it. When the log changed
+  after it was read, nothing expires before the next read. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before
   the key; restoring flow control is best effort and never makes a sent key
@@ -1960,11 +1965,13 @@ Questions and permissions are the highest-priority UI state.
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
   so a `>` somebody typed counts as text, and compared without whitespace):
-  empty. A prompt drawn exactly as the confirming reading drew it, a paste
-  drawn differently or as one collapse placeholder, is that paste. Otherwise
-  only a placeholder is not, and anything else must be a part of the paste,
-  scrolled, at least 32 characters long or the whole paste: a draft typed over
-  the paste or beside it, however short, is not. The confirmation takes a placeholder the message itself contains as
+  empty, or the whole paste and anything more, even when the confirmation saw
+  it so. A placeholder the paste does not quote is that paste only when the
+  prompt is that one placeholder alone, drawn as the confirming reading drew
+  it. Otherwise a prompt drawn exactly as the confirming reading drew it, a
+  paste drawn differently, is that paste, and anything else must be a part of
+  the paste, scrolled, at least 32 characters long or the whole paste: a
+  draft typed over the paste or beside it, however short, is not. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message

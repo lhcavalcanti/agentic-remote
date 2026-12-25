@@ -12719,7 +12719,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         let commandRefusal: unknown
         // A command's expansion checked before the claim is the one typed.
         let checkedCommand: string | undefined
-        let tooLong = false
+        // The terminal refused the text: the queue stays held, since waking
+        // it would send the original in place of the rewrite.
+        let textRefused = false
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
@@ -12756,7 +12758,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               try {
                 assertTerminalMessageFits(content)
               } catch (error) {
-                tooLong = true
+                textRefused = true
                 commandRefusal = error
                 throw error
               }
@@ -12766,6 +12768,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             assertIdle(this.queuedDispatches.view(current))
             if (terminal) {
               await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
+                .catch((error: unknown) => {
+                  if (terminalRefusedText(error)) textRefused = true
+                  throw error
+                })
             } else if (prompt.command) {
               await this.runCommand(
                 sessionId, content, false, undefined, true, delivery,
@@ -12779,7 +12785,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
-        resumeQueue = !tooLong
+        resumeQueue = !textRefused
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
           throw commandRefusal
         }

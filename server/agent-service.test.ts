@@ -13197,6 +13197,18 @@ describe('AgentService deletion', () => {
       await expect(service.dispatchQueuedPrompt(sessionId, promptId!, `/yolo ${'\u20ac'.repeat(6_824)}`))
         .rejects.toMatchObject(refusal)
       expect(wake).not.toHaveBeenCalled()
+      // A rewrite the terminal refuses leaves the queue held, as a too-long
+      // one does: waking it would send the original in its place.
+      terminal.send.mockRejectedValueOnce(Object.assign(
+        new Error('The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'),
+        { statusCode: 422, uncertainDelivery: false },
+      ))
+      const refusedRewrite = await service.dispatchQueuedPrompt(sessionId, promptId!, 'rewritten for Send now')
+        .catch((error: unknown) => error)
+      expect(refusedRewrite).not.toMatchObject({ outcome: 'sent' })
+      expect(wake).not.toHaveBeenCalled()
+      expect(terminal.send).toHaveBeenCalledTimes(1)
+      terminal.send.mockClear()
       wake.mockRestore()
 
       const session = service.getSession(sessionId)

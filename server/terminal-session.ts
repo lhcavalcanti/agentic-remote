@@ -388,6 +388,11 @@ interface FormReplyProgress {
   committed: boolean
   /** The form was seen to close, so only cleanup can still be running. */
   closed: boolean
+  /**
+   * tmux refused a value before any key was sent. Recorded before cleanup
+   * starts, so neither cleanup nor the deadline can replace it.
+   */
+  refused?: TerminalPasteRefusedError
 }
 
 class FormReplyDeadlineError extends Error {
@@ -399,6 +404,14 @@ class FormReplyDeadlineError extends Error {
 
 const FORM_REPLY_NOT_SUBMITTED_TIMEOUT =
   'The terminal form reply timed out before it could be submitted. Nothing was submitted; try again.'
+
+/**
+ * Its fixed text says what to change; a cause would carry tmux's command line.
+ * Nothing was typed, whatever happened while cleaning up.
+ */
+function formReplyRefused(refusal: TerminalPasteRefusedError): TerminalFormReplyError {
+  return new TerminalFormReplyError(refusal.message, 'not-submitted', undefined, refusal.statusCode)
+}
 
 /** What a caller is told when a form reply's deadline passes first. */
 function formReplyExpired(progress: FormReplyProgress): TerminalFormReplyError {
@@ -414,6 +427,7 @@ function formReplyExpired(progress: FormReplyProgress): TerminalFormReplyError {
       'uncertain',
     )
   }
+  if (progress.refused) return formReplyRefused(progress.refused)
   return new TerminalFormReplyError(
     progress.started
       ? FORM_REPLY_NOT_SUBMITTED_TIMEOUT
@@ -2002,7 +2016,6 @@ export class TmuxTerminalSessionController
     let attempted = false
     let result = false
     let failure: unknown
-    let refusal: TerminalPasteRefusedError | undefined
     const processStart = async () => {
       const data = await readFile(`/proc/${owner.pid}/stat`, 'utf8')
       return data.slice(data.lastIndexOf(')') + 2).split(' ')[19]
@@ -2197,7 +2210,10 @@ export class TmuxTerminalSessionController
             load: async (value) => {
               live()
               const buffer = `agentic-remote-form-${randomUUID()}`
-              await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket })
+              await loadTmuxBuffer(buffer, value, { timeout: 2_000, socket }).catch((error: unknown) => {
+                if (error instanceof TerminalPasteRefusedError && !attempted) progress.refused = error
+                throw error
+              })
               loaded.push(buffer)
               return buffer
             },
@@ -2223,7 +2239,6 @@ export class TmuxTerminalSessionController
       }
     } catch (error) {
       failure = error
-      if (error instanceof TerminalPasteRefusedError) refusal = error
     } finally {
       if (original && expanded) {
         try {
@@ -2235,11 +2250,7 @@ export class TmuxTerminalSessionController
         }
       }
     }
-    if (refusal && !attempted && !result) {
-      // Its fixed text says what to change; a cause would carry tmux's
-      // command line. Nothing was typed even if restoring the size failed.
-      throw new TerminalFormReplyError(refusal.message, 'not-submitted', undefined, refusal.statusCode)
-    }
+    if (progress.refused && !attempted && !result) throw formReplyRefused(progress.refused)
     if (failure || (attempted && !result)) {
       const outcome = result ? 'submitted' : attempted ? 'uncertain' : 'not-submitted'
       throw new TerminalFormReplyError(

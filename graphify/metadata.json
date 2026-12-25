@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 373,
+  "communities": 353,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45843,
+  "edges": 45844,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2217,8 +2217,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "2d92e92f257e83c7e04af2c644dbc8eff80db4910b5e54b05f604f00352f3f57",
-    "src/App.tsx": "efd762978cfbb54f1c78c02156eecdb4420d93a31df3757b7762ccc52c4d9835",
+    "src/App.test.tsx": "53f417fb86147208642b1b0c562ce3cdd88ac932a183f898219a82f0ae72bd86",
+    "src/App.tsx": "ee5701e8e128d2d54794bc7071e950be7f3525eb34a2d18d837f3cecc1e5f98c",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2993,13 +2993,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8cd4fd77a7e63e9ea6e3c4610b1202630ba4f879c0eca4a2090f5037861ec361",
-    "communities.json": "7ac11a2d35b50670394386b5456c1bbca6455de4239c012eca0c449df56b97d3",
-    "graph.html": "966d83e0901aee8d72e839ba500807f0e2853a5cbb8a42468709f2e170def863",
-    "graph.json": "b813209bbc992ab983697d85faea304aa4bd1a1a6a15ae1369479a2be40b0cd8"
+    "GRAPH_REPORT.md": "1084d6bf4f77c99ef124b5b19c4718ed50d773e2439515d2d823c2b5d59f37ab",
+    "communities.json": "1535678686f4fc0b943fae8e24f8251943900e9f2a481980141a2190758c3afe",
+    "graph.html": "386889566e3427ba4c5bc9a3e1ccaeed941d0a89f1594d7eed41eb6921f6f7a8",
+    "graph.json": "7da0a1b1b908cfcdf38a5d15e066eb577145c15f78b7aae58b6e942961840a53"
   },
   "schema_version": 1,
-  "source_commit": "44fae64d1beab243f0ae061a725f8072d752a33a",
-  "source_fingerprint": "e7c14e8bb34b2fc18fba0c73df1ed1dc43f811cbd6af788185e0aa30d0c41b75",
+  "source_commit": "cefe782f9015f74d3e402b0a77cbba935cdfe33f",
+  "source_fingerprint": "ef749493d6604bf9dbeccd37c37dff4faee3e1b3f676c3c56339ac4760abb782",
   "working_tree_changes": []
 }

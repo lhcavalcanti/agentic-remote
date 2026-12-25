@@ -13181,6 +13181,27 @@ describe('AgentService deletion', () => {
         ])
       })
 
+      it('is held without a notice while a background agent runs, then counts from its end', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        log('subagent.started', agent, keyAt + 500)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('subagent.completed', agent, Date.now())
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
       it.each([
         ['a turn begun under the paste', 'Typed at the terminal', 500],
         ['a turn begun with the same text', prompt, 500],

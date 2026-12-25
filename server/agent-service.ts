@@ -4843,12 +4843,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
     }
     if (pendingHandoff) {
-      // A queue delivery its log confirmed did start a turn: no notice.
-      const confirmed = pendingHandoff.keyAt !== undefined &&
-        handoffStarted(this.eventProjection(id, await this.sessionEventReader(id)), pendingHandoff)
-      await (confirmed
-        ? this.store.acknowledgeTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id))
-        : this.store.expireTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id), { afterRestart: true }))
+      await this.store.expireTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id), { afterRestart: true })
     }
     const restarted = await this.store.update(id, (session) => {
       session.status = 'idle'

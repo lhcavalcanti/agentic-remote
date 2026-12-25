@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; behindTurn?: boolean }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -190,6 +190,8 @@ export interface TerminalHandoff {
   handedAt: string
   workingAtSubmit?: boolean
   precedingDispatchAt?: string
+  /** Submitted with Ctrl+Q while a turn ran, so it waits in Copilot's own queue. */
+  behindTurn?: boolean
 }
 
 export interface TerminalPlanDelivery {
@@ -3020,6 +3022,7 @@ export class SessionStore {
         if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
+          ...(outcome.behindTurn ? { behindTurn: true } : {}),
         })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
@@ -3463,7 +3466,8 @@ export class SessionStore {
       let notice = afterRestart
         ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
         : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
-      if (session.failedPrompt) {
+      // A message Copilot dropped from its own queue holds nothing back.
+      if (session.failedPrompt || handoff.behindTurn) {
         notice += `\n\n${handoff.content}`
       } else {
         session.failedPrompt = {
@@ -3473,7 +3477,11 @@ export class SessionStore {
       session.messages.push({
         id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
       })
-      if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
+      if (handoff.behindTurn && !afterRestart && !keepForeground) {
+        session.status = 'idle'
+        session.foregroundTurnActive = false
+        session.activity = undefined
+      } else if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
         session.status = 'error'
         session.foregroundTurnActive = false
         session.activity = 'Terminal message did not start'

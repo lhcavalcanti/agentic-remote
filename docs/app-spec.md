@@ -1912,16 +1912,20 @@ Questions and permissions are the highest-priority UI state.
   stale question's answer) MUST be submitted with Ctrl+Q, not Enter, once its
   paste is confirmed: Copilot sends it at once from an idle prompt and keeps
   it in its own queue behind a turn started since, so nothing is ever taken
-  back or deleted. Until #1097, a message waiting in Copilot's own queue that
-  Stop drops isn't reported. Ctrl+Q MUST NOT be pressed, and the send is
+  back or deleted. A queue delivery whose last reading showed a turn running
+  starts only by its own message in the event log: until then it is
+  unconfirmed while that turn runs, the start timeout counts from the turn's
+  end, and a stop of the turn with no such message expires it at once. An
+  expired one gets the notice quoting its text, and the queue goes on.
+  Ctrl+Q MUST NOT be pressed, and the send is
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
   so a `>` somebody typed counts as text): empty; for a paste confirmed as one
   collapse placeholder, anything but exactly one placeholder with the paste's
   line count (`- L lines` or the legacy `+L lines`); for a paste confirmed as
-  text, other text beside it or a placeholder the message itself does not
-  contain. The confirmation takes a placeholder the message itself contains as
+  text, other text beside it, only a placeholder, or a placeholder the message
+  itself does not contain. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw.
   A paste the prompt does not show whole proves nothing and is pressed. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
@@ -1932,8 +1936,7 @@ Questions and permissions are the highest-priority UI state.
   enter to confirm`, whole or cut at or after its Enter key) among the lines below
   the prompt means something is open over it, for both readings; the same
   words in the transcript or the prompt's own text do not. A divider row is
-  not a footer, nor the edge of a flat prompt, whose edge is the first rule
-  after it. The key is chosen from that last
+  not a footer. The key is chosen from that last
   reading and the event log, read for every such send, not from how the send
   was admitted: Enter only when the log shows the turn over with shells
   running and no agent and the pane itself shows the shells' wait or a drawn

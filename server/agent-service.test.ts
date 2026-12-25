@@ -43,7 +43,7 @@ import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, Tm
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
 // An idle-only send hands the controller the event log to choose its key from.
-const idleShellEvidence = { shellEvidence: expect.any(Function) }
+const idleShellEvidence = { shellEvidence: expect.any(Function), onQueuedBehindTurn: expect.any(Function) }
 
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
@@ -12354,7 +12354,11 @@ describe('AgentService deletion', () => {
     const prompt = 'Why are these preview features not available to be tested?'
     const typedBesideShells = (sessionId: string) => [
       sessionId, prompt, false,
-      { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog: expect.any(Function) } },
+      {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+        onQueuedBehindTurn: expect.any(Function),
+      },
     ]
 
     beforeEach(() => {
@@ -12659,17 +12663,19 @@ describe('AgentService deletion', () => {
         type: 'assistant.turn_start', id: 'turn', parentId: null,
         timestamp: new Date(Date.now() - 60_000).toISOString(), data: {},
       }])) as SessionEvent[]
-      const current = { pane: busy }
+      const current = { pane: busy, behindTurn: false }
       const terminal = {
         has: vi.fn(async () => true),
         send: vi.fn(async () => true),
         // As the terminal does, nothing is typed until its prompt is free.
-        sendWhenIdle: vi.fn(async () => {
+        sendWhenIdle: vi.fn(async (_id: string, _content: string, options?: { onQueuedBehindTurn?: () => void }) => {
           if (!terminalInputReady(current.pane)) {
             throw Object.assign(new Error('The terminal is not ready for this input.'), {
               statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
             })
           }
+          // A turn started under the paste: Ctrl+Q queued it behind that turn.
+          if (current.behindTurn) options?.onQueuedBehindTurn?.()
           return true
         }),
         capture: vi.fn(async () => current.pane),
@@ -12699,10 +12705,10 @@ describe('AgentService deletion', () => {
       await service.store.updateStatus(sessionId, 'running')
       await service.sendMessage(sessionId, prompt, true)
       current.pane = paneAfterTurn
-      const log = (type: string) => {
+      const log = (type: string, data: Record<string, unknown> = {}) => {
         events = JSON.parse(JSON.stringify([...events, {
           type, id: `${type}-${events.length}`, parentId: events.at(-1)?.id ?? null,
-          timestamp: new Date(Date.now() + 1_000).toISOString(), data: {},
+          timestamp: new Date(Date.now() + 1_000).toISOString(), data,
         }])) as SessionEvent[]
         version = `events-v${events.length}`
       }
@@ -12950,6 +12956,74 @@ describe('AgentService deletion', () => {
       await Promise.all([...service['terminalQueueWakeups'].values()])
 
       expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, idleShellEvidence]])
+    })
+
+    // Copilot holds a message submitted with Ctrl+Q behind a running turn in
+    // its own queue, and drops it if that turn is stopped: only the message's
+    // own entry in the log says it started.
+    describe('delivered with Ctrl+Q behind a turn that started under the paste', () => {
+      const notices = (service: AgentService, sessionId: string) =>
+        service.getSession(sessionId)?.messages.filter((message) => message.role === 'notice') ?? []
+
+      async function deliveredBehindTurn() {
+        const harness = await queuedForPrompt(ready)
+        harness.current.behindTurn = true
+        await harness.endTurn()
+        expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, idleShellEvidence]])
+        harness.current.behindTurn = false
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt, behindTurn: true })
+        // The turn that started under the paste is logged; the message waits behind it.
+        harness.log('user.message', { content: 'Typed at the terminal' })
+        harness.log('assistant.turn_start')
+        await harness.service.refreshTranscripts()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt })
+        return harness
+      }
+
+      it('is confirmed by its own message once that turn ends', async () => {
+        const { service, sessionId, log, endTurn } = await deliveredBehindTurn()
+
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        log('user.message', { content: prompt })
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('says so, quoting it, when that turn is stopped, and the queue goes on', async () => {
+        const { service, terminal, sessionId, log } = await deliveredBehindTurn()
+        await service.sendMessage(sessionId, 'Next queued message', true)
+
+        log('abort')
+        log('session.idle')
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringMatching(new RegExp(`did not start a recorded turn[^]*\\n\\n${prompt}$`)) }),
+        ])
+        expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+        await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
+          .toEqual([prompt, 'Next queued message']))
+      })
+
+      it('waits out a turn longer than the start timeout, then counts from its end', async () => {
+        const { service, sessionId, endTurn, wait } = await deliveredBehindTurn()
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await endTurn()
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining(prompt) }),
+        ])
+      })
     })
   })
 

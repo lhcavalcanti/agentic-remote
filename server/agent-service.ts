@@ -1188,6 +1188,8 @@ export class SessionEventProjection {
   private changedFolder = false
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
+  private latestAbort = -Infinity
+  private readonly userMessages: { time: number; content: string }[] = []
 
   constructor(readonly metadataStart = 0) {}
 
@@ -1247,6 +1249,13 @@ export class SessionEventProjection {
         const time = Date.parse(event.timestamp)
         if (Number.isFinite(time)) this.latestTurnEvidence = Math.max(this.latestTurnEvidence, time)
       }
+      if (event.type === 'user.message') {
+        this.userMessages.push({ time: Date.parse(event.timestamp), content: visibleUserContent(event.data.content) })
+        if (this.userMessages.length > 32) this.userMessages.shift()
+      } else if (event.type === 'abort') {
+        const time = Date.parse(event.timestamp)
+        if (Number.isFinite(time)) this.latestAbort = Math.max(this.latestAbort, time)
+      }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1302,6 +1311,32 @@ export class SessionEventProjection {
   foregroundTurnRecordedSince(time: number): boolean {
     return this.latestTurnEvidence >= time
   }
+
+  /** Whether `content` itself was logged as a message at or after `time`. */
+  userMessageSince(time: number, content: string): boolean {
+    const text = content.trim()
+    return this.userMessages.some((message) => message.time >= time && message.content === text)
+  }
+
+  abortedSince(time: number): boolean {
+    return this.latestAbort >= time
+  }
+
+  lastCompletion(): number | undefined {
+    return this.latestCompletion
+  }
+}
+
+/**
+ * Whether a handoff's message started a turn. One Ctrl+Q queued behind a
+ * running turn counts only by its own message in the log: that turn's own
+ * events say nothing of it, and Copilot drops it if the turn is stopped.
+ */
+function handoffStarted(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
+  const since = Date.parse(handoff.dispatchedAt)
+  return handoff.behindTurn
+    ? projection.userMessageSince(since, handoff.content)
+    : projection.foregroundTurnRecordedSince(since)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -10853,7 +10888,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         Date.parse(lastEventTimestamp) < Date.parse(watermark))
     ) {
       // The watermark protects the live transcript, not the fact that a turn started.
-      if (handoff && projection?.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
+      if (handoff && projection && handoffStarted(projection, handoff)) {
         await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
       }
       this.eventLogVersions.set(sessionId, version)
@@ -10881,7 +10916,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const completion = queueDispatchAt && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
       : foregroundCompletedSince(metadata, dispatchTime))
-    const recordedTurn = projection?.foregroundTurnRecordedSince(dispatchTime)
+    const recordedTurn = projection && (handoff && handoff.dispatchedAt === queueDispatchAt
+      ? handoffStarted(projection, handoff)
+      : projection.foregroundTurnRecordedSince(dispatchTime))
     const expired = projection && handoff
       ? await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection) : undefined
     let status = expired?.status ?? loggedStatus
@@ -10965,8 +11002,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private terminalHandoffStartExpired(handoff: TerminalHandoff): boolean {
-    return Date.now() >= Date.parse(handoff.handedAt) + TERMINAL_HANDOFF_START_TIMEOUT_MS
+  /**
+   * A message queued behind a turn has its start timeout counted from that
+   * turn's end, and expires at once if the turn was stopped.
+   */
+  private terminalHandoffStartExpired(handoff: TerminalHandoff, projection?: SessionEventProjection): boolean {
+    let from = Date.parse(handoff.handedAt)
+    if (handoff.behindTurn && projection) {
+      if (projection.abortedSince(Date.parse(handoff.dispatchedAt))) return true
+      if (projection.status() === 'running') return false
+      from = Math.max(from, projection.lastCompletion() ?? from)
+    }
+    return Date.now() >= from + TERMINAL_HANDOFF_START_TIMEOUT_MS
   }
 
   private async reconcileTerminalHandoff(
@@ -10975,11 +11022,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
   ): Promise<SessionDetail | undefined> {
-    if (projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))) {
+    if (handoffStarted(projection, handoff)) {
       await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
       return
     }
-    if (!this.terminalHandoffStartExpired(handoff)) return
+    if (!this.terminalHandoffStartExpired(handoff, projection)) return
     // A busy-pane handoff may have joined an earlier real turn. Only
     // post-handoff evidence, not an old running log, can keep it active.
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
@@ -10987,6 +11034,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
     const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground })
     if (expired) this.publish(expired)
+    if (expired && handoff.behindTurn) this.wakeTerminalQueue(sessionId)
     return expired
   }
 
@@ -13044,6 +13092,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let quiet = false
       try {
         const handedAt = Date.now()
+        let behindTurn = false as boolean
+        const onQueuedBehindTurn = () => { behindTurn = true }
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
           : besideBackgroundShells
@@ -13053,10 +13103,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ? await this.terminalController.send(sessionId, next.content, false, {
                 allowDuringAgentExecution: true,
                 backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) },
+                onQueuedBehindTurn,
               })
             : this.terminalController.sendWhenIdle
               ? await this.terminalController.sendWhenIdle(sessionId, next.content, {
                 shellEvidence: () => this.readBackgroundShellsEvidence(sessionId),
+                onQueuedBehindTurn,
               })
               : await this.terminalController.send(sessionId, next.content, false)
         if (!sent) {
@@ -13068,7 +13120,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         outcome = next.command
           ? { kind: 'feedback', command: next.content, before, handedAt: confirmedAt }
           // A steer joins the turn already running rather than starting one.
-          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt }
+          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(behindTurn ? { behindTurn } : {}) }
       } catch (error) {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)

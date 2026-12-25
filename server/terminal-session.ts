@@ -113,6 +113,12 @@ export interface TerminalSendOptions {
   confirm?: () => void
   /** Reports the last confirmed composer frame only after submission succeeds. */
   onSubmitted?: (working: boolean | undefined) => void
+  /**
+   * Called after a queued send's Ctrl+Q when its last reading showed a turn
+   * running: Copilot holds the message in its own queue behind that turn and
+   * drops it if the turn is stopped.
+   */
+  onQueuedBehindTurn?: () => void
 }
 
 export interface TerminalCancelOptions {
@@ -290,7 +296,7 @@ export interface TerminalSessionController {
   sendWhenIdle?(
     sessionId: string,
     content: string,
-    options?: Pick<TerminalSendOptions, 'shellEvidence'>,
+    options?: Pick<TerminalSendOptions, 'shellEvidence' | 'onQueuedBehindTurn'>,
   ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
@@ -2361,7 +2367,7 @@ export class TmuxTerminalSessionController
   async sendWhenIdle(
     sessionId: string,
     content: string,
-    options: Pick<TerminalSendOptions, 'shellEvidence'> = {},
+    options: Pick<TerminalSendOptions, 'shellEvidence' | 'onQueuedBehindTurn'> = {},
   ): Promise<boolean> {
     return this.sendInternal(sessionId, content, false, true, options)
   }
@@ -2875,6 +2881,7 @@ export class TmuxTerminalSessionController
             idleOnly || besideShells,
             options.shellEvidence ?? options.backgroundShellsOnly?.eventLog,
             options.onSubmitted,
+            options.onQueuedBehindTurn,
           )
         } catch (error) {
           if (!pasteAcknowledged && error && typeof error === 'object' &&
@@ -2910,6 +2917,7 @@ export class TmuxTerminalSessionController
     queued: boolean,
     shellEvidence: TerminalSendOptions['shellEvidence'],
     onSubmitted?: TerminalSendOptions['onSubmitted'],
+    onQueuedBehindTurn?: TerminalSendOptions['onQueuedBehindTurn'],
   ): Promise<boolean> {
       const target = owner.target
       const paste = await waitForComposerPaste(
@@ -2959,17 +2967,21 @@ export class TmuxTerminalSessionController
         )
       }
       let key: SubmitKey = enqueue ? 'queue' : 'Enter'
+      let behindTurn = false
       if (queued) {
         // The log first, then the pane, so the key follows the capture.
         const log = await shellEvidence?.()
-        const read = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
+        const pane = await capturePane(target)
+        const read = queuedSubmitKey(pane, log, content, paste.collapsed === true)
         if (!read) throw new Error('The terminal changed before queued submission')
         key = read
+        behindTurn = read === 'queue' && (isTerminalAgentWorking(pane) || log?.turnOver === false)
       }
       // The paste may have been awaited for many seconds, and the event
       // log read since: the key goes only to the owner the paste was typed in.
       await pressSubmitKey(target, key, () => this.sameOwner(sessionId, owner))
       onSubmitted?.(paste.working)
+      if (behindTurn) onQueuedBehindTurn?.()
       return true
   }
 
@@ -4371,10 +4383,7 @@ function flatComposerFrame(
       if (!FLAT_COMPOSER_EDGE.test(lines[top])) {
         continue
       }
-      // The first rule after the prompt is its edge; a divider drawn below
-      // it is not part of the prompt.
-      const edge = lines.findIndex((line, index) => index > top && FLAT_COMPOSER_EDGE.test(line))
-      const frame = { top, bottom: edge, flat: true }
+      const frame = { top, bottom, flat: true }
       const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
       if (promptMarker) {
         return { ...frame, promptMarker }
@@ -6678,7 +6687,8 @@ type SubmitKey = 'Enter' | 'queue'
  *
  * The last reading takes a live prompt by the same rule as the reading before
  * the paste, a prompt without a footer included: a stricter one would leave a
- * typed message unsent.
+ * typed message unsent. A divider drawn right below a flat prompt is taken
+ * for its edge, as on main, and then refuses the key as text beside the paste.
  */
 export function queuedSubmitKey(
   pane: string,
@@ -6703,9 +6713,9 @@ export function queuedSubmitKey(
  * as its confirmation saw it. Empty contradicts either way. A paste confirmed
  * as one collapse marker must still be exactly one marker with its line
  * count. A paste confirmed as text contradicts with all of it and something
- * else, or with a marker it does not itself contain; one not wholly visible
- * -- scrolled, wrapped or drawn differently -- proves nothing, and must not
- * hold a queue.
+ * else, with only a marker, or with a marker it does not itself contain; one
+ * not wholly visible -- scrolled, wrapped or drawn differently -- proves
+ * nothing, and must not hold a queue.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6723,7 +6733,10 @@ export function composerContradictsPaste(
   }
   const own = compact(pasted)
   if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
-  return [...drawn.matchAll(PASTED_PLACEHOLDERS)].some((marker) => !own.includes(marker[0]))
+  const markers = [...drawn.matchAll(PASTED_PLACEHOLDERS)]
+  // Text does not turn into a marker by itself, quoted or not.
+  if (markers.length === 1 && markers[0][0] === drawn) return true
+  return markers.some((marker) => !own.includes(marker[0]))
 }
 
 /**

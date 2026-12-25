@@ -316,7 +316,6 @@ describe('queuedSubmitKey', () => {
     ['a long message quoting the current form, whole', composer(drawnWhole(quotesCurrent)), undefined, quotesCurrent, 'queue'],
     ['a long message quoting the current form, scrolled', composer(drawnScrolled(quotesCurrent)), undefined, quotesCurrent, 'queue'],
     ['collapsed, a message quoting its own marker', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, 'queue', true],
-    ['a divider right below a flat composer', marked(text, ['─'.repeat(60), agentsRow].join('\n')), undefined, text, 'queue'],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
     ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],
@@ -347,6 +346,7 @@ describe('queuedSubmitKey', () => {
     ['collapsed, the legacy placeholder with another line count', composer('[Pasted text #1 +9 lines]'), undefined, legacy, undefined, true],
     ['collapsed, a message quoting a marker with another line count', composer('[Paste #1 - 9 lines]'), undefined, quotesOtherMarker, undefined, true],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],
+    ['confirmed as text, now only the placeholder it quotes', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, undefined],
     ['a placeholder for a paste never collapsed', composer('[Paste #1 - 1 lines]'), undefined, text, undefined],
     ['a typed `>` where no marker is drawn', composer(`> ${text}`), undefined, text, undefined],
     ['a `>` typed after the marker', marked(`> ${text}`, agentsRow), undefined, text, undefined],

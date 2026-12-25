@@ -152,17 +152,28 @@ describe('messagesFromHistory', () => {
   it('reduces a long tool-heavy history in linear time', () => {
     // Proportional rather than absolute, so a slow machine does not fail it:
     // the quadratic reduction took roughly sixteen times as long for four
-    // times the events, a linear one about four.
-    const time = (length: number) => {
-      const events = eventsFor(7, length)
+    // times the events, a linear one about four. The sizes alternate and each
+    // keeps its fastest CPU time, so load, which only adds time, cannot land
+    // on one side of the ratio.
+    const small = eventsFor(7, 5_000)
+    const large = eventsFor(7, 20_000)
+    const cpuMs = (events: SessionEvent[]) => {
+      const started = process.cpuUsage()
       messagesFromHistory(events)
-      const started = performance.now()
-      for (let round = 0; round < 3; round += 1) messagesFromHistory(events)
-      return performance.now() - started
+      const { user, system } = process.cpuUsage(started)
+      return (user + system) / 1_000
     }
-    const small = time(5_000)
-    const large = time(20_000)
-    expect(large / small).toBeLessThan(10)
+    messagesFromHistory(small)
+    messagesFromHistory(large)
+    let fastestSmall = Infinity
+    let fastestLarge = Infinity
+    for (let round = 0; round < 7; round += 1) {
+      fastestSmall = Math.min(fastestSmall, cpuMs(small))
+      fastestLarge = Math.min(fastestLarge, cpuMs(large))
+    }
+    // Measured over 30 runs each on the dev VM: idle 3.39-5.10, beside six
+    // busy loops 3.85-5.33; a quadratic message lookup gave 10.3-12.4.
+    expect(fastestLarge / fastestSmall).toBeLessThan(8)
   })
 })
 

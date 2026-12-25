@@ -653,17 +653,18 @@ export function validateStructuredMemoryState(
   ) => JSON.stringify(left) === JSON.stringify(right)
   const contentDigest = (content: string) =>
     createHash('sha256').update(JSON.stringify(content)).digest('hex')
-  const authorityOrigin = {
-    'direct-user-correction': 'direct-user',
-    'direct-user': 'direct-user',
-    'policy-authorized': 'policy',
-    'verified-outcome': 'session',
-    'session-derived': 'session',
-    inference: 'import',
-  } as const
+  // A Map for the reason given at the rank tables in the search (#994).
+  const authorityOrigin = new Map<string, string>([
+    ['direct-user-correction', 'direct-user'],
+    ['direct-user', 'direct-user'],
+    ['policy-authorized', 'policy'],
+    ['verified-outcome', 'session'],
+    ['session-derived', 'session'],
+    ['inference', 'import'],
+  ])
 
   for (const record of state.records) {
-    if (record.provenance.origin !== authorityOrigin[record.authority]) {
+    if (record.provenance.origin !== authorityOrigin.get(record.authority)) {
       throw new ManagerStructuredMemoryValidationError('malformed')
     }
     if (

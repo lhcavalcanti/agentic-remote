@@ -15,9 +15,33 @@ import { ManagerStructuredMemoryStore } from './manager-structured-memory-store.
 
 const now = () => new Date('2026-10-16T13:00:00.000Z')
 
-function percentile(values: number[], quantile: number): number {
-  const sorted = [...values].sort((left, right) => left - right)
-  return sorted[Math.ceil(sorted.length * quantile) - 1] ?? 0
+// Measure synchronous work in this Vitest fork, not time off the CPU.
+function cpuMs(run: () => void): number {
+  const started = process.cpuUsage()
+  run()
+  const { user, system } = process.cpuUsage(started)
+  return (user + system) / 1_000
+}
+
+// Work of the same kind as a search without any of the memory code: text
+// normalisation, Set lookups over every entry, and a sort whose ties fall to
+// localeCompare, as the benchmark's records all tie but for their IDs.
+function calibrationLoop(size: number): () => number {
+  const entries = Array.from({ length: size }, (_, index) => ({
+    key: `${index.toString(16).padStart(8, '0')}-calibration`,
+    tokens: new Set(`calibration entry ${index} keeps a steady cost`.split(' ')),
+  }))
+  return () => {
+    const tokens = 'Calibration  entry 9999 STEADY'.normalize('NFKC')
+      .replace(/\s+/g, ' ').toLowerCase().match(/[\p{L}\p{N}]+/gu) ?? []
+    const ranked = entries.map((entry) => {
+      let overlap = 0
+      for (const token of tokens) if (entry.tokens.has(token)) overlap += 1
+      return { key: entry.key, overlap }
+    })
+    ranked.sort((left, right) => right.overlap - left.overlap || left.key.localeCompare(right.key))
+    return JSON.stringify(ranked.slice(0, 8)).length
+  }
 }
 
 function benchmarkState(size: number): ManagerStructuredMemoryState {
@@ -79,40 +103,39 @@ describe('structured memory performance', () => {
     }
   }
 
-  function searchSamples(
-    store: ManagerStructuredMemoryStore,
-    iterations: number,
-  ): number[] {
-    for (let index = 0; index < 5; index += 1) {
-      formatStructuredMemoryContext(store.search({
-        query: 'workflow preference 9999 concise',
-        scopes: [{ type: 'user' }],
-      }))
-    }
-    return Array.from({ length: iterations }, () => {
-      // Measure synchronous work in this Vitest fork, not time off the CPU.
-      const startedAt = process.cpuUsage()
-      formatStructuredMemoryContext(store.search({
-        query: 'workflow preference 9999 concise',
-        scopes: [{ type: 'user' }],
-      }))
-      const { user, system } = process.cpuUsage(startedAt)
-      return (user + system) / 1_000
-    })
-  }
-
-  it('keeps representative and stress retrieval plus prompt assembly within p95 budgets', async () => {
+  it('keeps representative and stress retrieval plus prompt assembly within budgets of a calibration loop', async () => {
     const representative = await openFixture('representative', 1_000)
     const stress = await openFixture('stress', 10_000)
+    const calibrate = calibrationLoop(10_000)
+    let checksum = 0
+    let assembled = 0
+    const search = (store: ManagerStructuredMemoryStore) => () => {
+      assembled += formatStructuredMemoryContext(store.search({
+        query: 'workflow preference 9999 concise',
+        scopes: [{ type: 'user' }],
+      })).recordCount
+    }
+    const runs = [() => { checksum += calibrate() }, search(representative.store), search(stress.store)]
+    for (const run of runs) run()
 
-    const representativeP95 = percentile(
-      searchSamples(representative.store, 80),
-      0.95,
-    )
-    const stressP95 = percentile(searchSamples(stress.store, 80), 0.95)
+    // The runs alternate and each keeps its fastest CPU time: load only adds
+    // time, and what slows every round slows the calibration loop as well.
+    const fastest = runs.map(() => Infinity)
+    for (let round = 0; round < 15; round += 1) {
+      runs.forEach((run, index) => {
+        fastest[index] = Math.min(fastest[index], cpuMs(run))
+      })
+    }
+    const [calibrationMs, representativeMs, stressMs] = fastest
 
-    expect(representativeP95).toBeLessThanOrEqual(10)
-    expect(stressP95).toBeLessThanOrEqual(25)
+    expect(checksum).toBeGreaterThan(0)
+    expect(assembled).toBeGreaterThan(0)
+    // Measured over 30 runs each on the dev VM (representative, stress): idle
+    // 0.45-0.73 and 1.31-2.69, beside six busy loops 0.49-0.68 and 1.92-2.64.
+    // A search made three times as slow gave 1.05-1.30 and 5.23-7.09, and the
+    // deopt loop the rank tables used to fall into a stress of 6.5-7.7.
+    expect(representativeMs / calibrationMs).toBeLessThanOrEqual(0.9)
+    expect(stressMs / calibrationMs).toBeLessThanOrEqual(4)
   })
 
   it('keeps startup and memory growth bounded at the maximum record count', async () => {

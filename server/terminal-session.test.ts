@@ -43,6 +43,7 @@ import {
   isolatedTmuxSocket,
   eventually,
   readAfterPaneInput,
+  receiptWithSubmits,
   stopIsolatedTmuxServer,
   waitForProcessCommand,
 } from './tmux-test-helpers.js'
@@ -484,7 +485,7 @@ describe('TmuxTerminalSessionController', () => {
       const restarted = new TmuxTerminalSessionController()
       expect(await restarted.has(legacy.sessionId)).toBe(true)
       expect(await restarted.send(managed.sessionId, 'Only the managed socket', false)).toBe(true)
-      await eventually(() => readFile(managed.output, 'utf8'), (receipt) => JSON.parse(receipt).submits === 1)
+      await receiptWithSubmits(() => readFile(managed.output, 'utf8'), 1)
       expect(JSON.parse(await readFile(managed.output, 'utf8')).pastes).toEqual(['Only the managed socket'])
       expect(JSON.parse(await readFile(legacy.output, 'utf8')).pastes).toEqual([])
     } finally {
@@ -1030,8 +1031,7 @@ process.stdin.on('data', () => undefined)
     const started = performance.now()
     expect(await controller.send(sessionId, 'First after a hub restart', false)).toBe(true)
     expect(performance.now() - started).toBeLessThan(1_500)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: ['First after a hub restart'], submits: ['enter'] })
   }, 15_000)
 
@@ -1087,8 +1087,7 @@ process.stdin.on('data', () => undefined)
     const started = performance.now()
     expect(await controller.send(sessionId, text, enqueue, options)).toBe(true)
     expect(performance.now() - started).toBeGreaterThanOrEqual(5_500)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: [text], submits: [submit] })
   }, 30_000)
 
@@ -1118,9 +1117,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
     await expect(controller.send(sessionId, 'One footer-aware message', enqueue)).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One footer-aware message'], submits: [enqueue ? 'queue' : 'enter'],
     })
@@ -1143,10 +1140,7 @@ process.stdin.on('data', () => undefined)
       false,
       { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Replacement from the app'],
@@ -1167,10 +1161,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'Wrapped footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Wrapped footer proof'], submits: ['enter'],
     })
@@ -1197,10 +1188,7 @@ process.stdin.on('data', () => undefined)
       const onSubmitted = vi.fn()
       expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
       expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false, expect.any(Number), 'Enter')
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Idle 1.0.98 footer proof'], submits: ['enter'],
       })
@@ -1231,10 +1219,7 @@ process.stdin.on('data', () => undefined)
       sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true, onSubmitted },
     )).toBe(true)
     expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true, expect.any(Number), 'Enter')
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Steer during 1.0.98 work'], submits: ['enter'],
     })
@@ -1260,10 +1245,7 @@ process.stdin.on('data', () => undefined)
       expect(isTerminalVisiblyIdle(pane)).toBe(true)
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Background agents footer proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Background agents footer proof'], submits: ['enter'],
       })
@@ -1571,10 +1553,7 @@ process.stdin.on('data', () => undefined)
         expect(await controller.send(
           sessionId, 'Steer during 1.0.106 work', false, { allowDuringAgentExecution: true },
         )).toBe(true)
-        const received = await eventually(
-          () => readFile(output, 'utf8'),
-          (value) => Boolean(value && JSON.parse(value).submits.length),
-        )
+        const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
         expect(JSON.parse(received)).toEqual({
           pastes: ['Steer during 1.0.106 work'], submits: ['enter'],
         })
@@ -1594,10 +1573,7 @@ process.stdin.on('data', () => undefined)
         )
         expect(await controller.inputReady(sessionId)).toBe(true)
         expect(await controller.send(sessionId, 'New prompt beside background agents', false)).toBe(true)
-        const received = await eventually(
-          () => readFile(output, 'utf8'),
-          (value) => Boolean(value && JSON.parse(value).submits.length),
-        )
+        const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
         expect(JSON.parse(received)).toEqual({
           pastes: ['New prompt beside background agents'], submits: ['enter'],
         })
@@ -1646,10 +1622,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'One-row footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One-row footer proof'], submits: ['enter'],
     })
@@ -1838,10 +1811,7 @@ process.stdin.on('data', () => undefined)
     Reflect.set(controller, 'startupTimeoutMs', workingFooterStartupTimeoutMs)
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued mid-turn', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: ['Queued mid-turn'], submits: ['queue'] })
   }, 20_000)
 
@@ -1877,10 +1847,7 @@ process.stdin.on('data', () => undefined)
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Unknown footer proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Unknown footer proof'], submits: ['enter'],
       })
@@ -1897,10 +1864,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued under a new footer', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Queued under a new footer'], submits: ['queue'],
     })
@@ -1921,10 +1885,7 @@ process.stdin.on('data', () => undefined)
       )
       expect(await controller.inputReady(sessionId)).toBe(true)
       expect(await controller.send(sessionId, 'Unfamiliar prompt proof', false)).toBe(true)
-      const received = await eventually(
-        () => readFile(output, 'utf8'),
-        (value) => Boolean(value && JSON.parse(value).submits.length),
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         pastes: ['Unfamiliar prompt proof'], submits: ['enter'],
       })
@@ -1940,10 +1901,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(false)
     expect(await controller.send(sessionId, 'Queued under a new prompt', true)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Queued under a new prompt'], submits: ['queue'],
     })
@@ -2071,10 +2029,7 @@ process.stdin.on('data', () => undefined)
     )
     expect(await controller.inputReady(sessionId)).toBe(true)
     expect(await controller.send(sessionId, 'Downloaded footer proof', false)).toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Downloaded footer proof'], submits: ['enter'],
     })
@@ -2161,10 +2116,7 @@ process.stdin.on('data', () => undefined)
     await expect(controller.send(
       sessionId, 'Wide footer replacement', false, { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1, pastes: ['Wide footer replacement'], submits: ['enter'],
     })
@@ -2183,9 +2135,7 @@ process.stdin.on('data', () => undefined)
     await expect(
       controller.send(sessionId, 'Message through the flat composer', false),
     ).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Message through the flat composer'],
       submits: ['enter'],
@@ -2205,9 +2155,7 @@ process.stdin.on('data', () => undefined)
     await expect(
       controller.send(sessionId, 'Message through the boxed composer', false),
     ).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Message through the boxed composer'],
       submits: ['enter'],
@@ -2235,9 +2183,7 @@ process.stdin.on('data', () => undefined)
       false,
       { replaceExistingInput: true },
     )).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Replacement message'],
@@ -2268,9 +2214,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Preserved app draft'],
@@ -2292,6 +2236,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2316,9 +2261,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 2)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Warm up owner', 'Preserved app draft'],
@@ -2345,6 +2288,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2378,7 +2322,7 @@ process.stdin.on('data', () => undefined)
       })
     }
 
-    const received = JSON.parse(await readFile(output, 'utf8'))
+    const received = JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), accepted ? 2 : 1))
     expect(received.earlyClear).toBeUndefined()
     expect(received).toEqual(accepted
       ? {
@@ -2406,6 +2350,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2435,7 +2380,7 @@ process.stdin.on('data', () => undefined)
       message: expect.stringContaining('Nothing was cleared or pasted'),
     })
 
-    expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({
+    expect(JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), 1))).toEqual({
       pastes: ['Warm up owner'],
       submits: ['enter'],
     })
@@ -2460,6 +2405,7 @@ process.stdin.on('data', () => undefined)
     )
     await expect(controller.send(sessionId, 'Warm up owner', false))
       .resolves.toBe(true)
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     process.kill(Number(panePid), 'SIGUSR1')
     await eventually(
       () => controller.capture(sessionId),
@@ -2484,9 +2430,7 @@ process.stdin.on('data', () => undefined)
       { replaceExistingInput: true },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length > 1),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 2)
     expect(JSON.parse(received)).toEqual({
       clears: 1,
       pastes: ['Warm up owner', 'Preserved app draft'],
@@ -2532,9 +2476,7 @@ process.stdin.on('data', () => undefined)
       },
     )).resolves.toBe(true)
 
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['Steer the working agent'], submits: ['enter'],
     })
@@ -2594,9 +2536,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.capture(sessionId)).toContain(footer)
     expect(await controller.inputReady(sessionId)).toBe(!working)
     await expect(controller.send(sessionId, 'One change-summary message', enqueue)).resolves.toBe(true)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({
       pastes: ['One change-summary message'], submits: [enqueue ? 'queue' : 'enter'],
     })
@@ -2610,9 +2550,7 @@ process.stdin.on('data', () => undefined)
       expect(await controller.capture(sessionId)).toContain(footer)
       expect(await controller.inputReady(sessionId)).toBe(true)
       await expect(controller.send(sessionId, 'First message after startup', false)).resolves.toBe(true)
-      const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-        JSON.parse(value).submits === 1,
-      )
+      const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
       expect(JSON.parse(received)).toEqual({
         keys: '', pastes: ['First message after startup'], submits: 1,
       })
@@ -2637,9 +2575,7 @@ process.stdin.on('data', () => undefined)
   ])('rejects a change-summary near-match footer: %s', async (footer) => {
     const { controller, sessionId, output } = await deliveryFixture(false, `${readyComposer()}\n${footer}`)
     await controller.send(sessionId, 'Warmup', true)
-    const before = await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length),
-    )
+    const before = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(await controller.inputReady(sessionId)).toBe(false)
     await expect(controller.send(sessionId, 'Do not paste this', true))
       .rejects.toMatchObject({ statusCode: 409 })
@@ -2665,9 +2601,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.replyPermission(sessionId, permission, 'terminal:allow')).toBe(true)
     expect(await controller.resolveStartupPrompt(sessionId)).toBe(true)
     await controller.send(sessionId, 'Only after explicit consent', false)
-    const received = await eventually(() => readFile(output, 'utf8'), (value) =>
-      JSON.parse(value).submits === 1,
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toMatchObject({ pastes: ['Only after explicit consent'], submits: 1 })
   }, 15_000)
 
@@ -2698,7 +2632,7 @@ process.stdin.on('data', () => undefined)
       5_000,
       1,
     )).resolves.toBe('action-required')
-    expect(JSON.parse(await readFile(output, 'utf8'))).toEqual({
+    expect(JSON.parse(await receiptWithSubmits(() => readFile(output, 'utf8'), 1))).toEqual({
       pastes: ['Warmup'],
       submits: ['queue'],
     })
@@ -2888,10 +2822,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const { controller, sessionId, output } = await deliveryFixture(true)
     expect(await controller.inputReady(sessionId)).toBe(false)
     await expect(controller.send(sessionId, content, enqueue, options)).resolves.toBe(true)
-    const received = await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    const received = await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     expect(JSON.parse(received)).toEqual({ pastes: [content], submits: [key] })
   }, 15_000)
 
@@ -2919,10 +2850,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   ] as const)('does not paste into %s after a previously ready send', async (_name, pane, content, enqueue, options) => {
     const { controller, sessionId, output } = await deliveryFixture(false, pane)
     await expect(controller.send(sessionId, 'Warmup', true)).resolves.toBe(true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const captured = await controller.capture(sessionId)
     await expect(controller.send(sessionId, content, enqueue, options))
@@ -2935,8 +2863,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output, tmuxSession } = await deliveryFixture(false, undefined, overlay)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(() => readFile(output, 'utf8'), (value) =>
-      Boolean(value && JSON.parse(value).submits.length))
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const internals = controller as unknown as {
       owner(id: string, target?: string, refresh?: boolean): Promise<{ pid: number; target: string } | undefined>
@@ -2969,10 +2896,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     const overlay = 'Settings\n↑/↓ navigate · enter edit · esc close'
     const { controller, sessionId, output } = await deliveryFixture(false, overlay)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
 
     await expect(controller.sendWhenIdle(sessionId, 'Wait behind the overlay'))
@@ -3002,10 +2926,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
   it('classifies work starting after readiness but before idle-only paste as retryable', async () => {
     const { controller, sessionId, output, panePid } = await deliveryFixture(false)
     await controller.send(sessionId, 'Warmup', true)
-    await eventually(
-      () => readFile(output, 'utf8'),
-      (value) => Boolean(value && JSON.parse(value).submits.length),
-    )
+    await receiptWithSubmits(() => readFile(output, 'utf8'), 1)
     const before = await readFile(output, 'utf8')
     const owner = controller['owner'].bind(controller)
     let started = false

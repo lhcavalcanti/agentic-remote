@@ -418,7 +418,7 @@ function useChanges(values: Record<string, unknown>): Changes {
 /**
  * The newer value of each field: the session's own once it has moved since
  * the options were asked for, even to nothing, otherwise the options' answer
- * (or the session's where the answer has none).
+ * (or the session's where the answer has none, except the conversation's size).
  */
 function latestRuntime(
   answer: SessionRuntimeInfo,
@@ -426,17 +426,18 @@ function latestRuntime(
   asked: Changes | undefined,
   changes: Changes,
 ): SessionRuntimeInfo {
-  const latest = <K extends keyof SessionRuntimeInfo>(key: K): SessionRuntimeInfo[K] =>
+  const latest = <K extends keyof SessionRuntimeInfo>(key: K, answerOnly = false): SessionRuntimeInfo[K] =>
     (changes[key] ?? 0) !== (asked?.[key] ?? 0)
       ? live?.[key]
-      : answer[key] ?? live?.[key]
+      : answerOnly ? answer[key] : answer[key] ?? live?.[key]
   return {
     model: latest('model'),
     reasoningEffort: latest('reasoningEffort'),
     contextTier: latest('contextTier'),
     mode: latest('mode'),
-    contextTokens: latest('contextTokens'),
-    contextEstimated: latest('contextEstimated'),
+    // The session's older count doesn't stand in for one the answer leaves out.
+    contextTokens: latest('contextTokens', true),
+    contextEstimated: latest('contextEstimated', true),
   }
 }
 
@@ -648,7 +649,7 @@ function settingsPlan({
   const waiting = !waitingSwitch
     ? ''
     : waitingSwitches > 1
-      ? ` ${waitingSwitches} model switches are waiting in the queue; this one runs after them.`
+      ? ` ${waitingSwitches} model switches are waiting in the queue, the last to ${waitingModel}; this one runs after them.`
       : ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
   // Kept to about three sentences when several things need saying.
   const crowded = [blocked, Boolean(waitingSwitch), !currentKnown].filter(Boolean).length >= 3

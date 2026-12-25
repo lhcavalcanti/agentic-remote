@@ -227,7 +227,7 @@ it('runs another switch after several waiting ones, and counts them', async () =
   })
 
   pick('no-default')
-  expect(line()).toHaveTextContent('2 model switches are waiting in the queue; this one runs after them.')
+  expect(line()).toHaveTextContent('2 model switches are waiting in the queue, the last to small-model; this one runs after them.')
   expect(line()).not.toHaveTextContent('is waiting in the queue; this one runs after it.')
 })
 
@@ -860,6 +860,15 @@ it('says a waiting /model changes the model again after a restart change', async
     '/model small-model runs after this and changes the model again. Remove it to keep GPT 6.2 Sol.',
   )
   expect(line()).not.toHaveTextContent('Remove it there to stay on')
+})
+
+// The session's own count is older than the options' answer; it doesn't stand in for a missing one.
+it('treats the size as unknown when the fresh options leave the count out', async () => {
+  const unsized = { ...runtime, contextTokens: undefined }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...unsized }, models }))
+  const { line } = await show()
+
+  expect(line()).toHaveTextContent('The conversation’s size isn’t known yet, so a model change restarts Copilot.')
 })
 
 it('restarts for a model pick while the conversation’s size is not known, and promises no switch', async () => {

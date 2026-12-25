@@ -4435,15 +4435,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { cause: error },
       )
     }
+    // The model the dialog knew: a /model in the log not read yet would be
+    // undone by settings that name it.
+    const knownModel = this.store.get(id)?.runtime?.model
     return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
-      () => this.configureRuntimeSerialized(id, input),
+      () => this.configureRuntimeSerialized(id, input, knownModel),
     ))
   }
 
   private async configureRuntimeSerialized(
     id: string,
     input: ConfigureRuntimeInput,
+    knownModel: string | undefined,
   ): Promise<SessionDetail> {
     let stored = await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
@@ -4453,6 +4457,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       'Runtime settings can only change while the session is idle',
       409,
     ))
+    if (this.externalSessionIds.has(id) && stored.runtime?.model !== knownModel) {
+      throw lifecycleRefusal(
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
+      )
+    }
     const model = this.runtimeModels.get(input.model)
     if (!model) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
@@ -4817,7 +4827,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     notIdle: () => Error,
   ): Promise<SessionDetail> {
     const external = this.externalSessionIds.has(id)
-    const version = external ? await this.sessionEventVersion(id) : undefined
+    let version: string | undefined
+    try {
+      version = external ? await this.sessionEventVersion(id) : undefined
+    } catch (error) {
+      throw lifecycleRefusal(
+        'The session log could not be read, so nothing was changed. Try again.',
+        'terminal-log-unavailable',
+        503,
+        error,
+      )
+    }
     // Read after the version, with no await after it: a send that started
     // meanwhile counts.
     const stored = this.store.get(id)

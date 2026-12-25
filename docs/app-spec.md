@@ -3060,9 +3060,13 @@ computer. See [the design](design/speech-to-text-models.md).
   reads a terminal's log version, then checks that the session is still idle
   and nothing is being handed over, and that the log is the version it took
   in; otherwise it refuses (409, "The session had new activity meanwhile, so
-  nothing was changed. Try again.") and changes nothing. Without a log only a
+  nothing was changed. Try again.") and changes nothing; a version that can't
+  be read is the 503 above. A runtime change also refuses that way when the
+  log took in another model than the one the session had when it was asked
+  for, so it can't undo a `/model`. Without a log only a
   session with no conversation yet passes, so it can be set up before its
-  first message. Reading the settings doesn't mark a session idle while a
+  first message. Once the dialog's options are loaded, only their
+  conversation size counts; without one the size is unknown. Reading the settings doesn't mark a session idle while a
   queued message is being delivered.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST

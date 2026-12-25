@@ -6800,14 +6800,31 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
-  it('rolls a settings change back to a model change logged since the last sync', async () => {
+  // The dialog's Apply names the model it knew; a /model in the unread log
+  // would be undone by it.
+  it('refuses a settings change over a model change logged since the last sync, then applies on the new model', async () => {
     const terminal = { configure: vi.fn(async () => true) }
-    const { service, directory } = await switchedTerminal(terminal)
+    const { service, directory, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    log({
+      type: 'session.model_change', id: 'back', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z',
+      data: { previousModel: 'fixture-switched', newModel: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', source: 'model_command' },
+    })
+
+    // An effort-only change on the model the dialog knew.
+    await expect(service.configureRuntime('switched', { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context' }))
+      .rejects.toMatchObject({
+        statusCode: 409, reasonCode: 'terminal-log-changed',
+        message: 'The session had new activity meanwhile, so nothing was changed. Try again.',
+      })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-configurable')
 
     await service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
-
-    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.anything(), expect.objectContaining({
-      model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
+    expect(terminal.configure).toHaveBeenCalledWith('switched', directory, expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'high',
+    }), expect.objectContaining({
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default',
     }))
     await service.stop()
   })
@@ -6975,6 +6992,24 @@ describe('AgentService deletion', () => {
     })
 
     await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses with the log-unavailable answer when the log’s version can’t be read', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      syncSessionTranscript: (id: string) => Promise<void>
+      sessionEventVersion: (id: string) => Promise<string | undefined>
+    }
+    vi.spyOn(internals, 'syncSessionTranscript').mockResolvedValue(undefined)
+    vi.spyOn(internals, 'sessionEventVersion').mockRejectedValue(new Error('EACCES'))
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+    })
     expect(terminal.restart).not.toHaveBeenCalled()
     await service.stop()
   })

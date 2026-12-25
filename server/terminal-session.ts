@@ -98,6 +98,13 @@ export interface TerminalSendOptions {
    */
   backgroundShellsOnly?: { eventLog: () => Promise<BackgroundShellsEvidence> }
   /**
+   * Chooses the key of an idle-only send, read right before it: Enter while
+   * the turn is over with only shells running and the pane shows nothing more
+   * than that wait, otherwise Ctrl+Q. Without it, a send admitted beside
+   * shells reads `backgroundShellsOnly.eventLog`.
+   */
+  shellEvidence?: () => Promise<BackgroundShellsEvidence>
+  /**
    * Runs synchronously immediately before each step that changes the pane's
    * input (clearing a draft, pasting), inside the send lock, so a caller can
    * refuse a send that stopped being allowed while the pane was being read.
@@ -280,7 +287,11 @@ export interface TerminalSessionController {
     enqueue: boolean,
     options?: TerminalSendOptions,
   ): Promise<boolean>
-  sendWhenIdle?(sessionId: string, content: string): Promise<boolean>
+  sendWhenIdle?(
+    sessionId: string,
+    content: string,
+    options?: Pick<TerminalSendOptions, 'shellEvidence'>,
+  ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
   canHandleStartupPrompt?(
@@ -2360,8 +2371,12 @@ export class TmuxTerminalSessionController
     return this.sendInternal(sessionId, content, enqueue, options.idleOnly === true, options)
   }
 
-  async sendWhenIdle(sessionId: string, content: string): Promise<boolean> {
-    return this.sendInternal(sessionId, content, false, true)
+  async sendWhenIdle(
+    sessionId: string,
+    content: string,
+    options: Pick<TerminalSendOptions, 'shellEvidence'> = {},
+  ): Promise<boolean> {
+    return this.sendInternal(sessionId, content, false, true, options)
   }
 
   /** Whether the session's terminal is still owned as `owner` records. */
@@ -2871,8 +2886,8 @@ export class TmuxTerminalSessionController
             confirmation,
             paneBeforePaste,
             enqueue,
-            idleOnly,
-            options.backgroundShellsOnly,
+            idleOnly || besideShells,
+            options.shellEvidence ?? options.backgroundShellsOnly?.eventLog,
             options.onSubmitted,
           )
         } catch (error) {
@@ -2912,8 +2927,8 @@ export class TmuxTerminalSessionController
     confirmation: string,
     paneBeforePaste: string,
     enqueue: boolean,
-    idleOnly = false,
-    backgroundShellsOnly?: TerminalSendOptions['backgroundShellsOnly'],
+    queued: boolean,
+    shellEvidence: TerminalSendOptions['shellEvidence'],
     onSubmitted?: TerminalSendOptions['onSubmitted'],
   ): Promise<boolean> {
       const target = owner.target
@@ -2964,8 +2979,8 @@ export class TmuxTerminalSessionController
         )
       }
       let key: SubmitKey = enqueue ? 'queue' : 'Enter'
-      if (idleOnly || backgroundShellsOnly) {
-        const read = await queuedSubmitKey(target, content, backgroundShellsOnly)
+      if (queued) {
+        const read = await queuedSubmitKey(target, content, shellEvidence)
         if (!read) throw new Error('The terminal changed before queued submission')
         key = read
       }
@@ -3703,6 +3718,9 @@ interface TerminalComposerFrame {
   // Set only on a frame found by where the cursor was rather than by its
   // glyphs: the character drawn in front of the prompt, or '' for none.
   marker?: string
+  // The marker a frame found by its glyphs opens with, '' for none: always
+  // one for a flat frame, never one for a heavy box.
+  promptMarker?: string
 }
 
 // For the frames found by the cursor. Line and block characters only ever
@@ -3712,6 +3730,7 @@ interface TerminalComposerFrame {
 const COMPOSER_RULE = /^\s*[\u2500-\u259f]{8,}\s*$/u
 const COMPOSER_SIDE_BAR = /^[\u2500-\u259f]/u
 const COMPOSER_MARKER = /^([^\p{L}\p{N}\s\u2500-\u259f])(?:\s|$)/u
+const PROMPT_MARKER = /^([>\u276f])(?:\s|$)/u
 
 function isTerminalContextFooter(line: string): boolean {
   const parts = line.trim().split('·').map((part) => part.trim())
@@ -4367,8 +4386,9 @@ function flatComposerFrame(
         continue
       }
       const frame = { top, bottom, flat: true }
-      if (/^[>❯](?:\s|$)/u.test(composerFrameText(lines, frame))) {
-        return frame
+      const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
+      if (promptMarker) {
+        return { ...frame, promptMarker }
       }
     }
   }
@@ -4398,18 +4418,17 @@ function boxedComposerFrame(
     return undefined
   }
   const frame = { top, bottom, flat: false }
-  if (requireLive && !heavy) {
-    // Rounded frames also surround dialog fields. Only the legacy prompt
-    // marker or its exact placeholder identifies one as a composer.
-    const text = composerFrameText(lines, frame)
-    if (
-      !/^[>❯](?:\s|$)/u.test(text) &&
-      !COMPOSER_PLACEHOLDERS.some((placeholder) => placeholder.test(text))
-    ) {
-      return undefined
-    }
+  const text = composerFrameText(lines, frame)
+  const promptMarker = heavy ? '' : PROMPT_MARKER.exec(text)?.[1] ?? ''
+  // Rounded frames also surround dialog fields. Only the legacy prompt
+  // marker or its exact placeholder identifies one as a composer.
+  if (
+    requireLive && !heavy && !promptMarker &&
+    !COMPOSER_PLACEHOLDERS.some((placeholder) => placeholder.test(text))
+  ) {
+    return undefined
   }
-  return frame
+  return { ...frame, promptMarker }
 }
 
 /**
@@ -6396,17 +6415,25 @@ function pastedPlaceholderCount(text: string): number {
   return (text.match(PASTED_PLACEHOLDERS) || []).length
 }
 
-/** The composer's contents, or nothing when the pane cannot be read. */
-function composerText(pane: string): string | undefined {
+/** The composer's text, and whether it opened with the prompt's own marker. */
+function readComposer(pane: string): { marker: boolean; body: string } | undefined {
   const lines = pane.split('\n').map((line) => line.trimEnd())
   const frame = terminalComposerFrame(lines, false, composerFocusWitnessed(pane))
   if (!frame) return undefined
   const text = composerFrameText(lines, frame)
+  const marker = frame.marker ?? frame.promptMarker
+  return marker && text.startsWith(marker)
+    ? { marker: true, body: text.slice(marker.length) }
+    : { marker: false, body: text }
+}
+
+/** The composer's contents, or nothing when the pane cannot be read. */
+function composerText(pane: string): string | undefined {
+  const read = readComposer(pane)
+  if (!read) return undefined
   // An unfamiliar marker is read as the familiar one, so the checks below
   // still tell the prompt's own marker from somebody's writing.
-  return frame.marker && text.startsWith(frame.marker)
-    ? `\u276f${text.slice(frame.marker.length)}`
-    : text
+  return read.marker ? `\u276f${read.body}` : read.body
 }
 
 export function composerHoldsText(pane: string): boolean {
@@ -6587,16 +6614,16 @@ type SubmitKey = 'Enter' | 'queue'
  * since Copilot would hold Ctrl+Q until they end; otherwise Ctrl+Q, which sends
  * from an idle prompt and waits behind a turn started since, so no reading can
  * be outrun. Nothing when a question, another view or no prompt has the
- * keyboard, or the prompt visibly holds somebody's text too.
+ * keyboard, or the prompt is visibly empty or holds somebody's text too.
  */
 async function queuedSubmitKey(
   target: string,
   pasted: string,
-  backgroundShellsOnly: TerminalSendOptions['backgroundShellsOnly'],
+  shellEvidence: TerminalSendOptions['shellEvidence'],
 ): Promise<SubmitKey | undefined> {
-  const log = await backgroundShellsOnly?.eventLog()
+  const log = await shellEvidence?.()
   const pane = await capturePane(target)
-  if (!terminalInputReady(pane, true) || composerHoldsMoreThanPaste(composerText(pane), pasted)) {
+  if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted)) {
     return undefined
   }
   const besideShells = log?.turnOver === true && log.shellsRunning &&
@@ -6605,14 +6632,17 @@ async function queuedSubmitKey(
 }
 
 /**
- * Whether the prompt visibly holds more than this paste: all of it, or a paste
- * placeholder, and something else. A paste not wholly visible -- scrolled,
- * wrapped or drawn differently -- proves nothing, and must not hold a queue.
+ * Whether the prompt, read without its own marker, visibly is not this paste:
+ * empty, or holding all of it, or a paste placeholder, and something else. A
+ * paste not wholly visible -- scrolled, wrapped or drawn differently -- proves
+ * nothing, and must not hold a queue.
  */
-export function composerHoldsMoreThanPaste(composer: string | undefined, pasted: string): boolean {
+export function composerContradictsPaste(composer: string | undefined, pasted: string): boolean {
   if (composer === undefined) return false
+  const bare = composer.trim()
+  if (!bare || COMPOSER_PLACEHOLDERS.some((pattern) => pattern.test(bare))) return true
   const compact = (value: string) => value.replace(/\s+/gu, '')
-  const drawn = compact(composer).replace(/^[>\u276f]/u, '')
+  const drawn = compact(composer)
   const own = compact(pasted)
   if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
   const placeholder = drawn.match(PASTED_PLACEHOLDER)?.[0]

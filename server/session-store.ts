@@ -472,14 +472,6 @@ function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff)
 }
 
 /**
- * Records a session as closed without deleting it. It leaves the open list and
- * the recovery set, keeps its identity, transcript, and provider data, and
- * records what it was about. Unless `keepWork` is set, anything waiting to be
- * sent goes with the runtime, so reopening never sends anything by itself;
- * with it, the queue, a failed send, and a context brief wait for Reopen as
- * they do on any retained record.
- */
-/**
  * The one way a terminal question leaves its session (#1083). An answer saved
  * on it (see `saveAnswer`) goes first in the queue, behind a head that failed,
  * unless the same question is observed again, which keeps it.
@@ -487,15 +479,25 @@ function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff)
 export function replaceQuestion(session: SessionDetail, next?: PendingUserInput): void {
   const saved = session.pendingUserInput?.savedAnswer
   if (saved && next?.requestId === session.pendingUserInput!.requestId) next = { ...next, savedAnswer: saved }
-  else if (saved) {
+  else if (saved && !session.launchStopping) {
     const queue = session.queuedPrompts || []
     const behind = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id ? 1 : 0
-    session.queuedPrompts = [...queue.slice(0, behind), { id: randomUUID(), content: saved.content, createdAt: saved.at }, ...queue.slice(behind)]
+    // A steer, so a turn that goes on after the dismissal still receives it.
+    const answer = { id: randomUUID(), content: saved.content, createdAt: saved.at, steer: true }
+    session.queuedPrompts = [...queue.slice(0, behind), answer, ...queue.slice(behind)]
     session.queuedCount = session.queuedPrompts.length
   }
   session.pendingUserInput = next
 }
 
+/**
+ * Records a session as closed without deleting it. It leaves the open list and
+ * the recovery set, keeps its identity, transcript, and provider data, and
+ * records what it was about. Unless `keepWork` is set, anything waiting to be
+ * sent goes with the runtime, so reopening never sends anything by itself;
+ * with it, the queue, a failed send, and a context brief wait for Reopen as
+ * they do on any retained record.
+ */
 function recordClosure(session: StoredSession, closedAt: string, keepWork = false): void {
   session.closedContext = closedSessionContext({
     title: session.title,
@@ -512,7 +514,7 @@ function recordClosure(session: StoredSession, closedAt: string, keepWork = fals
   session.status = 'idle'
   session.activity = undefined
   session.pendingPermission = undefined
-  replaceQuestion(session)
+  session.pendingUserInput = undefined
   session.queueDispatchAt = undefined
   session.terminalHandoff = undefined
   if (!keepWork) {
@@ -1034,7 +1036,7 @@ export class SessionStore {
         session.activity = 'Provider interaction expired. Recover the conversation to continue.'
         staleSdkInteractionMarked = true
       } else if (session.backend !== 'terminal') {
-        replaceQuestion(session)
+        session.pendingUserInput = undefined
       } else if (session.pendingUserInput?.planApproval) {
         // The terminal must advertise a freshly verified pane after restart.
         session.pendingUserInput = undefined
@@ -1110,7 +1112,7 @@ export class SessionStore {
         session.activity = undefined
         if (session.backend !== 'terminal') {
           session.pendingPermission = undefined
-          replaceQuestion(session)
+          session.pendingUserInput = undefined
         }
       }
       for (const message of session.messages) {
@@ -3788,9 +3790,11 @@ export class SessionStore {
       | { status: SessionStatus; activity?: string }
       | ((session: Readonly<SessionDetail>) => { status: SessionStatus; activity?: string }),
     folderTrust?: 'allow' | 'deny',
+    dropAnswer = false,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
       const ownsCard = session[kind]?.requestId === requestId
+      if (ownsCard && dropAnswer) delete session.pendingUserInput!.savedAnswer
       if (ownsCard && kind === 'pendingUserInput') replaceQuestion(session)
       else if (ownsCard) session[kind] = undefined
       if (folderTrust && session.queuedPrompts) {

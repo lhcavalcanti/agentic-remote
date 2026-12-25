@@ -6825,48 +6825,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     steer = false,
     priority = false,
     folderTrust?: PendingPermission,
+    // Writes instead of enqueuing (a cleared question's saved answer) and skips the drain.
+    release?: () => Promise<SessionDetail>,
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
-    // Marks the committed write: publishing it can still throw, and the
-    // admission is then what lets discovery grant the accepted work recovery.
-    const boundary = delivery ?? { accepted: false }
-    const queued = await this.admitLiveTerminal(sessionId, () => this.enqueuePrompt(
-      sessionId,
-      content,
-      command,
-      answers,
-      boundary,
-      steer,
-      priority,
-      folderTrust,
-    ), () => boundary.accepted)
-    if (!wasIdle || folderTrust) {
-      // Nothing else drains mid-turn, so the queue is polled for the composer.
-      if (steer) this.retryTerminalQueueClaim(sessionId)
-      return queued
-    }
-    await this.drainTerminalQueue(sessionId, true)
-    return this.store.get(sessionId) || queued
-  }
-
-  // Every caller found the owner live, but only discovery grants it
-  // recovery (see liveTerminalAdmissions). Recorded before the write so a
-  // pass that lands with it still sees the admission.
-  private async admitLiveTerminal<T>(
-    sessionId: string, write: () => Promise<T>, committed: () => boolean,
-  ): Promise<T> {
+    // Every caller found the owner live, but only discovery grants it
+    // recovery (see liveTerminalAdmissions). Recorded before the write so a
+    // pass that lands with it still sees the admission.
     const previousAdmission = this.liveTerminalAdmissions.get(sessionId)
     const admission = this.store.isManagedOpen(sessionId)
       ? undefined
       : ++this.liveTerminalAdmissionSequence
     if (admission !== undefined) this.liveTerminalAdmissions.set(sessionId, admission)
-    let written: T
+    // Marks the committed write: publishing it can still throw, and the
+    // admission is then what lets discovery grant the accepted work recovery.
+    const boundary = delivery ?? { accepted: false }
+    let queued: SessionDetail
     try {
-      written = await write()
+      queued = release ? await release() : await this.enqueuePrompt(
+        sessionId,
+        content,
+        command,
+        answers,
+        boundary,
+        steer,
+        priority,
+        folderTrust,
+      )
     } catch (error) {
       if (
-        !committed() && admission !== undefined &&
+        !boundary.accepted && admission !== undefined &&
         this.liveTerminalAdmissions.get(sessionId) === admission
       ) {
         if (previousAdmission === undefined) this.liveTerminalAdmissions.delete(sessionId)
@@ -6875,7 +6864,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    return written
+    if (release) return queued
+    if (!wasIdle || folderTrust) {
+      // Nothing else drains mid-turn, so the queue is polled for the composer.
+      if (steer) this.retryTerminalQueueClaim(sessionId)
+      return queued
+    }
+    await this.drainTerminalQueue(sessionId, true)
+    return this.store.get(sessionId) || queued
   }
 
   // Asked when the pane neither offers the interrupt key nor shows an idle
@@ -9287,15 +9283,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The app's dismissal is confirmed, however late; record it before the
     // writes and send that follow can fail.
     await this.store.claimTerminalRecovery(sessionId)
-    const current = await this.store.readAfterWrites(sessionId)
-    if (current.pendingPermission || (current.pendingUserInput &&
-        !isDeepStrictEqual(current.pendingUserInput, receipt.request))) {
-      receipt.sendError = new TerminalFormReplyError(
-        'The terminal question changed before its retained answer could be continued. Nothing was resent; check the conversation.',
-        'uncertain',
-      )
-      throw receipt.sendError
-    }
     // Escape only freed the keyboard; it did not deliver these values, which
     // the clear queues. A refused write keeps the card and this continuation.
     return this.releaseQuestion(sessionId, requestId, true, { status: 'idle' })
@@ -9308,16 +9295,18 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    */
   private async releaseQuestion(
     sessionId: string, requestId: string, terminalOwner: boolean,
-    continuation?: { status: SessionStatus },
+    continuation?: { status: SessionStatus }, dropAnswer = false,
   ): Promise<SessionDetail> {
     const card = this.store.get(sessionId)?.pendingUserInput
-    const saved = card?.requestId === requestId && card.savedAnswer
+    const saved = !dropAnswer && card?.requestId === requestId && card.savedAnswer
     const write = () => this.admissions.run(sessionId, async () => {
-      const written = await this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, continuation)
+      const written = await this.store.clearPendingRequest(sessionId, 'pendingUserInput', requestId, continuation, undefined, dropAnswer)
       this.admissions.markCommitted(sessionId)
       return written
     })
-    const released = terminalOwner && saved ? await this.admitLiveTerminal(sessionId, write, () => false) : await write()
+    const released = terminalOwner && saved
+      ? await this.enqueueTerminalPrompt(sessionId, saved.content, false, undefined, undefined, false, false, undefined, write)
+      : await write()
     this.terminalFormContinuations.delete(JSON.stringify([sessionId, requestId]))
     if (saved && (terminalOwner || this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal')) {
       this.terminalDrainRequested.add(sessionId)
@@ -9326,11 +9315,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       this.publish(released)
     } catch (error) {
-      try {
-        this.publishError(sessionId, error)
-      } catch (reportError) {
-        console.error('Could not report a publish failure', reportError)
-      }
+      console.error('Could not publish a cleared question', error)
     }
     return released
   }
@@ -9500,20 +9485,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
         throw error
       }
-      if (error instanceof TerminalFormReplyError) {
-        dismissed = error.outcome === 'submitted'
-        if (!dismissed) receipt.dismissalError = error
-      } else {
-        receipt.sendError = new TerminalFormReplyError(
-          'The fallback dismissal outcome could not be verified. The original answer is retained; check the conversation before sending more work.',
-          'uncertain', { cause: error },
-        )
-      }
+      dismissed = error instanceof TerminalFormReplyError && error.outcome === 'submitted'
+      if (!dismissed && error instanceof TerminalFormReplyError) receipt.dismissalError = error
       if (!dismissed) return this.continueTerminalFormReply(sessionId, requestId, input)
     }
     // Nothing was dismissed: the answer is typed directly or refused, so the
-    // saved copy is withdrawn and a later clear queues nothing.
-    if (!dismissed) await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
+    // saved copy is withdrawn first and a later clear queues nothing.
+    if (!dismissed) {
+      await this.store.saveAnswer(sessionId, requestId).catch((error: unknown) => {
+        this.terminalFormContinuations.delete(key)
+        this.answeredPersistedInputs.delete(sessionId)
+        throw error
+      })
+    }
     if (!dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)) {
       return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
     }
@@ -9581,9 +9565,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     const action = input.action || 'accept'
-    if (request.savedAnswer && action !== 'accept') {
-      throw queueConflict('An answer to this question is already being delivered.')
-    }
+    // Nothing is delivering it (a reply in flight was joined above), so
+    // dismissing withdraws it; otherwise the clear would queue it.
+    if (request.savedAnswer && action !== 'accept') await this.store.saveAnswer(sessionId, requestId)
     // One budget covers every terminal step of a persisted form reply,
     // including waiting behind other terminal work, so it always settles.
     const formDeadline = request.form
@@ -9743,25 +9727,34 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // owner is briefly not found is still checked: delivery would refuse it.
       const content = (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim()
       this.assertFitsTerminal(sessionId, content, terminalBacked)
+      if (!terminalBacked && (this.store.backend(sessionId) === 'terminal' || this.externalSessionIds.has(sessionId))) {
+        this.answeredPersistedInputs.delete(sessionId)
+        throw Object.assign(queueConflict('The agent\'s terminal was not found, so the answer was not sent. Try again.'), { uncertainDelivery: false })
+      }
       const saved = await this.store.saveAnswer(sessionId, requestId, content)
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, saved.pendingUserInput!, input, formDeadline)
       }
       if (terminalBacked) {
-        // A throw leaves the outcome unknown, so the saved answer stays.
-        if (await this.terminalController.dismissUserInput?.(sessionId)) {
+        let dismissed: boolean | undefined
+        try {
+          dismissed = await this.terminalController.dismissUserInput?.(sessionId)
+        } catch (error) {
+          // The key may have gone out, so the answer stays saved; the log decides.
+          dismissed = await this.waitForToolCompletion(sessionId, toolCallId)
+          const unsure = 'The question may not have closed. Your answer is saved and is sent once it closes; do not send it again.'
+          if (!dismissed) throw Object.assign(queueConflict(unsure), { uncertainDelivery: true, cause: error })
+        }
+        if (dismissed) {
           await this.store.claimTerminalRecovery(sessionId)
           await this.waitForToolCompletion(sessionId, toolCallId)
         } else if (await this.isToolCallComplete(sessionId, toolCallId)) {
-          await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
           this.answeredPersistedInputs.delete(sessionId)
-          return this.publicSession(await this.releaseQuestion(sessionId, requestId, true))
+          return this.publicSession(await this.releaseQuestion(sessionId, requestId, true, undefined, true))
         } else if (!(await this.terminalHasEmptyReadyComposer(sessionId, Infinity))) {
           await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
           this.answeredPersistedInputs.delete(sessionId)
-          throw Object.assign(new Error('The agent is still showing its prompt, so the answer was not sent. Try again.'), {
-            statusCode: 409, uncertainDelivery: false,
-          })
+          throw Object.assign(queueConflict('The agent is still showing its prompt, so the answer was not sent. Try again.'), { uncertainDelivery: false })
         }
       }
       return this.releaseQuestion(sessionId, requestId, terminalBacked, { status: 'idle' })
@@ -10492,6 +10485,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         (!socketFailure && !listed.has(id) && admission <= admissionsBeforeSnapshot)
       ) {
         this.liveTerminalAdmissions.delete(id)
+        // The SDK drain stood aside for that owner.
+        if (this.store.backend(id) !== 'terminal') this.wakeSdkQueue(id)
       }
     }
     const renameTerminal = this.terminalController.rename?.bind(
@@ -11197,6 +11192,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // is read, not a copy of the session and its whole transcript.
     const stored = this.store.inspect(sessionId, (session) => ({
       waiting: Boolean(session.pendingUserInput || session.pendingPermission),
+      savedAnswer: Boolean(session.pendingUserInput?.savedAnswer),
       status: session.status,
       permissionId: session.pendingPermission?.requestId,
       eventBacked: session.pendingPermission && isEventBackedTerminalPermission(session.pendingPermission),
@@ -11319,6 +11315,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!pending.planApproval && stored.userInputId === pending.requestId) {
         return
       }
+      // A card with a saved answer stays while the log waits on it: replacing
+      // it would queue the answer with its question still open.
+      if (stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))) return
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session) || isDeepStrictEqual(session.pendingUserInput, pending)) return false
         if (livePlan?.nativeId) {
@@ -11341,7 +11340,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (!stillObserved(session)) return false
-        replaceQuestion(session)
+        session.pendingUserInput = undefined
         session.status = continuation.status
         session.activity = continuation.activity
         return true

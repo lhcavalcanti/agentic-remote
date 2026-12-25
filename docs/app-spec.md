@@ -1868,17 +1868,31 @@ Questions and permissions are the highest-priority UI state.
   fallback answer) MUST NOT be sent directly. It is saved on the question
   before any dismissal key is pressed, and whichever store write later clears
   that question (the reply, a refresh, a newer question or permission, a
-  recovery) puts the saved answer first in the queue, behind a failed head; a
-  refresh that observes the same question keeps it saved. Closing the session
-  discards it with the rest of the queue. The reply wakes the queue, which
-  delivers the answer at the next idle prompt, and answers once the clear is
-  written. A refused or failed clear keeps the card and its saved answer, so a
-  retry dismisses again or, once the tool has completed, queues it. A definite
-  refusal (nothing dismissed, the prompt still showing, or a form typed
-  directly) withdraws the saved answer. While an answer is saved, cancel and
-  decline are refused, a form is not filled again, and an automatic SDK drain
-  does not claim a queue a live terminal owns. An automatic drain claims only
-  the queue's current head.
+  recovery) puts the saved answer first in the queue as a steer, behind a
+  failed head, so a turn that goes on after the dismissal receives it and an
+  idle prompt takes it normally; a refresh that observes the same question
+  keeps it saved, and one that sees a different pane question keeps the card
+  while the session log still shows the saved one pending. Closing the
+  session, or a stopping launch, discards it with the rest of the queue. The
+  reply wakes the queue and answers once the clear is written. A refused or
+  failed clear keeps the card and its saved answer, so a retry dismisses again
+  or, once the tool has completed, queues it. A dismissal that throws keeps
+  the answer saved and returns HTTP 409 with `uncertainDelivery: true` unless
+  the tool then completes. A terminal session whose owner is not found is
+  refused before anything is saved. A definite refusal (nothing dismissed, the
+  prompt still showing, a form typed directly, or a tool that completed
+  without the dismissal) withdraws the saved answer, in the same write as the
+  clear where there is one. Cancel and decline withdraw a saved answer that
+  nothing is delivering and go on. While an answer is saved a form is not
+  filled again, and an automatic SDK drain does not claim a queue a live
+  terminal owns; it is woken once discovery drops that owner. An automatic
+  drain claims only the queue's current head.
+- The saved answer does not promise: exactly one delivery when the service
+  restarts between saving it and pressing the dismissal key, or when
+  withdrawing it fails after a definite refusal (both can deliver it twice);
+  delivery ahead of a recovered replacement's recovery seed; survival of an
+  SDK-only clear across a crash; or that a second reply to an open form with
+  an answer already saved fills it rather than declining it.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

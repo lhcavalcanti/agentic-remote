@@ -199,7 +199,8 @@ async function submitQueued(
     }
     throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
   }))
-  const result = await controller.sendWhenIdle('owned', content, { shellEvidence })
+  const queueDelivery = { shellEvidence: shellEvidence ?? (async () => ({ turnOver: false, shellsRunning: false })) }
+  const result = await controller.sendWhenIdle('owned', content, { queueDelivery })
     .then((value) => ({ value }), (error: unknown) => ({ error }))
   return { result, keys, stty, readsAfterPaste, pasted }
 }
@@ -325,6 +326,9 @@ describe('queuedSubmitKey', () => {
     ['1.0.129\'s idle row, the queue key clipped', marked(text, ' Autopilot · Allow All ·  ctrl+c clear input · ctrl+ Claude Opus 5.6 · Extra High · 1M context (5%)'), undefined, text, 'queue'],
     ['the clear-input footer below a boxed composer', footer(text, agentsRow), undefined, text, 'queue'],
     ['the clear-input footer below a scrolled paste', footer(tail, agentsRow), undefined, scrolled, 'queue'],
+    // A flat prompt's bottom edge is the first rule at column 0 after it.
+    ['a divider drawn below a flat prompt', marked(text, `${'─'.repeat(40)}\n${agentsRow}`), undefined, text, 'queue'],
+    ['a line of dashes typed inside a flat prompt', marked(`${text}\n  ${'─'.repeat(20)}`, agentsRow), undefined, `${text}\n${'─'.repeat(20)}`, 'queue'],
     // Enter needs both the log and the pane to show only shells.
     ['the log and the shells row', footer(text, shellsRow), shells, text, 'Enter'],
     ['the log and an idle footer', composer(text), shells, text, 'Enter'],

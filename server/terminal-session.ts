@@ -83,27 +83,27 @@ export interface TerminalSendOptions {
    * Narrows allowDuringAgentExecution to Copilot waiting only for background
    * shells after its turn ended. Copilot cuts that row's status to fit, down
    * to nothing, so the row cannot tell the wait from other work. Under the
-   * send lock, right before the paste, `eventLog` must find the turn over with
-   * no background agent, and a pane captured after it must show a live prompt
-   * with nothing open over it, a footer naming no other work and no background
-   * agents, and a busy row only while a shell is running; the terminal's owner
-   * is checked again after each reading. Right before the key the same reading
-   * chooses it: Enter while it still holds with a shell running, otherwise
-   * Ctrl+Q at a live prompt. Whatever stands in the way before the paste, a
-   * draft, dialog or full-screen view included, is refused quietly: nothing
-   * was typed, so the queued prompt waits at the head of its queue. With
-   * replaceExistingInput, a draft is cleared instead, beside that wait only
-   * while the same evidence holds before and after the clear and before the
-   * paste.
+   * send lock, right before the paste and again right before Enter, `eventLog`
+   * must find the turn over with no background agent, and a pane captured
+   * after it must show a live prompt with nothing open over it, a footer
+   * naming no other work and no background agents, and a busy row only while
+   * a shell is running; the terminal's owner is checked again after each
+   * reading. Whatever stands in the way before the paste, a draft, dialog or
+   * full-screen view included, is refused quietly: nothing was typed, so the
+   * queued prompt waits at the head of its queue. With replaceExistingInput, a
+   * draft is cleared instead, beside that wait only while the same evidence
+   * holds before and after the clear and before the paste. A queue delivery's
+   * key is chosen by `queueDelivery` instead.
    */
   backgroundShellsOnly?: { eventLog: () => Promise<BackgroundShellsEvidence> }
   /**
-   * Chooses the key of an idle-only send, read right before it: Enter while
-   * the turn is over with only shells running and the pane shows nothing more
-   * than that wait, otherwise Ctrl+Q. Without it, a send admitted beside
-   * shells reads `backgroundShellsOnly.eventLog`.
+   * Set only by the queue's own message deliveries. Right before the key,
+   * `shellEvidence` and then the pane choose it: Enter while the turn is over
+   * with only shells running and the pane shows nothing more than that wait,
+   * otherwise Ctrl+Q at a live prompt holding this paste, otherwise nothing.
+   * Every other send keeps Enter after the checks above.
    */
-  shellEvidence?: () => Promise<BackgroundShellsEvidence>
+  queueDelivery?: { shellEvidence: () => Promise<BackgroundShellsEvidence> }
   /**
    * Runs synchronously immediately before each step that changes the pane's
    * input (clearing a draft, pasting), inside the send lock, so a caller can
@@ -111,14 +111,11 @@ export interface TerminalSendOptions {
    * Whatever it throws is rethrown with nothing typed.
    */
   confirm?: () => void
-  /** Reports the last confirmed composer frame only after submission succeeds. */
-  onSubmitted?: (working: boolean | undefined) => void
   /**
-   * Called after a queued send's Ctrl+Q when its last reading showed a turn
-   * running: Copilot holds the message in its own queue behind that turn and
-   * drops it if the turn is stopped.
+   * Reports the last confirmed composer frame only after submission succeeds,
+   * with the time taken right before the key was sent.
    */
-  onQueuedBehindTurn?: () => void
+  onSubmitted?: (working: boolean | undefined, keyAt: number) => void
 }
 
 export interface TerminalCancelOptions {
@@ -296,7 +293,7 @@ export interface TerminalSessionController {
   sendWhenIdle?(
     sessionId: string,
     content: string,
-    options?: Pick<TerminalSendOptions, 'shellEvidence' | 'onQueuedBehindTurn'>,
+    options?: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'>,
   ): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
@@ -2367,7 +2364,7 @@ export class TmuxTerminalSessionController
   async sendWhenIdle(
     sessionId: string,
     content: string,
-    options: Pick<TerminalSendOptions, 'shellEvidence' | 'onQueuedBehindTurn'> = {},
+    options: Pick<TerminalSendOptions, 'queueDelivery' | 'onSubmitted'> = {},
   ): Promise<boolean> {
     return this.sendInternal(sessionId, content, false, true, options)
   }
@@ -2878,10 +2875,10 @@ export class TmuxTerminalSessionController
             confirmation,
             paneBeforePaste,
             enqueue,
-            idleOnly || besideShells,
-            options.shellEvidence ?? options.backgroundShellsOnly?.eventLog,
+            idleOnly,
+            options.backgroundShellsOnly,
+            options.queueDelivery,
             options.onSubmitted,
-            options.onQueuedBehindTurn,
           )
         } catch (error) {
           if (!pasteAcknowledged && error && typeof error === 'object' &&
@@ -2914,10 +2911,10 @@ export class TmuxTerminalSessionController
     confirmation: string,
     paneBeforePaste: string,
     enqueue: boolean,
-    queued: boolean,
-    shellEvidence: TerminalSendOptions['shellEvidence'],
+    idleOnly: boolean,
+    backgroundShellsOnly: TerminalSendOptions['backgroundShellsOnly'],
+    queueDelivery: TerminalSendOptions['queueDelivery'],
     onSubmitted?: TerminalSendOptions['onSubmitted'],
-    onQueuedBehindTurn?: TerminalSendOptions['onQueuedBehindTurn'],
   ): Promise<boolean> {
       const target = owner.target
       const paste = await waitForComposerPaste(
@@ -2967,21 +2964,29 @@ export class TmuxTerminalSessionController
         )
       }
       let key: SubmitKey = enqueue ? 'queue' : 'Enter'
-      let behindTurn = false
-      if (queued) {
+      if (queueDelivery) {
         // The log first, then the pane, so the key follows the capture.
-        const log = await shellEvidence?.()
-        const pane = await capturePane(target)
-        const read = queuedSubmitKey(pane, log, content, paste.collapsed === true)
+        const log = await queueDelivery.shellEvidence()
+        const read = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
         if (!read) throw new Error('The terminal changed before queued submission')
         key = read
-        behindTurn = read === 'queue' && (isTerminalAgentWorking(pane) || log?.turnOver === false)
+      } else if (backgroundShellsOnly) {
+        // Enter goes to whatever has the keyboard, so only a live prompt
+        // with nothing open over it, captured once the event log has been
+        // read, is pressed.
+        if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
+          throw new Error('The terminal changed before queued submission')
+        }
+      } else if (idleOnly) {
+        const current = await capturePane(target)
+        if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
+          throw new Error('The terminal changed before queued submission')
+        }
       }
       // The paste may have been awaited for many seconds, and the event
       // log read since: the key goes only to the owner the paste was typed in.
-      await pressSubmitKey(target, key, () => this.sameOwner(sessionId, owner))
-      onSubmitted?.(paste.working)
-      if (behindTurn) onQueuedBehindTurn?.()
+      const keyAt = await pressSubmitKey(target, key, () => this.sameOwner(sessionId, owner))
+      onSubmitted?.(paste.working, keyAt)
       return true
   }
 
@@ -3703,6 +3708,7 @@ function isTerminalChrome(line: string): boolean {
 // the prompt, depending on its version.
 const COMPOSER_TOP = /^\s*[╻╭][\u2580-\u259f\u2500-\u257f]*\s*$/u
 const FLAT_COMPOSER_EDGE = /^\s*[─━]{8,}\s*$/u
+const FLAT_COMPOSER_RULE = /^[─━]{8,}\s*$/u
 const FLAT_COMPOSER_STATUS = /\bSession:\s+\d+(?:\.\d+)?\s+AIC used\s*$/u
 
 interface TerminalComposerFrame {
@@ -4383,7 +4389,10 @@ function flatComposerFrame(
       if (!FLAT_COMPOSER_EDGE.test(lines[top])) {
         continue
       }
-      const frame = { top, bottom, flat: true }
+      // Text inside the prompt is indented and its edge is a rule at column
+      // 0, so the first such rule closes it; a divider drawn below follows.
+      const edge = lines.findIndex((line, index) => index > top && index <= bottom && FLAT_COMPOSER_RULE.test(line))
+      const frame = { top, bottom: edge < 0 ? bottom : edge, flat: true }
       const promptMarker = PROMPT_MARKER.exec(composerFrameText(lines, frame))?.[1]
       if (promptMarker) {
         return { ...frame, promptMarker }
@@ -6687,8 +6696,7 @@ type SubmitKey = 'Enter' | 'queue'
  *
  * The last reading takes a live prompt by the same rule as the reading before
  * the paste, a prompt without a footer included: a stricter one would leave a
- * typed message unsent. A divider drawn right below a flat prompt is taken
- * for its edge, as on main, and then refuses the key as text beside the paste.
+ * typed message unsent.
  */
 export function queuedSubmitKey(
   pane: string,
@@ -6741,19 +6749,22 @@ export function composerContradictsPaste(
 
 /**
  * Presses Enter, or Copilot's queue key Ctrl+Q, checking the owner right
- * before it. A terminal with flow control on takes Ctrl+Q as XON before
- * Copilot sees it, so it is off for that key.
+ * before it, and returns the time taken right before the key. A terminal with
+ * flow control on takes Ctrl+Q as XON before Copilot sees it, so it is off for
+ * that key.
  */
 async function pressSubmitKey(
   target: string,
   key: SubmitKey,
   sameOwner: () => Promise<boolean>,
-): Promise<void> {
+): Promise<number> {
   const press = async (keys: string[]) => {
     if (!(await sameOwner())) {
       throw new Error('The terminal owner changed before the message was submitted')
     }
+    const keyAt = Date.now()
     await execTmux(['send-keys', '-t', target, ...keys])
+    return keyAt
   }
   if (key === 'Enter') return press(['Enter'])
   const paneTty = (await execTmux(['display-message', '-p', '-t', target, '#{pane_tty}'])).stdout.trim()
@@ -6761,7 +6772,7 @@ async function pressSubmitKey(
     /(^|[\s;])ixon([\s;]|$)/.test((await execFileAsync('stty', ['-F', paneTty, '-a'])).stdout)
   if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, '-ixon'])
   try {
-    await press(['-H', '11'])
+    return await press(['-H', '11'])
   } finally {
     if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon'])
   }

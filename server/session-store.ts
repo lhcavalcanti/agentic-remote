@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; behindTurn?: boolean }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -190,8 +190,8 @@ export interface TerminalHandoff {
   handedAt: string
   workingAtSubmit?: boolean
   precedingDispatchAt?: string
-  /** Submitted with Ctrl+Q while a turn ran, so it waits in Copilot's own queue. */
-  behindTurn?: boolean
+  /** Taken right before a queue delivery's key; only a message logged after it confirms it. */
+  keyAt?: string
 }
 
 export interface TerminalPlanDelivery {
@@ -3022,7 +3022,7 @@ export class SessionStore {
         if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
-          ...(outcome.behindTurn ? { behindTurn: true } : {}),
+          ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
         })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
@@ -3453,7 +3453,8 @@ export class SessionStore {
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
-    { afterRestart = false, keepForeground = false }: { afterRestart?: boolean; keepForeground?: boolean } = {},
+    // `dropped`: stopped before Copilot logged it, so nothing holds the queue.
+    { afterRestart = false, keepForeground = false, dropped = false }: { afterRestart?: boolean; keepForeground?: boolean; dropped?: boolean } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoff = session.terminalHandoff
@@ -3466,8 +3467,7 @@ export class SessionStore {
       let notice = afterRestart
         ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
         : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
-      // A message Copilot dropped from its own queue holds nothing back.
-      if (session.failedPrompt || handoff.behindTurn) {
+      if (session.failedPrompt || dropped) {
         notice += `\n\n${handoff.content}`
       } else {
         session.failedPrompt = {
@@ -3477,7 +3477,7 @@ export class SessionStore {
       session.messages.push({
         id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
       })
-      if (handoff.behindTurn && !afterRestart && !keepForeground) {
+      if (dropped && !afterRestart && !keepForeground) {
         session.status = 'idle'
         session.foregroundTurnActive = false
         session.activity = undefined

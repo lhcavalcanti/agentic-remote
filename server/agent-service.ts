@@ -1188,8 +1188,8 @@ export class SessionEventProjection {
   private changedFolder = false
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
-  private latestAbort = -Infinity
-  private readonly userMessages: { time: number; content: string }[] = []
+  private latestUserMessageAt = -Infinity
+  private latestAbortAt = -Infinity
 
   constructor(readonly metadataStart = 0) {}
 
@@ -1249,13 +1249,10 @@ export class SessionEventProjection {
         const time = Date.parse(event.timestamp)
         if (Number.isFinite(time)) this.latestTurnEvidence = Math.max(this.latestTurnEvidence, time)
       }
-      if (event.type === 'user.message') {
-        this.userMessages.push({ time: Date.parse(event.timestamp), content: visibleUserContent(event.data.content) })
-        if (this.userMessages.length > 32) this.userMessages.shift()
-      } else if (event.type === 'abort') {
-        const time = Date.parse(event.timestamp)
-        if (Number.isFinite(time)) this.latestAbort = Math.max(this.latestAbort, time)
-      }
+      const time = Date.parse(event.timestamp)
+      if (event.type === 'user.message' && visibleUserContent(event.data.content) && time > this.latestUserMessageAt) {
+        this.latestUserMessageAt = time
+      } else if (event.type === 'abort' && time > this.latestAbortAt) this.latestAbortAt = time
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1312,14 +1309,12 @@ export class SessionEventProjection {
     return this.latestTurnEvidence >= time
   }
 
-  /** Whether `content` itself was logged as a message at or after `time`. */
-  userMessageSince(time: number, content: string): boolean {
-    const text = content.trim()
-    return this.userMessages.some((message) => message.time >= time && message.content === text)
+  userMessageAfter(time: number): boolean {
+    return this.latestUserMessageAt > time
   }
 
-  abortedSince(time: number): boolean {
-    return this.latestAbort >= time
+  abortedAfter(time: number): boolean {
+    return this.latestAbortAt > time
   }
 
   lastCompletion(): number | undefined {
@@ -1328,15 +1323,13 @@ export class SessionEventProjection {
 }
 
 /**
- * Whether a handoff's message started a turn. One Ctrl+Q queued behind a
- * running turn counts only by its own message in the log: that turn's own
- * events say nothing of it, and Copilot drops it if the turn is stopped.
+ * Whether a handoff's message started a turn. A queue delivery counts only by
+ * a message logged after its key, which no turn begun before it can have.
  */
 function handoffStarted(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
-  const since = Date.parse(handoff.dispatchedAt)
-  return handoff.behindTurn
-    ? projection.userMessageSince(since, handoff.content)
-    : projection.foregroundTurnRecordedSince(since)
+  return handoff.keyAt === undefined
+    ? projection.foregroundTurnRecordedSince(Date.parse(handoff.dispatchedAt))
+    : projection.userMessageAfter(Date.parse(handoff.keyAt))
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */
@@ -3500,9 +3493,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               const handedAt = Date.now()
               try {
                 sent = this.terminalController.sendWhenIdle
-                  ? await this.terminalController.sendWhenIdle(sessionId, seed.prompt, {
-                    shellEvidence: () => this.readBackgroundShellsEvidence(sessionId),
-                  })
+                  ? await this.terminalController.sendWhenIdle(sessionId, seed.prompt)
                   : await this.terminalController.send(sessionId, seed.prompt, false)
               } catch (error) {
                 if (deliveryUncertaintyFromError(error) === true) {
@@ -6164,7 +6155,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     confirm?.()
     let workingAtSubmit = steer && !besideBackgroundShells
     const sendOptions: TerminalSendOptions | undefined = answerDelivery
-      ? { idleOnly: true, shellEvidence: () => this.readBackgroundShellsEvidence(sessionId) }
+      ? { idleOnly: true }
       : steer
         ? {
             allowDuringAgentExecution: true,
@@ -10868,7 +10859,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     const queueDispatchAt = this.store.queueDispatchAt(sessionId)
-    const handoff = projection && this.store.terminalHandoff(sessionId)
+    // Nothing is confirmed, cleared or expired while a delivery is unsettled:
+    // settling it makes the next pass take the log in again.
+    const unsettled = Boolean(this.store.terminalQueueDispatch(sessionId))
+    const handoff = projection && !unsettled ? this.store.terminalHandoff(sessionId) : undefined
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
       if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)
@@ -10916,7 +10910,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const completion = queueDispatchAt && (projection
       ? projection.foregroundCompletedSince(dispatchTime)
       : foregroundCompletedSince(metadata, dispatchTime))
-    const recordedTurn = projection && (handoff && handoff.dispatchedAt === queueDispatchAt
+    const recordedTurn = projection && (handoff?.dispatchedAt === queueDispatchAt
       ? handoffStarted(projection, handoff)
       : projection.foregroundTurnRecordedSince(dispatchTime))
     const expired = projection && handoff
@@ -10926,7 +10920,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (queueDispatchAt && this.store.queueDispatchAt(sessionId) === queueDispatchAt) {
       // An idle or interrupt row by itself is not evidence that a tracked
       // handoff began. Keep the text until it starts or the deadline expires.
-      if (completion && (!projection || recordedTurn ||
+      if (!unsettled && completion && (!projection || recordedTurn ||
           !this.store.hasTrackedTerminalHandoff(sessionId, queueDispatchAt))) {
         await this.store.clearQueueDispatch(sessionId, queueDispatchAt)
         status = loggedStatus
@@ -11002,14 +10996,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  /**
-   * A message queued behind a turn has its start timeout counted from that
-   * turn's end, and expires at once if the turn was stopped.
-   */
+  /** A queue delivery stopped before its message was logged expires at once. */
   private terminalHandoffStartExpired(handoff: TerminalHandoff, projection?: SessionEventProjection): boolean {
     let from = Date.parse(handoff.handedAt)
-    if (handoff.behindTurn && projection) {
-      if (projection.abortedSince(Date.parse(handoff.dispatchedAt))) return true
+    if (handoff.keyAt !== undefined && projection) {
+      if (projection.abortedAfter(Date.parse(handoff.keyAt))) return true
       if (projection.status() === 'running') return false
       from = Math.max(from, projection.lastCompletion() ?? from)
     }
@@ -11022,6 +11013,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
   ): Promise<SessionDetail | undefined> {
+    if (this.store.terminalQueueDispatch(sessionId)) return
     if (handoffStarted(projection, handoff)) {
       await this.store.acknowledgeTerminalHandoff(sessionId, handoff.id, observed)
       return
@@ -11032,9 +11024,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const keepForeground = handoff.workingAtSubmit === true && projection.status() === 'running' &&
       (handoff.precedingDispatchAt === undefined ||
         projection.foregroundTurnRecordedSince(Date.parse(handoff.precedingDispatchAt)))
-    const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground })
+    const dropped = handoff.keyAt !== undefined && projection.abortedAfter(Date.parse(handoff.keyAt))
+    const expired = await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { keepForeground, dropped })
     if (expired) this.publish(expired)
-    if (expired && handoff.behindTurn) this.wakeTerminalQueue(sessionId)
+    // Copilot dropped it with the turn it waited behind: nothing holds the queue.
+    if (expired && dropped) this.wakeTerminalQueue(sessionId)
     return expired
   }
 
@@ -13090,10 +13084,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       let failureReason: string | undefined
       let failureMessage: string | undefined
       let quiet = false
+      let keyAt: string | undefined
+      // Only the queue's own messages choose their key from the last reading.
+      const delivery = next.command ? undefined : {
+        queueDelivery: { shellEvidence: () => this.readBackgroundShellsEvidence(sessionId) },
+        onSubmitted: (_working: boolean | undefined, at: number) => { keyAt = new Date(at).toISOString() },
+      }
       try {
         const handedAt = Date.now()
-        let behindTurn = false as boolean
-        const onQueuedBehindTurn = () => { behindTurn = true }
         const sent = midTurnSteer
           ? await this.terminalController.send(sessionId, next.content, false, { allowDuringAgentExecution: true })
           : besideBackgroundShells
@@ -13103,13 +13101,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             ? await this.terminalController.send(sessionId, next.content, false, {
                 allowDuringAgentExecution: true,
                 backgroundShellsOnly: { eventLog: () => this.readBackgroundShellsEvidence(sessionId) },
-                onQueuedBehindTurn,
+                ...delivery,
               })
             : this.terminalController.sendWhenIdle
-              ? await this.terminalController.sendWhenIdle(sessionId, next.content, {
-                shellEvidence: () => this.readBackgroundShellsEvidence(sessionId),
-                onQueuedBehindTurn,
-              })
+              ? delivery
+                ? await this.terminalController.sendWhenIdle(sessionId, next.content, delivery)
+                : await this.terminalController.sendWhenIdle(sessionId, next.content)
               : await this.terminalController.send(sessionId, next.content, false)
         if (!sent) {
           throw new Error('External terminal is no longer available')
@@ -13120,7 +13117,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         outcome = next.command
           ? { kind: 'feedback', command: next.content, before, handedAt: confirmedAt }
           // A steer joins the turn already running rather than starting one.
-          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(behindTurn ? { behindTurn } : {}) }
+          : { kind: 'accepted', startedTurn: !midTurnSteer, handedAt: confirmedAt, ...(keyAt ? { keyAt } : {}) }
       } catch (error) {
         const uncertain = isUncertainDelivery(error)
         quiet = !uncertain && isTerminalNotReadyRefusal(error)
@@ -13579,6 +13576,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return false
     }
     this.pendingTerminalQueueSettlements.delete(sessionId)
+    // What was held while it was unsettled is decided on the next pass.
+    this.eventLogVersions.delete(sessionId)
+    this.eventLogFingerprints.delete(sessionId)
     if ((pending.outcome.kind === 'failed' && !pending.quiet) ||
         (pending.outcome.kind === 'accepted' && pending.outcome.startedTurn) ||
         !settled.queuedPrompts?.length) {

@@ -1908,16 +1908,17 @@ Questions and permissions are the highest-priority UI state.
   be reported as a failure solely because the first wait expired: a loaded
   Copilot gets about 30 seconds to show the paste the same way twice before
   its key, and after that the send is uncertain, with nothing cleared or retyped.
-- A message that may only go in while Copilot is idle (the queue's delivery, a
-  stale question's answer) MUST be submitted with Ctrl+Q, not Enter, once its
-  paste is confirmed: Copilot sends it at once from an idle prompt and keeps
-  it in its own queue behind a turn started since, so nothing is ever taken
-  back or deleted. A queue delivery whose last reading showed a turn running
-  starts only by its own message in the event log: until then it is
-  unconfirmed while that turn runs, the start timeout counts from the turn's
-  end, and a stop of the turn with no such message expires it at once. An
-  expired one gets the notice quoting its text, and the queue goes on.
-  Ctrl+Q MUST NOT be pressed, and the send is
+- A message the queue itself delivers (not a command, a steer, a stale
+  question's answer or a recovery brief, which keep Enter and their own
+  refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
+  confirmed: Copilot sends it at once from an idle prompt and keeps it in its
+  own queue behind a turn started since, so nothing is ever taken back or
+  deleted. Such a delivery is confirmed only by the first user message logged
+  after its key, whatever its text, and is not confirmed, cleared or expired
+  before its delivery is settled; a stop logged after the key with no such
+  message expires it at once with the notice quoting its text, and the queue
+  goes on, and otherwise its start timeout counts from the end of the turn it
+  waits behind. Ctrl+Q MUST NOT be pressed, and the send is
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
@@ -1936,7 +1937,8 @@ Questions and permissions are the highest-priority UI state.
   enter to confirm`, whole or cut at or after its Enter key) among the lines below
   the prompt means something is open over it, for both readings; the same
   words in the transcript or the prompt's own text do not. A divider row is
-  not a footer. The key is chosen from that last
+  not a footer, and a flat prompt ends at the first rule drawn at column 0
+  after it, so dashes typed inside it are text. The key is chosen from that last
   reading and the event log, read for every such send, not from how the send
   was admitted: Enter only when the log shows the turn over with shells
   running and no agent and the pane itself shows the shells' wait or a drawn

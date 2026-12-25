@@ -77,34 +77,49 @@ describe('Idle-only native queue delivery', () => {
 
   it.each([
     ['work', 'before paste', 'sendWhenIdle'],
+    ['work', 'after paste', 'sendWhenIdle'],
+    ['work', 'before paste', 'queued sendWhenIdle'],
     // A retained form answer is held to the same idle-only admission.
     ['work', 'before paste', 'send idleOnly'],
+    ['work', 'after paste', 'send idleOnly'],
     // So is a queued prompt typed in while Copilot waits for background
     // shells, and background agents hold it however idle their prompt looks.
     ['work', 'before paste', 'send backgroundShellsOnly'],
+    ['work', 'after paste', 'send backgroundShellsOnly'],
+    ['work', 'before paste', 'queued send backgroundShellsOnly'],
     ['a wait for background agents', 'before paste', 'send backgroundShellsOnly'],
+    ['a wait for background agents', 'after paste', 'send backgroundShellsOnly'],
+    ['cut-short work', 'after paste', 'send backgroundShellsOnly'],
+    ['a cut-short wait for background agents', 'after paste', 'send backgroundShellsOnly'],
+    ['cut-short work after the last shell', 'after paste', 'send backgroundShellsOnly'],
   ] as const)('does not steer %s that starts %s via %s', async (busy, timing, via) => {
     const copilot = await startCopilot(busy, timing)
     await expect(copilot.send(via)).rejects.toMatchObject({
-      statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
+      statusCode: 409,
+      ...(timing === 'after paste'
+        ? { uncertainDelivery: true }
+        : { uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue' }),
     })
-    expect(await copilot.received()).toEqual({ pastes: [], submits: 0 })
+    expect(await copilot.received()).toEqual({
+      pastes: timing === 'after paste' ? ['Keep this queued work'] : [],
+      submits: 0,
+    })
+    if (timing === 'after paste') expect(await copilot.capture()).toContain('Keep this queued work')
   }, 15_000)
 
-  // Ctrl+Q submits at an idle prompt and, once a turn has started, waits in
-  // Copilot's own queue for it, so a turn that starts after the paste no
-  // longer leaves the message in the prompt. The key is chosen from the last
-  // reading, so a send admitted beside shells gets it too once the pane no
-  // longer shows only shells running.
+  // The queue's own messages are submitted with Ctrl+Q at an idle prompt,
+  // and once a turn has started it waits in Copilot's own queue for it, so a
+  // turn that starts after the paste no longer leaves the message in the
+  // prompt. The key is chosen from the last reading, so one admitted beside
+  // shells gets it too once the pane no longer shows only shells running.
   it.each([
-    ['work', 'sendWhenIdle'],
-    ['work', 'send idleOnly'],
-    ['cut-short work', 'sendWhenIdle'],
-    ['work', 'send backgroundShellsOnly'],
-    ['a wait for background agents', 'send backgroundShellsOnly'],
-    ['cut-short work', 'send backgroundShellsOnly'],
-    ['a cut-short wait for background agents', 'send backgroundShellsOnly'],
-    ['cut-short work after the last shell', 'send backgroundShellsOnly'],
+    ['work', 'queued sendWhenIdle'],
+    ['cut-short work', 'queued sendWhenIdle'],
+    ['work', 'queued send backgroundShellsOnly'],
+    ['a wait for background agents', 'queued send backgroundShellsOnly'],
+    ['cut-short work', 'queued send backgroundShellsOnly'],
+    ['a cut-short wait for background agents', 'queued send backgroundShellsOnly'],
+    ['cut-short work after the last shell', 'queued send backgroundShellsOnly'],
   ] as const)('queues behind %s that starts after the paste with one Ctrl+Q via %s', async (busy, via) => {
     const copilot = await startCopilot(busy, 'after paste')
     await expect(copilot.send(via)).resolves.toBe(true)
@@ -174,13 +189,22 @@ draw('', ${timing === 'before paste'})
     await eventually(() => controller.capture(id), (pane) => Boolean(pane?.includes('\u2579')))
     const eventLog = async () =>
       JSON.parse(await readFile(receipt, 'utf8')).pastes.length ? busyFooters[busy].logged : lagging
+    const queueDelivery = { shellEvidence: eventLog }
+    const sends = {
+      sendWhenIdle: () => controller.sendWhenIdle(id, 'Keep this queued work'),
+      'queued sendWhenIdle': () => controller.sendWhenIdle(id, 'Keep this queued work', { queueDelivery }),
+      'send idleOnly': () => controller.send(id, 'Keep this queued work', false, { idleOnly: true }),
+      'send backgroundShellsOnly': () => controller.send(id, 'Keep this queued work', false, {
+        allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog },
+      }),
+      'queued send backgroundShellsOnly': () => controller.send(id, 'Keep this queued work', false, {
+        allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog }, queueDelivery,
+      }),
+    }
     return {
-      send: (via: 'sendWhenIdle' | 'send idleOnly' | 'send backgroundShellsOnly') => via === 'sendWhenIdle'
-        ? controller.sendWhenIdle(id, 'Keep this queued work')
-        : controller.send(id, 'Keep this queued work', false, via === 'send idleOnly'
-          ? { idleOnly: true }
-          : { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog } }),
+      send: (via: keyof typeof sends) => sends[via](),
       received: async () => JSON.parse(await readFile(receipt, 'utf8')),
+      capture: () => controller.capture(id),
     }
   }
 })

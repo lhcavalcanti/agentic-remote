@@ -3092,7 +3092,8 @@ computer. See [the design](design/speech-to-text-models.md).
   wins. `null` on a model change `/model` made (source `model_command`, or
   none given) is what `/model` gives: `long_context` where the loaded
   catalog offers that tier, otherwise `default` (with no catalog the tier
-  stays, and the log is read again once the catalog loads); on any other model change (managed settings, startup) and on a
+  stays, and once the catalog loads only the runtime is folded again from
+  the log, leaving the transcript and its order alone); on any other model change (managed settings, startup) and on a
   start or resume it keeps the tier. A model change, and a start or resume
   that names its model, gives its effort as it is: left out or `null`, the
   model has none. A message's model never replaces `auto`. A runtime change records

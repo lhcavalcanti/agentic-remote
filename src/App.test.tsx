@@ -695,13 +695,19 @@ function holdAnimationFrames() {
   const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
     frames.delete(id)
   })
+  // One browser frame: the callbacks asked for before it, not during it.
+  const frame = () => {
+    for (const id of [...frames.keys()]) {
+      const callback = frames.get(id)
+      if (!callback) continue
+      frames.delete(id)
+      callback(performance.now())
+    }
+  }
   return {
+    frame: () => act(frame),
     run: () => act(() => {
-      for (let ran = 0; frames.size && ran < 100; ran++) {
-        const [id, callback] = frames.entries().next().value!
-        frames.delete(id)
-        callback(performance.now())
-      }
+      for (let ran = 0; frames.size && ran < 100; ran++) frame()
     }),
     restore: () => {
       request.mockRestore()
@@ -19576,14 +19582,16 @@ describe('App', () => {
       },
     }
 
-    /** The card sits at the end, so revealing it scrolls the view there. */
+    /**
+     * The card sits at the end, so revealing it scrolls the view there. Its
+     * scroll event comes later, as a browser's does; the test fires it.
+     */
     function revealScrollsToEnd(timeline: HTMLElement) {
       const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
       scrollIntoView.mockClear()
       scrollIntoView.mockImplementation((options) => {
         if (typeof options !== 'object' || options.block !== 'end') return
         timeline.scrollTop = timeline.scrollHeight
-        fireEvent.scroll(timeline)
       })
       return scrollIntoView
     }
@@ -19595,6 +19603,7 @@ describe('App', () => {
         fireEvent.scroll(timeline)
         const scrollIntoView = revealScrollsToEnd(timeline)
         frames.run()
+        fireEvent.scroll(timeline)
 
         expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
         expect(timeline.scrollTop).toBe(1_500)
@@ -19614,10 +19623,37 @@ describe('App', () => {
         fireEvent.scroll(timeline)
         const scrollIntoView = revealScrollsToEnd(timeline)
         frames.run()
+        fireEvent.scroll(timeline)
 
         expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
         expect(timeline.scrollTop).toBe(1_500)
         expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('keeps a reader paused when an update lands between a reveal and its scroll event, until they return to the end', async () => {
+      const { timeline, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        revealScrollsToEnd(timeline)
+        frames.frame()
+        // A delta reruns the effect before the reveal's scroll event arrives.
+        upsertSession({ ...asking, messages: streamed.messages })
+        await screen.findByText('Ready. Still writing')
+        fireEvent.scroll(timeline)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(1_500)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        timeline.scrollTop = timeline.scrollHeight
+        fireEvent.scroll(timeline)
+        expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
       } finally {
         frames.restore()
       }
@@ -19780,7 +19816,6 @@ describe('App', () => {
     scrollIntoView.mockClear()
     scrollIntoView.mockImplementation(() => {
       timeline!.scrollTop = 500
-      fireEvent.scroll(timeline!)
     })
 
     act(() => {
@@ -19807,6 +19842,8 @@ describe('App', () => {
     await waitFor(() =>
       expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' }),
     )
+    // The reveal's scroll event arrives after its frame, as in a browser.
+    fireEvent.scroll(timeline!)
     scrollIntoView.mockClear()
 
     act(() => {

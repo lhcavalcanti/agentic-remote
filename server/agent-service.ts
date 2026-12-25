@@ -12695,6 +12695,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const releaseDispatch = this.holdDispatch(sessionId)
     // A refused confirmation must not start a new automatic drain.
     let resumeQueue = target.expectedContent === undefined
+    // The terminal refused the text, before the claim or after it: nothing
+    // this Send now saw may wake the queue, which would send the original in
+    // place of the rewrite.
+    let textRefused = false
     try {
       return await this.serializeQueue(sessionId, async () => {
         const stored = await this.store.readAfterWrites(sessionId)
@@ -12719,9 +12723,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         let commandRefusal: unknown
         // A command's expansion checked before the claim is the one typed.
         let checkedCommand: string | undefined
-        // The terminal refused the text: the queue stays held, since waking
-        // it would send the original in place of the rewrite.
-        let textRefused = false
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
@@ -12738,7 +12739,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
               try {
                 assertTerminalMessageFits(checkedCommand ?? content)
               } catch (error) {
-                resumeQueue = false
+                textRefused = true
                 throw error
               }
             }
@@ -12785,7 +12786,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           assertIdle,
         )
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
-        resumeQueue = !textRefused
+        resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
           throw commandRefusal
         }
@@ -12798,7 +12799,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.drainingSessions.delete(sessionId)
       releaseDispatch()
       const current = this.store.get(sessionId)
-      if (current?.queuedPrompts?.length && current.status === 'idle' &&
+      if (textRefused) {
+        // A retry or drain that arrived meanwhile is dropped; the queue goes
+        // on at its next real wake.
+        this.terminalDrainRequested.delete(sessionId)
+        this.clearTerminalQueueRetry(sessionId)
+      } else if (current?.queuedPrompts?.length && current.status === 'idle' &&
           !current.failedPrompt && !current.queuedDispatch &&
           !this.store.recoverySeed(sessionId)) {
         if (this.store.backend(sessionId) === 'terminal' ||

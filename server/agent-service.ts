@@ -4863,9 +4863,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       await this.store.clearFailedPrompt(id, stored.failedPrompt.failedAt)
     }
     if (pendingHandoff) {
-      await this.store.expireTerminalHandoff(id, pendingHandoff.id, this.store.observeTranscript(id), { afterRestart: true })
+      // The session may have gone idle before a poll took in the message
+      // that started it: the log decides, as everywhere else.
+      const observed = this.store.observeTranscript(id)
+      const events = await this.sessionEventReader(id)
+      if (handoffStarted(this.eventProjection(id, events), pendingHandoff)) {
+        await this.store.acknowledgeTerminalHandoff(id, pendingHandoff.id, observed)
+      } else {
+        await this.store.expireTerminalHandoff(id, pendingHandoff.id, observed, { afterRestart: true })
+      }
     }
     const restarted = await this.store.update(id, (session) => {
+      // The restart ended the turn an acknowledged delivery started.
+      if (pendingHandoff && session.queueDispatchAt === pendingHandoff.dispatchedAt) session.queueDispatchAt = undefined
       session.status = 'idle'
       session.activity = undefined
       session.pendingPermission = undefined

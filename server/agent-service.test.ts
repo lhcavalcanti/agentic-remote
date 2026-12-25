@@ -13142,6 +13142,37 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it.each([
+        ['ran', true],
+        ['never logged', false],
+      ])('is judged from the log by a restart that finds it %s before a poll did', async (_case, ran) => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        if (ran) {
+          log('user.message', { content: prompt }, keyAt + 1_000)
+          log('assistant.turn_end', {}, keyAt + 1_500)
+          log('session.idle', {}, keyAt + 1_501)
+        }
+        // The runtime options reported idle before the transcript was polled.
+        await service.store.updateStatus(sessionId, 'idle')
+
+        await service.restartSession(sessionId)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        if (ran) {
+          expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+          expect(notices(service, sessionId)).toEqual([])
+        } else {
+          expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, reason: 'terminal-start-timeout' })
+          expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+            content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
+          })])
+        }
+      })
+
       it('is finished when Copilot resumes in the middle of its turn', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
         log('assistant.turn_end', {}, keyAt + 500)

@@ -1926,7 +1926,9 @@ Questions and permissions are the highest-priority UI state.
   or permission is up, which stays as it is, and the queue goes on when the
   session is idle. Its handoff ends with a turn completion, or Copilot
   shutting down or resuming, logged after the confirming message (by place in
-  the log, not by time). It never expires while the log shows a turn running or
+  the log, not by time). A restart reads the log by the same rule before it
+  expires the handoff: a message that started there ends it without a notice
+  or failure. It never expires while the log shows a turn running or
   waiting on a card, or background shells or agents running; its start
   timeout counts from when the last of them ended. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control

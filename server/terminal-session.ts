@@ -4602,8 +4602,15 @@ export function terminalInputReady(pane: string, allowWorking = false): boolean 
   )
 }
 
+// A picker's or confirmation's own selection hint, as Copilot draws it, whole
+// or cut after its Enter key.
+const SELECTION_HINT = /(?:↑\/↓|←\/→)\s+to\s+(?:select|navigate|choose)\b.*·\s*enter\s+to\b/iu
+
 function nothingOpenOverPrompt(pane: string): boolean {
   return (
+    // Below the composer only: the transcript and the prompt's own text may
+    // quote a hint.
+    !terminalControlLines(pane, true).some((line) => SELECTION_HINT.test(line)) &&
     !isTerminalOverlay(pane) &&
     !isTerminalSessionInUseConflict(pane) &&
     !isTerminalDesktopInstallPrompt(pane) &&
@@ -4627,7 +4634,7 @@ function stripTerminalStatus(pane: string): string[] {
   return lines.slice(0, status)
 }
 
-function terminalControlLines(pane: string): string[] {
+function terminalControlLines(pane: string, belowComposerOnly = false): string[] {
   const lines = pane.split('\n')
   while (lines.length > 0 && !lines[lines.length - 1].trim()) {
     lines.pop()
@@ -4644,7 +4651,8 @@ function terminalControlLines(pane: string): string[] {
   const repaint = lines.findLastIndex((line) =>
     /^\s*╻[\u2580-\u259f\u2500-\u257f]*\s*$/u.test(line),
   )
-  return lines.slice(Math.max(composer, repaint) + 1)
+  const bottom = Math.max(composer, repaint)
+  return bottom < 0 && belowComposerOnly ? [] : lines.slice(bottom + 1)
 }
 
 export function hasClippedTerminalFormFooter(pane: string): boolean {
@@ -6397,17 +6405,20 @@ const PASTED_PLACEHOLDERS = new RegExp(PASTED_PLACEHOLDER.source, 'gu')
 
 /**
  * The placeholders drawn in compacted `text` that the CLI can have put there:
- * one the pasted text itself contains is that text, quoted, not a collapse.
+ * one the pasted text itself contains is that text, quoted, not a collapse,
+ * unless it is all the text holds, which only a collapse can show.
  */
 function drawnPlaceholders(text: string, pasted: string): RegExpExecArray[] {
   const own = pasted.replace(/\s+/gu, '')
-  return [...text.matchAll(PASTED_PLACEHOLDERS)].filter((match) => !own.includes(match[0]))
+  const all = [...text.matchAll(PASTED_PLACEHOLDERS)]
+  const lone = all.length === 1 && text.replace(/^[>\u276f]/u, '') === all[0][0]
+  return all.filter((match) => lone || !own.includes(match[0]))
 }
 
 /** Compacted `text` without the placeholders `drawnPlaceholders` counts. */
 function withoutPlaceholders(text: string, pasted: string): string {
-  const own = pasted.replace(/\s+/gu, '')
-  return text.replace(PASTED_PLACEHOLDERS, (placeholder) => own.includes(placeholder) ? placeholder : '')
+  const drawn = new Set(drawnPlaceholders(text, pasted).map((match) => match[0]))
+  return text.replace(PASTED_PLACEHOLDERS, (placeholder) => drawn.has(placeholder) ? '' : placeholder)
 }
 
 function pasteCouldCollapse(pasted: string): boolean {
@@ -6659,7 +6670,8 @@ export function queuedSubmitKey(
   }
   const reading = idleButForBackgroundShells(pane)
   const controls = terminalControlLines(pane)
-  const footerDrawn = controls.some((_, index) => isKnownTerminalFooterRow(controls, index, undefined))
+  const footerDrawn = controls.some((line, index) =>
+    /[^\s\u2500-\u259f]/u.test(line) && isKnownTerminalFooterRow(controls, index, undefined))
   const besideShells = log?.turnOver === true && log.shellsRunning &&
     (reading === 'shells' || (reading === 'idle' && footerDrawn))
   return besideShells ? 'Enter' : 'queue'

@@ -1919,13 +1919,18 @@ Questions and permissions are the highest-priority UI state.
   typed counts as text), or a paste placeholder this paste cannot have
   produced (its line count, `- L lines` or the legacy `+L lines`, is the
   paste's); a placeholder the message itself contains is its text, not a
-  collapse, for the paste's confirmation as for this reading. A paste the
+  collapse, for the paste's confirmation as for this reading, unless it is all
+  the prompt shows, which only a collapse can draw. A paste the
   prompt does not show whole proves nothing and is pressed. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message
   unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
   alone or before its queue key, whole or cut down to `ctrl+c clear`) is such
-  a footer, over text, for every composer. The key is chosen from that last
+  a footer, over text, for every composer. A selection hint (`↑/↓ to select ·
+  enter to confirm`, whole or cut after its Enter key) among the lines below
+  the prompt means something is open over it, for both readings; the same
+  words in the transcript or the prompt's own text do not. A divider row is
+  not a footer. The key is chosen from that last
   reading and the event log, read for every such send, not from how the send
   was admitted: Enter only when the log shows the turn over with shells
   running and no agent and the pane itself shows the shells' wait or a drawn

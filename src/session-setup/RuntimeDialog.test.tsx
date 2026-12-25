@@ -730,6 +730,15 @@ it('restarts a session in error for a model change instead of queuing /model', a
   expect(executeCommand).not.toHaveBeenCalled()
 })
 
+it('undoes the pick in error when the current model is picked again', async () => {
+  const { dialog, pick, effort } = await show({ ...terminal, status: 'error' })
+
+  pick('gpt-6.2-sol')
+  pick('gpt-5.6-luna')
+  expect(effort()).toHaveValue('high')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
 it('says in error how many model switches wait and that they change the model again', async () => {
   const { pick, line } = await show({
     ...terminal, status: 'error',

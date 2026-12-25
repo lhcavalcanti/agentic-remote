@@ -224,9 +224,9 @@ export function RuntimeDialog({
                 if (!model) {
                   return
                 }
-                // With /model, picking the session's model undoes the pick,
-                // so the form follows the session again.
-                if (switchable && model.id === base?.model) {
+                // On a computer with /model, picking the session's model undoes
+                // the pick, so the form follows the session again.
+                if (modelSwitch && model.id === base?.model) {
                   setEdits({ mode: edits.mode })
                   return
                 }

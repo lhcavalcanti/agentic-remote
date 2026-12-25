@@ -3092,7 +3092,7 @@ computer. See [the design](design/speech-to-text-models.md).
   wins. `null` on a model change `/model` made (source `model_command`, or
   none given) is what `/model` gives: `long_context` where the loaded
   catalog offers that tier, otherwise `default` (with no catalog the tier
-  stays); on any other model change (managed settings, startup) and on a
+  stays, and the log is read again once the catalog loads); on any other model change (managed settings, startup) and on a
   start or resume it keeps the tier. A model change, and a start or resume
   that names its model, gives its effort as it is: left out or `null`, the
   model has none. A message's model never replaces `auto`. A runtime change records
@@ -3138,7 +3138,8 @@ computer. See [the design](design/speech-to-text-models.md).
   message, "Apply after this turn" while a turn is in progress (running or
   waiting; a session in error is treated as idle, restart changes included;
   without the capability settings change only while idle, as before),
-  and is disabled when nothing changed
+  and is disabled when nothing changed (with the capability, picking the
+  session's model again undoes the pick, in error too)
   or the pick is the waiting switch (the last one, compared by model id). An
   untouched form is no change, but a current model missing from the catalog
   makes the shown model a change. The form MUST be the session's settings with

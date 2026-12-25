@@ -6690,6 +6690,44 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  // A /model taken in before the catalog was there is read again once it is.
+  it('restarts with the tier /model gives when the catalog loads after the log was taken in', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel(), { ...configurableModel(), id: 'fixture-long', name: 'Long Model' }]
+    client.listModelsError = new Error('The catalog is unavailable')
+    const events = [{
+      type: 'session.start', id: 'start', parentId: null, timestamp: '2026-07-22T00:00:00.000Z',
+      data: { sessionId: 'late', selectedModel: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default', context: { cwd: directory } },
+    }, {
+      type: 'session.model_change', id: 'model', parentId: 'start', timestamp: '2026-07-22T00:00:01.000Z',
+      data: { previousModel: 'fixture-configurable', newModel: 'fixture-long', reasoningEffort: null, contextTier: null, source: 'model_command' },
+    }] as unknown as SessionEvent[]
+    const terminal = { restart: vi.fn(async () => true) }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'late', cwd: directory, title: 'late', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => events,
+      async () => 'v1',
+      { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
+    )
+    await service.start()
+    await service.refreshTranscripts()
+    expect(service.getSession('late')?.runtime).toMatchObject({ model: 'fixture-long', contextTier: 'default' })
+
+    client.listModelsError = undefined
+    await service.providerRuntimeOptions('copilot')
+    await service.restartSession('late')
+
+    expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
+      model: 'fixture-long', contextTier: 'long_context',
+    }))
+    await service.stop()
+  })
+
   it('refuses to restart over a turn logged since the last sync', async () => {
     const terminal = { restart: vi.fn(async () => true) }
     const { service, log } = await switchedTerminal(terminal)

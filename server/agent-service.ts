@@ -2818,6 +2818,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
+  // Logs taken in without the model catalog: a tierless /model there is read
+  // again once the catalog says what it gives.
+  private readonly takenInWithoutCatalog = new Set<string>()
   // Each tmux session's event log as projected so far, least recently used
   // first. Shared by the transcript refresh and the background task list.
   private readonly eventProjections = new Map<string, SessionEventProjection>()
@@ -5320,6 +5323,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.takenInWithoutCatalog.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -8674,6 +8678,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
+      this.takenInWithoutCatalog.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -10925,6 +10930,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
     if (this.isTerminalRecoveryPending(sessionId)) return
+    if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.delete(sessionId)) {
+      this.eventLogFingerprints.delete(sessionId)
+      this.eventLogVersions.delete(sessionId)
+    }
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
     if (pendingHandoff) {
       const current = this.store.get(sessionId)
@@ -10996,6 +11005,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     takeIn: { endedAt?: number },
   ): Promise<void> {
     const events = await this.sessionEventReader(sessionId)
+    if (this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
       event.type === 'user.message' && Date.parse(event.timestamp) >= handedAt)) {

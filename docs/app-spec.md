@@ -3062,12 +3062,15 @@ computer. See [the design](design/speech-to-text-models.md).
   being delivered), and that the log is the version it took in; otherwise
   it refuses (409, "The session had new activity meanwhile, so nothing was
   changed. Try again.") and changes nothing; a version that can't be read is
-  the 503 above. A runtime change also refuses that way when the
-  log took in another model than the one the session had when it was asked
-  for (noted before the catalog loads), so it can't undo a `/model`. Without
+  the 503 above. A runtime change also refuses that way when the session's
+  model is no longer the one the settings were based on: the dialog sends
+  that model as `baseModel` to a computer that queues `/model` (never stored
+  or passed to Copilot); without it, the model the session had when it was
+  asked (noted before the catalog loads). So it can't undo a `/model`. Without
   a log only a session with no conversation yet passes, so it can be set up
-  before its first message, or one whose delivery never got a log (a pending
-  handoff or a failed message), which Restart recovers without resending.
+  before its first message; Restart also lets through one whose delivery
+  never got a log (a pending handoff or a failed message), which it recovers
+  without resending.
   Once the dialog's options are loaded, only their conversation size counts;
   without one the size is unknown. Reading the settings doesn't mark a session
   idle while a queued message is being delivered.

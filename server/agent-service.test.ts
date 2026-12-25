@@ -6993,6 +6993,32 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  // Only Restart recovers a delivery that never got a log; a failed message
+  // doesn't let anything else relaunch a conversation whose log is gone.
+  it('lets only Restart past a gone log because a message failed', async () => {
+    const terminal = { restart: vi.fn(async () => true), configure: vi.fn(async () => true), reset: vi.fn(async () => true) }
+    const { service, log, vanish } = await switchedTerminal(terminal)
+    log({ type: 'user.message', id: 'ask', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { content: 'Run the tests' } })
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.status = 'idle'
+      session.failedPrompt = { content: 'Lint it', failedAt: '2026-07-22T00:00:04.000Z' }
+    })
+    vanish()
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockResolvedValue(undefined)
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await expect(service.clearConversation('switched'))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    await service.restartSession('switched')
+    expect(terminal.restart).toHaveBeenCalled()
+    await service.stop()
+  })
+
   // The status is read after the log's version, so a send in between counts.
   it('refuses to restart when a send starts while the log’s version is read', async () => {
     const terminal = { restart: vi.fn(async () => true) }
@@ -7011,6 +7037,29 @@ describe('AgentService deletion', () => {
 
     await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
     expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // The dialog says which model its settings were based on: the hub may have
+  // taken in a /model the dialog never saw.
+  it('refuses settings based on a model the session has left, and keeps the base to itself', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-switched')
+
+    await expect(service.configureRuntime('switched', {
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', baseModel: 'fixture-configurable',
+    })).rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.runtime?.model).toBe('fixture-switched')
+
+    await service.configureRuntime('switched', {
+      model: 'fixture-configurable', reasoningEffort: 'medium', contextTier: 'default', baseModel: 'fixture-switched',
+    })
+    expect(terminal.configure).toHaveBeenCalledOnce()
+    expect(terminal.configure.mock.calls[0]).not.toHaveProperty('2.baseModel')
+    expect(service.getSession('switched')?.runtime).not.toHaveProperty('baseModel')
     await service.stop()
   })
 

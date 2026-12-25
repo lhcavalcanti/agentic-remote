@@ -318,6 +318,9 @@ describe('queuedSubmitKey', () => {
   const idleDraftRow = ' Autopilot · Allow All ·  ctrl+c clear   Claude Opus 5.6 · Extra High · 1M con…'
   const shellsRow = ' ● Waiting for background shells ctrl+c interrupt'
   const unfooted = (draft: string) => composer(draft).replace(' / commands\n', '')
+  // The older rounded composer, with a right side.
+  const rounded = (draft: string) =>
+    [`╭${'─'.repeat(40)}╮`, `│ ❯ ${draft.padEnd(37)}│`, `╰${'─'.repeat(40)}╯`, ' / commands'].join('\n')
   const legacy = Array.from({ length: 32 }, (_, index) => `Synthetic legacy line ${index + 1} ${'x'.repeat(20)}`).join('\n')
 
   // Pane, event log, paste, key, and the prompt as the paste's confirmation
@@ -359,6 +362,8 @@ describe('queuedSubmitKey', () => {
     ['an é typed as e and its accent, drawn as one character, and a tab', composer('Caf\u00e9 🎉 ready to ship'), undefined, 'Cafe\u0301 🎉\tready to ship', 'queue'],
     ['an é typed as one character, drawn as e and its accent', composer('Cafe\u0301 ready to ship'), undefined, 'Caf\u00e9 ready to ship', 'queue'],
     ['an emoji drawn without its variation selector', composer('👍 synthetic deploy'), undefined, '👍\ufe0f synthetic deploy', 'queue'],
+    ['an ideograph drawn without its variation selector', composer('葛 synthetic note'), undefined, '葛\u{e0100} synthetic note', 'queue'],
+    ['a composer with a right side, as its confirmation drew it', rounded(text), undefined, text, 'queue', seen(text)],
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
@@ -410,6 +415,10 @@ describe('queuedSubmitKey', () => {
     ['a sign changed on an earlier line with the last line intact, as its confirmation drew it', composer(signed.replace('+100', '-100').split('\n').join('\n┃ ')), undefined, signed, undefined, seen(signed.replace('+100', '-100'))],
     ['a superscript two replaced by a two, as its confirmation drew it', composer('Synthetic area in m2'), undefined, 'Synthetic area in m²', undefined, seen('Synthetic area in m2')],
     ['an é replaced by e', composer('Cafe ready to ship'), undefined, 'Caf\u00e9 ready to ship', undefined],
+    // A composer without a right side keeps a border glyph typed at its end.
+    ['a │ typed after the paste in a one-sided composer, as its confirmation drew it', composer(`${text}│`), undefined, text, undefined, seen(`${text}│`)],
+    ['a ┃ typed after the paste in a one-sided composer, as its confirmation drew it', composer(`${text} ┃`), undefined, text, undefined, seen(`${text}┃`)],
+    ['a │ typed after the paste in a composer with a right side, as its confirmation drew it', rounded(`${text}│`), undefined, text, undefined, seen(`${text}│`)],
     ['another symbol before the same words', composer('❌ synthetic deploy'), undefined, '✅ synthetic deploy', undefined],
     ['only an emoji, changed since its confirmation', composer('👍'), undefined, '👍🏽', undefined, seen('👍🏽')],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],

@@ -1946,11 +1946,22 @@ Questions and permissions are the highest-priority UI state.
   transcript or not, records these outcomes the same way, and an outcome
   whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
   expires the handoff (a log it cannot read shows no start, and the restart still finishes): a message that started there ends it without a notice
-  or failure. It never expires while the log shows a turn running or
+  or failure. When its terminal is gone (discovery no longer lists it,
+  opening the session finds no owner, or recovery's probe finds none), the log
+  as it stands decides before the session is marked interrupted, also when a
+  hub restart already marked it so: a message that started there ends it
+  without a notice, and otherwise it is dropped with the notice, as Copilot's
+  process and queue went with the terminal (a log that can't be read shows no
+  start). Closing, clearing or deleting the session discards it without one. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's
   turn), nor a Ctrl+Q one while background shells or agents run, as only a
   Ctrl+Q message waits for them; its start timeout counts from when the last
-  of them ended. An Enter one is held only by the root's own turn, open or
+  of them ended. A background agent still running when the reader's window
+  moves past its start stays running, in the hub's memory only, for this and
+  in the session's task list, until its own completion is logged or the
+  process ends (a shutdown or resume in the new part); shells are not carried,
+  as one can end only through another's output, and after a hub restart the
+  pane is the fallback. An Enter one is held only by the root's own turn, open or
   waiting on a card; background agents and shells don't hold it. Until it is
   due, and while its confirmed turn runs, an unchanged log is read again at
   most once a start timeout. Before a Ctrl+Q one expires by
@@ -1970,14 +1981,16 @@ Questions and permissions are the highest-priority UI state.
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
-  so a `>` somebody typed counts as text, and compared without whitespace):
+  so a `>` somebody typed counts as text, and without its frame's sides, the
+  right one only where the frame draws one, so a `│` typed at the end of a
+  one-sided prompt counts too, and compared without whitespace):
   empty, or the whole paste and anything more, even when the confirmation saw
   it so. A placeholder the paste does not quote is that paste only when the
   prompt is that one placeholder alone, drawn as the confirming reading drew
   it. Otherwise everything a person sees counts, accents, symbols and emoji
   included, as tmux gives them back as they are, composed canonically (NFC,
   so `é` typed either way is the same and `²` is not `2`); only whitespace,
-  control and format characters and variation selectors go. It must be the paste's, or a part of it,
+  control and format characters and every variation selector go. It must be the paste's, or a part of it,
   scrolled, at least 32 characters or all of the paste's, or unchanged since
   the confirming reading drew it, and a paste without any must be drawn as the
   confirming reading drew it. A draft typed over the paste or beside it,

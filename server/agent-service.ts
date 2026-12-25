@@ -1206,6 +1206,9 @@ export class SessionEventProjection {
   // reader carried from before its window.
   private contiguousStart?: number
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
+  // Background agents still running when the window moved past their start.
+  private carried: BackgroundTask[] = []
+  private lastProcessEndIndex = -1
   private readonly transcript = createTranscriptBuilder()
   private readonly question = createPendingUserInputTracker()
   // An empty-response notice is judged by the tasks as of the notice itself,
@@ -1304,6 +1307,7 @@ export class SessionEventProjection {
         this.keyMarks.push({
           at: Date.parse(event.timestamp), index, kind: 'stop', id: event.id, ended: event.type !== 'abort',
         })
+        if (event.type !== 'abort') this.lastProcessEndIndex = index
       } else if (event.type === 'user.message') {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
@@ -1332,8 +1336,23 @@ export class SessionEventProjection {
     }
   }
 
+  /**
+   * Takes over from the projection this one replaced, as the log's window
+   * moved, the background agents it still had running. Shells are not: one
+   * can end only through another's output, which this one may never see.
+   */
+  carry(previous: SessionEventProjection): void {
+    if (this.reachesBack(0)) return
+    this.carried = previous.tasks(Infinity).filter((task) => task.type === 'agent' && isLiveTask(task))
+  }
+
   tasks(limit?: number): BackgroundTask[] {
-    return this.backgroundTasks.tasks(limit)
+    // Each until its own completion is logged, or the process ends.
+    const own = this.backgroundTasks.tasks(this.carried.length ? Infinity : limit)
+    if (!this.carried.length || this.lastProcessEndIndex >= (this.contiguousStart ?? 0)) return own.slice(0, limit)
+    const carried = this.carried.filter((task) => !own.some(({ id }) => id === task.id))
+    const live = own.filter(isLiveTask).length
+    return [...own.slice(0, live), ...carried, ...own.slice(live)].slice(0, limit ?? MAX_BACKGROUND_TASKS)
   }
 
   messages(): ChatMessage[] {
@@ -1470,10 +1489,15 @@ function deliveryOutcome(
     const outcome = afterKey(mark, handoff, own)
     if (outcome === 'started') return { kind: 'started', index: mark.index, at: mark.at, id: mark.id }
     if (outcome === 'dropped') {
-      const ran = marks.slice(index + 1).find((later) => candidateMessage(later, handoff) && later.text === own)
+      const later = marks.slice(index + 1)
+      const ran = later.find((next) => candidateMessage(next, handoff) && next.text === own)
+      // A stop the process ending follows in the same read ends it too.
       return ran
         ? { kind: 'started', index: ran.index, at: ran.at, id: ran.id }
-        : { kind: 'dropped', index: mark.index, at: mark.at, id: mark.id, ended: mark.ended }
+        : {
+          kind: 'dropped', index: mark.index, at: mark.at, id: mark.id,
+          ended: mark.ended || later.some((next) => next.kind === 'stop' && next.ended),
+        }
     }
   }
   return undefined
@@ -4240,6 +4264,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     // These read the whole session anyway, and what they publish stays whole.
     if (this.store.backend(id) === 'terminal') {
+      await this.settleOwnerlessHandoff(id)
       const interrupted = await this.store.markInterrupted(id, 'terminal-stopped')
       this.publish(interrupted)
       return this.publicSession(windowSession(interrupted, options.window))
@@ -10492,6 +10517,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return 'existing'
     }
     // Configuration and eligibility may have changed while ownership was read.
+    await this.settleOwnerlessHandoff(id)
     const session = await this.store.readAfterWrites(id)
     if (this.stopped) return 'deferred'
     if (!this.store.shouldRecoverTerminalSession(id)) return 'skipped'
@@ -10655,7 +10681,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         ...this.launchingTerminalSessionIds,
       ],
     )
-    if (!socketFailure) await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
+    if (!socketFailure) {
+      await this.clearUpdateNoticeForExited(previouslyExternal, isCurrent)
+      // Before syncOpen marks them interrupted, also on the first pass after a hub restart.
+      for (const { id } of storedBeforeDiscovery) {
+        if (!isCurrent()) return false
+        if (this.externalSessionIds.has(id) || this.isTerminalRecoveryPending(id)) continue
+        await this.settleOwnerlessHandoff(id)
+      }
+    }
     if (!isCurrent()) return false
     const indexedSessions = sessions.flatMap((session) => {
       if (excluded(session.sessionId)) {
@@ -10926,9 +10960,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * Whether a session's changes were taken in too recently to take in again
-   * at `at`, unless a message just handed to it is still to be logged.
+   * at `at`, unless a message just handed to it is still to be logged or a
+   * handoff recheck is due.
    */
   private transcriptPaced(sessionId: string, at: number): boolean {
+    const recheck = this.terminalHandoffRechecks.get(sessionId)
+    if (recheck !== undefined && performance.now() >= recheck) return false
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined) {
       if (at - handedAt <= TRANSCRIPT_ECHO_WAIT_MS) return false
@@ -11262,7 +11299,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
     // `readAt`: when the read of `events` began, in monotonic time; `version`: the log's version it read.
-    options: { afterRestart?: boolean; readAt?: number; version?: string } = {},
+    // `ownerGone`: its terminal is gone, and the log as it stands decides.
+    options: { afterRestart?: boolean; ownerGone?: boolean; readAt?: number; version?: string } = {},
   ): Promise<SessionDetail | undefined> {
     if (this.store.terminalQueueDispatch(sessionId)) return
     try {
@@ -11279,7 +11317,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-    { afterRestart = false, readAt = performance.now(), version }: { afterRestart?: boolean; readAt?: number; version?: string },
+    { afterRestart = false, ownerGone = false, readAt = performance.now(), version }: {
+      afterRestart?: boolean; ownerGone?: boolean; readAt?: number; version?: string
+    },
   ): Promise<SessionDetail | undefined> {
     const settled = (detail?: SessionDetail) => {
       this.terminalHandoffRechecks.delete(sessionId)
@@ -11293,7 +11333,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       // A queue delivery's handoff lasts until the turn its message started
       // ends. Its start is kept, as the log's window can move past its message.
-      if (!afterRestart && !handoffFinished(projection, handoff)) {
+      if (!afterRestart && !ownerGone && !handoffFinished(projection, handoff)) {
         const outcome = deliveryOutcome(projection, handoff)
         if (handoff.startedEventId === undefined && outcome?.kind === 'started' && outcome.id) {
           await this.store.confirmTerminalHandoffStart(sessionId, handoff.id, outcome.id)
@@ -11311,12 +11351,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       settled()
       if (finished && !afterRestart) {
         this.publish(finished)
-        this.wakeTerminalQueue(sessionId)
+        if (!ownerGone) this.wakeTerminalQueue(sessionId)
       }
       return finished
     }
     if (afterRestart) {
       return settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true }))
+    }
+    if (ownerGone) {
+      // Its process and queue went with the terminal: nothing can start it now.
+      const expired = settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, {
+        ownerGone: true,
+        dropped: { status: projection.status(), foregroundTurnActive: foregroundTurnOpen(events, projection.metadataStart) },
+      }))
+      if (expired) this.publish(expired)
+      return expired
     }
     const outcome = deliveryOutcome(projection, handoff)
     if (outcome?.kind === 'dropped' && !outcome.ended) {
@@ -11377,6 +11426,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Copilot dropped it with the turn it waited behind: nothing holds the queue.
     if (expired && dropped) this.wakeTerminalQueue(sessionId)
     return expired
+  }
+
+  /**
+   * Settles a delivery whose terminal is gone, before the session is marked
+   * interrupted, which nothing settles afterwards. A log that can't be read
+   * shows no start.
+   */
+  private async settleOwnerlessHandoff(sessionId: string): Promise<void> {
+    const handoff = this.store.terminalHandoff(sessionId)
+    if (!handoff) return
+    const observed = this.store.observeTranscript(sessionId)
+    const events = await this.sessionEventReader(sessionId).catch((): SessionEvent[] => [])
+    await this.settleTerminalHandoff(sessionId, observed, handoff, this.eventProjection(sessionId, events), events, {
+      ownerGone: true,
+    }).catch((error: unknown) => this.publishError(sessionId, error))
   }
 
   /**
@@ -12160,6 +12224,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.eventProjections.delete(sessionId)
     const projection = cached?.continues(events) ? cached : new SessionEventProjection(this.forkMetadataStart(sessionId, events))
     projection.takeIn(events)
+    if (cached && projection !== cached) projection.carry(cached)
     // Not kept for a session on its way out, which nothing would forget again.
     if (this.deletedSessionIds.has(sessionId)) return projection
     this.eventProjections.set(sessionId, projection)

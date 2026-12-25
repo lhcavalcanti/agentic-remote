@@ -3497,8 +3497,11 @@ export class SessionStore {
     handoffId: string,
     observation: TranscriptObservation,
     // `dropped`: stopped before Copilot logged it; the session is as its log says now.
-    { afterRestart = false, keepForeground = false, dropped }: {
-      afterRestart?: boolean; keepForeground?: boolean; dropped?: { status: SessionStatus; foregroundTurnActive: boolean }
+    // `ownerGone`: its terminal is gone, so it is settled even when the session is no longer
+    // open or a hub restart already marked it interrupted.
+    { afterRestart = false, keepForeground = false, ownerGone = false, dropped }: {
+      afterRestart?: boolean; keepForeground?: boolean; ownerGone?: boolean
+      dropped?: { status: SessionStatus; foregroundTurnActive: boolean }
     } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
@@ -3506,8 +3509,8 @@ export class SessionStore {
       // A dropped message is recorded under a question or permission too,
       // which keeps the session's status, activity and card.
       const cardUp = Boolean(session.pendingUserInput || session.pendingPermission)
-      if (handoff?.id !== handoffId || session.terminalQueueDispatch ||
-          !session.isOpen || session.archivedAt || session.interruption || (cardUp && !dropped)) return false
+      if (handoff?.id !== handoffId || session.terminalQueueDispatch || session.archivedAt ||
+          (!ownerGone && (!session.isOpen || session.interruption)) || (cardUp && !dropped)) return false
       session.terminalHandoff = undefined
       if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       const createdAt = new Date(this.now()).toISOString()

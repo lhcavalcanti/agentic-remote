@@ -12676,6 +12676,8 @@ describe('AgentService deletion', () => {
         afterKey: undefined as (() => Promise<void>) | undefined,
         // When set, the log's version cannot be read.
         versionUnread: false,
+        // Whether the terminal's owner is still listed.
+        listed: true,
       }
       const terminal = {
         has: vi.fn(async () => true),
@@ -12707,10 +12709,10 @@ describe('AgentService deletion', () => {
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
         client,
-        async () => [{
+        async () => current.listed ? [{
           id: sessionId, cwd: directory, title: 'Active Copilot session',
           updatedAt: new Date().toISOString(),
-        }],
+        }] : [],
         async () => undefined,
         async () => {
           setLogWindowStart(events, windowFrom * eventBytes)
@@ -13273,6 +13275,101 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
 
+      it('is dropped in the same pass when an abort is followed by the process ending', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        terminal.capture.mockRejectedValue(new Error('synthetic closed terminal'))
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.shutdown', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it.each([false, true])('is settled from the log before discovery finds its terminal gone and marks it interrupted (hub restarted: %s)', async (restarted) => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        current.listed = false
+        // A hub restart marks a running session interrupted as it loads.
+        if (restarted) await service.store.markInterrupted(sessionId, 'restart')
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is finished without a notice when its terminal is gone after the log took in its message', async () => {
+        const { service, sessionId, current, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        log('session.shutdown', {}, keyAt + 2_000)
+        current.listed = false
+
+        await service.refreshDiscovery()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is settled from the log when opening finds its terminal gone after a hub restart', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        // As after a hub restart: nothing lists the owner, and nothing hydrated it.
+        service['externalSessionIds'].delete(sessionId)
+
+        const opened = await service.openSession(sessionId)
+
+        expect(opened.interruption).toMatchObject({ cause: 'terminal-stopped' })
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is settled from the log before recovery relaunches its gone terminal', async () => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('session.shutdown', {}, keyAt + 1_000)
+        await service.store.updateIf(sessionId, (stored) => {
+          stored.managedOpen = true
+          stored.backend = 'terminal'
+          return true
+        })
+        terminal.has.mockResolvedValue(false)
+        const settledAtRelaunch: unknown[] = []
+        const create = vi.fn(async () => {
+          settledAtRelaunch.push(service.store.terminalHandoff(sessionId))
+        })
+        Object.assign(terminal, { create })
+
+        await service['recoverTerminalSession'](sessionId)
+
+        expect(create).toHaveBeenCalledTimes(1)
+        expect(settledAtRelaunch).toEqual([undefined])
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is decided by a watcher pass once its recheck is due, however recently a change was taken in', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Taking this session in is costly: its changes wait a minute, once
+        // the wait for its just-handed message is over.
+        vi.spyOn(service, 'transcriptPace').mockReturnValue(60_000)
+        await vi.advanceTimersByTimeAsync(6_000)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        log('session.info', { infoType: 'notice', message: 'Synthetic change' }, keyAt + 1_500)
+
+        await vi.advanceTimersByTimeAsync(2_500)
+        await service.refreshTranscripts(Date.now())
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
       it('is held without a notice while a permission waits in the turn ahead of it', async () => {
         const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
 
@@ -13343,6 +13440,50 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([
           expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
         ])
+      })
+
+      // Started with the window still holding its start, which then moves past it.
+      async function agentStartedOutOfWindow() {
+        const harness = await deliveredBehindTurn()
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        harness.log('subagent.started', agent, harness.keyAt + 500)
+        harness.log('assistant.turn_end', {}, harness.keyAt + 1_000)
+        harness.log('session.idle', {}, harness.keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+        harness.forget(harness.logged() - 2)
+        await harness.service.refreshTranscripts()
+        const shown = async () => (await harness.service.listBackgroundTasks(harness.sessionId)).tasks
+          .filter((task) => task.id === 'review-call').map((task) => task.status)
+        expect(await shown()).toEqual(['running'])
+        return { ...harness, agent, shownAgent: shown }
+      }
+
+      it('is held while a background agent runs whose start left the log window, then counts from its end', async () => {
+        // The pane shows a free prompt, which alone would expire it.
+        const { service, sessionId, log, wait, agent, shownAgent } = await agentStartedOutOfWindow()
+
+        await wait(130_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(await shownAgent()).toEqual(['running'])
+
+        log('subagent.completed', agent, Date.now())
+        await wait(55_000)
+        expect(await shownAgent()).toEqual(['completed'])
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+      })
+
+      it('no longer counts a background agent whose start left the log window once Copilot shuts down', async () => {
+        const { service, log, shownAgent } = await agentStartedOutOfWindow()
+
+        log('session.shutdown', {}, Date.now())
+        await service.refreshTranscripts()
+
+        expect(await shownAgent()).toEqual([])
       })
 
       it.each([

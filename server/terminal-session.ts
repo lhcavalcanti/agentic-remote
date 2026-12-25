@@ -4375,21 +4375,32 @@ function isUnrecognizedFooterRow(line: string): boolean {
     .test(trimmed)
 }
 
-function composerRowText(line: string, frame: TerminalComposerFrame): string {
+function composerRowText(line: string, frame: TerminalComposerFrame, right = true): string {
   if (frame.flat) return line.trim()
   // A frame found by the cursor may draw its sides with any line character.
   const [leading, trailing] = frame.marker === undefined
     ? [/^\s*[\u2502\u2503\u257d\u257f]\s?/u, /[\u2502\u2503\u257d\u257f]\s*$/u]
     : [/^\s*[\u2500-\u259f]\s?/u, /[\u2500-\u259f]\s*$/u]
-  return line.replace(leading, '').replace(trailing, '').trim()
+  const row = line.replace(leading, '')
+  return (right ? row.replace(trailing, '') : row).trim()
+}
+
+/**
+ * Whether a frame draws a right side: its top row ends in a corner, not in
+ * its fill. Without one, a line character at a row's end was typed.
+ */
+function composerHasRightSide(lines: string[], frame: TerminalComposerFrame): boolean {
+  const edge = lines[frame.top]?.trim() ?? ''
+  return !frame.flat && edge.length > 1 && edge.at(-1) !== edge.at(-2)
 }
 
 function composerFrameText(
   lines: string[],
   frame: TerminalComposerFrame,
 ): string {
+  const right = composerHasRightSide(lines, frame)
   return lines.slice(frame.top + 1, frame.bottom)
-    .map((line) => composerRowText(line, frame))
+    .map((line) => composerRowText(line, frame, right))
     .join(' ')
     .trim()
 }
@@ -6776,7 +6787,7 @@ export function composerContradictsPaste(
  * and variation selectors go.
  */
 function visible(value: string): string {
-  return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\uFE00-\uFE0F]/gu, '')
+  return value.normalize('NFC').replace(/[\s\p{Cc}\p{Cf}\p{Variation_Selector}]/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

@@ -4,7 +4,7 @@ import path from 'node:path'
 import type { Query } from '@anthropic-ai/claude-agent-sdk'
 import type { SessionEvent } from '@github/copilot-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { UserInputReplyInput } from '../shared/contracts.js'
+import type { SessionDetail, UserInputReplyInput } from '../shared/contracts.js'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
 import { ClaudeAgentService, type ClaudeSdk } from './claude-agent-service.js'
 import { SessionStore } from './session-store.js'
@@ -111,12 +111,17 @@ async function terminalFormFixture() {
   return { ...setup, terminal, fill, dismiss, complete, requestId, input, reply }
 }
 
+// The send a cleared answer makes inside its own admission (#1083).
+type AdmittedSend = {
+  sendAdmittedMessage(sessionId: string, content: string, enqueue: boolean): Promise<SessionDetail>
+}
+
 async function fallbackFormFixture() {
   const f = await terminalFormFixture()
   f.fill.mockResolvedValue(false)
   const wait = vi.fn(async () => false)
   f.service['waitForToolCompletion'] = wait
-  const send = vi.spyOn(f.service, 'sendMessage')
+  const send = vi.spyOn(f.service as never as AdmittedSend, 'sendAdmittedMessage')
     .mockImplementation(async () => f.store.get(sessionId)!)
   return { ...f, wait, send }
 }
@@ -2135,8 +2140,9 @@ describe('Answers whose card was cleared before a refused send', () => {
     await queueOlder(f, (session: { queueState?: unknown }) => { session.queueState = structuredClone(failedHead) })
     stubWake(f)
     // Another tab's Send now claims a later message once the card is gone.
-    const send = f.service.sendMessage.bind(f.service)
-    vi.spyOn(f.service, 'sendMessage').mockImplementationOnce(async (...args) => {
+    const admitted = f.service as never as AdmittedSend
+    const send = admitted.sendAdmittedMessage.bind(f.service)
+    vi.spyOn(admitted, 'sendAdmittedMessage').mockImplementationOnce(async (...args) => {
       await f.store.update(sessionId, (session) => {
         const [later] = session.queuedPrompts!.splice(1, 1)
         session.queuedCount = session.queuedPrompts!.length
@@ -2181,7 +2187,7 @@ describe('Answers whose card was cleared before a refused send', () => {
 
     expect(f.send).not.toHaveBeenCalled()
     expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
-    expect(f.store.get(sessionId)?.recoveryResend).toMatchObject({ accepted: false })
+    expect(f.store.recoveryResend(sessionId)).toMatchObject({ accepted: false })
   })
 
   it('does not queue an answer whose send may have been typed', async () => {
@@ -2203,6 +2209,75 @@ describe('Answers whose card was cleared before a refused send', () => {
       message: expect.stringContaining('Older prompts are waiting'), statusCode: 409, uncertainDelivery: false,
     })
     expect(f.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['queued-1', 'queued-2'])
+  })
+
+  it('wakes a deferred drain only once the answer is first in the queue', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    f.service['externalSessionIds'].add(sessionId)
+    await queueOlder(f)
+    f.service['terminalDrainRequested'].add(sessionId)
+    const drained: (string[] | undefined)[] = []
+    vi.spyOn(f.service as never as { drainTerminalQueue: () => Promise<void> }, 'drainTerminalQueue')
+      .mockImplementation(async () => { drained.push(queuedContents(f)) })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+    await vi.waitFor(() => expect(drained.length).toBeGreaterThan(0))
+    expect(drained[0]).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+  })
+
+  it('reports the answer queued when publishing the queue write fails, and queues it once', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    const publish = vi.spyOn(f.service as never as { publish: (session: unknown) => void }, 'publish')
+    const enqueue = f.store.enqueuePrompt.bind(f.store)
+    vi.spyOn(f.store, 'enqueuePrompt').mockImplementationOnce(async (...args) => {
+      const queued = await enqueue(...args)
+      publish.mockImplementationOnce(() => { throw new Error('Synthetic publish failure') })
+      return queued
+    })
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    await expect(f.reply()).rejects.toThrow()
+
+    expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('keeps a form answer retryable when a pending recovery refuses it and the queue write fails', async () => {
+    const f = await clearedAnswerFixture('form')
+    await queueOlder(f, (session: { failedPrompt?: unknown; recoveryResend?: unknown }) => {
+      session.failedPrompt = { ...structuredClone(failedMessage), uncertain: true }
+      session.recoveryResend = { ...structuredClone(failedMessage), accepted: false }
+    })
+    stubWake(f)
+    vi.spyOn(f.store, 'enqueuePrompt').mockRejectedValueOnce(new Error('Synthetic queue write failure'))
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    expect(queuedContents(f)).toEqual(older.map((prompt) => prompt.content))
+
+    await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+    expect(queuedContents(f)).toEqual([f.content, ...older.map((prompt) => prompt.content)])
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('does not queue an answer refused because Stop fenced the launch during its send', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    await queueOlder(f)
+    stubWake(f)
+    // Stop's fence stays in memory although its durable write failed.
+    vi.spyOn(f.service as never as AdmittedSend, 'sendAdmittedMessage').mockImplementationOnce(async () => {
+      f.service['admissions'].blockLaunch(sessionId)
+      throw Object.assign(new Error('The launch is stopping; no new work can start.'), {
+        statusCode: 409, uncertainDelivery: false,
+      })
+    })
+
+    await expect(f.reply()).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+
+    expect(queuedContents(f)).toEqual(older.map((prompt) => prompt.content))
+    expect(f.send).not.toHaveBeenCalled()
   })
 
   it('queues one answer when two tabs send the same reply at once', async () => {

@@ -6799,6 +6799,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(steer ? { steer: true } : {}),
     }
     return this.serializeQueue(sessionId, async () => {
+      // Stop's in-memory fence holds even when its durable write failed.
+      if (this.admissions.launchBlocked(sessionId)) {
+        throw Object.assign(queueConflict('The launch is stopping; no new work can be queued.'), { uncertainDelivery: false })
+      }
       // Right before the write, where a move to tmux that began meanwhile shows.
       this.assertFitsTerminal(sessionId, content)
       // One write when this is the answer to a failure. Queued first and the
@@ -9268,28 +9272,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Types an answer whose question card is already cleared, so the card can no
    * longer hold it (#1083). A refusal that typed none of it (a definite one, or
-   * one because a recovery attempt awaits its receipt) queues it first and
-   * wakes the queue; the store's write keeps a failed queue head in front. A
-   * send that may have been typed is reported as it is, so the answer is never
-   * both sent and queued. If the queue refuses it too, the send's refusal is
-   * reported.
+   * one because a recovery attempt awaits its receipt) queues it first; the
+   * store's write keeps a failed queue head in front. Send and queue share one
+   * admission, and the queue wakes only once the answer is in it. A send that
+   * may have been typed is reported as it is, so the answer is never both sent
+   * and queued. If the queue refuses it too, the send's refusal is reported as
+   * definite, so the answer can be retried.
    */
   private async sendClearedAnswer(sessionId: string, content: string): Promise<SessionDetail> {
+    let queued: SessionDetail | undefined
     try {
-      return await this.sendMessage(sessionId, content, false)
-    } catch (error) {
-      const refused = error instanceof RecoveryAttemptPendingError ||
-        (deliveryUncertaintyFromError(error) === false && !submissionReceiptFromError(error))
-      if (!refused) throw error
-      let queued: SessionDetail
-      try {
-        queued = await this.enqueuePrompt(sessionId, content.trim(), false, undefined, undefined, false, true)
-      } catch {
-        throw error
-      }
-      this.resumeQueueAfterMutation(sessionId, queued)
+      return await this.admissions.run(sessionId, async () => {
+        try {
+          return this.publicSession(await this.sendAdmittedMessage(sessionId, content, false))
+        } catch (error) {
+          const refused = error instanceof RecoveryAttemptPendingError ||
+            (deliveryUncertaintyFromError(error) === false && !submissionReceiptFromError(error))
+          if (!refused) throw error
+          const boundary: DeliveryBoundary = { accepted: false }
+          try {
+            queued = await this.enqueuePrompt(sessionId, content.trim(), false, undefined, boundary, false, true)
+          } catch {
+            if (!boundary.accepted) throw Object.assign(error as Error, { uncertainDelivery: false })
+            // Queued, but publishing it failed: a retry must not queue it again.
+            queued = await this.store.readAfterWrites(sessionId)
+          }
+          return this.publicSession(queued)
+        }
+      })
+    } finally {
+      if (queued) this.resumeQueueAfterMutation(sessionId, queued)
       this.wakeDeferredQueue(sessionId)
-      return this.publicSession(queued)
     }
   }
 

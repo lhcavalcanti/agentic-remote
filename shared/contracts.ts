@@ -36,6 +36,8 @@ export interface AgentProviderCapability {
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */
   supportsBackgroundTaskDetails?: boolean
   supportsLaunchIdentity?: boolean
+  /** A queued `/model <id>` switches a terminal session's model in place, beside background shells too. */
+  supportsModelSwitchCommand?: boolean
   unavailableReason?: string
 }
 
@@ -320,6 +322,8 @@ export interface SessionRuntimeInfo {
   mode?: string
   allowAllPermissions?: boolean
   updateAvailable?: string
+  /** When the hub last relaunched with these settings; older log events don't override them. */
+  configuredAt?: string
 }
 
 export type BackgroundTaskStatus =
@@ -388,6 +392,8 @@ export interface RuntimeModelOption {
   name: string
   description?: string
   reasoningEfforts: RuntimeReasoningEffort[]
+  /** The provider's default; set only when it is one of `reasoningEfforts`. */
+  defaultReasoningEffort?: RuntimeReasoningEffort
   contextTiers: Array<'default' | 'long_context'>
   contextTokenLimits?: {
     default?: number

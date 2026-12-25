@@ -22,6 +22,8 @@ import {
   paneEvidenceCount,
   paneShowsText,
   parseTerminalFormActiveField,
+  relaunchArguments,
+  type RelaunchRuntime,
   parseTerminalFormPrompt,
   parseTerminalPermission,
   terminalChecklistState,
@@ -2754,13 +2756,16 @@ process.stdin.on('data', () => undefined)
     return { controller, sessionId, replacementCwd, executable, snapshot, location }
   }
 
-  it('restores the original terminal command and cwd when replacement commit rejects', async () => {
+  // The old session comes back on what Restart would start, which a `/model`
+  // typed in it may have moved on from its command line.
+  it('restores the terminal on its relaunch command and cwd when replacement commit rejects', async () => {
     const { controller, sessionId, replacementCwd, snapshot } = await clearFixture()
     const original = await snapshot()
     const replacementId = randomUUID()
-    await expect(controller.reset(sessionId, replacementId, replacementCwd, {
-      model: 'replacement-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
-    }, async () => {
+    const runtime: RelaunchRuntime = {
+      model: 'switched-model', contextTier: 'long_context', reasoningEffort: 'low', mode: 'autopilot',
+    }
+    await expect(controller.reset(sessionId, replacementId, replacementCwd, runtime, async () => {
       expect(await controller.has(replacementId)).toBe(true)
       expect((await snapshot()).cwd).toBe(replacementCwd)
       throw new Error('Replacement write refused')
@@ -2770,7 +2775,8 @@ process.stdin.on('data', () => undefined)
     // A command started in a scope of its own runs by its absolute path:
     // systemd-run resolves the program before it execs it.
     const program = ([executable = '', ...rest]: string[]) => [path.basename(executable), ...rest]
-    expect(program(restored.command)).toEqual(program(original.command))
+    expect(program(restored.command)).toEqual(program(relaunchArguments(original.command, sessionId, runtime)))
+    expect(restored.command).toContain('switched-model')
     expect(restored.cwd).toBe(original.cwd)
     expect(await controller.has(sessionId)).toBe(true)
     expect(await controller.has(replacementId)).toBe(false)
@@ -4336,6 +4342,109 @@ Permission request (1 remaining)
     expect(configured[3]).toBe(`exit ${restarted[2].split(' ')[1]}`)
     expect(configured[4]).toMatch(/^start \d+$/)
   }, 30_000)
+
+  // A relaunch replaces a flag only where the session's runtime is known;
+  // a field it doesn't know keeps what the command line was started with.
+  describe('relaunch arguments', () => {
+    const original = ['copilot', '--model', 'boot', '--effort=medium', '--context', 'long_context', '--mode', 'plan', '--resume', 'old-id', '--allow-all-tools']
+    const flags = (args: string[], names: string[]) => args.flatMap((argument, index) => {
+      const [name, value] = argument.split('=', 2)
+      if (!names.includes(name)) return []
+      return [value ?? args[index + 1]]
+    })
+    const without = (args: string[], names: string[]) => args.filter((argument, index) =>
+      !names.includes(argument.split('=', 1)[0]) && !(names.includes(args[index - 1]) && !args[index - 1].includes('=')))
+    const rows: Array<[string, RelaunchRuntime, string[], string, string]> = [
+      ['model', { model: 'next' }, ['--model'], 'boot', 'next'],
+      ['effort', { reasoningEffort: 'high' }, ['--effort', '--reasoning-effort'], 'medium', 'high'],
+      ['context tier', { contextTier: 'default' }, ['--context'], 'long_context', 'default'],
+      ['mode', { mode: 'autopilot' }, ['--mode'], 'plan', 'autopilot'],
+    ]
+
+    it.each(rows)('%s: known replaces the flag, unknown keeps it, unknown without a flag adds none', (_, known, names, kept, replaced) => {
+      expect(flags(relaunchArguments(original, 'next-id', known), names)).toEqual([replaced])
+      expect(flags(relaunchArguments(original, 'next-id', {}), names)).toEqual([kept])
+      expect(flags(relaunchArguments(without(original, names), 'next-id', {}), names)).toEqual([])
+    })
+
+    // Which fields a relaunch knows is the hub's call: a model alone keeps the rest.
+    it('keeps the effort and tier flags on another model when the runtime leaves them out', () => {
+      const args = relaunchArguments(original, 'next-id', { model: 'next' })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual(['medium'])
+      expect(flags(args, ['--context'])).toEqual(['long_context'])
+    })
+
+    it.each(['--plan', '--autopilot'])('a named mode drops %s, which takes no value', (flag) => {
+      const from = ['copilot', flag, '--model', 'boot']
+      expect(relaunchArguments(from, 'next-id', { mode: 'interactive' })).toEqual(['copilot', '--model', 'boot', '--session-id', 'next-id', '--mode', 'interactive'])
+      expect(relaunchArguments(from, 'next-id', {})).toContain(flag)
+    })
+
+    it('drops a flag the runtime knows is empty and always names the session', () => {
+      const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, contextTier: null, mode: null })
+      expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual([])
+      expect(flags(args, ['--context'])).toEqual([])
+      expect(flags(args, ['--mode'])).toEqual([])
+      expect(flags(args, ['--model'])).toEqual(['boot'])
+      expect(flags(args, ['--session-id'])).toEqual(['next-id'])
+      expect(args).not.toContain('--resume')
+      expect(args).toContain('--allow-all-tools')
+    })
+  })
+
+  it('restarts and rolls back to the runtime the session runs now, not its command line', async () => {
+    // A `/model` typed in Copilot leaves the command line on the old model.
+    const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))
+    directories.push(directory)
+    const executable = path.join(directory, 'copilot-switched')
+    await writeFile(
+      executable,
+      [
+        '#!/usr/bin/env bash',
+        'case " $* " in *" fixture-broken "*) exec sleep 60;; esac',
+        "printf '╻▄▄▄▄\\n┃\\n╹▀▀▀▀\\n'",
+        'sleep 60',
+      ].join('\n'),
+    )
+    await chmod(executable, 0o755)
+    const tmuxSession = `relaunch-runtime-${process.pid}`
+    tmuxSessions.push(tmuxSession)
+    await execFileAsync('tmux', ['new-session', '-d', '-s', tmuxSession, 'sleep', '60'])
+    vi.stubEnv('AGENTIC_REMOTE_TMUX_SESSION', tmuxSession)
+    vi.stubEnv('COPILOT_BIN', executable)
+    const copilotHome = path.join(directory, 'copilot-home')
+    vi.stubEnv('COPILOT_HOME', copilotHome)
+    await execFileAsync('tmux', ['set-environment', '-t', tmuxSession, 'COPILOT_HOME', copilotHome])
+    const sessionId = randomUUID()
+    const controller = new TmuxTerminalSessionController()
+    const location = await controller.create(sessionId, directory, 'Relaunch runtime', true, {
+      model: 'fixture-boot', reasoningEffort: 'medium', contextTier: 'default', mode: 'interactive',
+    })
+    const switched = { model: 'fixture-switched', reasoningEffort: 'high', contextTier: 'long_context', mode: 'plan' } as const
+    const commandLine = (model: string) =>
+      eventually(
+        async () => {
+          const pid = (await execFileAsync('tmux', ['display-message', '-p', '-t', location.windowId, '#{pane_pid}'])).stdout.trim()
+          return (await readFile(`/proc/${pid}/cmdline`, 'utf8').catch(() => '')).replaceAll('\0', ' ').trim()
+        },
+        (line) => line.includes(`--model ${model}`),
+      )
+
+    await expect(
+      controller.configure(sessionId, directory, {
+        model: 'fixture-broken', reasoningEffort: 'low', contextTier: 'default', mode: 'interactive',
+      }, switched),
+    ).rejects.toThrow()
+    let line = await commandLine('fixture-switched')
+    expect(line).toContain('--context long_context')
+    expect(line).toContain('--effort high')
+    expect(line).toContain(`--session-id ${sessionId}`)
+
+    expect(await controller.restart(sessionId, directory, { ...switched, model: 'fixture-again', contextTier: 'default' })).toBe(true)
+    line = await commandLine('fixture-again')
+    expect(line).toContain('--context default')
+    expect(line).toContain(`--session-id ${sessionId}`)
+  }, 40_000)
 
   it('reopens a saved Copilot session with explicit resume semantics', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'terminal-session-test-'))

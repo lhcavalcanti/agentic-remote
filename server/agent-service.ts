@@ -77,7 +77,7 @@ import type {
   SideQuestionExchange,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
-import { isAppOnlyQueuedCommand } from '../shared/queued-commands.js'
+import { isAppOnlyQueuedCommand, isModelSwitchCommand } from '../shared/queued-commands.js'
 import {
   acceptanceReceipt,
   explicitlyRefused,
@@ -191,6 +191,7 @@ import {
   isTerminalSessionInUsePrompt,
   isTerminalVisiblyIdle,
   terminalMayBeWaitingForBackgroundShells,
+  terminalWorkIsOnlyBackgroundShells,
   terminalDraftMayBeBesideBackgroundShells,
   terminalCommandOutput,
   terminalFormReplyBudget,
@@ -201,6 +202,7 @@ import {
   terminalOnlyApproval,
   assertTerminalMessageFits,
   type BackgroundShellsEvidence,
+  type RelaunchRuntime,
   type TerminalFormStep,
   type TerminalApprovalRequest,
   type TerminalPlanObservation,
@@ -277,6 +279,8 @@ interface PendingTerminalQueueSettlement {
   // Input refused before anything was typed goes back to the head of the queue
   // and waits for the composer again, without an error.
   quiet?: boolean
+  // `/model <id>` starts no turn, whatever the background shells' footer shows.
+  startsNoTurn?: true
 }
 
 type UserInputHandler = NonNullable<SessionConfig['onUserInputRequest']>
@@ -419,6 +423,33 @@ interface ModelPromptLimits {
   default?: number
   long?: number
   maximum?: number
+  /** The model offers the long context tier, as the dialog's choices do. */
+  longContext?: boolean
+}
+
+type ContextTier = 'default' | 'long_context'
+
+/**
+ * A model's window on a tier. A model with a long tier has no standard window
+ * in its overall maximum; a model with one window has it as its maximum.
+ */
+function windowOf(limits: ModelPromptLimits, tier: string | undefined): number | undefined {
+  if (tier === 'long_context') return limits.long || limits.maximum
+  return limits.longContext ? limits.default : limits.default || limits.maximum
+}
+
+/** A log event that sets the session's model and settings. */
+interface RuntimeSettingsStep {
+  at: number
+  kind: 'session.start' | 'session.resume' | 'session.model_change' | 'session.mode_changed'
+  model?: string
+  mode?: string
+  /** `null` is a model change to no effort; left out, none was given. */
+  effort?: string | null
+  /** `null` when nobody chose one: `/model`, or a launch without `--context`. */
+  tier?: ContextTier | null
+  /** A model change `/model` made, so a tier left out is the one it gives. */
+  slash?: boolean
 }
 
 interface CreationRuntime {
@@ -2166,27 +2197,47 @@ function runtimeProjectionFromEvents(events: readonly SessionEvent[], metadataSt
   return tracker.runtime()
 }
 
+/**
+ * What a relaunched Copilot starts on: the session's runtime, which a `/model`
+ * typed in it may have moved on from its command line. Copilot's settings
+ * events leave out an effort or tier the session doesn't have, so once the
+ * model is known a missing one is none; only a runtime without a model keeps
+ * the command line's flags. A mode it doesn't know keeps its flag.
+ */
+function relaunchRuntime(runtime: SessionRuntimeInfo | undefined): RelaunchRuntime | undefined {
+  const tier = runtime?.contextTier
+  const mode = agentMode(runtime?.mode)
+  const effort = isRuntimeReasoningEffort(runtime?.reasoningEffort) ? runtime.reasoningEffort : undefined
+  const knownTier = tier === 'default' || tier === 'long_context' ? tier : undefined
+  const known: RelaunchRuntime = {
+    ...(runtime?.model
+      ? { model: runtime.model, reasoningEffort: effort ?? null, contextTier: knownTier ?? null }
+      : {
+          ...(effort ? { reasoningEffort: effort } : {}),
+          ...(knownTier ? { contextTier: knownTier } : {}),
+        }),
+    ...(mode ? { mode } : {}),
+  }
+  return Object.keys(known).length ? known : undefined
+}
+
 export function createRuntimeTracker(): RuntimeTracker {
   // Which fields the log set, and the last value it gave each. An event that
   // gives nothing keeps what came before it, the stored runtime included.
   const set = {
-    model: false,
-    reasoningEffort: false,
-    contextTier: false,
-    mode: false,
     allowAllPermissions: false,
   }
   const last: Pick<
     SessionRuntimeInfo,
-    | 'model'
-    | 'reasoningEffort'
-    | 'contextTier'
-    | 'mode'
     | 'allowAllPermissions'
     | 'contextTokens'
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
+  // The settings events, folded over the stored runtime when it is read, and
+  // the last message's model, which counts only when none of them names one.
+  const steps: RuntimeSettingsStep[] = []
+  let message: { at: number; model: string } | undefined
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2204,19 +2255,32 @@ export function createRuntimeTracker(): RuntimeTracker {
           event.type === 'session.resume' ||
           event.type === 'session.model_change'
         ) {
-          last.model =
-            stringValue(
-              event.type === 'session.model_change' ? data.newModel : data.selectedModel,
-            ) || last.model
-          last.reasoningEffort =
-            stringValue(data.reasoningEffort) || last.reasoningEffort
-          last.contextTier = stringValue(data.contextTier) || last.contextTier
-          set.model = true
-          set.reasoningEffort = true
-          set.contextTier = true
+          const tier = stringValue(data.contextTier)
+          const effort = stringValue(data.reasoningEffort)
+          const model = stringValue(
+            event.type === 'session.model_change' ? data.newModel : data.selectedModel,
+          ) || undefined
+          const source = stringValue(data.source)
+          steps.push({
+            at: Date.parse(event.timestamp),
+            kind: event.type,
+            model,
+            // Copilot leaves out the effort of a model without one: a model
+            // change, or a start or resume naming its model, clears it.
+            ...(effort
+              ? { effort }
+              : model || (event.type === 'session.model_change' && 'reasoningEffort' in data)
+                ? { effort: null }
+                : {}),
+            tier: tier === 'default' || tier === 'long_context' ? tier : null,
+            // Only `/model` (or a CLI that doesn't say) leaves the tier to the model.
+            ...(event.type === 'session.model_change' && (!source || source === 'model_command')
+              ? { slash: true }
+              : {}),
+          })
         } else if (event.type === 'session.mode_changed') {
-          last.mode = stringValue(data.newMode) || last.mode
-          set.mode = true
+          const mode = stringValue(data.newMode)
+          if (mode) steps.push({ at: Date.parse(event.timestamp), kind: event.type, mode })
         } else if (
           event.type === 'session.permissions_changed' &&
           typeof data.allowAllPermissions === 'boolean'
@@ -2227,8 +2291,8 @@ export function createRuntimeTracker(): RuntimeTracker {
           event.type === 'assistant.message' ||
           event.type === 'tool.execution_start'
         ) {
-          last.model = stringValue(data.model) || last.model
-          set.model = true
+          const model = stringValue(data.model)
+          if (model) message = { at: Date.parse(event.timestamp), model }
         } else if (event.type === 'session.usage_info') {
           last.contextTokens =
             numberValue(data.currentTokens) || last.contextTokens
@@ -2242,17 +2306,38 @@ export function createRuntimeTracker(): RuntimeTracker {
       const logged = { ...last }
       const fields = { ...set }
       const exact = exactContext
+      const settings = [...steps]
+      const lastMessage = message
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
-        if (fields.model) runtime.model = logged.model || runtime.model
-        if (fields.reasoningEffort) {
-          runtime.reasoningEffort = logged.reasoningEffort || runtime.reasoningEffort
+        // A configuration the hub relaunched with outranks what came before it.
+        const since = previous?.configuredAt ? Date.parse(previous.configuredAt) : undefined
+        const current = (at: number) => since === undefined || at >= since
+        let named = false
+        for (const step of settings) {
+          if (!current(step.at)) continue
+          if (step.mode) runtime.mode = step.mode
+          if (step.kind === 'session.mode_changed') continue
+          if (step.model) {
+            runtime.model = step.model
+            named = true
+          }
+          if (step.effort !== undefined) runtime.reasoningEffort = step.effort || undefined
+          if (step.tier) {
+            runtime.contextTier = step.tier
+          } else if (step.slash && modelLimits.size) {
+            // What `/model` gives: the long tier where the model offers it.
+            runtime.contextTier = runtime.model && modelLimits.get(runtime.model)?.longContext
+              ? 'long_context'
+              : 'default'
+          }
         }
-        if (fields.contextTier) {
-          runtime.contextTier = logged.contextTier || runtime.contextTier
+        // A settings event's model, `auto` included, outranks what a message ran on.
+        // `auto` picks per message, so a message's model doesn't replace it.
+        if (!named && lastMessage && current(lastMessage.at) && runtime.model !== 'auto') {
+          runtime.model = lastMessage.model
         }
-        if (fields.mode) runtime.mode = logged.mode || runtime.mode
         if (fields.allowAllPermissions) {
           runtime.allowAllPermissions = logged.allowAllPermissions
         }
@@ -2263,15 +2348,9 @@ export function createRuntimeTracker(): RuntimeTracker {
           runtime.contextEstimated = false
         }
         const limits = runtime.model ? modelLimits.get(runtime.model) : undefined
-        if (
-          !exact &&
-          limits &&
-          previous?.contextEstimated !== false
-        ) {
-          runtime.contextTokenLimit =
-            runtime.contextTier === 'long_context'
-              ? limits.long || limits.maximum
-              : limits.default || limits.maximum
+        if (!exact && previous?.contextEstimated !== false) {
+          if (limits) runtime.contextTokenLimit = windowOf(limits, runtime.contextTier)
+          else if (runtime.model && modelLimits.size) runtime.contextTokenLimit = undefined
         }
 
         if (
@@ -2527,6 +2606,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     { optionId: string; completion: Promise<SessionDetail> }
   >()
   private readonly terminalDrainRequested = new Set<string>()
+  /** Sessions whose queue waits for a relaunch; see withTerminalQueueHeld. */
+  private readonly heldTerminalQueues = new Map<string, number>()
   private readonly terminalQueueWakeups = new Map<string, Promise<void>>()
   private readonly pendingSdkQueueAdmissions = new Map<string, PendingQueueAdmission>()
   private resourceEpoch = 0
@@ -2737,6 +2818,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private discoveryGeneration = 0
   private readonly eventLogFingerprints = new Map<string, string>()
   private readonly eventLogVersions = new Map<string, string>()
+  // Logs taken in without the model catalog: a tierless /model there is read
+  // again once the catalog says what it gives.
+  private readonly takenInWithoutCatalog = new Set<string>()
   // Each tmux session's event log as projected so far, least recently used
   // first. Shared by the transcript refresh and the background task list.
   private readonly eventProjections = new Map<string, SessionEventProjection>()
@@ -2816,6 +2900,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         supportsForkContextTier: true,
         supportsActivityDetails: true,
         supportsBackgroundTaskDetails: true,
+        supportsModelSwitchCommand: true,
       },
     ]
   }
@@ -3951,6 +4036,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         default: numberValue(tokenPrices.maxPromptTokens),
         long: numberValue(longContext.maxPromptTokens),
         maximum: numberValue(capabilityLimits.max_prompt_tokens),
+        longContext: Object.keys(longContext).length > 0,
       }
       promptLimits.set(model.id, limits)
       const supportedEfforts = Array.isArray(value.supportedReasoningEfforts)
@@ -3958,17 +4044,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isRuntimeReasoningEffort,
           )
         : []
+      const defaultEffort = supportedEfforts.find((effort) => effort === value.defaultReasoningEffort)
+      const standardWindow = windowOf(limits, 'default')
       runtimeModels.set(model.id, {
         id: model.id,
         name: stringValue(value.name) || model.id,
         reasoningEfforts: supportedEfforts,
-        contextTiers:
-          Object.keys(longContext).length > 0
-            ? ['default', 'long_context']
-            : ['default'],
+        ...(defaultEffort ? { defaultReasoningEffort: defaultEffort } : {}),
+        contextTiers: limits.longContext
+          ? ['default', 'long_context']
+          : ['default'],
         contextTokenLimits: {
-          default: limits.default || limits.maximum,
-          long_context: limits.long || limits.maximum,
+          // A model with a long tier has no standard window in its overall
+          // maximum, which the dialog weighs a conversation against before it
+          // offers /model; a model with one window has it as its maximum.
+          ...(standardWindow ? { default: standardWindow } : {}),
+          long_context: windowOf(limits, 'long_context'),
         },
       })
     }
@@ -4319,10 +4410,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
-    return this.serializeLifecycle(
+    // The catalog comes first: from taking in the log to the relaunch nothing
+    // waits on the network, so a turn logged meanwhile can't be missed.
+    try {
+      await this.refreshRuntimeModels()
+    } catch (error) {
+      throw new RuntimeConfigurationError(
+        'Runtime models are temporarily unavailable. Try again.',
+        503,
+        { cause: error },
+      )
+    }
+    return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
       () => this.configureRuntimeSerialized(id, input),
-    )
+    ))
   }
 
   private async configureRuntimeSerialized(
@@ -4333,22 +4435,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'changing its runtime')
-    stored = await this.reconcileRuntimeStatus(stored)
-    if (stored.status === 'running' || stored.status === 'waiting') {
-      throw new RuntimeConfigurationError(
-        'Runtime settings can only change while the session is idle',
-        409,
-      )
-    }
-    try {
-      await this.refreshRuntimeModels()
-    } catch (error) {
-      throw new RuntimeConfigurationError(
-        'Runtime models are temporarily unavailable. Try again.',
-        503,
-        { cause: error },
-      )
-    }
+    stored = await this.assertStillIdleForRelaunch(id, () => new RuntimeConfigurationError(
+      'Runtime settings can only change while the session is idle',
+      409,
+    ))
     const model = this.runtimeModels.get(input.model)
     if (!model) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
@@ -4371,6 +4461,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const mode = input.mode || agentMode(stored.runtime?.mode) || 'interactive'
     const configuration: ConfigureRuntimeInput = { ...input, mode }
     const limits = this.modelPromptLimits.get(input.model)
+    // Right before the relaunch: what Copilot logs from here on is this.
+    const configuredAt = new Date().toISOString()
     const persistRuntime = async (appliedMode: AgentMode | undefined) => {
       const updated = await this.store.update(id, (session) => {
         session.runtime = {
@@ -4379,11 +4471,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           reasoningEffort: input.reasoningEffort,
           contextTier: input.contextTier,
           mode: appliedMode || agentMode(session.runtime?.mode),
-          contextTokenLimit:
-            input.contextTier === 'long_context'
-              ? limits?.long || limits?.maximum
-              : limits?.default || limits?.maximum,
+          contextTokenLimit: limits && windowOf(limits, input.contextTier),
           contextEstimated: true,
+          configuredAt,
         }
       })
       this.publish(updated)
@@ -4394,7 +4484,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (!this.terminalController.configure) {
         throw new Error('Terminal runtime configuration is not available')
       }
-      if (!(await this.terminalController.configure(id, stored.cwd, configuration))) {
+      if (!(await this.terminalController.configure(
+        id,
+        stored.cwd,
+        configuration,
+        relaunchRuntime(stored.runtime),
+      ))) {
         throw new Error('External terminal is no longer available')
       }
       // Reconfiguring relaunched its Copilot process from the app.
@@ -4603,6 +4698,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       stored.status === 'idle' ||
       !this.externalSessionIds.has(stored.id) ||
+      // A delivery in progress is ahead of what the log says.
+      this.store.queueDispatchAt(stored.id) ||
       this.activePrompts.has(stored.id) ||
       stored.pendingPermission ||
       stored.pendingUserInput
@@ -4651,16 +4748,66 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   async restartSession(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
-    return this.publicSession(await this.serializeLifecycle(id, () => this.restartSerialized(id)))
+    return this.publicSession(await this.withTerminalQueueHeld(id, () =>
+      this.serializeLifecycle(id, () => this.restartSerialized(id))))
   }
 
-  private async restartSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
-    this.assertTerminalQueueSettled(id)
-    this.queuedDispatches.assertAvailable(id)
-    // Restart attaches a provider owner; a retained record would be live yet
-    // hidden or read-only. Reopen is the one path that clears retention.
-    this.assertNotRetained(id, 'restarting it')
+  /**
+   * Restart, Clear and a settings change on a terminal session act on what its
+   * log says now: a turn logged but not yet taken in makes it busy, and a
+   * `/model` that has finished is in the runtime it relaunches. The queue
+   * waits meanwhile, so taking the log in delivers nothing; it goes on after.
+   */
+  private async withTerminalQueueHeld<T>(
+    id: string,
+    operation: () => Promise<T>,
+    // Recover is for a session in trouble, an unreadable log included.
+    readsBlind = false,
+  ): Promise<T> {
+    if (!this.externalSessionIds.has(id)) return operation()
+    this.heldTerminalQueues.set(id, (this.heldTerminalQueues.get(id) ?? 0) + 1)
+    try {
+      try {
+        await this.syncSessionTranscript(id)
+      } catch (error) {
+        if (!readsBlind) {
+          throw lifecycleRefusal(
+            'The session log could not be read, so nothing was changed. Try again.',
+            'terminal-log-unavailable',
+            503,
+            error,
+          )
+        }
+        this.publishError(id, error)
+      }
+      return await operation()
+    } finally {
+      const held = (this.heldTerminalQueues.get(id) ?? 1) - 1
+      if (held > 0) {
+        this.heldTerminalQueues.set(id, held)
+      } else {
+        this.heldTerminalQueues.delete(id)
+        if (this.externalSessionIds.has(id) && this.store.get(id)?.queuedPrompts?.length) this.wakeTerminalQueue(id)
+      }
+    }
+  }
+
+  /**
+   * A relaunch acts on the session as taken in: it is idle, and for a
+   * terminal its log hasn't changed since (a turn logged while this waited, or
+   * a take-in that returned early). Without a log only a session with no
+   * conversation yet passes. Returns the session as read for the check.
+   */
+  private async assertStillIdleForRelaunch(
+    id: string,
+    notIdle: () => Error,
+  ): Promise<SessionDetail> {
+    const external = this.externalSessionIds.has(id)
+    const version = external ? await this.sessionEventVersion(id) : undefined
+    // Read after the version, with no await after it: a send that started
+    // meanwhile counts.
+    const stored = this.store.get(id)
+    if (!stored) throw new Error(`Session ${id} does not exist`)
     if (
       stored.status === 'running' ||
       stored.status === 'waiting' ||
@@ -4668,8 +4815,32 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.dispatchingSessions.has(id) ||
       this.store.recoverySeed(id)?.state === 'dispatching'
     ) {
-      throw lifecycleRefusal('Session can only restart while idle', 'restart.not-idle')
+      throw notIdle()
     }
+    if (
+      external && (
+        version === undefined
+          ? stored.messages.some(({ role }) => role !== 'notice')
+          : version !== this.eventLogVersions.get(id)
+      )
+    ) {
+      throw lifecycleRefusal(
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
+      )
+    }
+    return stored
+  }
+
+  private async restartSerialized(id: string): Promise<SessionDetail> {
+    await this.store.readAfterWrites(id)
+    this.assertTerminalQueueSettled(id)
+    this.queuedDispatches.assertAvailable(id)
+    // Restart attaches a provider owner; a retained record would be live yet
+    // hidden or read-only. Reopen is the one path that clears retention.
+    this.assertNotRetained(id, 'restarting it')
+    const stored = await this.assertStillIdleForRelaunch(id, () =>
+      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'))
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {
@@ -4677,7 +4848,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       try {
         terminalRestarted =
           Boolean(this.terminalController.restart) &&
-          await this.terminalController.restart!(id, stored.cwd)
+          await this.terminalController.restart!(id, stored.cwd, relaunchRuntime(stored.runtime))
       } catch (error) {
         restartError = error
       }
@@ -4879,6 +5050,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async clearConversation(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
+    const queuedAtClick = new Set(this.store.get(id)?.queuedPrompts?.map((prompt) => prompt.id))
+    return this.withTerminalQueueHeld(id, () => this.clearHeld(id, queuedAtClick))
+  }
+
+  private async clearHeld(id: string, queuedAtClick: ReadonlySet<string>): Promise<SessionDetail> {
     const observed = this.store.observeTranscript(id)
     try {
       return this.publicSession(await this.admissions.exclusive(id, (ownership) =>
@@ -4891,7 +5067,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isCurrent: () => ownership.isCurrent() &&
               !this.activePrompts.has(id) && !this.drainingSessions.has(id) &&
               !(this.dispatchingSessions.get(id) || 0),
-          })
+          }, undefined, queuedAtClick)
         }),
       ))
     } finally {
@@ -4905,6 +5081,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
+    return this.withTerminalQueueHeld(id, () => this.recoverHeld(id, reason), true)
+  }
+
+  private async recoverHeld(id: string, reason: SessionRecoveryReason): Promise<SessionDetail> {
     const observed = this.store.observeTranscript(id)
     let recovered: SessionDetail
     try {
@@ -4938,8 +5118,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     observed: TranscriptObservation,
     recoveryReason?: SessionRecoveryReason,
+    queuedAtClick?: ReadonlySet<string>,
   ): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    let stored = await this.store.readAfterWrites(id)
     // Clearing builds a live replacement; from a retained record it would be
     // live yet hidden behind the archive or interruption.
     this.assertNotRetained(id, recoveryReason ? 'recovering its conversation' : 'clearing it')
@@ -4957,13 +5138,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         'Wait for queued or running background tasks to finish before recovering the conversation',
       ), { statusCode: 409 })
     }
+    if (!recoveryReason) {
+      stored = await this.assertStillIdleForRelaunch(id, () =>
+        Object.assign(new Error('Conversation can only be cleared while the session is idle'), { statusCode: 409 }))
+      // Taking in the log, or the wait for these locks, can accept a message; Clear would drop it.
+      if (stored.queuedPrompts?.some((prompt) => !queuedAtClick?.has(prompt.id))) {
+        throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
+      }
+    }
     if (
-      stored.status === 'running' ||
-      stored.status === 'waiting' ||
+      (recoveryReason && (
+        stored.status === 'running' ||
+        stored.status === 'waiting' ||
+        this.drainingSessions.has(id) ||
+        (this.dispatchingSessions.get(id) || 0) > 0
+      )) ||
       ((stored.pendingPermission || stored.pendingUserInput) &&
         !(recoveryReason && stalePending)) ||
-      this.drainingSessions.has(id) || this.activePrompts.has(id) ||
-      (this.dispatchingSessions.get(id) || 0) > 0 ||
+      this.activePrompts.has(id) ||
       !this.store.isCurrentTranscript(id, observed)
     ) {
       throw Object.assign(new Error(
@@ -4988,19 +5180,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             : []),
         ])
       : undefined
-    const runtime: ConfigureRuntimeInput | undefined =
-      stored.runtime?.model &&
-      (stored.runtime.contextTier === 'default' ||
-        stored.runtime.contextTier === 'long_context')
-        ? {
-            model: stored.runtime.model,
-            ...(isRuntimeReasoningEffort(stored.runtime.reasoningEffort)
-              ? { reasoningEffort: stored.runtime.reasoningEffort }
-              : {}),
-            contextTier: stored.runtime.contextTier,
-            mode: agentMode(stored.runtime.mode) || 'interactive',
-          }
-        : undefined
+    const runtime = relaunchRuntime(stored.runtime)
     const replacementId = randomUUID()
     this.deletedSessionIds.add(id)
     this.deletedSessionIds.add(replacementId)
@@ -5074,6 +5254,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       } else {
         original = this.sessions.get(id)
+        // The SDK takes a model and tier together, or neither.
+        const full = runtime?.model && runtime.contextTier
+          ? { model: runtime.model, contextTier: runtime.contextTier, reasoningEffort: runtime.reasoningEffort ?? undefined, mode: runtime.mode ?? undefined }
+          : undefined
         try {
           fresh = await this.client.createSession({
             ...COPILOT_SDK_SESSION_DISCOVERY,
@@ -5081,8 +5265,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             sessionId: replacementId,
             workingDirectory: stored.cwd,
             streaming: true,
-            model: runtime?.model,
-            contextTier: runtime?.contextTier,
+            model: full?.model,
+            contextTier: full?.contextTier,
             onPermissionRequest: stored.runtime?.allowAllPermissions
               ? async () => ({ kind: this.stopped ? 'user-not-available' : 'approve-once' })
               : (request, invocation) =>
@@ -5099,12 +5283,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.installSdkOwner(fresh, replacementId)
           this.hydratedSessions.add(replacementId)
         }
-        if (fresh && runtime) {
+        if (fresh && full) {
           await fresh.rpc.model
             .switchTo({
-              modelId: runtime.model,
-              reasoningEffort: runtime.reasoningEffort,
-              contextTier: runtime.contextTier,
+              modelId: full.model,
+              reasoningEffort: full.reasoningEffort,
+              contextTier: full.contextTier,
             })
             .catch((error: unknown) =>
               this.publishError(replacementId, error),
@@ -5112,8 +5296,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
         // A session can keep a mode without a model, and a fresh one always
         // starts Interactive.
-        const storedMode = runtime?.mode || agentMode(stored.runtime?.mode)
-        if (fresh && (runtime || (storedMode && storedMode !== 'interactive'))) {
+        const storedMode = full?.mode || agentMode(stored.runtime?.mode)
+        if (fresh && (full || (storedMode && storedMode !== 'interactive'))) {
           await fresh.rpc.mode
             .set({ mode: storedMode || 'interactive' })
             .catch((error: unknown) =>
@@ -5139,6 +5323,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       this.eventLogFingerprints.delete(id)
       this.eventLogVersions.delete(id)
+      this.takenInWithoutCatalog.delete(id)
       this.transcriptChangesTakenAt.delete(id)
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
@@ -5320,10 +5505,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       model: modelId,
       ...(effort ? { reasoningEffort: effort } : {}),
       contextTier: tier,
-      contextTokenLimit:
-        tier === 'long_context'
-          ? limits?.long || limits?.maximum
-          : limits?.default || limits?.maximum,
+      contextTokenLimit: limits && windowOf(limits, tier),
       contextEstimated: true,
     }
   }
@@ -7766,7 +7948,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       !catalog.session &&
       enqueue &&
-      (await this.shouldEnqueueTerminalPrompt(sessionId))
+      // A model switch always waits its turn in the hub's queue, whatever
+      // the session's status: it never passes a message queued before it.
+      (isModelSwitchCommand(canonicalCommand) ||
+        (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(
         sessionId,
@@ -8041,6 +8226,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     command: string,
     before: string | undefined,
     requireObservation = false,
+    startsNoTurn = false,
   ): Promise<{ notice: string; startedTurn: boolean; overlayOpen: boolean; responseObserved: boolean }> {
     if (before === undefined || !this.terminalController.capture) {
       if (requireObservation) {
@@ -8070,8 +8256,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       // The command started a turn, so anything appearing now is the agent
-      // writing rather than the command answering.
-      if (isTerminalAgentWorking(after)) {
+      // writing rather than the command answering. For a command that starts
+      // none, the shells' wait is no turn, and its response is read as at an
+      // idle prompt.
+      if (isTerminalAgentWorking(after) &&
+          !(startsNoTurn && terminalWorkIsOnlyBackgroundShells(after))) {
         return { notice: command, startedTurn: true, overlayOpen: false, responseObserved: false }
       }
       const output = terminalCommandOutput(before, after, command)
@@ -8489,6 +8678,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.liveTerminalAdmissions.delete(sessionId)
       this.eventLogVersions.delete(sessionId)
       this.eventLogFingerprints.delete(sessionId)
+      this.takenInWithoutCatalog.delete(sessionId)
       this.forgetEventLog(sessionId)
       this.emit('event', { type: 'session.removed', sessionId, closed: true })
       return closed
@@ -10740,6 +10930,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
     if (this.isTerminalRecoveryPending(sessionId)) return
+    if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.delete(sessionId)) {
+      this.eventLogFingerprints.delete(sessionId)
+      this.eventLogVersions.delete(sessionId)
+    }
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
     if (pendingHandoff) {
       const current = this.store.get(sessionId)
@@ -10811,6 +11005,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     takeIn: { endedAt?: number },
   ): Promise<void> {
     const events = await this.sessionEventReader(sessionId)
+    if (this.modelPromptLimits.size === 0) this.takenInWithoutCatalog.add(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
       event.type === 'user.message' && Date.parse(event.timestamp) >= handedAt)) {
@@ -10834,6 +11029,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const handoff = projection && this.store.terminalHandoff(sessionId)
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
+      // Nothing new in it: what was taken in stands for this version too.
+      this.eventLogVersions.set(sessionId, version)
       if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)
       await this.recoverHiddenUserInput(sessionId, events)
       return
@@ -10921,7 +11118,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ].sort((left, right) => left.createdAt.localeCompare(right.createdAt)),
       status,
       activity,
-      (session) => runtimeFromLog(session.runtime, this.modelPromptLimits),
+      // usage_info never reaches a terminal's log, so its context is always
+      // the log's estimate; an exact count from its SDK days doesn't stand.
+      (session) => runtimeFromLog(
+        external && session.runtime
+          ? {
+              ...session.runtime,
+              // Without an estimate there is no size, not the old count.
+              ...(session.runtime.contextEstimated === false ? { contextTokens: undefined } : {}),
+              contextEstimated: true,
+            }
+          : session.runtime,
+        this.modelPromptLimits,
+      ),
       (session) => projection
         ? loggedCwd || session.cwd
         : workingDirectoryFromEvents(metadata, session.cwd),
@@ -12826,7 +13035,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async drainTerminalQueue(sessionId: string, withinAdmission = false): Promise<void> {
-    if (this.stopped || this.deletingSessions.has(sessionId)) return
+    // Released by withTerminalQueueHeld, which wakes the queue then.
+    if (this.stopped || this.deletingSessions.has(sessionId) || this.heldTerminalQueues.has(sessionId)) return
     if (this.isTerminalRecoveryPending(sessionId)) {
       this.retryTerminalQueueClaim(sessionId, true)
       return
@@ -12984,10 +13194,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // row is cut to fit, often to a few letters or its spinner, and cannot
       // tell that wait from other work: the event log decides, finding the
       // turn over, a shell running and no background agent, and the pane only
-      // has to agree. A prompt already waiting for the composer goes in too.
-      // The pane, which costs less to read than the log, is asked first.
+      // has to agree. A prompt already waiting for the composer goes in too,
+      // and so does `/model <id>`, which switches in place and leaves the
+      // shells running; any other command waits for them to end. The pane,
+      // which costs less to read than the log, is asked first.
+      const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
       let besideBackgroundShells = false
-      if (!midTurnSteer && !next.command && stored.status === 'idle' &&
+      if (!midTurnSteer && (!next.command || modelSwitch) && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
         const log = await this.readBackgroundShellsEvidence(sessionId)
@@ -13098,6 +13311,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         retryAt: 0,
         retryDelay: 750,
         ...(quiet ? { quiet } : {}),
+        ...(modelSwitch ? { startsNoTurn: true as const } : {}),
       })
       return await this.settleTerminalQueue(sessionId)
     })
@@ -13487,11 +13701,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     try {
       if (pending.outcome.kind === 'feedback') {
         const feedback = await this.terminalCommandFeedback(
-          sessionId, pending.outcome.command, pending.outcome.before, true,
+          sessionId, pending.outcome.command, pending.outcome.before, true, pending.startsNoTurn,
         )
         if (this.stopped) return false
         pending.outcome = {
-          kind: 'accepted', startedTurn: feedback.startedTurn, notice: feedback.notice, handedAt: pending.outcome.handedAt,
+          kind: 'accepted',
+          startedTurn: feedback.startedTurn,
+          notice: feedback.notice,
+          handedAt: pending.outcome.handedAt,
         }
         pending.overlayOpen = feedback.overlayOpen
       }
@@ -13499,6 +13716,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         pending.retryAt > 0 &&
         pending.outcome.kind === 'accepted' &&
         !pending.outcome.startedTurn &&
+        !pending.startsNoTurn &&
         this.terminalController.capture
       ) {
         const pane = await this.terminalController.capture(sessionId)

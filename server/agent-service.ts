@@ -4826,7 +4826,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * A relaunch acts on the session as taken in: it is idle, and for a
    * terminal its log hasn't changed since (a turn logged while this waited, or
    * a take-in that returned early). Without a log only a session with no
-   * conversation yet passes. Returns the session as read for the check.
+   * conversation yet passes, or one whose delivery never got a log (a failed
+   * message or a pending handoff), which a restart recovers. Returns the
+   * session as read for the check.
    */
   private async assertStillIdleForRelaunch(
     id: string,
@@ -13761,10 +13763,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         )
         if (this.stopped) return false
         pending.outcome = {
-          kind: 'accepted',
-          startedTurn: feedback.startedTurn,
-          notice: feedback.notice,
-          handedAt: pending.outcome.handedAt,
+          kind: 'accepted', startedTurn: feedback.startedTurn, notice: feedback.notice, handedAt: pending.outcome.handedAt,
         }
         pending.overlayOpen = feedback.overlayOpen
       }

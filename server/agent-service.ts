@@ -471,11 +471,11 @@ function lifecycleRefusal(
   )
 }
 
-/** Terminal input refused before typing anything for want of a composer. */
 // How many times in a row a queued message is taken back out of Copilot's
 // prompt, a turn starting under it each time, before it is held (#1052).
 const TERMINAL_TAKE_BACK_LIMIT = 3
 
+/** Terminal input refused before typing anything for want of a composer. */
 function isTerminalNotReadyRefusal(error: unknown): boolean {
   const reason = error && typeof error === 'object'
     ? Reflect.get(error, 'reasonCode')

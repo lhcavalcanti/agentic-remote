@@ -1755,7 +1755,7 @@
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
     "server/agent-service.test.ts": "fe43af378b72b70ff2e192e2f9fa9a6bc65b62bc1718e4a6630f86baece46fc4",
-    "server/agent-service.ts": "a8c3af6f18e21157fdf8a13aa7d593e0cfcca663c794eeba0cf93cff588895a7",
+    "server/agent-service.ts": "06013e310de933b4c2531c0975613ba841418426a51938dafa18a22fbaca5256",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
     "server/app-icon-assets.test.ts": "e012a26d81b12ce5c40c04b08e9dda274332b7cfc3a4ab1d025bed20af8de060",
@@ -2993,17 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "71ba6087fefa3105885e016cd5c5e5670aca1835ca62b3343284794263a8466c",
+    "GRAPH_REPORT.md": "30a35670c89bdf007580c6313e0c98329c5e9169020bf7145c619a931016634c",
     "communities.json": "6f6cd864dd2127ab4ca2c62d2f43f40ab75a13e35796466e5136cc8cc89c2189",
-    "graph.html": "6cce62c0d26e72150113cbe3128db2512395887deeb2391bc4e291d38b6f3c26",
-    "graph.json": "9bc61101e5a975c1635fa2140caa5382fcf1877beb91b3aff47fd50c0c8ae0f7"
+    "graph.html": "0f945f35355ebf302569abb3d2d2d7191256a5b1ec94df22b7f759efb844fb3a",
+    "graph.json": "52937d4ebbd74fef6970301144602308598375b0e08ecd7e1c1a4421079c61c1"
   },
   "schema_version": 1,
-  "source_commit": "98722d57a8e28fad56276e773062ecf88d160bc1",
-  "source_fingerprint": "f38ed0c211f7beaff26d0245036d5cfc7737831e55bbd122b1736441a95c8524",
+  "source_commit": "90819ff339e42b5fbd8514331a5fc2d6986eff7c",
+  "source_fingerprint": "28a7aa6c03162ef26cd359ce637359e99c23da53969830e08534fcfc2ffda287",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.ts",
-    "server/terminal-session.ts"
+    "server/agent-service.ts"
   ]
 }

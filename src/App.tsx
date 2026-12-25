@@ -5356,8 +5356,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const autoScrollRef = useRef(true)
   const [followingLatest, setFollowingLatest] = useState(true)
   const autoScrollSessionRef = useRef<string | undefined>(undefined)
-  const previousPendingActionRef = useRef<string | undefined>(undefined)
-  const requiredActionScrollRef = useRef(false)
+  // The open session's question or permission, and whether a follow frame
+  // has brought it into view yet. Only that frame marks it shown, so a frame
+  // cancelled before it runs leaves the reveal due (#1091).
+  const requiredActionRef = useRef<
+    { sessionKey: string | undefined; actionId: string; shown: boolean } | undefined
+  >(undefined)
+  // Where a reveal of a question or permission left the view for a reader who
+  // was not following. A scroll read there is the reveal's own, not the
+  // reader returning to the end.
+  const revealedScrollTopRef = useRef<number | undefined>(undefined)
   // Where the view last put the timeline's end. A scroll read there is the
   // content moving under a reader who stayed put, not the reader leaving.
   const pinnedScrollTopRef = useRef<number | undefined>(undefined)
@@ -9526,34 +9534,42 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       autoScrollSessionRef.current = selectedKey
       setFollowsLatest(true)
     }
-    const pendingActionArrived =
-      pendingActionId !== undefined &&
-      pendingActionId !== previousPendingActionRef.current
-    previousPendingActionRef.current = pendingActionId
-    if (!autoScrollRef.current && !pendingActionArrived) {
+    const known = requiredActionRef.current
+    if (pendingActionId === undefined) {
+      requiredActionRef.current = undefined
+    } else if (
+      !known ||
+      known.sessionKey !== selectedKey ||
+      known.actionId !== pendingActionId
+    ) {
+      requiredActionRef.current = {
+        sessionKey: selectedKey,
+        actionId: pendingActionId,
+        shown: false,
+      }
+    }
+    const requiredAction = requiredActionRef.current
+    const revealDue = requiredAction !== undefined && !requiredAction.shown
+    if (!autoScrollRef.current && !revealDue) {
       return
     }
-    const preserveDisabledAutoScroll =
-      !autoScrollRef.current && pendingActionArrived
-    let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
-      requiredActionScrollRef.current = preserveDisabledAutoScroll
+      // Decided when the frame runs (#1089): a reader who left the end since
+      // it was asked for stays where they went, except that a question or
+      // permission not yet shown still comes into view, leaving them paused.
+      const revealOnly = !autoScrollRef.current
+      if (revealOnly && !revealDue) return
+      if (requiredAction) requiredAction.shown = true
       bottomRef.current?.scrollIntoView({ block: 'end' })
-      if (preserveDisabledAutoScroll) {
-        releaseFrame = window.requestAnimationFrame(() => {
-          requiredActionScrollRef.current = false
-        })
+      if (revealOnly) {
+        // The scroll event comes later; nothing smooth-scrolls the timeline,
+        // so this is already where the reveal left it.
+        revealedScrollTopRef.current = timelineRef.current?.scrollTop
       } else {
         pinTimeline()
       }
     })
-    return () => {
-      window.cancelAnimationFrame(frame)
-      if (releaseFrame !== undefined) {
-        window.cancelAnimationFrame(releaseFrame)
-      }
-      requiredActionScrollRef.current = false
-    }
+    return () => window.cancelAnimationFrame(frame)
   }, [
     selectedKey,
     selected?.messages.length,
@@ -9575,9 +9591,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!timeline) {
       return
     }
-    if (requiredActionScrollRef.current) {
-      setFollowsLatest(false)
-      return
+    // Still where a reveal put the view: its own scroll, and the reader who
+    // was not following still isn't. Anywhere else is the reader's doing.
+    // Lower than that AND at the very end is only the browser clamping it
+    // after the content shrank: a reader going up leaves the end, and one
+    // going down ends past revealedAt.
+    const revealedAt = revealedScrollTopRef.current
+    if (revealedAt !== undefined) {
+      const clamped = timeline.scrollTop < revealedAt &&
+        timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 1
+      if (Math.abs(timeline.scrollTop - revealedAt) < 1 || clamped) {
+        if (clamped) revealedScrollTopRef.current = timeline.scrollTop
+        setFollowsLatest(false)
+        return
+      }
+      revealedScrollTopRef.current = undefined
     }
     // Still where the view last put the end: the content grew or moved under
     // the reader, who did not go anywhere.
@@ -9598,6 +9626,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
   function setFollowsLatest(following: boolean) {
+    // Following again, on a session change, Scroll to latest, a send or a
+    // return to the end, ends what a reveal left behind.
+    if (following) revealedScrollTopRef.current = undefined
     autoScrollRef.current = following
     setFollowingLatest((current) =>
       current === following ? current : following,

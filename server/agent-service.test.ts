@@ -12367,7 +12367,7 @@ describe('AgentService deletion', () => {
     ]
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
     })
 
     afterEach(() => {
@@ -12645,7 +12645,7 @@ describe('AgentService deletion', () => {
     const prompt = 'Queued while Copilot was busy'
 
     beforeEach(() => {
-      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'Date', 'performance'] })
     })
 
     afterEach(() => {
@@ -12991,7 +12991,7 @@ describe('AgentService deletion', () => {
       const { service, terminal, current, sessionId, endTurn } = await queuedForPrompt(busy)
       // Leaves the watcher's passes behind: only the retry itself may look.
       vi.useRealTimers()
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date', 'performance'] })
       await endTurn()
       expect(terminal.sendWhenIdle).not.toHaveBeenCalled()
 
@@ -13011,6 +13011,12 @@ describe('AgentService deletion', () => {
       const droppedNotice = expect.objectContaining({
         content: `This message was waiting behind the agent's turn when that turn was stopped, so it was not sent. Its text:\n\n${prompt}`,
       })
+      // A stop decides only on a read begun 2 s of monotonic time after it was first read.
+      const stopSettled = async (service: AgentService) => {
+        await service.refreshTranscripts()
+        await vi.advanceTimersByTimeAsync(2_000)
+        await service.refreshTranscripts()
+      }
 
       // Delivered with Ctrl+Q while a turn whose message was logged
       // `startedBeforeKey` ms before the key runs.
@@ -13049,7 +13055,7 @@ describe('AgentService deletion', () => {
 
         log('assistant.turn_end', {}, keyAt + 5_000)
         log('session.idle', {}, keyAt + 5_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
@@ -13063,7 +13069,7 @@ describe('AgentService deletion', () => {
         log('user.message', { content: '<skill-context>Synthetic context</skill-context>' }, keyAt + 600)
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13099,7 +13105,7 @@ describe('AgentService deletion', () => {
         log('user.message', message, keyAt + 500)
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13135,7 +13141,7 @@ describe('AgentService deletion', () => {
         log('user.message', { content: `<system_reminder>Synthetic</system_reminder>\n    ${prompt}` }, keyAt + 1_080)
         log('assistant.turn_end', {}, keyAt + 5_000)
         log('session.idle', {}, keyAt + 5_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
@@ -13150,7 +13156,7 @@ describe('AgentService deletion', () => {
         log('abort', {}, keyAt + 1)
         log('user.message', { content: prompt, ...extra }, keyAt + 2)
         log('session.idle', {}, keyAt + 3)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13167,7 +13173,7 @@ describe('AgentService deletion', () => {
         // A clock step back: logged after its message, timed before it.
         log('assistant.turn_end', {}, keyAt + 900)
         log('session.idle', {}, keyAt + 901)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
@@ -13233,7 +13239,7 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
 
         log('session.resume', {}, keyAt + 5_000)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
@@ -13248,7 +13254,7 @@ describe('AgentService deletion', () => {
         log('user.message', { content: prompt }, keyAt + 3)
         log('assistant.turn_end', {}, keyAt + 5_000)
         log('session.idle', {}, keyAt + 5_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
@@ -13259,7 +13265,7 @@ describe('AgentService deletion', () => {
 
         log(type, {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13347,7 +13353,7 @@ describe('AgentService deletion', () => {
 
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13373,7 +13379,7 @@ describe('AgentService deletion', () => {
         log('session.idle', {}, keyAt + 1_001)
         log('user.message', { content: 'Typed at the terminal afterwards' }, keyAt + 2_000)
         log('assistant.turn_start', {}, keyAt + 2_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13389,7 +13395,7 @@ describe('AgentService deletion', () => {
           log('abort', {}, keyAt + 1_005 + index * 10)
         }
         log('session.idle', {}, keyAt + 2_000)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
@@ -13401,7 +13407,7 @@ describe('AgentService deletion', () => {
 
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13418,7 +13424,7 @@ describe('AgentService deletion', () => {
         log('user.message', { content: prompt }, keyAt + 1_000)
         log('assistant.turn_end', {}, keyAt + 1_500)
         log('session.idle', {}, keyAt + 1_501)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
@@ -13456,7 +13462,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_end', {}, keyAt - 5_000)
         log('session.idle', {}, keyAt - 4_999)
         log('user.message', { content: 'Typed at the terminal' }, keyAt - 4_000)
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
@@ -13523,7 +13529,7 @@ describe('AgentService deletion', () => {
 
         log('assistant.turn_end', {}, keyAt + 3_000)
         log('session.idle', {}, keyAt + 3_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
         await wait(90_000)
@@ -13614,7 +13620,7 @@ describe('AgentService deletion', () => {
 
         log('assistant.turn_end', {}, keyAt + 3_000)
         log('session.idle', {}, keyAt + 3_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
@@ -13635,7 +13641,7 @@ describe('AgentService deletion', () => {
         // The clock stepped back: its own end is dated before its start.
         log('assistant.turn_end', {}, keyAt + 100)
         log('session.idle', {}, keyAt + 101)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
@@ -13680,6 +13686,25 @@ describe('AgentService deletion', () => {
         await wait(65_000)
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
         expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not expired by a pane that cannot be read, and is by the next one read idle', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        terminal.capture.mockRejectedValueOnce(new Error('synthetic capture failure'))
+        await wait(65_000)
+        expect(terminal.capture).toHaveBeenCalled()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+
+        current.pane = composer
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
       })
 
       it('expires by its start timeout when the pane is idle', async () => {
@@ -13826,13 +13851,38 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
-      it('decides at once a stop dated past the settle wait, the clock set back after it', async () => {
-        const { service, sessionId, log } = await deliveredBehindTurn()
+      it('waits out a stop in monotonic time though the clock steps back an hour after it', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
 
-        log('abort', {}, Date.now() + 10_000)
-        log('session.idle', {}, Date.now() + 10_001)
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
         await service.refreshTranscripts()
+        vi.setSystemTime(Date.now() - 3_600_000)
+        log('session.info', {}, Date.now())
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
 
+        await wait(1_000)
+        log('user.message', { content: prompt }, Date.now())
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is dropped by a stop once 2 s of monotonic time passed, the wait started again after a restart', async () => {
+        const { service, sessionId, log, wait } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 500)
+        log('session.idle', {}, Date.now() + 501)
+        await service.refreshTranscripts()
+        await wait(1_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        // A hub restart keeps nothing of the wait in memory: it starts again.
+        ;(service as unknown as { terminalDropsSeen: Map<string, unknown> }).terminalDropsSeen.clear()
+        await wait(1_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(2_000)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
       })
@@ -13857,7 +13907,7 @@ describe('AgentService deletion', () => {
 
         log('assistant.turn_end', {}, keyAt + 3_000)
         log('session.idle', {}, keyAt + 3_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
       })
 
@@ -13878,7 +13928,7 @@ describe('AgentService deletion', () => {
         log('session.idle', {}, keyAt + 3_001)
         log('user.message', { content: prompt }, keyAt + 4_000)
         log('assistant.turn_start', {}, keyAt + 4_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
@@ -13931,7 +13981,7 @@ describe('AgentService deletion', () => {
         release()
         await pass
 
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13954,7 +14004,7 @@ describe('AgentService deletion', () => {
         await harness.endTurn()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
 
-        await service.refreshTranscripts()
+        await stopSettled(service)
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
@@ -13992,7 +14042,7 @@ describe('AgentService deletion', () => {
         expect(service.getSession(sessionId)?.status).toBe('running')
         log('assistant.turn_end', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
-        await service.refreshTranscripts()
+        await stopSettled(service)
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
       })

@@ -354,9 +354,10 @@ describe('queuedSubmitKey', () => {
     // Drawn as its confirmation drew it, a paste stays what was confirmed.
     ['a message quoting a marker, unchanged since its confirmation', composer(drawnWhole(quotesOwnMarker)), undefined, quotesOwnMarker, 'queue', seen(quotesOwnMarker)],
     ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, 'queue', seen(lines.split('\n').slice(-3).join(''))],
-    // Letters, digits and printable ASCII are what every drawing keeps.
+    // Every drawing keeps all but spaces, combining marks and format characters.
     ['a short scrolled tail, as its confirmation drew it', composer('Synthetic line 12'), undefined, lines, 'queue', seen('Synthetic line 12')],
-    ['an accent, an emoji and a tab drawn differently', composer('Cafe ready to ship'), undefined, 'Café 🎉\tready to ship', 'queue'],
+    ['an accent and a tab drawn differently', composer('Cafe 🎉 ready to ship'), undefined, 'Café 🎉\tready to ship', 'queue'],
+    ['an emoji drawn without its variation selector', composer('👍 synthetic deploy'), undefined, '👍\ufe0f synthetic deploy', 'queue'],
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
@@ -403,9 +404,10 @@ describe('queuedSubmitKey', () => {
     ['a draft beside the paste since before its confirmation', composer(`${text} and my own words`), undefined, text, undefined, seen(`${text} and my own words`)],
     ['a draft beside its marker since before its confirmation', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined, seen('[Paste #1 - 12 lines] and my own words')],
     ['a short scrolled tail the confirmation did not draw', composer('Synthetic line 12'), undefined, lines, undefined],
-    // A drawing is not trusted for what its letters, digits and printable ASCII contradict.
+    // A drawing is not trusted for what its visible characters contradict.
     ['an edited earlier line with the last line intact, as its confirmation drew it', composer(scrolled.replace('First', 'Edited').split('\n').join('\n┃ ')), undefined, scrolled, undefined, seen(scrolled.replace('First', 'Edited'))],
     ['a sign changed on an earlier line with the last line intact, as its confirmation drew it', composer(signed.replace('+100', '-100').split('\n').join('\n┃ ')), undefined, signed, undefined, seen(signed.replace('+100', '-100'))],
+    ['another symbol before the same words', composer('❌ synthetic deploy'), undefined, '✅ synthetic deploy', undefined],
     ['only an emoji, changed since its confirmation', composer('👍'), undefined, '👍🏽', undefined, seen('👍🏽')],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],
     ['confirmed as text, now only the placeholder it quotes', composer('[Paste #1 - 12 lines]'), undefined, quotesOwnMarker, undefined],

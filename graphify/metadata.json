@@ -1757,7 +1757,7 @@
     "server/agent-service-event-projection.test.ts": "f30cd38fa15b0cf3db334a894955914f85e60bb286c3b2ebc26210a9ec1cd659",
     "server/agent-service-recovery.test.ts": "1ab9230d1231b0d31fd88c958bf82baf22d5c525c67e333d6f38b99a18d26d06",
     "server/agent-service-side-question.test.ts": "89f5c3ae391f010adcec80982de8749df2133b20243d016c8472224207ab7dec",
-    "server/agent-service.test.ts": "b0a63967ef571bbf6e03b485b40426cab63312efecf64fbe9d073e907166427e",
+    "server/agent-service.test.ts": "994acc2bdc79131d4d9c20366861091893afc4b45d19c56f5b885907dbd74e4a",
     "server/agent-service.ts": "5f335ff58b724350d81cc7e616090ce1b204d5df40da3ebd133f2a6bf3eec8f1",
     "server/api-origin.test.ts": "433ab426673b2f19f851a11ad4b567e816994d7ea621bfa288dd37f1e099ed13",
     "server/app-build.test.ts": "bcfac2b93e70f70184ada0822c945160d433161c45f8f175e71f4fe6760c757a",
@@ -2997,13 +2997,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1f5ddbed5506d56fa353842de29fdc7a950130c82c360945721be6f3d4dfd896",
+    "GRAPH_REPORT.md": "2582a6c8e3e69af3b441235b0a5d657c161adb03c063adc49cbc57c3aa19b55a",
     "communities.json": "c8d14869c05cc3499e630993efc46e3eb8fa1b7f01cabce3743370224980474a",
-    "graph.html": "864d35f34bf1f22d5240c6bb37546cd8b7327d2c3b455aeb4cd43e905a92600d",
-    "graph.json": "28a2cf8e0a985fd3d8bbd673209af2d0e97f93b950c8b9894915ee72bafe342f"
+    "graph.html": "13fade84aa241a789dd184d12fb1f2dfee1441628a5f88313c785a90627c03ff",
+    "graph.json": "5d2dbb6d0b36347090707dbdae8325835b40993f7dbf9376c0df47024b08a0a0"
   },
   "schema_version": 1,
-  "source_commit": "cbef34af7aa037715776433cded6e6ed5fe3df40",
-  "source_fingerprint": "c157be58c9036d826a2a0e6f71f201a5c415d009a1c2c8fc34393901083eda43",
+  "source_commit": "959f5379b036b876df42800a0878b8e3e7d5bbd6",
+  "source_fingerprint": "d50f3d35e1e9696991ab5f4d652cc3ac8d1513fd0ec1da1f76f75498dc985cab",
   "working_tree_changes": []
 }

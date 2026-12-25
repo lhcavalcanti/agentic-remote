@@ -6636,9 +6636,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<RemovedQueuedPrompt> {
     this.assertNotRetained(sessionId, 'changing its queue')
     const content = await this.normalizeQueuedContent(sessionId, rawContent)
-    this.assertFitsTerminal(sessionId, content)
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       const { session, prompt } = await this.store.updateQueuedPrompt(
         sessionId, promptId, content,
       )
@@ -6650,12 +6651,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   // Refused on the way in, so an oversized message never waits in the queue.
-  private assertFitsTerminal(sessionId: string, content: string): void {
-    if (
+  // `liveOwner` is a tmux owner the caller already found.
+  private assertFitsTerminal(sessionId: string, content: string, liveOwner = false): void {
+    if (this.typesIntoTerminal(sessionId, liveOwner)) assertTerminalMessageFits(content)
+  }
+
+  // Whether text for this session is typed into tmux: a live owner, or a
+  // session stored as tmux, owned by the CLI, or moving there, even while
+  // its owner is briefly not found.
+  private typesIntoTerminal(sessionId: string, liveOwner = false): boolean {
+    return liveOwner ||
       this.store.backend(sessionId) === 'terminal' ||
       this.externalSessionIds.has(sessionId) ||
       this.movingSdkToTerminal.has(sessionId)
-    ) assertTerminalMessageFits(content)
   }
 
   private validateQueuedContent(
@@ -6688,9 +6696,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A catalog that cannot be read is not permission to store anything: an
       // invalid command goes back to the head of the queue after every failed
       // drain, and nothing behind it ever moves again. Better to refuse a
-      // rewrite now, with the lookup's own error, which the reader can
-      // repeat, than to wedge the queue.
-      const known = await this.knownQueueCommand(sessionId, name)
+      // rewrite now, which the reader can repeat, than to wedge the queue.
+      // A lookup that failed is not a catalog without the command.
+      const known = await this.knownQueueCommand(sessionId, name).catch((): never => {
+        throw Object.assign(
+          new Error("This session's commands could not be checked, so nothing was changed. Try again."),
+          { statusCode: 409, uncertainDelivery: false },
+        )
+      })
       if (!known) {
         throw Object.assign(
           new Error(`This session has no /${name}`),
@@ -6753,7 +6766,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     priority = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
-    this.assertFitsTerminal(sessionId, content)
     const prompt: QueuedPrompt = {
       id: randomUUID(),
       content,
@@ -6762,6 +6774,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(steer ? { steer: true } : {}),
     }
     return this.serializeQueue(sessionId, async () => {
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       // One write when this is the answer to a failure. Queued first and the
       // marker let go of afterwards, a crash in between leaves both on disk,
       // and after a restart the reader is handed the text again while the
@@ -9697,9 +9711,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // length is checked first, trimmed as delivery types it; a refusal
       // afterwards would lose the card. A tmux session whose owner is briefly
       // not found is still checked: the send below would refuse it.
-      const typedAnswer = (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim()
-      if (terminalBacked) assertTerminalMessageFits(typedAnswer)
-      else this.assertFitsTerminal(sessionId, typedAnswer)
+      this.assertFitsTerminal(
+        sessionId,
+        (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim(),
+        terminalBacked,
+      )
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }

@@ -11226,6 +11226,67 @@ describe('AgentService deletion', () => {
       .toEqual(['third', 'first', 'second'])
   })
 
+  it.each(['edit', 'enqueue'] as const)('counts an %s against the paste limit inside the queue lock, where a move to tmux shows', async (write) => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    await service.store.updateStatus(created.id, 'running')
+    const internals = service as unknown as {
+      serializeQueue<T>(id: string, task: () => Promise<T>): Promise<T>
+      movingSdkToTerminal: Set<string>
+    }
+    let release!: () => void
+    const held = internals.serializeQueue(created.id, () => new Promise<void>((resolve) => { release = resolve }))
+    const oversized = 'o'.repeat(20_481)
+    const pending = (write === 'edit'
+      ? service.updateQueuedPrompt(created.id, 'first', oversized)
+      : service.sendMessage(created.id, oversized, true)
+    ).catch((error: unknown) => error)
+    // The move to tmux starts while the write waits for the queue.
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    internals.movingSdkToTerminal.add(created.id)
+    release()
+    await held
+    expect(await pending).toMatchObject({ statusCode: 413, uncertainDelivery: false })
+    internals.movingSdkToTerminal.delete(created.id)
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
+  })
+
+  it('refuses a command edit whose catalog cannot be read, and one the catalog does not have', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-queue-'))
+    directories.push(directory)
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      new FakeCopilotClient(),
+      async () => [],
+      async () => undefined,
+    )
+    await service.start()
+    const created = await service.createSession(directory, false)
+    await service.store.enqueuePrompt(created.id, { id: 'first', content: 'first', createdAt: '2026-09-02T00:00:00.000Z' })
+    const listCommands = vi.spyOn(service, 'listCommands')
+    listCommands.mockRejectedValueOnce(new Error('session.commands.list failed'))
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      uncertainDelivery: false,
+      message: "This session's commands could not be checked, so nothing was changed. Try again.",
+    })
+    listCommands.mockResolvedValueOnce([])
+    await expect(service.updateQueuedPrompt(created.id, 'first', '/model gpt')).rejects.toMatchObject({
+      statusCode: 409,
+      message: 'This session has no /model',
+    })
+    expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['first'])
+  })
+
   it('decides what a rewritten prompt is from what it now says', async () => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-kind-'))
     directories.push(directory)
@@ -13339,16 +13400,14 @@ describe('AgentService deletion', () => {
             return normalize(id, content, command)
           })
           if (refusal === 'catalog error') {
-            // The lookup's own error, not "This session has no /yolo".
-            vi.spyOn(service, 'listCommands').mockRejectedValueOnce(
-              Object.assign(new Error('The command list is not available.'), { statusCode: 503 }),
-            )
+            // A failed lookup, not "This session has no /yolo".
+            vi.spyOn(service, 'listCommands').mockRejectedValueOnce(new Error('session.commands.list failed'))
           }
           // Written out as /allow-all, this is 20,483 bytes.
           rewrite = `/yolo ${'\u20ac'.repeat(6_824)}`
           status = refusal === 'too long'
             ? { statusCode: 413, uncertainDelivery: false }
-            : { statusCode: 503, message: 'The command list is not available.' }
+            : { statusCode: 409, uncertainDelivery: false, message: "This session's commands could not be checked, so nothing was changed. Try again." }
         }
         if (meanwhileWake === 'a retry') {
           expect(internals.retryTerminalQueueClaim(sessionId, false, true)).toBe(true)

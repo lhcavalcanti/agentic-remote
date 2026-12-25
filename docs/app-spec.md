@@ -2116,18 +2116,23 @@ Questions and permissions are the highest-priority UI state.
   surrounding whitespace that is trimmed away does not. Sending, slash
   commands, queueing, editing a queued message and Send now with a rewrite are
   all refused up front, so a direct send keeps its draft and nothing oversized
-  waits in the queue. A refused Send now changes nothing: the rewrite, with a
-  command written out in full, is checked before the queue item is claimed,
-  and a command catalog that cannot answer refuses it there with its own
-  error. This Send now does
-  not wake the queue itself, whether the check or tmux refused it (`413` or
-  `422`, `uncertainDelivery: false`); the original keeps its place and goes in
-  its turn. A free-text or form answer that would be typed after its
-  question is dismissed is checked before the dismissal, so its card stays,
-  even while the session's tmux owner is briefly not found.
-  These checks on the way in are early advice; the check when the text is
-  typed is the rule. One queued by an older version, or accepted before the hub
-  knew the session was in a terminal, is held with the same reason when its
+  waits in the queue. A queued message or an edit is checked inside the queue
+  lock, right before it is written, so a move to tmux that began meanwhile
+  counts. A refused Send now changes nothing: the rewrite, with a command
+  written out in full, is checked before the queue item is claimed. This Send
+  now does not wake the queue itself, whether the check or tmux refused it
+  (`413` or `422`, `uncertainDelivery: false`); the original keeps its place
+  and goes in its turn. A command rewrite, in a Send now or an edit, whose
+  catalog lookup fails is refused with `409`,
+  `uncertainDelivery: false` and "This session's commands could not be
+  checked, so nothing was changed. Try again."; "This session has no /name"
+  is only for a catalog that answered. A free-text or form answer that would
+  be typed after its question is dismissed is checked before the dismissal,
+  so its card stays, even while the session's tmux owner is briefly not
+  found. These checks only advise for a session the hub does not yet know is
+  in a terminal; the check when the text is typed is the rule. One queued by
+  an older version, or accepted before the hub knew the session was in a
+  terminal, is held with the same reason when its
   turn comes, and removing it or an edit lets the rest go on. An attached text
   file has no such limit: Copilot reads it with its tools. Other messages are
   limited to 200,000 characters.

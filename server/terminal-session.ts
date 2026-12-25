@@ -450,10 +450,6 @@ function terminalSessionInUseError(pane: string): Error {
 }
 
 /**
- * Marks a refusal made before anything was typed as one a queued prompt waits
- * out at the head of its queue, to be tried again once the prompt is free.
- */
-/**
  * How a send ended once its paste may have reached the prompt (#1052): logged
  * by category alone, never with what was pasted.
  */
@@ -476,6 +472,10 @@ function categoryOf(error: unknown): PastedDeliveryCategory | undefined {
     : undefined
 }
 
+/**
+ * Marks a refusal made before anything was typed as one a queued prompt waits
+ * out at the head of its queue, to be tried again once the prompt is free.
+ */
 function queuedDeliveryRefusal(error: Error): Error {
   return Object.assign(error, {
     statusCode: 409,

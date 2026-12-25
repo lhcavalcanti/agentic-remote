@@ -2399,9 +2399,6 @@ export class SessionStore {
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      // An interrupted or archived session keeps what is queued for its
-      // reopen; that is where an answer whose card was cleared waits when its
-      // send was refused (#1083). A closed session takes nothing.
       if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
       if (session.launchStopping) {
         throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409 })
@@ -2417,10 +2414,7 @@ export class SessionStore {
       }
       const queue = session.queuedPrompts || []
       const entry = folderTrust ? { ...prompt, folderTrustRequestId: folderTrust.requestId } : prompt
-      // Decided in this write (#1083): a failed head keeps the queue shut, so
-      // a prompt meant to go first waits behind it like any other message.
-      const failedHead = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id
-      session.queuedPrompts = prepend && !failedHead ? [entry, ...queue] : [...queue, entry]
+      session.queuedPrompts = prepend ? [entry, ...queue] : [...queue, entry]
       session.queuedCount = session.queuedPrompts.length
     })
   }
@@ -3810,6 +3804,36 @@ export class SessionStore {
       (folderTrust !== undefined && !!session.queuedPrompts?.some((prompt) => prompt.folderTrustRequestId === requestId)) ||
       (session.sdkAcceptedReply?.generation === 0 &&
         session.sdkAcceptedReply.requestId === requestId))
+  }
+
+  /**
+   * Clears the question and queues its answer in one write, so neither can
+   * happen without the other. The answer goes first, but behind a head that
+   * failed. A session closed meanwhile refuses it and keeps the card. An
+   * interrupted or archived one keeps the answer until it is reopened.
+   */
+  async clearQuestionWithAnswer(sessionId: string, requestId: string, prompt: QueuedPrompt): Promise<SessionDetail> {
+    return this.mutate(sessionId, (session) => {
+      if (session.closedAt) throw new RetainedSessionError('closed', 'queueing work')
+      if (session.launchStopping) {
+        throw Object.assign(new Error('The launch is stopping; no new work can be queued.'), { statusCode: 409, uncertainDelivery: false })
+      }
+      if (session.pendingPermission || (session.pendingUserInput && session.pendingUserInput.requestId !== requestId)) {
+        throw Object.assign(new Error('Another question arrived before this answer was queued. Nothing was sent.'), { statusCode: 409, uncertainDelivery: false })
+      }
+      if (session.pendingUserInput) {
+        session.pendingUserInput = undefined
+        session.status = 'idle'
+        session.activity = undefined
+      }
+      if (session.sdkAcceptedReply?.generation === 0 && session.sdkAcceptedReply.requestId === requestId) {
+        session.sdkAcceptedReply = undefined
+      }
+      const queue = session.queuedPrompts || []
+      const behind = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id ? 1 : 0
+      session.queuedPrompts = [...queue.slice(0, behind), prompt, ...queue.slice(behind)]
+      session.queuedCount = session.queuedPrompts.length
+    })
   }
 
   async update(

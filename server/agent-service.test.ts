@@ -15992,6 +15992,8 @@ describe('AgentService deletion', () => {
       question: 'Confirm the transfer',
       fields: ['Confirm'],
     }, 'decline', { deadline: expect.any(Number) })
+    // Queued first, then typed by the drain (#1083).
+    await vi.waitFor(() => expect(terminal.send).toHaveBeenCalled(), { timeout: 10_000 })
     const content = terminal.send.mock.calls.at(-1)?.[1] as string | undefined
     expect(content).toContain('confirmTransfer: true')
     expect(content).not.toContain('{"confirmTransfer"')
@@ -16179,7 +16181,7 @@ describe('AgentService deletion', () => {
 
     expect(terminal.dismissUserInput).toHaveBeenCalledOnce()
     expect(service.store.shouldRecoverTerminalSession(sessionId)).toBe(true)
-    // Its card is gone, so the refused answer waits in the queue (#1083).
+    // Queued first, the answer stays in the queue or as its failed delivery (#1083).
     const kept = service.store.get(sessionId)!
     expect([...(kept.queuedPrompts ?? []).map((prompt) => prompt.content), kept.failedPrompt?.content])
       .toContainEqual(expect.stringContaining('Answering the question you just asked'))

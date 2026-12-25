@@ -1862,25 +1862,15 @@ Questions and permissions are the highest-priority UI state.
   MUST independently verify its identity and restore its viewport.
 - Completion of a fallback dismissal MUST NOT count as delivery of the answer.
   The running service MUST retain the original answer continuation across late
-  dismissal confirmation and refuse conflicting retries or replay after an
-  uncertain send. A receipt for an earlier question MUST NOT clear a newer one.
-- An answer typed as a message after its card was cleared (a free-text or
-  fallback answer, or the retained continuation) has nowhere else to wait. The
-  send reports whether any of the answer can have reached the agent: it counts
-  as typed from right before the paste into the terminal or the SDK prompt
-  write. A send refused before that point MUST put the answer first in the
-  queue and wake the queue, whatever the refusal says. The same store write
-  keeps a failed queue head in front, so the answer then waits last like any
-  other message; a failed message outside the queue keeps the queue shut with
-  the answer in it. A send that may have been typed, or whose receipt says
-  accepted, MUST be reported as it is and not queued, so the answer is never
-  both sent and queued. If the queue refuses the answer too, the send's own
-  refusal is reported as definite.
-- An interrupted or archived session keeps that queued answer, and sends it
-  when the session is reopened; a closed session refuses the queue write. When
-  a form reply's deadline passes before the answer's queue write begins, the
-  write MUST NOT happen and the reply MUST be refused as definite, so it can be
-  retried; a write that has begun is awaited.
+  dismissal confirmation and refuse conflicting retries. A receipt for an
+  earlier question MUST NOT clear a newer one.
+- An answer typed as a message once its question is dismissed (a free-text or
+  fallback answer, or the retained continuation) MUST NOT be sent directly. The
+  one store write that clears the question puts the answer first in the queue,
+  behind a failed head, and wakes the queue, which delivers it at the next idle
+  prompt. The reply answers once that write is done; a refused write keeps the
+  card and can be retried. A closed session refuses the write; an interrupted
+  or archived one keeps the answer queued until it is reopened.
 - A persisted question whose form neither fills nor dismisses is stale only
   when a bounded, read-only probe sees an empty, input-ready composer. A probe
   that fails or outlives the reply budget MUST count as not ready, return

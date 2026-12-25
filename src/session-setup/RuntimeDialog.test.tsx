@@ -210,3 +210,46 @@ it('leaves SDK sessions as they are', async () => {
   })
   expect(executeCommand).not.toHaveBeenCalled()
 })
+
+// The conversation keeps growing after the dialog opens: the larger count wins.
+it('weighs the session’s live token count, not only the one read at opening', async () => {
+  const { pick, line, rerender, dialog, onConfigured } = await show({ ...terminal, status: 'running' })
+
+  rerender(
+    <RuntimeDialog
+      open
+      session={{ ...terminal, status: 'running', runtime: { ...runtime, contextTokens: 250_000 } }}
+      onClose={vi.fn()}
+      onConfigured={onConfigured}
+    />,
+  )
+  pick('no-default')
+
+  expect(line()).toHaveTextContent(
+    'This conversation may not fit No default, so the change restarts Copilot and applies only while idle.',
+  )
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+// The session's own status is live; the one read at opening can be older.
+it('goes by the session’s status over the one the options were read with', async () => {
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...runtime }, models, status: 'running' }))
+  const { dialog, pick } = await show()
+
+  pick('gpt-6.2-sol')
+
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('restores the current model’s effort and context but keeps an edited mode when it is picked again', async () => {
+  const { dialog, pick, effort } = await show()
+  const mode = dialog.getByRole('combobox', { name: 'Agent mode' })
+  fireEvent.change(mode, { target: { value: 'plan' } })
+
+  pick('gpt-6.2-sol')
+  pick('gpt-5.6-luna')
+
+  expect(effort()).toHaveValue('high')
+  expect(dialog.getByRole('combobox', { name: 'Context size' })).toHaveValue('default')
+  expect(mode).toHaveValue('plan')
+})

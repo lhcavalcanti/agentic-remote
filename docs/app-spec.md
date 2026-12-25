@@ -3050,12 +3050,19 @@ computer. See [the design](design/speech-to-text-models.md).
   default effort and standard context, MUST be queued as the command
   `/model <id>`, idle or working. It switches in place without a restart, so
   background shells and agents live on. It waits behind messages already
-  queued, shows as the queue's own row with Remove, and the hub MAY type it
-  once the log shows the turn over while only background shells or agents
-  remain. Picking a model MUST preselect what `/model` gives: its default
-  effort, or "This model's own default" when it advertises none.
+  queued, and shows as the queue's own row with Remove. At the head of the
+  queue it goes in once the event log has the foreground turn over and the
+  prompt is live and empty, whatever the footer says of background shells or
+  agents, also when it was queued after that turn ended. It is submitted with
+  Enter while the turn is still over at the last reading, otherwise with
+  Ctrl+Q, which runs it after a turn begun since. It starts no turn, so the
+  session's status stays what the log says and what was queued after it
+  follows without a further completion. Picking a model MUST preselect what
+  `/model` gives: its default effort, or "This model's own default" when it
+  advertises none.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the window;
+  the model's overall maximum prompt size is not its standard window;
   Copilot would stop on its compact dialog. A conversation that grows past the
   window after the change was queued makes Copilot ask in the terminal, as a
   typed `/model` does.

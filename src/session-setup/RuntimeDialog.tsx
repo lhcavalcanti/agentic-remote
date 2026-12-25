@@ -32,21 +32,16 @@ export function RuntimeDialog({
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
-  const [runtimeStatus, setRuntimeStatus] =
+  const [loadedStatus, setLoadedStatus] =
     useState<ManagedSession['status']>()
   const computerId = session?.computerId
   const sessionId = session?.id
-  const sessionStatus = session?.status
+  // The session's own status is live; the one read with the options is older.
+  const runtimeStatus = session?.status ?? loadedStatus
   // Copilot's own /model switches a terminal session in place.
   const switchable =
     session?.provider !== 'claude' && session?.executionMode === 'tmux'
   const lineId = useId()
-
-  useEffect(() => {
-    if (open) {
-      setRuntimeStatus(sessionStatus)
-    }
-  }, [open, sessionStatus])
 
   // Loaded once per opening, so a turn starting or ending keeps the pick.
   useEffect(() => {
@@ -58,6 +53,7 @@ export function RuntimeDialog({
     setOptions(undefined)
     setConfiguration(undefined)
     setInitial(undefined)
+    setLoadedStatus(undefined)
     setError(undefined)
     void getRuntimeOptions(computerId, sessionId)
       .then((loaded) => {
@@ -68,9 +64,7 @@ export function RuntimeDialog({
           loaded.models.find((entry) => entry.id === loaded.current.model) ||
           loaded.models[0]
         setOptions(loaded)
-        if (loaded.status) {
-          setRuntimeStatus(loaded.status)
-        }
+        setLoadedStatus(loaded.status)
         if (model) {
           const loadedConfiguration: ConfigureRuntimeInput = {
             model: model.id,
@@ -132,8 +126,10 @@ export function RuntimeDialog({
           waitingSwitch: queued.find(
             (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
           )?.content.trim(),
-          contextTokens:
-            options?.current.contextTokens ?? session.runtime?.contextTokens,
+          contextTokens: largerKnown(
+            session.runtime?.contextTokens,
+            options?.current.contextTokens,
+          ),
         })
       : undefined
   const canApply = plan
@@ -199,7 +195,7 @@ export function RuntimeDialog({
                   // What /model gives: the model's own defaults.
                   setConfiguration(
                     model.id === initial?.model
-                      ? initial
+                      ? { ...initial, mode: configuration.mode }
                       : {
                           model: model.id,
                           reasoningEffort: model.defaultReasoningEffort,
@@ -418,4 +414,9 @@ function changePlan({
     queued: working || queued > 0,
     line: `Switches ${when}without a restart.${effort}${waiting}`,
   }
+}
+
+// The conversation only grows while the dialog is open.
+function largerKnown(live?: number, opening?: number): number | undefined {
+  return live === undefined ? opening : opening === undefined ? live : Math.max(live, opening)
 }

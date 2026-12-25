@@ -6741,12 +6741,12 @@ export function queuedSubmitKey(
  * (`confirmed`). Unread, nothing is known; empty contradicts. All of the
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
- * marker the confirmation drew. Otherwise what every drawing keeps, letters,
- * digits and printable ASCII, decides: it must be the paste's, or a part of
- * it, scrolled, long enough to be it (at least 32 characters, or all of a
- * shorter paste's) or unchanged since the confirmation drew it. A paste
- * without any, only other symbols or emoji, must be drawn as its confirmation
- * drew it.
+ * marker the confirmation drew. Otherwise what every drawing keeps, all but
+ * whitespace, combining marks and format characters, decides: it must be the
+ * paste's, or a part of it, scrolled, long enough to be it (at least 32
+ * characters, or all of a shorter paste's) or unchanged since the
+ * confirmation drew it. A paste without any must be drawn as its
+ * confirmation drew it.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6770,12 +6770,12 @@ export function composerContradictsPaste(
 }
 
 /**
- * What every drawing of a text keeps: letters, digits and printable ASCII,
- * accents taken apart. Other symbols, emoji, marks and format characters,
- * which terminals draw differently, are dropped.
+ * What every drawing of a text keeps: all of it but whitespace, combining
+ * marks (accents taken apart, variation selectors) and format and control
+ * characters. tmux gives symbols and emoji back as they are.
  */
 function visible(value: string): string {
-  return value.normalize('NFKD').replace(/[^\p{L}\p{N}\x21-\x7e]/gu, '')
+  return value.normalize('NFKD').replace(/[\s\p{M}\p{C}]/gu, '')
 }
 
 /** A prompt's text without whitespace, as a paste's confirmation and the last reading compare it. */

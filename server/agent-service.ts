@@ -1469,7 +1469,7 @@ function deliveryOutcome(
       const ran = marks.slice(index + 1).find((later) => candidateMessage(later, handoff) && later.text === own)
       return ran
         ? { kind: 'started', index: ran.index, at: ran.at, id: ran.id }
-        : { kind: 'dropped', index: mark.index, at: mark.at }
+        : { kind: 'dropped', index: mark.index, at: mark.at, id: mark.id }
     }
   }
   return undefined
@@ -2948,6 +2948,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   // When a handoff's outcome is read again though its log has not changed: a
   // stop read too early, or a write of the outcome that failed.
   private readonly terminalHandoffRechecks = new Map<string, number>()
+  // By session: the stop that decides its handoff, and when, in monotonic
+  // time, it was first read. Kept in memory only: a restart waits again.
+  private readonly terminalDropsSeen = new Map<string, { key: string; at: number }>()
   private externalSessionIds = new Set<string>()
   private readonly launchingTerminalSessionIds = new Set<string>()
   private readonly movingSdkToTerminal = new Set<string>()
@@ -5369,6 +5372,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.transcriptTakeInCosts.delete(id)
       this.awaitedTranscriptEchoes.delete(id)
       this.terminalHandoffRechecks.delete(id)
+      this.terminalDropsSeen.delete(id)
       this.workspaceVersions.delete(id)
       this.backgroundTaskSyncs.delete(id)
       this.backgroundTaskTracker.remove(id)
@@ -11010,7 +11014,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // A recheck set for later is honoured before the log is read again.
       const due = handoff && Date.now() >= (recheck ?? this.terminalHandoffStartDue(handoff))
       if (handoff && due) {
-        const readAt = Date.now()
+        const readAt = performance.now()
         const events = await this.sessionEventReader(sessionId)
         const projection = this.eventProjection(sessionId, events)
         if (await this.settleTerminalHandoff(sessionId, observed, handoff, projection, events, { readAt, version })) return
@@ -11042,7 +11046,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     version: string,
     takeIn: { endedAt?: number },
   ): Promise<void> {
-    const readAt = Date.now()
+    const readAt = performance.now()
     const events = await this.sessionEventReader(sessionId)
     const handedAt = this.awaitedTranscriptEchoes.get(sessionId)
     if (handedAt !== undefined && events.some((event) =>
@@ -11249,7 +11253,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-    // `readAt`: when the read of `events` began; `version`: the log's version it read.
+    // `readAt`: when the read of `events` began, in monotonic time; `version`: the log's version it read.
     options: { afterRestart?: boolean; readAt?: number; version?: string } = {},
   ): Promise<SessionDetail | undefined> {
     if (this.store.terminalQueueDispatch(sessionId)) return
@@ -11267,10 +11271,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     handoff: TerminalHandoff,
     projection: SessionEventProjection,
     events: readonly SessionEvent[],
-    { afterRestart = false, readAt = Date.now(), version }: { afterRestart?: boolean; readAt?: number; version?: string },
+    { afterRestart = false, readAt = performance.now(), version }: { afterRestart?: boolean; readAt?: number; version?: string },
   ): Promise<SessionDetail | undefined> {
     const settled = (detail?: SessionDetail) => {
       this.terminalHandoffRechecks.delete(sessionId)
+      this.terminalDropsSeen.delete(sessionId)
       return detail
     }
     if (handoffStarted(projection, handoff)) {
@@ -11306,12 +11311,19 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       return settled(await this.store.expireTerminalHandoff(sessionId, handoff.id, observed, { afterRestart: true }))
     }
     const outcome = deliveryOutcome(projection, handoff)
-    // A stop dated further ahead than the settle wait, the clock set back
-    // since, is decided at once.
-    if (outcome?.kind === 'dropped' && Math.abs(readAt - outcome.at) < TERMINAL_DROP_SETTLE_MS) {
-      // Undecided: the next pass reads the log again then.
-      this.terminalHandoffRechecks.set(sessionId, outcome.at + TERMINAL_DROP_SETTLE_MS)
-      return
+    if (outcome?.kind === 'dropped') {
+      // A stop decides only on a read begun the settle wait, in monotonic
+      // time, after it was first read; the wall clock can step.
+      const key = `${handoff.id}\n${outcome.id ?? outcome.index}`
+      const seen = this.terminalDropsSeen.get(sessionId)
+      const firstReadAt = seen?.key === key ? seen.at : performance.now()
+      if (seen?.key !== key) this.terminalDropsSeen.set(sessionId, { key, at: firstReadAt })
+      const left = firstReadAt + TERMINAL_DROP_SETTLE_MS - readAt
+      if (left > 0) {
+        // Undecided: the next pass reads the log again then.
+        this.terminalHandoffRechecks.set(sessionId, Date.now() + left)
+        return
+      }
     }
     if (outcome?.kind !== 'dropped') {
       // Not due yet: an unchanged log is read again when it is, or a start
@@ -11329,7 +11341,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const recheck = this.terminalHandoffRechecks.get(sessionId)
       if (recheck !== undefined && Date.now() < recheck) return
       const pane = await this.terminalController.capture?.(sessionId).catch(() => undefined)
-      if (pane && terminalHoldsQueuedText(pane)) {
+      // Only a pane read and showing no held work expires it.
+      if (pane === undefined || terminalHoldsQueuedText(pane)) {
         this.terminalHandoffRechecks.set(sessionId, Date.now() + TERMINAL_HANDOFF_START_TIMEOUT_MS)
         return
       }

@@ -29,7 +29,7 @@ test('a model change made while the agent works is queued as /model, without a r
       'Switches after this turn, without a restart. Effort becomes medium, this model’s default.',
     )
     await expect(page.getByTestId('composer-runtime'))
-      .toHaveAccessibleDescription(/^Session setup · model after this turn, other changes when idle\./)
+      .toHaveAttribute('aria-description', /^Session setup · model after this turn, other changes when idle\./)
 
     const sent = page.waitForRequest((request) => request.method() === 'POST' &&
       new URL(request.url()).pathname === `/api/computers/${session.computerId}/sessions/${session.id}/commands`)

@@ -4567,6 +4567,26 @@ describe('AgentService deletion', () => {
       expect(runtimeInfoFromEvents([resume('long-model', 'default')] as unknown as SessionEvent[], { reasoningEffort: 'low', configuredAt: after }, limits)?.reasoningEffort)
         .toBe('low')
     })
+
+    it('keeps a configured mode over an older mode change, after the old process’s shutdown', () => {
+      const old = event('session.mode_changed', { previousMode: 'interactive', newMode: 'autopilot' })
+      const configuredAt = new Date(Date.parse(old.timestamp) + 500).toISOString()
+      const events = [old, event('session.shutdown', { shutdownType: 'routine' })]
+
+      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { mode: 'interactive', configuredAt }, limits)?.mode)
+        .toBe('interactive')
+      expect(runtimeInfoFromEvents(events as unknown as SessionEvent[], { mode: 'interactive' }, limits)?.mode)
+        .toBe('autopilot')
+    })
+
+    it('takes a message’s model only when no settings event names one', () => {
+      const message = () => event('assistant.message', { messageId: `m${at}`, content: 'Done', model: 'long-model' })
+
+      expect(runtimeInfoFromEvents([event('session.start', { selectedModel: 'auto', contextTier: null }), message()] as unknown as SessionEvent[], undefined, limits)?.model)
+        .toBe('auto')
+      expect(runtimeInfoFromEvents([message(), message()] as unknown as SessionEvent[], { model: 'short-model' }, limits)?.model)
+        .toBe('long-model')
+    })
   })
 
   // Copilot logs `reasoningEffort: null` for a switch to a model without one.
@@ -6678,6 +6698,60 @@ describe('AgentService deletion', () => {
     expect(terminal.reset).toHaveBeenCalledWith('switched', expect.any(String), directory, expect.objectContaining({
       model: 'fixture-switched', reasoningEffort: 'medium', contextTier: 'long_context',
     }), expect.anything())
+    await service.stop()
+  })
+
+  it('refuses to clear when a message is queued while Clear takes in the log', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const sync = vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+    sync.mockImplementation(async () => {
+      await service.store.update('switched', (session) => {
+        session.queuedPrompts = [{ id: 'late', content: 'Run the tests', createdAt: new Date().toISOString() }]
+        session.queuedCount = 1
+      })
+    })
+
+    await expect(service.clearConversation('switched')).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('A message was queued meanwhile'),
+    })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses a settings change when a turn starts while the models refresh', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { refreshRuntimeModels: () => Promise<void> }
+    const refresh = internals.refreshRuntimeModels.bind(service)
+    vi.spyOn(internals, 'refreshRuntimeModels').mockImplementation(async () => {
+      await refresh()
+      await service.store.updateStatus('switched', 'running')
+    })
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toThrow('Runtime settings can only change while the session is idle')
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('doesn’t wake the terminal queue of a session that stopped being a terminal during a restart', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { externalSessionIds: Set<string>; wakeTerminalQueue: (id: string) => void }
+    await service.store.update('switched', (session) => {
+      session.queuedPrompts = [{ id: 'waiting', content: 'Run the tests', createdAt: new Date().toISOString() }]
+      session.queuedCount = 1
+    })
+    terminal.restart.mockImplementation(async () => {
+      internals.externalSessionIds.delete('switched')
+      return true
+    })
+    const wake = vi.spyOn(internals, 'wakeTerminalQueue')
+
+    await service.restartSession('switched').catch(() => undefined)
+
+    expect(wake).not.toHaveBeenCalledWith('switched')
     await service.stop()
   })
 
@@ -12778,26 +12852,6 @@ describe('AgentService deletion', () => {
       await vi.waitFor(() => expect(terminal.send.mock.calls[1]).toEqual(typedAsModelSwitch(sessionId, command)), { timeout: 10_000 })
     })
 
-    // The drain's pane checks hold in error too: a pane at work keeps it queued.
-    it('keeps a /model queued in a session in error while the pane shows a turn', async () => {
-      const command = '/model gpt-6.2-sol'
-      const { service, terminal, current, sessionId, endTurn, retry } =
-        await queuedBehindTurn(pane(work), async () => {})
-      await endTurn()
-      await service.store.updateStatus(sessionId, 'error')
-
-      await service.executeCommand(sessionId, command, true)
-      await retry()
-
-      expect(terminal.send).not.toHaveBeenCalled()
-      expect(service.getSession(sessionId)?.queuedPrompts?.map((queued) => queued.content)).toEqual([command])
-
-      current.pane = pane(shellsWaits[0])
-      await retry()
-
-      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
-    })
-
     // Restart takes in the log with the queue held: the turn end it finds
     // there doesn't type the /model before the relaunch, which it follows.
     it('types a queued /model after a restart, not during it', async () => {
@@ -12815,18 +12869,6 @@ describe('AgentService deletion', () => {
 
       await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
       expect(order).toEqual(['restart', 'send'])
-    })
-
-    // In error with nothing queued, a /model still goes through the queue.
-    it('delivers a /model in a session in error with nothing queued', async () => {
-      const command = '/model gpt-6.2-sol'
-      const { service, terminal, sessionId, endTurn } = await queuedBehindTurn(pane(shellsWaits[0]), async () => {})
-      await endTurn()
-      await service.store.updateStatus(sessionId, 'error')
-
-      await service.executeCommand(sessionId, command, true)
-
-      await vi.waitFor(() => expect(terminal.send.mock.calls).toEqual([typedAsModelSwitch(sessionId, command)]), { timeout: 10_000 })
     })
 
     // The shells' busy row after a /model is no turn, so Copilot's refusal

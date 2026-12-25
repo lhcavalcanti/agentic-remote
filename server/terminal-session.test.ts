@@ -4380,6 +4380,12 @@ Permission request (1 remaining)
       expect(flags(args, ['--mode'])).toEqual(['plan'])
     })
 
+    it.each(['--plan', '--autopilot'])('a named mode drops %s, which takes no value', (flag) => {
+      const from = ['copilot', flag, '--model', 'boot']
+      expect(relaunchArguments(from, 'next-id', { mode: 'interactive' })).toEqual(['copilot', '--model', 'boot', '--session-id', 'next-id', '--mode', 'interactive'])
+      expect(relaunchArguments(from, 'next-id', {})).toContain(flag)
+    })
+
     it('drops a flag the runtime knows is empty and always names the session', () => {
       const args = relaunchArguments(original, 'next-id', { reasoningEffort: null, mode: null })
       expect(flags(args, ['--effort', '--reasoning-effort'])).toEqual([])

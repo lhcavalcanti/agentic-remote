@@ -6264,6 +6264,8 @@ export function relaunchArguments(
       if (!argument.includes('=')) index += 1
       continue
     }
+    // A named mode replaces the valueless mode flags too.
+    if (runtime?.mode !== undefined && (option === '--plan' || option === '--autopilot')) continue
     result.push(argument)
   }
   result.push('--session-id', sessionId)

@@ -441,8 +441,9 @@ function windowOf(limits: ModelPromptLimits, tier: string | undefined): number |
 /** A log event that sets the session's model and settings. */
 interface RuntimeSettingsStep {
   at: number
-  kind: 'session.start' | 'session.resume' | 'session.model_change' | 'message'
+  kind: 'session.start' | 'session.resume' | 'session.model_change' | 'session.mode_changed'
   model?: string
+  mode?: string
   /** `null` is a model change to no effort; left out, none was given. */
   effort?: string | null
   /** `null` when nobody chose one: `/model`, or a launch without `--context`. */
@@ -2215,20 +2216,19 @@ export function createRuntimeTracker(): RuntimeTracker {
   // Which fields the log set, and the last value it gave each. An event that
   // gives nothing keeps what came before it, the stored runtime included.
   const set = {
-    mode: false,
     allowAllPermissions: false,
   }
   const last: Pick<
     SessionRuntimeInfo,
-    | 'mode'
     | 'allowAllPermissions'
     | 'contextTokens'
     | 'contextTokenLimit'
   > = {}
   let exactContext = false
-  // The settings events and the last message after them, folded over the
-  // stored runtime when it is read.
+  // The settings events, folded over the stored runtime when it is read, and
+  // the last message's model, which counts only when none of them names one.
   const steps: RuntimeSettingsStep[] = []
+  let message: { at: number; model: string } | undefined
   const context = createContextEstimate()
   return {
     apply(events, metadataStart = 0) {
@@ -2261,8 +2261,8 @@ export function createRuntimeTracker(): RuntimeTracker {
             tier: tier === 'default' || tier === 'long_context' ? tier : null,
           })
         } else if (event.type === 'session.mode_changed') {
-          last.mode = stringValue(data.newMode) || last.mode
-          set.mode = true
+          const mode = stringValue(data.newMode)
+          if (mode) steps.push({ at: Date.parse(event.timestamp), kind: event.type, mode })
         } else if (
           event.type === 'session.permissions_changed' &&
           typeof data.allowAllPermissions === 'boolean'
@@ -2274,10 +2274,7 @@ export function createRuntimeTracker(): RuntimeTracker {
           event.type === 'tool.execution_start'
         ) {
           const model = stringValue(data.model)
-          if (model) {
-            if (steps.at(-1)?.kind === 'message') steps.pop()
-            steps.push({ at: Date.parse(event.timestamp), kind: 'message', model })
-          }
+          if (model) message = { at: Date.parse(event.timestamp), model }
         } else if (event.type === 'session.usage_info') {
           last.contextTokens =
             numberValue(data.currentTokens) || last.contextTokens
@@ -2292,15 +2289,22 @@ export function createRuntimeTracker(): RuntimeTracker {
       const fields = { ...set }
       const exact = exactContext
       const settings = [...steps]
+      const lastMessage = message
       const estimated = context.estimate()
       return (previous, modelLimits = new Map(), estimateContext = true) => {
         const runtime: SessionRuntimeInfo = { ...previous }
         // A configuration the hub relaunched with outranks what came before it.
         const since = previous?.configuredAt ? Date.parse(previous.configuredAt) : undefined
+        const current = (at: number) => since === undefined || at >= since
+        let named = false
         for (const step of settings) {
-          if (since !== undefined && !(step.at >= since)) continue
-          if (step.model) runtime.model = step.model
-          if (step.kind === 'message') continue
+          if (!current(step.at)) continue
+          if (step.mode) runtime.mode = step.mode
+          if (step.kind === 'session.mode_changed') continue
+          if (step.model) {
+            runtime.model = step.model
+            named = true
+          }
           if (step.effort !== undefined) runtime.reasoningEffort = step.effort || undefined
           if (step.tier) {
             runtime.contextTier = step.tier
@@ -2311,7 +2315,8 @@ export function createRuntimeTracker(): RuntimeTracker {
               : 'default'
           }
         }
-        if (fields.mode) runtime.mode = logged.mode || runtime.mode
+        // A settings event's model, `auto` included, outranks what a message ran on.
+        if (!named && lastMessage && current(lastMessage.at)) runtime.model = lastMessage.model
         if (fields.allowAllPermissions) {
           runtime.allowAllPermissions = logged.allowAllPermissions
         }
@@ -4430,6 +4435,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         400,
       )
     }
+    // The refresh awaited: a turn or delivery may have begun meanwhile.
+    stored = await this.store.readAfterWrites(id)
+    if (
+      stored.status === 'running' ||
+      stored.status === 'waiting' ||
+      this.drainingSessions.has(id) ||
+      this.dispatchingSessions.has(id) ||
+      this.store.recoverySeed(id)?.state === 'dispatching'
+    ) {
+      throw new RuntimeConfigurationError(
+        'Runtime settings can only change while the session is idle',
+        409,
+      )
+    }
     const mode = input.mode || agentMode(stored.runtime?.mode) || 'interactive'
     const configuration: ConfigureRuntimeInput = { ...input, mode }
     const limits = this.modelPromptLimits.get(input.model)
@@ -4740,7 +4759,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         this.heldTerminalQueues.set(id, held)
       } else {
         this.heldTerminalQueues.delete(id)
-        if (this.store.get(id)?.queuedPrompts?.length) this.wakeTerminalQueue(id)
+        if (this.externalSessionIds.has(id) && this.store.get(id)?.queuedPrompts?.length) this.wakeTerminalQueue(id)
       }
     }
   }
@@ -4970,10 +4989,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   async clearConversation(id: string): Promise<SessionDetail> {
     this.queuedDispatches.assertAvailable(id)
     this.assertRecoverySeedReplacementAvailable(id)
-    return this.withTerminalQueueHeld(id, () => this.clearHeld(id))
+    const queuedAtClick = new Set(this.store.get(id)?.queuedPrompts?.map((prompt) => prompt.id))
+    return this.withTerminalQueueHeld(id, () => this.clearHeld(id, queuedAtClick))
   }
 
-  private async clearHeld(id: string): Promise<SessionDetail> {
+  private async clearHeld(id: string, queuedAtClick: ReadonlySet<string>): Promise<SessionDetail> {
+    // Taking in the log can accept a message; Clear would drop it.
+    if (this.store.get(id)?.queuedPrompts?.some((prompt) => !queuedAtClick.has(prompt.id))) {
+      throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
+    }
     const observed = this.store.observeTranscript(id)
     try {
       return this.publicSession(await this.admissions.exclusive(id, (ownership) =>
@@ -6912,9 +6936,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
-    const status = this.store.get(sessionId)?.status
-    // A /model in error drains as at an idle prompt (see drainNextTerminalPrompt).
-    const wasIdle = status === 'idle' || (status === 'error' && command && isModelSwitchCommand(content))
+    const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
     // pass that lands with it still sees the admission.
@@ -7858,7 +7880,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       enqueue &&
       // A model switch never passes the messages queued before it, or a
       // failed one the queue waits on, whatever the session's status.
-      (isModelSwitchCommand(canonicalCommand) || (await this.shouldEnqueueTerminalPrompt(sessionId)))
+      ((isModelSwitchCommand(canonicalCommand) &&
+        Boolean(this.store.get(sessionId)?.queuedPrompts?.length || this.store.get(sessionId)?.failedPrompt)) ||
+        (await this.shouldEnqueueTerminalPrompt(sessionId)))
     ) {
       return this.enqueueTerminalPrompt(
         sessionId,
@@ -13035,11 +13059,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         next.steer === true && !next.command &&
         stored.status === 'running' &&
         !stored.pendingPermission && !stored.pendingUserInput
-      // A session in error takes typed input; a queued /model, which always
-      // goes through the queue, goes in then as it would typed.
-      const switchInError =
-        stored.status === 'error' && next.command === true && isModelSwitchCommand(next.content)
-      if (stored.status !== 'idle' && !midTurnSteer && !switchInError) {
+      if (stored.status !== 'idle' && !midTurnSteer) {
         this.retryTerminalQueueClaim(sessionId)
         // Copilot is working by its log, which ends this wait by itself.
         this.quietTerminalQueueWait(sessionId, stored)
@@ -13091,7 +13111,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // which costs less to read than the log, is asked first.
       const modelSwitch = next.command === true && isModelSwitchCommand(next.content)
       let besideBackgroundShells = false
-      if (!midTurnSteer && (!next.command || modelSwitch) && (stored.status === 'idle' || switchInError) &&
+      if (!midTurnSteer && (!next.command || modelSwitch) && stored.status === 'idle' &&
           before !== undefined && !terminalInputReady(before) &&
           terminalMayBeWaitingForBackgroundShells(before)) {
         const log = await this.readBackgroundShellsEvidence(sessionId)

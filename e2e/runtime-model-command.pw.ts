@@ -14,7 +14,9 @@ test('a model change made while the agent works is queued as /model, without a r
   const session = state.sessions[0]!
   session.status = 'running'
   session.activity = 'Reviewing the field guide'
-  const fixture = await setupWorkspaceFixture(page, { baseUrl: baseURL!, state, knowledgeMode: 'hidden' })
+  const fixture = await setupWorkspaceFixture(page, {
+    baseUrl: baseURL!, state, knowledgeMode: 'hidden', modelSwitchCommand: true,
+  })
   try {
     await page.goto(fixture.url)
     const opener = page.getByRole('button', { name: 'Configure model, effort, and context', exact: true })
@@ -26,6 +28,8 @@ test('a model change made while the agent works is queued as /model, without a r
     await expect(apply).toHaveAccessibleDescription(
       'Switches after this turn, without a restart. Effort becomes medium, this model’s default.',
     )
+    await expect(page.getByTestId('composer-runtime'))
+      .toHaveAccessibleDescription(/^Session setup · model after this turn, other changes when idle\./)
 
     const sent = page.waitForRequest((request) => request.method() === 'POST' &&
       new URL(request.url()).pathname === `/api/computers/${session.computerId}/sessions/${session.id}/commands`)

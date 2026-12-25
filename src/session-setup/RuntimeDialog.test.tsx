@@ -53,28 +53,38 @@ afterEach(() => {
   vi.clearAllMocks()
 })
 
-async function show(session: ManagedSession = terminal) {
+async function show(session: ManagedSession = terminal, modelSwitch = true) {
   const onConfigured = vi.fn()
-  const view = render(<RuntimeDialog open session={session} onClose={vi.fn()} onConfigured={onConfigured} />)
+  const view = render(
+    <RuntimeDialog open session={session} modelSwitch={modelSwitch} onClose={vi.fn()} onConfigured={onConfigured} />,
+  )
   const dialog = within(screen.getByRole('dialog', { name: 'Model and context' }))
   const model = await dialog.findByRole('combobox', { name: 'Model' })
   const pick = (id: string) => fireEvent.change(model, { target: { value: id } })
   const effort = () => dialog.getByRole('combobox', { name: 'Reasoning effort' })
   const line = () => dialog.getByRole('status')
-  return { ...view, dialog, model, pick, effort, line, onConfigured }
+  const context = () => dialog.getByRole('combobox', { name: 'Context size' })
+  const again = (next: ManagedSession) => view.rerender(
+    <RuntimeDialog open session={next} modelSwitch={modelSwitch} onClose={vi.fn()} onConfigured={onConfigured} />,
+  )
+  return { ...view, dialog, model, pick, effort, context, line, again, onConfigured }
 }
 
-it('queues a model-only change as /model, with the new model’s default effort, while idle', async () => {
-  const { dialog, pick, effort, line, onConfigured } = await show()
+// Copilot's /model gives the new model its long window when it has one.
+it('queues a model-only change as /model, with what /model gives, while idle', async () => {
+  const { dialog, pick, effort, context, line, onConfigured } = await show()
 
   pick('gpt-6.2-sol')
 
   expect(effort()).toHaveValue('medium')
-  expect(line()).toHaveTextContent('Switches without a restart. Effort becomes medium, this model’s default.')
+  expect(context()).toHaveValue('long_context')
+  expect(line()).toHaveTextContent(
+    'Switches without a restart. Effort becomes medium, this model’s default, and context its long window.',
+  )
   const apply = dialog.getByRole('button', { name: 'Apply' })
   expect(apply).toHaveAccessibleDescription(line().textContent!)
   fireEvent.click(apply)
-  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, undefined))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Switching to GPT 6.2 Sol.'))
   expect(executeCommand).toHaveBeenCalledWith('computer-1', 'session-1', { command: '/model gpt-6.2-sol', enqueue: true })
   expect(configureRuntime).not.toHaveBeenCalled()
 })
@@ -84,25 +94,46 @@ it('queues a model-only change after the turn while the agent works, and announc
 
   pick('gpt-6.2-sol')
 
-  expect(line()).toHaveTextContent('Switches after this turn, without a restart. Effort becomes medium, this model’s default.')
+  expect(line()).toHaveTextContent('Switches after this turn, without a restart. Effort becomes medium, this model’s default')
   fireEvent.click(dialog.getByRole('button', { name: 'Apply after this turn' }))
   await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal, 'Model change queued: GPT 6.2 Sol'))
   expect(executeCommand).toHaveBeenCalledWith('computer-1', 'session-1', { command: '/model gpt-6.2-sol', enqueue: true })
 })
 
-it('says the switch waits for the queued messages, and for a /model already waiting', async () => {
-  const queued = [
-    { id: 'q1', content: '/model gpt-6.1-sol', command: true, createdAt: '2026-12-23T00:00:00.000Z' },
-    { id: 'q2', content: 'Then run the tests', createdAt: '2026-12-23T00:00:01.000Z' },
-  ]
-  const { pick, line } = await show({ ...terminal, status: 'running', queuedPrompts: queued })
+const message = (id: string, content: string) => ({ id, content, createdAt: '2026-12-23T00:00:00.000Z' })
+const waitingSwitch = (model: string) => ({ ...message('switch', `/model ${model}`), command: true })
 
-  pick('gpt-6.2-sol')
+it.each([
+  ['running', [message('q1', 'Run the tests'), message('q2', 'Then the e2e')], 'after the 2 queued messages, '],
+  ['idle', [message('q1', 'Run the tests')], 'after the queued message, '],
+] as const)('waits for the queue, %s', async (status, queuedPrompts, when) => {
+  const { dialog, pick, line } = await show({ ...terminal, status, queuedPrompts: [...queuedPrompts] })
+
+  pick('no-default')
+
+  expect(line()).toHaveTextContent(`Switches ${when}without a restart.`)
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
+})
+
+// A waiting /model is no message: it is named on its own.
+it('names a /model waiting in the queue, untouched or not, and runs another after it', async () => {
+  const { dialog, pick, line } = await show({
+    ...terminal, status: 'running', queuedPrompts: [waitingSwitch('gpt-6.2-sol')],
+  })
 
   expect(line()).toHaveTextContent(
-    'Switches after the 2 queued messages, without a restart. Effort becomes medium, this model’s default. ' +
-    '/model gpt-6.1-sol is waiting in the queue; this one runs after it.',
+    '/model gpt-6.2-sol is waiting in the queue. Remove it there to stay on GPT 5.6 Luna.',
   )
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent('/model gpt-6.2-sol is waiting in the queue.')
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeDisabled()
+
+  pick('no-default')
+  expect(line()).toHaveTextContent(
+    'Switches after this turn, without a restart. Effort becomes this model’s own default. ' +
+    '/model gpt-6.2-sol is waiting in the queue; this one runs after it.',
+  )
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
 })
 
 it('keeps effort, context and mode changes to idle restarts, and says why while the agent works', async () => {
@@ -121,10 +152,17 @@ it('keeps effort, context and mode changes to idle restarts, and says why while 
   expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
 })
 
-it('restarts as today for an effort change while idle', async () => {
-  const { dialog, effort, onConfigured } = await show()
+it('restarts as today for an effort change while idle, and says so', async () => {
+  const { dialog, pick, effort, line, onConfigured } = await show()
 
+  pick('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent(
+    'Changing effort restarts Copilot now. The conversation is kept. Change only the model to switch without a restart.',
+  )
+  pick('gpt-5.6-luna')
   fireEvent.change(effort(), { target: { value: 'low' } })
+  expect(line()).toHaveTextContent('Changing effort restarts Copilot now. The conversation is kept.')
   fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
 
   await waitFor(() => expect(onConfigured).toHaveBeenCalledWith(terminal))
@@ -145,13 +183,17 @@ it.each([
   running.pick(contextTokens ? 'small-model' : 'gpt-6.2-sol')
   const name = contextTokens ? 'Small model' : 'GPT 6.2 Sol'
   expect(running.line()).toHaveTextContent(
-    `This conversation may not fit ${name}, so the change restarts Copilot and applies only while idle.`,
+    `This conversation may not fit ${name}, so the change restarts Copilot and applies only while idle. ` +
+    'The conversation is kept.',
   )
   expect(running.dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
   running.unmount()
 
   const idle = await show(session)
   idle.pick(contextTokens ? 'small-model' : 'gpt-6.2-sol')
+  expect(idle.line()).toHaveTextContent(
+    `This conversation may not fit ${name}, so the change restarts Copilot now. The conversation is kept.`,
+  )
   fireEvent.click(idle.dialog.getByRole('button', { name: 'Apply' }))
   await waitFor(() => expect(configureRuntime).toHaveBeenCalled())
   expect(executeCommand).not.toHaveBeenCalled()
@@ -184,11 +226,11 @@ it('has nothing to apply until something changes, and picking the current model 
 })
 
 it('keeps the pick and the focus when the session starts or ends a turn', async () => {
-  const { dialog, model, pick, rerender, onConfigured } = await show()
+  const { dialog, model, pick, again } = await show()
   pick('gpt-6.2-sol')
   model.focus()
 
-  rerender(<RuntimeDialog open session={{ ...terminal, status: 'running' }} onClose={vi.fn()} onConfigured={onConfigured} />)
+  again({ ...terminal, status: 'running' })
 
   expect(getRuntimeOptions).toHaveBeenCalledTimes(1)
   expect(dialog.getByRole('combobox', { name: 'Model' })).toHaveValue('gpt-6.2-sol')
@@ -196,9 +238,11 @@ it('keeps the pick and the focus when the session starts or ends a turn', async 
   expect(dialog.getByRole('button', { name: 'Apply after this turn' })).toBeEnabled()
 })
 
-it('leaves SDK sessions as they are', async () => {
-  const sdk = { ...terminal, executionMode: 'sdk' as const }
-  const { dialog, pick, effort, onConfigured } = await show(sdk)
+it.each([
+  ['SDK sessions', { ...terminal, executionMode: 'sdk' as const }, true],
+  ['a computer that cannot queue /model', terminal, false],
+])('leaves %s as they are', async (_case, session, modelSwitch) => {
+  const { dialog, pick, effort, onConfigured } = await show(session, modelSwitch)
 
   pick('gpt-6.2-sol')
 
@@ -213,31 +257,64 @@ it('leaves SDK sessions as they are', async () => {
 
 // The conversation keeps growing after the dialog opens: the larger count wins.
 it('weighs the session’s live token count, not only the one read at opening', async () => {
-  const { pick, line, rerender, dialog, onConfigured } = await show({ ...terminal, status: 'running' })
+  const { pick, line, again, dialog } = await show({ ...terminal, status: 'running' })
 
-  rerender(
-    <RuntimeDialog
-      open
-      session={{ ...terminal, status: 'running', runtime: { ...runtime, contextTokens: 250_000 } }}
-      onClose={vi.fn()}
-      onConfigured={onConfigured}
-    />,
-  )
+  again({ ...terminal, status: 'running', runtime: { ...runtime, contextTokens: 250_000 } })
   pick('no-default')
 
-  expect(line()).toHaveTextContent(
-    'This conversation may not fit No default, so the change restarts Copilot and applies only while idle.',
-  )
+  expect(line()).toHaveTextContent('This conversation may not fit No default')
   expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
 })
 
-// The session's own status is live; the one read at opening can be older.
-it('goes by the session’s status over the one the options were read with', async () => {
+// The latest information wins: the status read with the options, until the
+// session's own status changes.
+it('goes by the status read with the options until the session’s own status changes', async () => {
   vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...runtime }, models, status: 'running' }))
-  const { dialog, pick } = await show()
+  const { dialog, pick, again } = await show()
 
   pick('gpt-6.2-sol')
+  expect(dialog.getByRole('button', { name: 'Apply after this turn' })).toBeEnabled()
 
+  again({ ...terminal, status: 'running' })
+  again({ ...terminal, status: 'idle' })
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('ignores the status read with the options when the session’s own status changed meanwhile', async () => {
+  let answer: (options: Awaited<ReturnType<typeof getRuntimeOptions>>) => void = () => undefined
+  vi.mocked(getRuntimeOptions).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const onConfigured = vi.fn()
+  const { rerender } = render(
+    <RuntimeDialog open session={terminal} modelSwitch onClose={vi.fn()} onConfigured={onConfigured} />,
+  )
+  rerender(
+    <RuntimeDialog open session={{ ...terminal, status: 'running' }} modelSwitch onClose={vi.fn()} onConfigured={onConfigured} />,
+  )
+  answer({ current: { ...runtime }, models, status: 'idle' })
+
+  const dialog = within(screen.getByRole('dialog', { name: 'Model and context' }))
+  fireEvent.change(await dialog.findByRole('combobox', { name: 'Model' }), { target: { value: 'gpt-6.2-sol' } })
+  expect(dialog.getByRole('button', { name: 'Apply after this turn' })).toBeEnabled()
+})
+
+// An unknown effort is no change of its own; a model not in the catalog is.
+it('preselects the default effort for an unknown one and has nothing to apply untouched', async () => {
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({
+    current: { ...runtime, reasoningEffort: undefined }, models,
+  }))
+  const { dialog, effort } = await show({ ...terminal, runtime: { ...runtime, reasoningEffort: undefined } })
+
+  expect(effort()).toHaveValue('medium')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+})
+
+it('counts the shown model as a change when the current one is not in the catalog', async () => {
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({
+    current: { ...runtime, model: 'retired-model' }, models,
+  }))
+  const { dialog, line } = await show({ ...terminal, runtime: { ...runtime, model: 'retired-model' } })
+
+  expect(line()).toHaveTextContent('Switches without a restart.')
   expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
 })
 

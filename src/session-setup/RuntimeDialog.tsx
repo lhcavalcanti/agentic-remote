@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
   ConfigureRuntimeInput,
@@ -18,11 +18,14 @@ import {
 export function RuntimeDialog({
   open,
   session,
+  modelSwitch = false,
   onClose,
   onConfigured,
 }: {
   open: boolean
   session?: ManagedSession
+  /** The computer queues `/model <id>` for a model-only change (`switchesModelInPlace`). */
+  modelSwitch?: boolean
   onClose: () => void
   onConfigured: (session: ManagedSession, announcement?: string) => void
 }) {
@@ -32,16 +35,31 @@ export function RuntimeDialog({
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
-  const [loadedStatus, setLoadedStatus] =
-    useState<ManagedSession['status']>()
+  // The status read with the options, and the session's own status then.
+  const [loadedStatus, setLoadedStatus] = useState<{
+    status: ManagedSession['status']
+    since: ManagedSession['status'] | undefined
+  }>()
   const computerId = session?.computerId
   const sessionId = session?.id
-  // The session's own status is live; the one read with the options is older.
-  const runtimeStatus = session?.status ?? loadedStatus
+  const sessionStatus = session?.status
+  const sessionStatusRef = useRef(sessionStatus)
+  // The latest information wins: the status read with the options counts
+  // until the session's own status changes.
+  const runtimeStatus =
+    loadedStatus && (sessionStatus === undefined || sessionStatus === loadedStatus.since)
+      ? loadedStatus.status
+      : sessionStatus ?? loadedStatus?.status
   // Copilot's own /model switches a terminal session in place.
   const switchable =
-    session?.provider !== 'claude' && session?.executionMode === 'tmux'
+    modelSwitch && session?.provider !== 'claude' && session?.executionMode === 'tmux'
   const lineId = useId()
+
+  useEffect(() => {
+    sessionStatusRef.current = sessionStatus
+    setLoadedStatus((loaded) =>
+      loaded && sessionStatus !== undefined && sessionStatus !== loaded.since ? undefined : loaded)
+  }, [sessionStatus])
 
   // Loaded once per opening, so a turn starting or ending keeps the pick.
   useEffect(() => {
@@ -55,29 +73,35 @@ export function RuntimeDialog({
     setInitial(undefined)
     setLoadedStatus(undefined)
     setError(undefined)
+    const since = sessionStatusRef.current
     void getRuntimeOptions(computerId, sessionId)
       .then((loaded) => {
         if (!active) {
           return
         }
-        const model =
-          loaded.models.find((entry) => entry.id === loaded.current.model) ||
-          loaded.models[0]
+        const current = loaded.models.find((entry) => entry.id === loaded.current.model)
+        const model = current || loaded.models[0]
         setOptions(loaded)
-        setLoadedStatus(loaded.status)
+        // An answer older than a status change is no news of the status.
+        if (loaded.status && sessionStatusRef.current === since) {
+          setLoadedStatus({ status: loaded.status, since })
+        }
         if (model) {
+          // A model not in the catalog is shown as what /model to the
+          // fallback would give, which is a change.
+          const known = current && isRuntimeReasoningEffort(loaded.current.reasoningEffort) &&
+            model.reasoningEfforts.includes(loaded.current.reasoningEffort)
+            ? loaded.current.reasoningEffort
+            : undefined
           const loadedConfiguration: ConfigureRuntimeInput = {
             model: model.id,
             reasoningEffort:
-              isRuntimeReasoningEffort(loaded.current.reasoningEffort) &&
-              model.reasoningEfforts.includes(
-                loaded.current.reasoningEffort,
-              )
-                ? loaded.current.reasoningEffort
-                : model.reasoningEfforts[0],
-            contextTier:
-              loaded.current.contextTier === 'long_context' &&
-              model.contextTiers.includes('long_context')
+              known ??
+              (switchable ? model.defaultReasoningEffort : model.reasoningEfforts[0]),
+            contextTier: !current && switchable
+              ? slashModelContextTier(model)
+              : loaded.current.contextTier === 'long_context' &&
+                  model.contextTiers.includes('long_context')
                 ? 'long_context'
                 : 'default',
             mode:
@@ -103,7 +127,7 @@ export function RuntimeDialog({
     return () => {
       active = false
     }
-  }, [computerId, open, sessionId])
+  }, [computerId, open, sessionId, switchable])
 
   if (!open || !session) {
     return null
@@ -115,20 +139,23 @@ export function RuntimeDialog({
   )
   const queued = session.queuedPrompts || []
   const plan =
-    switchable && configuration && initial && selectedModel
+    switchable && options && configuration && initial && selectedModel
       ? changePlan({
           configuration,
           initial,
-          currentKnown: Boolean(options?.current.model),
+          currentKnown: options.models.some((model) => model.id === options.current.model),
+          current: options.models.find((model) => model.id === initial.model)?.name ?? initial.model,
           model: selectedModel,
           working: runtimeStatus !== 'idle',
-          queued: queued.length,
+          queued: queued.filter(
+            (prompt) => !(prompt.command && isModelSwitchCommand(prompt.content)),
+          ).length,
           waitingSwitch: queued.find(
             (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
           )?.content.trim(),
           contextTokens: largerKnown(
             session.runtime?.contextTokens,
-            options?.current.contextTokens,
+            options.current.contextTokens,
           ),
         })
       : undefined
@@ -150,7 +177,9 @@ export function RuntimeDialog({
             command: `/model ${selectedModel.id}`,
             enqueue: true,
           }),
-          plan.queued ? `Model change queued: ${selectedModel.name}` : undefined,
+          plan.queued
+            ? `Model change queued: ${selectedModel.name}`
+            : `Switching to ${selectedModel.name}.`,
         )
         return
       }
@@ -199,7 +228,7 @@ export function RuntimeDialog({
                       : {
                           model: model.id,
                           reasoningEffort: model.defaultReasoningEffort,
-                          contextTier: 'default',
+                          contextTier: slashModelContextTier(model),
                           mode: configuration.mode,
                         },
                   )
@@ -325,9 +354,13 @@ export function RuntimeDialog({
               ? 'Applying…'
               : !plan
                 ? 'Apply runtime settings'
-                : plan.kind === 'switch' && plan.queued
-                  ? 'Apply after this turn'
-                  : 'Apply'}
+                : plan.kind === 'restart'
+                  ? 'Apply'
+                  : queued.length > 0
+                    ? 'Apply after the queue'
+                    : runtimeStatus !== 'idle'
+                      ? 'Apply after this turn'
+                      : 'Apply'}
           </button>
         </form>
       ) : null}
@@ -343,11 +376,20 @@ type ChangePlan =
   | { kind: 'switch'; queued: boolean; line: string }
   | { kind: 'restart'; line: string }
 
+/**
+ * The context size Copilot's `/model` leaves: the new model's long window
+ * when it offers one, as Copilot 1.0.129 does even from a standard session.
+ */
+function slashModelContextTier(model: RuntimeModelOption): 'default' | 'long_context' {
+  return model.contextTiers.includes('long_context') ? 'long_context' : 'default'
+}
+
 /** How a terminal Copilot session takes the chosen settings, and the line that says so. */
 function changePlan({
   configuration,
   initial,
   currentKnown,
+  current,
   model,
   working,
   queued,
@@ -357,8 +399,11 @@ function changePlan({
   configuration: ConfigureRuntimeInput
   initial: ConfigureRuntimeInput
   currentKnown: boolean
+  /** The current model's name. */
+  current: string
   model: RuntimeModelOption
   working: boolean
+  /** Queued messages, not counting a waiting `/model`. */
   queued: number
   waitingSwitch?: string
   contextTokens?: number
@@ -367,30 +412,41 @@ function changePlan({
   const restarts = [
     configuration.reasoningEffort !==
       (modelChanged ? model.defaultReasoningEffort : initial.reasoningEffort) && 'effort',
-    configuration.contextTier !== (modelChanged ? 'default' : initial.contextTier) &&
+    configuration.contextTier !== (modelChanged ? slashModelContextTier(model) : initial.contextTier) &&
       'the context size',
     configuration.mode !== initial.mode && 'the agent mode',
   ].filter((entry): entry is string => Boolean(entry))
-  if (!modelChanged && restarts.length === 0) {
+  const stay = waitingSwitch
+    ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current}.`
+    : undefined
+  if ((!modelChanged && restarts.length === 0) ||
+      (restarts.length === 0 && waitingSwitch === `/model ${configuration.model}`)) {
     return {
       kind: 'none',
-      line: 'Pick another model to switch without a restart.',
+      line: stay ?? 'Pick another model to switch without a restart.',
     }
   }
+  const restart = working
+    ? 'restarts Copilot, so it applies only while idle. The conversation is kept.'
+    : 'restarts Copilot now. The conversation is kept.'
   if (restarts.length > 0) {
     return {
       kind: 'restart',
       line:
-        `Changing ${restarts[0]} restarts Copilot, so it applies only while idle. The conversation is kept.` +
-        (modelChanged ? ' Change only the model to switch after this turn.' : ''),
+        `Changing ${restarts[0]} ${restart}` +
+        (modelChanged
+          ? ` Change only the model to switch ${working ? 'after this turn' : 'without a restart'}.`
+          : '') +
+        (stay ? ` ${stay}` : ''),
     }
   }
-  const limit = model.contextTokenLimits?.default
+  // Weighed against the standard window, the smallest /model can leave:
   // Copilot would stop on its compact dialog and hold the queue behind it.
+  const limit = model.contextTokenLimits?.default
   if (contextTokens === undefined || limit === undefined || contextTokens > limit) {
     return {
       kind: 'restart',
-      line: `This conversation may not fit ${model.name}, so the change restarts Copilot and applies only while idle.`,
+      line: `This conversation may not fit ${model.name}, so the change ${restart}` + (stay ? ` ${stay}` : ''),
     }
   }
   const when =
@@ -401,17 +457,18 @@ function changePlan({
         : working
           ? 'after this turn, '
           : ''
+  const long = slashModelContextTier(model) === 'long_context' ? ', and context its long window' : ''
   const effort = model.defaultReasoningEffort
-    ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default.`
+    ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default${long}.`
     : model.reasoningEfforts.length > 0
-      ? ' Effort becomes this model’s own default.'
-      : ''
+      ? ` Effort becomes this model’s own default${long}.`
+      : long ? ` Context becomes its long window.` : ''
   const waiting = waitingSwitch
     ? ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
     : ''
   return {
     kind: 'switch',
-    queued: working || queued > 0,
+    queued: working || queued > 0 || Boolean(waitingSwitch),
     line: `Switches ${when}without a restart.${effort}${waiting}`,
   }
 }

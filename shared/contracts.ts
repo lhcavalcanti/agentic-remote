@@ -36,6 +36,8 @@ export interface AgentProviderCapability {
   /** Reads one background task whole (`…/tasks/:taskId`), and lists summaries on request. */
   supportsBackgroundTaskDetails?: boolean
   supportsLaunchIdentity?: boolean
+  /** A queued `/model <id>` switches a terminal session's model in place, beside background shells too. */
+  supportsModelSwitchCommand?: boolean
   unavailableReason?: string
 }
 

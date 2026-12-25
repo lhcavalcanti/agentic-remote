@@ -14232,7 +14232,8 @@ describe('AgentService deletion', () => {
         ['never logged', false],
       ])('is judged from the log, not by a restart begun before a poll took it in (%s)', async (_case, ran) => {
         const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
-        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        const restart = vi.fn(async () => true)
+        Object.assign(terminal, { restart })
         log('assistant.turn_end', {}, keyAt + 500)
         log('session.idle', {}, keyAt + 501)
         if (ran) {
@@ -14244,7 +14245,7 @@ describe('AgentService deletion', () => {
         await service.store.updateStatus(sessionId, 'idle')
 
         await expect(service.restartSession(sessionId)).rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
-        expect(terminal.restart).not.toHaveBeenCalled()
+        expect(restart).not.toHaveBeenCalled()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
 
         await service.refreshTranscripts()
@@ -14268,7 +14269,8 @@ describe('AgentService deletion', () => {
 
       it('is dropped with the notice by a stop logged after its key, then Restart goes on with the queue', async () => {
         const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
-        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        const restart = vi.fn(async () => true)
+        Object.assign(terminal, { restart })
         log('abort', {}, keyAt + 1_000)
         log('session.idle', {}, keyAt + 1_001)
         await stopSettled(service)
@@ -14276,7 +14278,7 @@ describe('AgentService deletion', () => {
 
         await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
 
-        expect(terminal.restart).toHaveBeenCalledOnce()
+        expect(restart).toHaveBeenCalledOnce()
         expect(notices(service, sessionId)).toEqual([droppedNotice])
         expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()

@@ -1907,7 +1907,44 @@ Questions and permissions are the highest-priority UI state.
   and long lines scrolled within the composer. A late confirmed paste MUST NOT
   be reported as a failure solely because the first wait expired: a loaded
   Copilot gets about 30 seconds to show the paste the same way twice before
-  Enter, and after that the send is uncertain, with nothing cleared or retyped.
+  its key, and after that the send is uncertain, with nothing cleared or retyped.
+- A message the queue itself delivers (not a command, a steer, a stale
+  question's answer or a recovery brief, which keep Enter and their own
+  refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
+  confirmed: Copilot sends it at once from an idle prompt and keeps it in its
+  own queue behind a turn started since, so nothing is ever taken back or
+  deleted. The first user message or stop logged after its key decides it,
+  and nothing is decided before its delivery is settled: a message, whatever
+  its text, confirms it; a stop expires it at once with the notice quoting its
+  text, the session takes the status its log shows, and the queue goes on
+  when that is idle. Otherwise its start timeout counts from the end
+  of the turn it waits behind. Ctrl+Q MUST NOT be pressed, and the send is
+  uncertain with nothing cleared, when the last reading before it finds a
+  question, another view or no live prompt, or a prompt that visibly is not
+  the paste as its confirmation saw it (read without the prompt's own marker,
+  so a `>` somebody typed counts as text): empty; for a paste confirmed as one
+  collapse placeholder, anything but exactly one placeholder with the paste's
+  line count (`- L lines` or the legacy `+L lines`); for a paste confirmed as
+  text, other text beside it, only a placeholder, or a placeholder the message
+  itself does not contain. The confirmation takes a placeholder the message itself contains as
+  its text, unless it is all the prompt shows, which only a collapse can draw.
+  A paste the prompt does not show whole proves nothing and is pressed. The last reading
+  takes a live prompt by the same rule as the reading before the paste, a
+  prompt without a footer included: a stricter one would leave a typed message
+  unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
+  alone or before its queue key, whole or cut down to `ctrl+c clear`) is such
+  a footer, over text, for every composer. A selection hint (`↑/↓ to select ·
+  enter to confirm`, whole or cut anywhere after its Enter key) among the lines below
+  the prompt means something is open over it, for both readings; the same
+  words in the transcript or the prompt's own text do not. A divider row is
+  not a footer, and a flat prompt starts and ends at rules drawn at column 0,
+  so dashes typed inside it are text. The key is chosen from that last
+  reading and the event log, read for every such send, not from how the send
+  was admitted: Enter only when the log shows the turn over with shells
+  running and no agent and the pane itself shows the shells' wait or a drawn
+  idle footer, since Copilot holds Ctrl+Q until shells finish; an offer to
+  clear the prompt is not idle, and a pane with no footer gives no sign, so
+  both take Ctrl+Q like everything else.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

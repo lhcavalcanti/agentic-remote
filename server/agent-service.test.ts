@@ -42,6 +42,12 @@ import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
 import { clippedFolderTrustPane, readyComposer } from './terminal-test-fixtures.js'
 
+// A queued message chooses its key from the last reading and reports when it was pressed.
+const queueDeliveryOptions = {
+  queueDelivery: { shellEvidence: expect.any(Function) },
+  onSubmitted: expect.any(Function),
+}
+
 class DeferredSession implements CopilotSessionLike {
   readonly sessionId: string
   readonly connection = {}
@@ -10861,7 +10867,7 @@ describe('AgentService deletion', () => {
           session.activity = undefined
         })
         await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
-          sessionId, 'Older queued prompt',
+          sessionId, 'Older queued prompt', queueDeliveryOptions,
         ), { timeout: 5_000 })
         await vi.waitFor(() => expect(service.store.get(sessionId)?.queuedPrompts).toMatchObject([
           { content: 'Steer when you can', steer: true },
@@ -10877,6 +10883,44 @@ describe('AgentService deletion', () => {
         expect(errors).toEqual([])
       } finally {
         warn.mockRestore()
+        await service.stop()
+      }
+    })
+
+    // Ctrl+Q leaves a queued message in Copilot's own queue when a turn starts
+    // after the last reading. Until its start is logged its handoff stays, so
+    // the next message sent says so and quotes it.
+    it('quotes a queued message whose start was never logged when the next one is sent', async () => {
+      const { service, terminal, pane, sessionId } = await busyTerminal([() => true], { olderQueued: true })
+      try {
+        pane.current = composerBack.replace(' ◉ Working · esc interrupt', ' / commands')
+        terminal.sendWhenIdle.mockImplementationOnce(async () => {
+          pane.current = composerBack
+          return true
+        })
+        await service.store.update(sessionId, (session) => {
+          session.status = 'idle'
+          session.activity = undefined
+        })
+        // The turn's end in the event log would wake the queue.
+        ;(service as unknown as { wakeTerminalQueue: (id: string) => void }).wakeTerminalQueue(sessionId)
+        await vi.waitFor(() => expect(terminal.sendWhenIdle).toHaveBeenCalledExactlyOnceWith(
+          sessionId, 'Older queued prompt', queueDeliveryOptions,
+        ), { timeout: 5_000 })
+        await vi.waitFor(() => {
+          expect(service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+          expect(service.store.terminalQueueDispatch(sessionId)).toBeUndefined()
+          expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: 'Older queued prompt' })
+        }, { timeout: 5_000 })
+
+        await service.sendMessage(sessionId, 'Next message')
+        expect(terminal.send.mock.calls.map((call) => call.slice(0, 2))).toEqual([[sessionId, 'Next message']])
+        expect(service.store.get(sessionId)?.messages.filter((message) => message.role === 'notice')).toEqual([
+          expect.objectContaining({
+            content: 'The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\nOlder queued prompt',
+          }),
+        ])
+      } finally {
         await service.stop()
       }
     })
@@ -12233,7 +12277,7 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
       ])
       expect(claim).toHaveBeenCalledOnce()
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12248,8 +12292,8 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(1_600)
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
       ])
       expect(claim).toHaveBeenCalledTimes(2)
       expect(service.getSession(sessionId)).toMatchObject({
@@ -12271,9 +12315,9 @@ describe('AgentService deletion', () => {
       await Promise.all([service.refreshTranscripts(), service.refreshTranscripts()])
 
       expect(terminal.sendWhenIdle.mock.calls).toEqual([
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'first queued prompt'],
-        [sessionId, 'second queued prompt'],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'first queued prompt', queueDeliveryOptions],
+        [sessionId, 'second queued prompt', queueDeliveryOptions],
       ])
       expect(service.getSession(sessionId)).toMatchObject({
         status: 'running',
@@ -12313,7 +12357,11 @@ describe('AgentService deletion', () => {
     const prompt = 'Why are these preview features not available to be tested?'
     const typedBesideShells = (sessionId: string) => [
       sessionId, prompt, false,
-      { allowDuringAgentExecution: true, backgroundShellsOnly: { eventLog: expect.any(Function) } },
+      {
+        allowDuringAgentExecution: true,
+        backgroundShellsOnly: { eventLog: expect.any(Function) },
+        ...queueDeliveryOptions,
+      },
     ]
 
     beforeEach(() => {
@@ -12604,7 +12652,7 @@ describe('AgentService deletion', () => {
 
     // Queues `prompt` while a turn runs, then shows `paneAfterTurn` once the
     // turn ends.
-    async function queuedForPrompt(paneAfterTurn: string) {
+    async function queuedForPrompt(paneAfterTurn: string, queue = true) {
       const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
       directories.push(directory)
       const client = new FakeCopilotClient()
@@ -12618,17 +12666,28 @@ describe('AgentService deletion', () => {
         type: 'assistant.turn_start', id: 'turn', parentId: null,
         timestamp: new Date(Date.now() - 60_000).toISOString(), data: {},
       }])) as SessionEvent[]
-      const current = { pane: busy }
+      const current = {
+        pane: busy,
+        // When set, the time the terminal reports its key was pressed at.
+        keyAt: undefined as number | undefined,
+        afterKey: undefined as (() => Promise<void>) | undefined,
+      }
       const terminal = {
         has: vi.fn(async () => true),
         send: vi.fn(async () => true),
         // As the terminal does, nothing is typed until its prompt is free.
-        sendWhenIdle: vi.fn(async () => {
+        sendWhenIdle: vi.fn(async (
+          _id: string,
+          _content: string,
+          options?: { onSubmitted?: (working: boolean | undefined, keyAt: number) => void },
+        ) => {
           if (!terminalInputReady(current.pane)) {
             throw Object.assign(new Error('The terminal is not ready for this input.'), {
               statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
             })
           }
+          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.keyAt)
+          await current.afterKey?.()
           return true
         }),
         capture: vi.fn(async () => current.pane),
@@ -12656,12 +12715,12 @@ describe('AgentService deletion', () => {
       })
       await service.start()
       await service.store.updateStatus(sessionId, 'running')
-      await service.sendMessage(sessionId, prompt, true)
+      if (queue) await service.sendMessage(sessionId, prompt, true)
       current.pane = paneAfterTurn
-      const log = (type: string) => {
+      const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000) => {
         events = JSON.parse(JSON.stringify([...events, {
           type, id: `${type}-${events.length}`, parentId: events.at(-1)?.id ?? null,
-          timestamp: new Date(Date.now() + 1_000).toISOString(), data: {},
+          timestamp: new Date(at).toISOString(), data,
         }])) as SessionEvent[]
         version = `events-v${events.length}`
       }
@@ -12707,7 +12766,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(3_200)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
       expect(published.filter(Boolean)).toEqual([])
     })
@@ -12728,7 +12787,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(shown()).toBeUndefined()
     })
 
@@ -12760,7 +12819,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(800)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
       expect(shown()).toBeUndefined()
     })
 
@@ -12843,7 +12902,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await wait(5_000)
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
     })
 
     it('delivers as soon as the log says a later turn has ended', async () => {
@@ -12858,7 +12917,7 @@ describe('AgentService deletion', () => {
       current.pane = ready
       await endTurn()
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
     })
 
     it('still asks for Reopen once the session is interrupted', async () => {
@@ -12908,7 +12967,211 @@ describe('AgentService deletion', () => {
       await vi.advanceTimersByTimeAsync(750)
       await Promise.all([...service['terminalQueueWakeups'].values()])
 
-      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt]])
+      expect(terminal.sendWhenIdle.mock.calls).toEqual([[sessionId, prompt, queueDeliveryOptions]])
+    })
+
+    // A queued message is confirmed by the first message Copilot logs after
+    // its key: one held behind a running turn is logged when that turn ends,
+    // and is dropped with it if the turn is stopped.
+    describe('confirmed by the first message logged after its key', () => {
+      const notices = (service: AgentService, sessionId: string) =>
+        service.getSession(sessionId)?.messages.filter((message) => message.role === 'notice') ?? []
+      const droppedNotice = expect.objectContaining({
+        content: expect.stringMatching(new RegExp(`did not start a recorded turn[^]*\\n\\n${prompt}$`)),
+      })
+
+      // Delivered with Ctrl+Q while a turn whose message was logged
+      // `startedBeforeKey` ms before the key runs.
+      async function deliveredBehindTurn(turnMessage = 'Typed at the terminal', startedBeforeKey = 500) {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() + 2_000
+        harness.current.keyAt = keyAt
+        await harness.endTurn()
+        expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
+        expect(harness.service.store.terminalHandoff(harness.sessionId))
+          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString() })
+        harness.log('user.message', { content: turnMessage }, keyAt - startedBeforeKey)
+        harness.log('assistant.turn_start', {}, keyAt - startedBeforeKey + 1)
+        await harness.service.refreshTranscripts()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ content: prompt })
+        return { ...harness, keyAt }
+      }
+
+      it('is confirmed by the message logged when the turn ahead of it ends', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        log('user.message', { content: prompt }, keyAt + 1_080)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each([
+        ['a turn begun under the paste', 'Typed at the terminal', 500],
+        ['a turn begun with the same text', prompt, 500],
+        ['a turn begun between the last reading and the key', 'Typed at the terminal', 1],
+      ])('says so, quoting it, when %s is stopped, and the queue goes on', async (_case, turnMessage, startedBeforeKey) => {
+        const { service, terminal, sessionId, log, keyAt } = await deliveredBehindTurn(turnMessage, startedBeforeKey)
+        await service.sendMessage(sessionId, 'Next queued message', true)
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)?.failedPrompt).toBeUndefined()
+        await vi.waitFor(() => expect(terminal.sendWhenIdle.mock.calls.map((call) => call[1]))
+          .toEqual([prompt, 'Next queued message']))
+      })
+
+      it('takes in a session with no delivery and no handoff', async () => {
+        const { service, sessionId, log } = await queuedForPrompt(ready, false)
+
+        log('user.message', { content: 'Typed at the terminal' })
+        await service.refreshTranscripts()
+
+        expect(service.getSession(sessionId)?.messages)
+          .toContainEqual(expect.objectContaining({ role: 'user', content: 'Typed at the terminal' }))
+      })
+
+      it('is dropped by a stop logged before another message, and shows the turn that message started', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        log('user.message', { content: 'Typed at the terminal afterwards' }, keyAt + 2_000)
+        log('assistant.turn_start', {}, keyAt + 2_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)).toMatchObject({ status: 'running', foregroundTurnActive: true })
+      })
+
+      it('is dropped by a stop however many messages follow it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1_000)
+        for (let index = 1; index <= 40; index += 1) {
+          log('user.message', { content: `Synthetic message ${index}` }, keyAt + 1_000 + index * 10)
+          log('abort', {}, keyAt + 1_005 + index * 10)
+        }
+        log('session.idle', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is dropped by a stop taken in under the live transcript\'s watermark', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        ;(Reflect.get(service, 'liveTranscriptWatermarks') as Map<string, string>)
+          .set(sessionId, new Date(keyAt + 60_000).toISOString())
+
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is not hidden by a pass that began before the delivery was settled', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        const keyAt = Date.now() + 2_000
+        current.keyAt = keyAt
+        let release!: () => void
+        const held = new Promise<void>((resolve) => { release = resolve })
+        let pass: Promise<void> | undefined
+        current.afterKey = async () => {
+          current.afterKey = undefined
+          log('user.message', { content: 'Typed at the terminal' }, keyAt - 500)
+          log('assistant.turn_start', {}, keyAt - 499)
+          log('abort', {}, keyAt + 10)
+          log('session.idle', {}, keyAt + 11)
+          // A pass beside the delivery sees it unsettled, then waits to write.
+          let entered!: () => void
+          const reached = new Promise<void>((resolve) => { entered = resolve })
+          const replace = service.store.replaceTranscript.bind(service.store)
+          vi.spyOn(service.store, 'replaceTranscript').mockImplementationOnce(async (...args: Parameters<typeof replace>) => {
+            entered()
+            await held
+            return replace(...args)
+          })
+          pass = (service as unknown as { syncTranscriptFor: (id: string) => Promise<void> }).syncTranscriptFor(sessionId)
+          await reached
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        release()
+        await pass
+
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('sees a stop taken in before the delivery was settled', async () => {
+        const harness = await queuedForPrompt(ready)
+        const { service, sessionId, current, log } = harness
+        const keyAt = Date.now() + 2_000
+        current.keyAt = keyAt
+        current.afterKey = async () => {
+          current.afterKey = undefined
+          log('user.message', { content: 'Typed at the terminal' }, keyAt - 500)
+          log('assistant.turn_start', {}, keyAt - 499)
+          log('abort', {}, keyAt + 10)
+          log('session.idle', {}, keyAt + 11)
+          // A pass running beside the delivery takes the stop in first.
+          await (service as unknown as { syncTranscriptFor: (id: string) => Promise<void> }).syncTranscriptFor(sessionId)
+        }
+        await harness.endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('waits out a turn longer than the start timeout, then counts from its end', async () => {
+        const { service, sessionId, endTurn, wait } = await deliveredBehindTurn()
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await endTurn()
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
+        expect(service.getSession(sessionId)?.failedPrompt).toMatchObject({ content: prompt, uncertain: true })
+      })
+
+      it('is confirmed at an idle prompt by its message logged right after the key', async () => {
+        const { service, sessionId, current, log, endTurn } = await queuedForPrompt(ready)
+        const keyAt = Date.now() + 2_000
+        current.keyAt = keyAt
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('user.message', { content: prompt }, keyAt + 300)
+        log('assistant.turn_start', {}, keyAt + 301)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.getSession(sessionId)?.status).toBe('running')
+      })
     })
   })
 
@@ -14237,7 +14500,7 @@ describe('AgentService deletion', () => {
       }
       if (optionId !== 'terminal:stop') {
         await vi.waitFor(() => {
-          expect(send).toHaveBeenCalledWith(sessionId, content)
+          expect(send).toHaveBeenCalledWith(sessionId, content, queueDeliveryOptions)
           expect(service.getSession(sessionId)?.queuedPrompts).toEqual([])
         })
       } else {

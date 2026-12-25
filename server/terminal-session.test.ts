@@ -1194,7 +1194,7 @@ process.stdin.on('data', () => undefined)
       expect(await controller.inputReady(sessionId)).toBe(true)
       const onSubmitted = vi.fn()
       expect(await controller.send(sessionId, 'Idle 1.0.98 footer proof', false, { onSubmitted })).toBe(true)
-      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false)
+      expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(false, expect.any(Number))
       const received = await eventually(
         () => readFile(output, 'utf8'),
         (value) => Boolean(value && JSON.parse(value).submits.length),
@@ -1228,7 +1228,7 @@ process.stdin.on('data', () => undefined)
     expect(await controller.send(
       sessionId, 'Steer during 1.0.98 work', false, { allowDuringAgentExecution: true, onSubmitted },
     )).toBe(true)
-    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true)
+    expect(onSubmitted).toHaveBeenCalledExactlyOnceWith(true, expect.any(Number))
     const received = await eventually(
       () => readFile(output, 'utf8'),
       (value) => Boolean(value && JSON.parse(value).submits.length),
@@ -2806,7 +2806,7 @@ process.stdin.on('data', () => undefined)
     const output = path.join(directory, 'received.json')
     const sessionId = randomUUID()
     const content = format === 'legacy'
-      ? 'legacy text '.repeat(100)
+      ? Array.from({ length: 32 }, () => 'legacy text '.repeat(3)).join('\n')
       : format === 'clipped'
         ? 'prefix-' + 'content-'.repeat(160) + '-distinct-tail'
         : format === 'large'
@@ -5675,7 +5675,7 @@ describe('paneShowsText', () => {
   it('recognises a paste Copilot replaced with a placeholder', () => {
     // Only a send too large to echo can account for a placeholder.
     const huge = 'a very long message '.repeat(60)
-    expect(paneShowsText('> [Pasted text #1 +40 lines]', huge)).toBe(true)
+    expect(paneShowsText('> [Pasted text #1]', huge)).toBe(true)
     const multiline = Array.from({ length: 24 }, () => 'a long message').join('\n')
     expect(paneShowsText('> [Paste #1 - 24 lines]', multiline)).toBe(true)
     expect(paneShowsText('> [Paste #1 - 24 lines]', huge)).toBe(false)
@@ -5689,7 +5689,7 @@ describe('paneShowsText', () => {
     // retry put a second copy in the prompt.
     const content = `${'a very long message '.repeat(60)}\nok`
     expect(
-      paneShowsText('> [Pasted text #1 +40 lines]', 'ok', 0, content),
+      paneShowsText('> [Pasted text #1 +2 lines]', 'ok', 0, content),
     ).toBe(true)
     expect(
       paneShowsText('> [Paste #1 - 2 lines]', 'ok', 0, content),

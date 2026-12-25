@@ -2314,8 +2314,10 @@ answer is pending both stay focusable but refuse it, and a held Enter or Space
 by its session and token, MUST get buttons of its own, and an answer belongs to
 the hold showing when the pointer went down: a tap that ends on a later hold's
 button, or another session's, answers nothing, while a key's click (on the
-focused button) or a click no pointer started (a screen reader) answers; a
-cancelled pointer leaves no press behind. The hold is announced politely once, when
+focused button) or a click no pointer started (a screen reader) answers and
+leaves a finger's press in place; a press elsewhere keeps it while that
+finger is down, and its own cancel, or a press after it lifted without a
+click, drops it. The hold is announced politely once, when
 it starts, from beside the line rather than inside it, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
@@ -2324,8 +2326,9 @@ queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Text this tab restored from that
-failure is then spent: left untouched it goes, edited it stays as a new
-message without the failure's token. Either one clears a failed status, then
+failure is then spent: the held message's own text, left untouched, goes;
+an edit, or a retry's text that never reached the hub, stays as a new message
+without the failure's token, and a send still out settles first. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with

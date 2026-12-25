@@ -249,6 +249,41 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold.mock.calls).toEqual([['send']])
   })
 
+  // A key's click leaves a finger's record alone, and so does a press
+  // elsewhere: the tap that ends after either still must not answer B.
+  it.each([
+    { case: 'a key answers while the answer is refused', between: (view: ReturnType<typeof render>, onResolveQueueHold: ComposerProps['onResolveQueueHold'], next: ComposerProps['selected']) => {
+      view.rerender(<Composer {...props({ selected: next, queueHoldPending: true, onResolveQueueHold })} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Send again' }), { detail: 0 })
+    } },
+    { case: 'another finger presses elsewhere', between: () => {
+      fireEvent.pointerDown(document.body)
+    } },
+  ])('keeps a finger\'s press when $case', ({ between }) => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Send again' }))
+    between(view, onResolveQueueHold, next)
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }), { detail: 1 })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+  })
+
+  it('forgets a press dragged off the line once another press starts', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Send again' }))
+    fireEvent.pointerUp(document.body)
+    fireEvent.pointerDown(document.body)
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Send again' }), { detail: 1 })
+    expect(onResolveQueueHold).toHaveBeenCalledOnce()
+  })
+
   it('forgets a press the browser cancelled', () => {
     const onResolveQueueHold = vi.fn()
     const first = held('failed')

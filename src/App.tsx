@@ -4550,6 +4550,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     readStoredOrder('agentic-remote:composer-submission-failures', {}),
   )
   const acceptedSubmissionTokens = useRef(new Map<string, Set<string>>())
+  // The token of the hold last answered from here, per session (#1052).
+  const answeredHoldTokens = useRef(new Map<string, string>())
   // The history listener is bound once, so it reads the resolver through a ref
   // rather than closing over the first one.
   const followReplacementsRef = useRef<(key: string) => string>((key) => key)
@@ -9909,7 +9911,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // A hold on this same failure says it in its own line (#1052).
         const heldHere = session.queueHold?.reason === 'unconfirmed' && session.queueHold.acknowledges === failed.failedAt
         // The warning this tab already gave for it gives way to the line.
-        if (heldHere && warnedUncertain.current.get(key) === stamped) {
+        if (
+          heldHere &&
+          selectedRef.current &&
+          sessionKey(selectedRef.current) === key &&
+          warnedUncertain.current.get(key) === stamped
+        ) {
           setError((current) => current === UNCERTAIN_DELIVERY_WARNING ? undefined : current)
         }
         if (
@@ -13436,7 +13443,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             receipt?.failedAt ??
             acknowledgedFailure ??
             submittedRecoveryToken
-          if (token) {
+          // A token spent by answering its hold here is not bound again.
+          if (token && answeredHoldTokens.current.get(liveKey) !== token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
             restoredFailures.current.set(liveKey, token)
@@ -14759,11 +14767,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const target = selected
     const hold = target?.queueHold
     if (!target || !hold || queueHoldPending || selectedRetained) return
+    const heldText = target.failedPrompt?.failedAt === hold.acknowledges ? target.failedPrompt.content : undefined
     setQueueHoldPending(true)
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
-      retireAnsweredRecovery(sessionKey(target), hold.acknowledges)
+      retireAnsweredRecovery(sessionKey(target), hold.acknowledges, heldText)
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
       setError(caught instanceof Error ? caught.message : String(caught))
@@ -14772,11 +14781,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
   }
 
-  // The text restored for the failure just answered is spent: sent again, it
-  // would be a second copy, and its token would be refused. Untouched, it
-  // goes; edited, it stays as a new message, no longer marked as uncertain.
-  function retireAnsweredRecovery(key: string, token: string) {
+  // The failure just answered is spent, and so is its token: a send carrying
+  // it would be refused. Only the held message's own text goes, and only
+  // untouched; a retry's text that never reached the hub, or an edit, is the
+  // user's and stays as a new message. A send still out settles first; with
+  // the binding gone, the sessions effect then finishes the cleanup.
+  function retireAnsweredRecovery(key: string, token: string, heldText: string | undefined) {
+    answeredHoldTokens.current.set(key, token)
     if (failedSubmissionBindings.current[key] !== token) return
+    const { [key]: _spent, ...remainingBindings } = failedSubmissionBindings.current
+    failedSubmissionBindings.current = remainingBindings
+    writeStored('agentic-remote:composer-submission-failures', JSON.stringify(remainingBindings))
+    if (heldText !== undefined) {
+      restoredDraftContents.current = { ...restoredDraftContents.current, [key]: heldText }
+      persistComposerRecoveryIdentity()
+    }
     const existing = composerDraftsRef.current[key]
     if (existing?.pendingSubmission && !existing.pendingSubmission.accepted) return
     if (existing?.deliveryUncertain) {
@@ -14787,8 +14806,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return { ...current, [key]: remaining }
       })
     }
-    const handed = restoredDraftContents.current[key]
-    if (handed !== undefined) removeUntouchedRecovery(key, handed)
+    if (heldText !== undefined) removeUntouchedRecovery(key, heldText)
     forgetRestoredDraft(key)
     handledFailures.current.delete(key)
     restoredFailures.current.delete(key)

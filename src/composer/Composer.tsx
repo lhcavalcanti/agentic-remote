@@ -64,30 +64,43 @@ export function Composer(props: ComposerProps) {
   // A tap is hit-tested where it ends, so it can click a button the next hold,
   // or another session's, put in that place. Kept here, where it outlives the
   // keyed line. A key's click (detail 0) goes to the focused button, which is
-  // its own hold's, so it answers whatever was recorded; so does a click with
-  // no press recorded (a screen reader).
+  // its own hold's: it answers, and leaves a finger's record alone. Only a
+  // pointer's click reads and clears it; with none recorded (a screen
+  // reader) it answers. Another pointer's press or cancel does not touch the
+  // record while its pointer is down; once it is up without a click (dragged
+  // off), the next press elsewhere drops it.
   const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
   const currentHold = useRef(holdIdentity)
   currentHold.current = holdIdentity
-  const pressedHold = useRef<{ identity: string | undefined } | undefined>(undefined)
+  const pressedHold = useRef<{ identity: string | undefined; pointerId: number; up: boolean } | undefined>(undefined)
   useEffect(() => {
     const pointerDown = (event: PointerEvent) => {
-      const onLine = event.target instanceof Element && event.target.closest('.queue-hold')
-      pressedHold.current = onLine ? { identity: currentHold.current } : undefined
+      if (event.target instanceof Element && event.target.closest('.queue-hold')) {
+        pressedHold.current = { identity: currentHold.current, pointerId: event.pointerId, up: false }
+      } else if (pressedHold.current?.up) {
+        pressedHold.current = undefined
+      }
     }
-    const pointerCancel = () => { pressedHold.current = undefined }
+    const pointerUp = (event: PointerEvent) => {
+      if (pressedHold.current?.pointerId === event.pointerId) pressedHold.current = { ...pressedHold.current, up: true }
+    }
+    const pointerCancel = (event: PointerEvent) => {
+      if (pressedHold.current?.pointerId === event.pointerId) pressedHold.current = undefined
+    }
     document.addEventListener('pointerdown', pointerDown, true)
     document.addEventListener('pointercancel', pointerCancel, true)
+    document.addEventListener('pointerup', pointerUp, true)
     return () => {
+      document.removeEventListener('pointerup', pointerUp, true)
       document.removeEventListener('pointerdown', pointerDown, true)
       document.removeEventListener('pointercancel', pointerCancel, true)
     }
   }, [])
   const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
   const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean) => {
-    const pressed = pressedHold.current
-    pressedHold.current = undefined
-    if (queueHoldDisabled || (!fromKey && pressed && pressed.identity !== holdIdentity)) return
+    const pressed = fromKey ? undefined : pressedHold.current
+    if (!fromKey) pressedHold.current = undefined
+    if (queueHoldDisabled || (pressed && pressed.identity !== holdIdentity)) return
     onResolveQueueHold(action)
   }
   // The line below the composer only explains a live state or mode; an idle

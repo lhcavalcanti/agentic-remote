@@ -2358,7 +2358,9 @@ hold at that moment, the last waiting message removed meanwhile included, the
 send takes its usual way, refused with 409 while a resend has no delivery
 receipt. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
-by anyone else is not news. A
+by anyone else is not news. The confirmation is said only if that session is
+the one open when the reply arrives; otherwise it is dropped, because returning
+to the session announces the hold itself with its current count. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When

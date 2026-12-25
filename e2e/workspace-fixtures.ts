@@ -2182,7 +2182,7 @@ export async function setupWorkspaceFixture(
       }
       if (method === 'POST' && action === '/commands') {
         const input = request.postDataJSON() as { command?: unknown; enqueue?: unknown; replaceTerminalDraft?: unknown }
-        if (typeof input.command !== 'string' || !/^\/help(?:\s|$)/.test(input.command.trim()) ||
+        if (typeof input.command !== 'string' || !/^\/(?:help(?:\s|$)|model\s+\S+$)/.test(input.command.trim()) ||
           input.command.trim().length > 10_000 ||
           (input.enqueue !== undefined && typeof input.enqueue !== 'boolean') ||
           (input.replaceTerminalDraft !== undefined && typeof input.replaceTerminalDraft !== 'boolean')) {
@@ -2192,7 +2192,7 @@ export async function setupWorkspaceFixture(
         const content = input.command.trim()
         const id = `fixture-command-${session.revision}`
         if (input.enqueue) {
-          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW }]
+          session.queuedPrompts = [...(session.queuedPrompts ?? []), { id, content, createdAt: FIXTURE_NOW, command: true }]
           session.queuedCount = session.queuedPrompts.length
         } else {
           session.messages.push({ id, role: 'user', content, createdAt: FIXTURE_NOW })

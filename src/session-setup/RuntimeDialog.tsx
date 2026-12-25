@@ -1,11 +1,13 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useId, useState } from 'react'
 import type { FormEvent } from 'react'
 import type {
   ConfigureRuntimeInput,
   ManagedSession,
+  RuntimeModelOption,
   RuntimeOptions,
 } from '../../shared/contracts'
-import { configureRuntime, getRuntimeOptions } from '../api'
+import { isModelSwitchCommand } from '../../shared/queued-commands'
+import { configureRuntime, executeCommand, getRuntimeOptions } from '../api'
 import { DialogFrame } from '../components/DialogFrame'
 import { providerName } from '../session-presentation'
 import {
@@ -22,10 +24,11 @@ export function RuntimeDialog({
   open: boolean
   session?: ManagedSession
   onClose: () => void
-  onConfigured: (session: ManagedSession) => void
+  onConfigured: (session: ManagedSession, announcement?: string) => void
 }) {
   const [options, setOptions] = useState<RuntimeOptions>()
   const [configuration, setConfiguration] = useState<ConfigureRuntimeInput>()
+  const [initial, setInitial] = useState<ConfigureRuntimeInput>()
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
@@ -34,7 +37,18 @@ export function RuntimeDialog({
   const computerId = session?.computerId
   const sessionId = session?.id
   const sessionStatus = session?.status
+  // Copilot's own /model switches a terminal session in place.
+  const switchable =
+    session?.provider !== 'claude' && session?.executionMode === 'tmux'
+  const lineId = useId()
 
+  useEffect(() => {
+    if (open) {
+      setRuntimeStatus(sessionStatus)
+    }
+  }, [open, sessionStatus])
+
+  // Loaded once per opening, so a turn starting or ending keeps the pick.
   useEffect(() => {
     if (!open || !computerId || !sessionId) {
       return
@@ -43,7 +57,7 @@ export function RuntimeDialog({
     setLoading(true)
     setOptions(undefined)
     setConfiguration(undefined)
-    setRuntimeStatus(sessionStatus)
+    setInitial(undefined)
     setError(undefined)
     void getRuntimeOptions(computerId, sessionId)
       .then((loaded) => {
@@ -54,9 +68,11 @@ export function RuntimeDialog({
           loaded.models.find((entry) => entry.id === loaded.current.model) ||
           loaded.models[0]
         setOptions(loaded)
-        setRuntimeStatus(loaded.status || sessionStatus)
+        if (loaded.status) {
+          setRuntimeStatus(loaded.status)
+        }
         if (model) {
-          setConfiguration({
+          const loadedConfiguration: ConfigureRuntimeInput = {
             model: model.id,
             reasoningEffort:
               isRuntimeReasoningEffort(loaded.current.reasoningEffort) &&
@@ -75,7 +91,9 @@ export function RuntimeDialog({
               loaded.current.mode === 'autopilot'
                 ? loaded.current.mode
                 : 'interactive',
-          })
+          }
+          setConfiguration(loadedConfiguration)
+          setInitial(loadedConfiguration)
         }
       })
       .catch((caught: unknown) => {
@@ -91,7 +109,7 @@ export function RuntimeDialog({
     return () => {
       active = false
     }
-  }, [computerId, open, sessionId, sessionStatus])
+  }, [computerId, open, sessionId])
 
   if (!open || !session) {
     return null
@@ -101,19 +119,45 @@ export function RuntimeDialog({
   const selectedModel = options?.models.find(
     (model) => model.id === configuration?.model,
   )
+  const queued = session.queuedPrompts || []
+  const plan =
+    switchable && configuration && initial && selectedModel
+      ? changePlan({
+          configuration,
+          initial,
+          currentKnown: Boolean(options?.current.model),
+          model: selectedModel,
+          working: runtimeStatus !== 'idle',
+          queued: queued.length,
+          waitingSwitch: queued.find(
+            (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
+          )?.content.trim(),
+          contextTokens:
+            options?.current.contextTokens ?? session.runtime?.contextTokens,
+        })
+      : undefined
+  const canApply = plan
+    ? plan.kind !== 'none' && !(plan.kind === 'restart' && runtimeStatus !== 'idle')
+    : runtimeStatus === 'idle'
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (!configuration) {
-      return
-    }
-    if (runtimeStatus !== 'idle') {
-      setError('Runtime settings can only change while the session is idle')
+    if (!configuration || !canApply) {
       return
     }
     setSubmitting(true)
     setError(undefined)
     try {
+      if (plan?.kind === 'switch' && selectedModel) {
+        onConfigured(
+          await executeCommand(targetSession.computerId, targetSession.id, {
+            command: `/model ${selectedModel.id}`,
+            enqueue: true,
+          }),
+          plan.queued ? `Model change queued: ${selectedModel.name}` : undefined,
+        )
+        return
+      }
       onConfigured(
         await configureRuntime(
           targetSession.computerId,
@@ -151,6 +195,20 @@ export function RuntimeDialog({
                 if (!model) {
                   return
                 }
+                if (switchable) {
+                  // What /model gives: the model's own defaults.
+                  setConfiguration(
+                    model.id === initial?.model
+                      ? initial
+                      : {
+                          model: model.id,
+                          reasoningEffort: model.defaultReasoningEffort,
+                          contextTier: 'default',
+                          mode: configuration.mode,
+                        },
+                  )
+                  return
+                }
                 setConfiguration({
                   model: model.id,
                   reasoningEffort: model.reasoningEfforts[0],
@@ -180,10 +238,18 @@ export function RuntimeDialog({
                       ...configuration,
                       reasoningEffort: event.target.value,
                     })
+                  } else if (!event.target.value) {
+                    setConfiguration({
+                      ...configuration,
+                      reasoningEffort: undefined,
+                    })
                   }
                 }}
-                value={configuration.reasoningEffort}
+                value={configuration.reasoningEffort ?? ''}
               >
+                {switchable && !selectedModel.defaultReasoningEffort ? (
+                  <option value="">This model’s own default</option>
+                ) : null}
                 {selectedModel.reasoningEfforts.map((effort) => (
                   <option key={effort} value={effort}>
                     {effort}
@@ -235,12 +301,18 @@ export function RuntimeDialog({
               </option>
             </select>
           </label>
-          <p className="runtime-dialog__hint">
-            {session.provider === 'claude'
-              ? 'Claude settings apply to the next turn. Change settings only while the agent is idle.'
-              : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
-          </p>
-          {runtimeStatus !== 'idle' ? (
+          {plan ? (
+            <p className="runtime-dialog__hint" id={lineId} role="status">
+              {plan.line}
+            </p>
+          ) : (
+            <p className="runtime-dialog__hint">
+              {session.provider === 'claude'
+                ? 'Claude settings apply to the next turn. Change settings only while the agent is idle.'
+                : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
+            </p>
+          )}
+          {!plan && runtimeStatus !== 'idle' ? (
             <p className="form-error" role="status">
               Finish or stop the current response before changing runtime
               settings.
@@ -248,11 +320,18 @@ export function RuntimeDialog({
           ) : null}
           {error ? <p className="form-error">{error}</p> : null}
           <button
+            aria-describedby={plan ? lineId : undefined}
             className="primary-button dialog__submit"
-            disabled={submitting || runtimeStatus !== 'idle'}
+            disabled={submitting || !canApply}
             type="submit"
           >
-            {submitting ? 'Applying…' : 'Apply runtime settings'}
+            {submitting
+              ? 'Applying…'
+              : !plan
+                ? 'Apply runtime settings'
+                : plan.kind === 'switch' && plan.queued
+                  ? 'Apply after this turn'
+                  : 'Apply'}
           </button>
         </form>
       ) : null}
@@ -261,4 +340,82 @@ export function RuntimeDialog({
       ) : null}
     </DialogFrame>
   )
+}
+
+type ChangePlan =
+  | { kind: 'none'; line: string }
+  | { kind: 'switch'; queued: boolean; line: string }
+  | { kind: 'restart'; line: string }
+
+/** How a terminal Copilot session takes the chosen settings, and the line that says so. */
+function changePlan({
+  configuration,
+  initial,
+  currentKnown,
+  model,
+  working,
+  queued,
+  waitingSwitch,
+  contextTokens,
+}: {
+  configuration: ConfigureRuntimeInput
+  initial: ConfigureRuntimeInput
+  currentKnown: boolean
+  model: RuntimeModelOption
+  working: boolean
+  queued: number
+  waitingSwitch?: string
+  contextTokens?: number
+}): ChangePlan {
+  const modelChanged = configuration.model !== initial.model || !currentKnown
+  const restarts = [
+    configuration.reasoningEffort !==
+      (modelChanged ? model.defaultReasoningEffort : initial.reasoningEffort) && 'effort',
+    configuration.contextTier !== (modelChanged ? 'default' : initial.contextTier) &&
+      'the context size',
+    configuration.mode !== initial.mode && 'the agent mode',
+  ].filter((entry): entry is string => Boolean(entry))
+  if (!modelChanged && restarts.length === 0) {
+    return {
+      kind: 'none',
+      line: 'Pick another model to switch without a restart.',
+    }
+  }
+  if (restarts.length > 0) {
+    return {
+      kind: 'restart',
+      line:
+        `Changing ${restarts[0]} restarts Copilot, so it applies only while idle. The conversation is kept.` +
+        (modelChanged ? ' Change only the model to switch after this turn.' : ''),
+    }
+  }
+  const limit = model.contextTokenLimits?.default
+  // Copilot would stop on its compact dialog and hold the queue behind it.
+  if (contextTokens === undefined || limit === undefined || contextTokens > limit) {
+    return {
+      kind: 'restart',
+      line: `This conversation may not fit ${model.name}, so the change restarts Copilot and applies only while idle.`,
+    }
+  }
+  const when =
+    queued > 1
+      ? `after the ${queued} queued messages, `
+      : queued === 1
+        ? 'after the queued message, '
+        : working
+          ? 'after this turn, '
+          : ''
+  const effort = model.defaultReasoningEffort
+    ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default.`
+    : model.reasoningEfforts.length > 0
+      ? ' Effort becomes this model’s own default.'
+      : ''
+  const waiting = waitingSwitch
+    ? ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
+    : ''
+  return {
+    kind: 'switch',
+    queued: working || queued > 0,
+    line: `Switches ${when}without a restart.${effort}${waiting}`,
+  }
 }

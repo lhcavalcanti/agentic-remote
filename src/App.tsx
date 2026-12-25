@@ -18133,9 +18133,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         }} />}
       <RuntimeDialog
         onClose={() => setRuntimeOpen(false)}
-        onConfigured={(session) => {
+        onConfigured={(session, announcement) => {
           setSessions((current) => upsertSession(current, session))
           setRuntimeOpen(false)
+          if (announcement) {
+            announceCategory(announcement)
+          }
         }}
         open={runtimeOpen}
         session={selected}

@@ -1967,8 +1967,8 @@
     "server/queued-provider-dispatch.test.ts": "221ada249ac87e638af61a265586d0887ae9858f148d006f29748c43f9b0cbe9",
     "server/queued-sdk-prompt.test.ts": "ec6e50b35a7809a8f34d21d7c22f62c7965a979aac1f9b043708c99c09b776c0",
     "server/queued-sdk-prompt.ts": "8ef72860a70edb1c45be0d37b269f95ef208fca2acb30da8d8732bc18170561c",
-    "server/recovery-context.test.ts": "68fa2925d6c510f2beb8cb38e81855373ba11d7c18d51f51b7bea729f96399fe",
-    "server/recovery-context.ts": "ecddbcec9ac0248cf4aa0a56857dcdb9971d42f392a9e20ef2046626e1447a9b",
+    "server/recovery-context.test.ts": "3e2be03efeadf07c7944507e7749d134236113ace8cf1c158b638239db4b62b3",
+    "server/recovery-context.ts": "e8b5edb1f3945252af3294c2b0a9a1c0395d3fb655e9626928a746b041f4ab37",
     "server/recovery-question-styles.test.ts": "a2b2670531022fefdad6728c3d1e0738c07d251f9d7e7207d599b01ddb11d0e8",
     "server/recovery-resend-durability.test.ts": "d262dc5e65322806e1b11422eb3aeb39a1913fa3c350de6d8629eb51be17a0e9",
     "server/recovery-seed-guards.test.ts": "160e953bd4df95e34fceef919508b17ba88f5687d978cf2aa8adf4d5cb44a3b2",
@@ -2993,18 +2993,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "d3be838597f24cd93fec207fbe9e00b1d9ea8c81c6484c2452f54bb60da6a99c",
+    "GRAPH_REPORT.md": "47c6ec2aa2879ee3cac88f1a3ed152e09267f81c4cd7e6b36326330b1ab3db8b",
     "communities.json": "7a6328dde3b47f142dc9b4cc7c68f2842b61630670a6cc0251e2830df48b93f7",
-    "graph.html": "1e3976dc0ad69284ede4adae02923d3459dc76422d9faf0c54b292670e297e2e",
-    "graph.json": "3a1ee6803f09d83b613f1c07236e2db62b1eaf85aaac01c104b2f924bc731e3c"
+    "graph.html": "49cadc24f09f4ee3a0608192ba6b503941941b61acd1536a9d04e60c0ab79905",
+    "graph.json": "158d0fed5065ceb153242248421501ae425245b94a45dc54828fbc7789e98c41"
   },
   "schema_version": 1,
-  "source_commit": "8b54da1c150b2706050543fc60a4b06f0636d0c4",
-  "source_fingerprint": "179336487d0d33dead847dc074ad71c02c4e199c414533c2e354e200b292fe94",
+  "source_commit": "f119dcd799ffe2f8b663ccac08dfcc4ec3ab6ab4",
+  "source_fingerprint": "ad2e352adfa71395a23574e9d4cea9a8e00c63a3af64a4abe218262e242798f8",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.test.ts",
-    "server/agent-service.ts",
     "server/recovery-context.test.ts",
     "server/recovery-context.ts"
   ]

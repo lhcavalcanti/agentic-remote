@@ -46,8 +46,9 @@ function briefMessage(message: ChatMessage, index: number): BriefMessage | undef
   }
   const collapsed = message.content.replace(/\s+/gu, ' ').trim()
   if (!collapsed) return undefined
+  // Not inside a surrogate pair, so an emoji is kept whole or left out.
   const shortened = collapsed.length > MAX_MESSAGE_CHARACTERS
-    ? `${collapsed.slice(0, MAX_MESSAGE_CHARACTERS - 1)}…`
+    ? `${collapsed.slice(0, MAX_MESSAGE_CHARACTERS - 1).replace(/[\uD800-\uDBFF]$/, '')}…`
     : collapsed
   const content = withinBytes(shortened, MAX_MESSAGE_BYTES)
   const truncated = content !== collapsed

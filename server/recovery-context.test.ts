@@ -86,4 +86,13 @@ describe('buildRecoveryBrief', () => {
     expect(brief.prompt).toContain('recent-4')
     expect(() => assertTerminalMessageFits(brief.prompt)).not.toThrow()
   })
+
+  it('cuts a long message on a character boundary, never inside an emoji', () => {
+    // The 1,600-character cut falls between the two halves of the emoji.
+    const brief = buildRecoveryBrief([message('long', 'user', `${'a'.repeat(1_598)}😀${'b'.repeat(100)}`)])
+
+    expect(brief.prompt).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/)
+    expect(brief.prompt).toContain(`${'a'.repeat(1_598)}…`)
+    expect(brief.truncated).toBe(true)
+  })
 })

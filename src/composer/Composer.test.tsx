@@ -353,6 +353,20 @@ describe('a queue on hold (#1052)', () => {
     expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 messages are waiting behind')
   })
 
+  // The line names the held message; right-to-left text stays isolated so
+  // the comma and the closing quote keep their places.
+  it('names the held message in an isolated quote, in the line and the announcement', async () => {
+    const selected = { ...held('unconfirmed', 2), failedPrompt: { content: 'שלום synthetic text', failedAt: 'synthetic-token', uncertain: true } }
+    render(<Composer {...props({ selected })} />)
+    const line = screen.getByRole('group', { name: 'Queue on hold' })
+    expect(line).toHaveTextContent('2 messages are waiting behind “שלום synthetic text”, which may not have arrived.')
+    const quote = line.querySelector('bdi')
+    expect(quote).toHaveTextContent(/^שלום synthetic text$/)
+    expect(quote).toHaveClass('queue-hold__quote')
+    await vi.waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
+      .toHaveTextContent('2 messages are waiting behind “שלום synthetic text”, which may not have arrived.'))
+  })
+
   it('announces the hold in StrictMode too', async () => {
     render(<StrictMode><Composer {...props({ selected: held('unconfirmed', 3) })} /></StrictMode>)
     await vi.waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))

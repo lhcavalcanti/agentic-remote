@@ -14377,6 +14377,56 @@ describe('AgentService deletion', () => {
       }
     })
 
+    it('keeps the hold when Send again would queue a command this SDK session does not have', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-command-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await store.update(created.id, (session) => {
+          session.status = 'idle'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: '/src/synthetic.ts throws on load', failedAt: token, command: true }
+        })
+        await expect(service.resolveQueueHold(created.id, token, 'send')).rejects.toMatchObject({ statusCode: 409 })
+        expect(service.getSession(created.id)?.queueHold).toMatchObject({ acknowledges: token, count: 1 })
+        expect(service.getSession(created.id)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['Synthetic older message'])
+        await service.resolveQueueHold(created.id, token, 'skip')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Synthetic older message']))
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('keeps an SDK session running when its hold is answered during a turn', async () => {
+      const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-held-running-'))
+      directories.push(directory)
+      const client = new FakeCopilotClient()
+      const store = new SessionStore(path.join(directory, 'state'))
+      const service = new AgentService(store, client, async () => [], async () => undefined)
+      await service.start()
+      try {
+        const created = await service.createSession(directory, false)
+        await service.sendMessage(created.id, 'Synthetic running turn')
+        await vi.waitFor(() => expect(client.session.sentPrompts).toEqual(['Synthetic running turn']))
+        await store.update(created.id, (session) => {
+          session.status = 'error'
+          session.queuedPrompts = [{ id: 'older', content: 'Synthetic older message', createdAt: new Date().toISOString() }]
+          session.queuedCount = 1
+          session.failedPrompt = { content: submitted, failedAt: token }
+        })
+        const released = await service.resolveQueueHold(created.id, token, 'skip')
+        expect(released.status).toBe('running')
+        expect(service.getSession(created.id)?.status).toBe('running')
+      } finally {
+        await service.stop()
+      }
+    })
+
     it('does not report a send as held when its own message is the one that failed', async () => {
       const { service, terminal, sessionId } = await startupFifoFixture(false)
       try {

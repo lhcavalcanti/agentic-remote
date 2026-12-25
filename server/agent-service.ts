@@ -7390,7 +7390,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.getSession(sessionId)?.queueHold?.acknowledges !== acknowledges) throw stale()
     const released = await this.admissions.run(sessionId, async () => {
       if (this.resendInFlight(sessionId, acknowledges)) throw stale()
-      const session = await this.store.releaseQueueHold(sessionId, acknowledges, action)
+      const terminal = this.externalSessionIds.has(sessionId) || this.store.backend(sessionId) === 'terminal'
+      const failed = this.store.get(sessionId, { window: 1 })?.failedPrompt
+      // A command this SDK session does not have would stop the drain when it
+      // reached it, with no hold to answer; refused here, the hold stays and
+      // Skip it still lets the rest go on.
+      if (action === 'send' && !terminal && failed?.failedAt === acknowledges && failed.command) {
+        await this.normalizeQueuedContent(sessionId, failed.content, true)
+      }
+      const session = await this.store.releaseQueueHold(
+        sessionId, acknowledges, action, !terminal && this.activePrompts.has(sessionId))
       // Send again admitted work, so a Clear that waited on it must not discard it.
       if (action === 'send') this.admissions.markCommitted(sessionId)
       return session

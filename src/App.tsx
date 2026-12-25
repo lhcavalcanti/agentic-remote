@@ -4705,8 +4705,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   const [queueActionId, setQueueActionId] = useState<string>()
   // The session whose hold is being answered. Its Send waits meanwhile, so an
   // answer and a send for the same session never overlap (#1052).
-  const [queueHoldPending, setQueueHoldPending] = useState<string | undefined>(undefined)
-  const answeringHold = useRef<string | undefined>(undefined)
+  const [queueHoldPending, setQueueHoldPending] = useState(false)
+  // The hold each session's message box last gave its held message up to.
+  const releasedHolds = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -9797,6 +9798,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
+    // A held message is only in its hold's line, never in the box (#1052).
+    if (failedAt && sessionsRef.current.find((session) => sessionKey(session) === key)?.queueHold?.acknowledges === failedAt) {
+      return
+    }
     // An empty editor while a submission is pending is not a free draft.
     // Only the response to that request can release its ownership.
     if (
@@ -9862,6 +9867,26 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
+  // A held message's text, its token and what was remembered about it leave
+  // the message box (#1052). Text still equal to the held message, pastes
+  // expanded and ends trimmed, goes with them: the line names it, and sending
+  // it would be a second copy. Anything else stays as an ordinary draft, with
+  // no token and with any warning it carries.
+  function releaseHeldRecovery(key: string, held: string) {
+    const existing = composerDraftsRef.current[key]
+    const draft = existing ? durableComposerDraft(key, existing) : undefined
+    if (draft?.text && expandComposerPastes(draft.text, draft.pastes).trim() === held.trim()) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      reconcileComposerAttachmentRows(key)
+    }
+    forgetRestoredDraft(key)
+    handledFailures.current.delete(key)
+    restoredFailures.current.delete(key)
+    unshownFailures.current.delete(key)
+  }
+
   function submissionInFlight(key: string): boolean {
     return [...submissionsInFlight.current].some((submittedKey) =>
       followReplacementsRef.current(submittedKey) === key,
@@ -9886,6 +9911,25 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         failedSubmissionBindings.current[key] === restoredDraftStamps.current[key] &&
         failedSubmissionBindings.current[key] !== undefined,
       )
+      // While a hold names this failure, its message is only in the line
+      // (#1052): the box gives up the failure's token, and its untouched text.
+      // Once per hold: the same words typed again afterwards are the user's.
+      if (failed?.content && session.queueHold?.acknowledges === failed.failedAt) {
+        if (releasedHolds.current.get(key) !== failed.failedAt) {
+          releasedHolds.current.set(key, failed.failedAt)
+          releaseHeldRecovery(key, failed.content)
+        }
+        // The warning this tab already gave for it gives way to the line.
+        if (
+          selectedRef.current &&
+          sessionKey(selectedRef.current) === key &&
+          warnedUncertain.current.get(key) === stamped
+        ) {
+          setError((current) => current === UNCERTAIN_DELIVERY_WARNING ? undefined : current)
+        }
+        continue
+      }
+      releasedHolds.current.delete(key)
       if (failed?.content) {
         // A different failure from the one this client is holding. The one it
         // was handed has been answered by somebody, and leaving that text on
@@ -9909,20 +9953,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // Only for the conversation the reader is looking at. Said for one
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
-        // A hold on this same failure says it in its own line (#1052).
-        const heldHere = session.queueHold?.reason === 'unconfirmed' && session.queueHold.acknowledges === failed.failedAt
-        // The warning this tab already gave for it gives way to the line.
-        if (
-          heldHere &&
-          selectedRef.current &&
-          sessionKey(selectedRef.current) === key &&
-          warnedUncertain.current.get(key) === stamped
-        ) {
-          setError((current) => current === UNCERTAIN_DELIVERY_WARNING ? undefined : current)
-        }
         if (
           failed.uncertain &&
-          !heldHere &&
           selectedRef.current &&
           sessionKey(selectedRef.current) === key &&
           warnedUncertain.current.get(key) !== stamped
@@ -13011,10 +13043,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // A held message, sent to its session wherever the reader is by then.
     held?: HeldSubmission,
   ): Promise<HeldDeliveryOutcome | undefined> {
-    // While this session's hold is answered, Send waits and the draft stays.
-    if (!held && selectedKey && answeringHold.current === followReplacementsRef.current(selectedKey)) {
-      return undefined
-    }
     if (!held && dictationHere) {
       sendAfterDictation(enqueue ? 'queue' : 'send')
       return undefined
@@ -14770,53 +14798,21 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
-    if (!target || !hold || answeringHold.current || selectedRetained) return
-    if (submissionInFlight(sessionKey(target))) return
-    const heldText = target.failedPrompt?.failedAt === hold.acknowledges ? target.failedPrompt.content : undefined
-    answeringHold.current = sessionKey(target)
-    setQueueHoldPending(answeringHold.current)
+    if (!target || !hold || queueHoldPending || selectedRetained) return
+    const key = sessionKey(target)
+    setQueueHoldPending(true)
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
-      retireAnsweredRecovery(sessionKey(target), hold.acknowledges, heldText)
       if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : String(caught))
+      // Said only over the session it was for; the reader may have moved on.
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
     } finally {
-      answeringHold.current = undefined
-      setQueueHoldPending(undefined)
+      setQueueHoldPending(false)
     }
-  }
-
-  // The failure just answered is spent, and so is its token: a send carrying
-  // it would be refused. Only the held message's own text goes, and only
-  // untouched; a retry's text that never reached the hub, or an edit, is the
-  // user's and stays as a new message. No send of this tab's is out for the
-  // session meanwhile: answering waits for one, and Send waits for the answer,
-  // and a send left unaccepted by a reload is text again by then.
-  function retireAnsweredRecovery(key: string, token: string, heldText: string | undefined) {
-    if (failedSubmissionBindings.current[key] !== token) return
-    const { [key]: _spent, ...remainingBindings } = failedSubmissionBindings.current
-    failedSubmissionBindings.current = remainingBindings
-    writeStored('agentic-remote:composer-submission-failures', JSON.stringify(remainingBindings))
-    if (heldText !== undefined) {
-      restoredDraftContents.current = { ...restoredDraftContents.current, [key]: heldText }
-      persistComposerRecoveryIdentity()
-    }
-    const existing = composerDraftsRef.current[key]
-    if (existing?.deliveryUncertain) {
-      updateComposerDrafts([], (current) => {
-        const draft = current[key]
-        if (!draft?.deliveryUncertain) return current
-        const { deliveryUncertain: _answered, ...remaining } = draft
-        return { ...current, [key]: remaining }
-      })
-    }
-    if (heldText !== undefined) removeUntouchedRecovery(key, heldText)
-    forgetRestoredDraft(key)
-    handledFailures.current.delete(key)
-    restoredFailures.current.delete(key)
-    unshownFailures.current.delete(key)
   }
 
   // Focus the hold line no longer has, through an answer here or a change from
@@ -17645,7 +17641,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             providerCapability={selectedProviderCapability}
             queueActionId={queueActionId}
             // Holding a message for a session that is starting waits for nothing.
-            sending={selected ? sending || queueHoldPending === sessionKey(selected) : false}
+            sending={selected ? sending : false}
             editingQueuedPromptId={editingQueuedPromptId}
             queuedEditUnconfirmed={queuedEditUnconfirmed}
             composer={composerShown}
@@ -17713,7 +17709,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action) => void answerQueueHold(action)}
             onQueueHoldFocusLost={refocusLostQueueHold}
-            queueHoldPending={queueHoldPending !== undefined}
+            queueHoldPending={queueHoldPending}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

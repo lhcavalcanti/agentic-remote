@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent } from 'react'
 import { keepStatusRowFocus } from '../session-actions-focus'
 import type { QueueHold, QueueHoldAction } from '../../shared/contracts'
-import { queueHoldConsequences, queueHoldReason } from '../queue-hold'
+import { queueHoldConsequences, queueHoldReason, queueHoldReasonParts } from '../queue-hold'
 
 /**
  * The queue waits behind a message that may not have arrived or was not sent
@@ -17,15 +17,18 @@ import { queueHoldConsequences, queueHoldReason } from '../queue-hold'
  * press began on this hold. When the line goes away while holding focus, it
  * says so, so focus can be put somewhere instead of falling to the page.
  */
-export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
+export function QueueHoldLine({ hold, quote, disabled, onResolve, onFocusLost }: {
   hold: QueueHold
+  /** The start of the held message, which names it (#1052). */
+  quote?: string
   disabled: boolean
   /** fromKey: the click came from a key (detail 0), not a pointer. */
   onResolve: (action: QueueHoldAction, fromKey: boolean) => void
   onFocusLost?: () => void
 }) {
   const id = useId()
-  const reason = queueHoldReason(hold)
+  const reason = queueHoldReason(hold, quote)
+  const parts = queueHoldReasonParts(hold, quote)
   const root = useRef<HTMLDivElement>(null)
   const focusLost = useRef(onFocusLost)
   focusLost.current = onFocusLost
@@ -63,7 +66,9 @@ export function QueueHoldLine({ hold, disabled, onResolve, onFocusLost }: {
   return (
     <>
     <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" ref={root} role="group">
-      <span>{reason} <span id={`${id}-consequences`}>{queueHoldConsequences(hold)}</span></span>
+      {/* The quote is isolated, so right-to-left text in it cannot move the
+          quote marks or the comma around it. */}
+      <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold)}</span></span>
       <div className="queue-hold__actions">
         <button
           aria-describedby={`${id}-consequences`}

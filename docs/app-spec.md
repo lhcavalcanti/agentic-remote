@@ -2296,8 +2296,12 @@ cut off by a restart leaves the hold answerable. When the session is otherwise i
 nothing needs an answer, the row's status reads "Queue held" with the reason in
 its tooltip and accessible name; a question, permission, waiting or running
 state wins; a running turn reads Working, not Error. The composer says how many
-messages wait behind the held one (a failed head is not counted among them) and
-why, and offers "Send again" and "Skip it", at least 40
+messages wait behind the held one (a failed head is not counted among them),
+names it by quoting its start (whitespace collapsed; an upload's line or a
+collapsed paste's label skipped for the words the user wrote; cut at about 30
+characters, never inside an emoji or accent; isolated with `<bdi>` and wrapping
+rather than widening the line; "your earlier message" when nothing is left),
+says why, and offers "Send again" and "Skip it", at least 40
 px tall (44 px on phones) and wrapping at 320 px. One visible sentence, which
 describes both buttons, says what each does: for an unconfirmed message
 "Sending it again may deliver it twice. Skipping it keeps its text in the
@@ -2306,9 +2310,15 @@ the conversation." The line sits above the composer's scrolling context, so a fo
 strip or the queue cannot push it out of sight; it waits while the on-screen
 keyboard is open, and in a short v2 window it takes the status row's place,
 with a fork strip back in the context below it, and Session actions then
-lists Background tasks. While it shows the same unconfirmed failure, the red
-"may still be in the terminal" banner is not raised as well, and one this tab
-already raised for it goes. While an
+lists Background tasks. While a session has a hold on a failed message, that
+message MUST be only in the line: it is never restored into the message box,
+and the box gives up that failure's token, what was remembered of it, and its
+text while that still equals the held message (pastes expanded, ends trimmed),
+with its attachment rows; any other text stays as an ordinary draft without the
+token. When the hold goes and the failure stays (its waiting messages were
+removed), the failure is restored to the box as without a hold. The red "may
+still be in the terminal" banner is not raised for a held failure, and one this
+tab already raised for it goes. While an
 answer is pending both stay focusable but refuse it, and a held Enter or Space
 (a repeat) does not answer again; a held Tab still moves on. Each hold, keyed
 by its session and token, MUST get buttons of its own, and an answer belongs to
@@ -2325,12 +2335,12 @@ Send again, in one store change, puts the failed message back first in the
 queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
-receipt marked stopped, with a notice. Text this tab restored from that
-failure is then spent: the held message's own text, left untouched, goes;
-an edit, or a retry's text that never reached the hub, stays as a new message
-without the failure's token. An answer and a send for the same session never
-overlap: answering waits for a send that is out, and while the answer is out
-that session's Send is disabled, Enter does nothing and the draft stays. Either one clears a failed status, then
+receipt marked stopped, with a notice. Send again on an SDK session first
+checks a held command against the session's commands; one it does not have is
+refused with 409 and the hold stays, so Skip it still works. A send while an
+answer is out carries no token, so it is only the next message in the queue. A
+refused answer is shown only over the session it was for. Either answer clears
+a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with

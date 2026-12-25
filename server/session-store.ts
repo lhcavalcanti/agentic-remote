@@ -521,9 +521,11 @@ export function queueErrorHoldToken(state: Pick<QueueState, 'promptId' | 'update
   return `${state.promptId}@${state.updatedAt}`
 }
 
-function settleErrorStatus(session: StoredSession): void {
+function settleErrorStatus(session: StoredSession, running = false): void {
   if (session.status !== 'error') return
-  session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : 'idle'
+  // A turn still going on is not idle: settled to idle, it offered actions,
+  // such as moving to tmux, that a running turn must not have.
+  session.status = session.pendingPermission || session.pendingUserInput ? 'waiting' : running ? 'running' : 'idle'
   session.activity = permissionActivity(session.pendingPermission) || session.pendingUserInput?.question
 }
 
@@ -3391,7 +3393,13 @@ export class SessionStore {
    * tried again; `skip` drops the message holding it, its text kept in a
    * notice. Only what the hold names changes, and the queue can drain after.
    */
-  async releaseQueueHold(sessionId: string, acknowledges: string, action: 'skip' | 'send'): Promise<SessionDetail> {
+  async releaseQueueHold(
+    sessionId: string,
+    acknowledges: string,
+    action: 'skip' | 'send',
+    /** An SDK turn is still running for the session. */
+    running = false,
+  ): Promise<SessionDetail> {
     return this.mutate(sessionId, (stored) => {
       const hold = queueHoldOf(stored)
       // Only what the hold names changes: the head's error, or else the failure.
@@ -3399,7 +3407,7 @@ export class SessionStore {
       if (hold?.acknowledges !== acknowledges) {
         throw Object.assign(new Error('This changed while you were deciding. Check the conversation and try again.'), { statusCode: 409 })
       }
-      settleErrorStatus(stored)
+      settleErrorStatus(stored, running)
       const queue = stored.queuedPrompts!
       if (failed) {
         stored.failedPrompt = undefined

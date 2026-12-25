@@ -6,6 +6,7 @@ import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
 import { QueueHoldLine } from './QueueHoldLine'
+import { queueHoldQuote } from '../queue-hold'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import { sessionKey } from '../session-presentation'
 import type { ComposerProps } from './types'
@@ -150,6 +151,7 @@ export function Composer(props: ComposerProps) {
         <QueueHoldLine
           disabled={queueHoldDisabled}
           hold={selected.queueHold}
+          quote={queueHoldQuote(selected)}
           key={holdIdentity}
           onFocusLost={onQueueHoldFocusLost}
           onResolve={answerQueueHold}

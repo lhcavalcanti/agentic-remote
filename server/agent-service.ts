@@ -4424,6 +4424,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     input: ConfigureRuntimeInput,
   ): Promise<SessionDetail> {
+    this.assertNotRetained(id, 'changing its runtime')
+    // The model the dialog knew: a /model taken in from here on, during the
+    // catalog refresh too, would be undone by settings that name it.
+    const knownModel = this.store.get(id)?.runtime?.model
     // The catalog comes first: from taking in the log to the relaunch nothing
     // waits on the network, so a turn logged meanwhile can't be missed.
     try {
@@ -4435,9 +4439,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { cause: error },
       )
     }
-    // The model the dialog knew: a /model in the log not read yet would be
-    // undone by settings that name it.
-    const knownModel = this.store.get(id)?.runtime?.model
     return this.withTerminalQueueHeld(id, () => this.serializeLifecycle(
       id,
       () => this.configureRuntimeSerialized(id, input, knownModel),
@@ -4457,7 +4458,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       'Runtime settings can only change while the session is idle',
       409,
     ))
-    if (this.externalSessionIds.has(id) && stored.runtime?.model !== knownModel) {
+    if (this.externalSessionIds.has(id) && knownModel !== undefined && stored.runtime?.model !== knownModel) {
       throw lifecycleRefusal(
         'The session had new activity meanwhile, so nothing was changed. Try again.',
         'terminal-log-changed',
@@ -4854,7 +4855,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       external && (
         version === undefined
-          ? stored.messages.some(({ role }) => role !== 'notice')
+          // A delivery that never got a log is recovered by a restart.
+          ? stored.messages.some(({ role }) => role !== 'notice') &&
+            !stored.failedPrompt && !this.store.terminalHandoff(id)
           : version !== this.eventLogVersions.get(id)
       )
     ) {
@@ -10964,7 +10967,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscriptFor(sessionId: string, pacedAt?: number): Promise<void> {
     if (this.modelPromptLimits.size > 0 && this.takenInWithoutCatalog.has(sessionId)) {
-      await this.refreshRuntimeWithCatalog(sessionId)
+      await this.refreshRuntimeWithCatalog(sessionId, pacedAt)
     }
     if (this.isTerminalRecoveryPending(sessionId)) return
     const pendingHandoff = this.pendingTerminalPromptDispatches.get(sessionId)
@@ -11033,9 +11036,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   /**
    * Gives a terminal log taken in without the model catalog what the catalog
    * says, such as the tier a /model gives. Only the runtime changes; the note
-   * stays until a read and write succeed.
+   * stays until a read and write succeed. A failure throws in a direct sync,
+   * so Restart, Clear and Configure refuse instead of relaunching blind.
    */
-  private async refreshRuntimeWithCatalog(sessionId: string): Promise<void> {
+  private async refreshRuntimeWithCatalog(sessionId: string, pacedAt?: number): Promise<void> {
     try {
       const runtimeFromLog = this.eventProjection(sessionId, await this.sessionEventReader(sessionId)).runtime()
       const updated = await this.store.updateIf(sessionId, (session) => {
@@ -11046,8 +11050,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       })
       this.takenInWithoutCatalog.delete(sessionId)
       if (updated) this.publish(updated)
-    } catch {
-      // The next pass tries again.
+    } catch (error) {
+      if (pacedAt === undefined) throw error
     }
   }
 

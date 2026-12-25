@@ -6714,12 +6714,16 @@ describe('AgentService deletion', () => {
       data: { previousModel: 'fixture-configurable', newModel: 'fixture-long', reasoningEffort: null, contextTier: null, source: 'model_command' },
     }] as unknown as SessionEvent[]
     const terminal = { restart: vi.fn(async () => true) }
+    const reads = { fail: false }
     const service = new AgentService(
       new SessionStore(path.join(directory, 'state')),
       client,
       async () => [{ id: 'late', cwd: directory, title: 'late', updatedAt: new Date().toISOString() }],
       async () => undefined,
-      async () => events,
+      async () => {
+        if (reads.fail) throw new Error('The log could not be read')
+        return events
+      },
       async () => 'v1',
       { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), ...terminal },
     )
@@ -6732,7 +6736,7 @@ describe('AgentService deletion', () => {
       client.listModelsError = undefined
       await service.providerRuntimeOptions('copilot')
     }
-    return { service, directory, terminal, loadCatalog }
+    return { service, directory, terminal, loadCatalog, reads }
   }
 
   it('restarts with the tier /model gives when the catalog loads after the log was taken in', async () => {
@@ -6758,6 +6762,19 @@ describe('AgentService deletion', () => {
     expect(terminal.restart).toHaveBeenCalledWith('late', directory, expect.objectContaining({
       model: 'fixture-long', contextTier: 'long_context',
     }))
+    await service.stop()
+  })
+
+  it('refuses a restart when the late catalog\'s runtime refresh can\'t read the log', async () => {
+    const { service, terminal, loadCatalog, reads } = await lateCatalog()
+
+    await loadCatalog()
+    reads.fail = true
+
+    await expect(service.restartSession('late')).rejects.toMatchObject({
+      statusCode: 503, reasonCode: 'terminal-log-unavailable',
+    })
+    expect(terminal.restart).not.toHaveBeenCalled()
     await service.stop()
   })
 
@@ -6994,6 +7011,22 @@ describe('AgentService deletion', () => {
 
     await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
     expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses a settings change when a /model is taken in during the catalog refresh', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    const internals = service as unknown as { refreshRuntimeModels: () => Promise<void> }
+    const refresh = internals.refreshRuntimeModels.bind(service)
+    vi.spyOn(internals, 'refreshRuntimeModels').mockImplementation(async () => {
+      await refresh()
+      await service.refreshTranscripts()
+    })
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toMatchObject({ statusCode: 409, reasonCode: 'terminal-log-changed' })
+    expect(terminal.configure).not.toHaveBeenCalled()
     await service.stop()
   })
 

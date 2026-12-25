@@ -1,5 +1,5 @@
 {
-  "built_at_commit": "f3104580c98ab68d0a4c3d7dbb560cf763500ebc",
+  "built_at_commit": "d55200220fc90e48c4b022f6e0033a206bd8828b",
   "directed": true,
   "graph": {},
   "hyperedges": [],
@@ -198030,7 +198030,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14696",
+      "source_location": "L14688",
       "target": "server_agent_service_test_agentstartedoutofwindow",
       "weight": 1.0
     },
@@ -198052,7 +198052,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19494",
+      "source_location": "L19486",
       "target": "server_agent_service_test_closableservice",
       "weight": 1.0
     },
@@ -198107,7 +198107,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15791",
+      "source_location": "L15783",
       "target": "server_agent_service_test_externalterminalservice",
       "weight": 1.0
     },
@@ -198151,7 +198151,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19469",
+      "source_location": "L19461",
       "target": "server_agent_service_test_messagesasevents",
       "weight": 1.0
     },
@@ -198162,7 +198162,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L16032",
+      "source_location": "L16024",
       "target": "server_agent_service_test_normalizequeuedcontent",
       "weight": 1.0
     },
@@ -198239,7 +198239,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L16031",
+      "source_location": "L16023",
       "target": "server_agent_service_test_retryterminalqueueclaim",
       "weight": 1.0
     },
@@ -198250,7 +198250,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15553",
+      "source_location": "L15545",
       "target": "server_agent_service_test_sendbesideshells",
       "weight": 1.0
     },
@@ -198283,7 +198283,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19537",
+      "source_location": "L19529",
       "target": "server_agent_service_test_sessionstate",
       "weight": 1.0
     },
@@ -198294,7 +198294,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17111",
+      "source_location": "L17103",
       "target": "server_agent_service_test_startupfifofixture",
       "weight": 1.0
     },
@@ -198327,7 +198327,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19523",
+      "source_location": "L19515",
       "target": "server_agent_service_test_terminalfake",
       "weight": 1.0
     },
@@ -198349,7 +198349,7 @@
       "relation": "contains",
       "source": "server_agent_service_test",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15912",
+      "source_location": "L15904",
       "target": "server_agent_service_test_waketerminalqueue",
       "weight": 1.0
     },
@@ -198734,7 +198734,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_agentstartedoutofwindow",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14697",
+      "source_location": "L14689",
       "target": "server_agent_service_test_deliveredbehindturn",
       "weight": 1.0
     },
@@ -198806,7 +198806,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19508",
+      "source_location": "L19500",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -198818,7 +198818,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19505",
+      "source_location": "L19497",
       "target": "server_agent_service_test_configurablemodel",
       "weight": 1.0
     },
@@ -198830,7 +198830,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19518",
+      "source_location": "L19510",
       "target": "server_agent_service_test_deferredsession_on",
       "weight": 1.0
     },
@@ -198842,7 +198842,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19504",
+      "source_location": "L19496",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -198854,7 +198854,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19519",
+      "source_location": "L19511",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -198866,7 +198866,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19506",
+      "source_location": "L19498",
       "target": "server_agent_service_test_terminalfake",
       "weight": 1.0
     },
@@ -198878,7 +198878,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_closableservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19503",
+      "source_location": "L19495",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -199082,7 +199082,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_externalterminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15811",
+      "source_location": "L15803",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -199094,7 +199094,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_externalterminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15794",
+      "source_location": "L15786",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -199106,7 +199106,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_externalterminalservice",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15812",
+      "source_location": "L15804",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -199591,7 +199591,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15595",
+      "source_location": "L15587",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -199603,7 +199603,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15608",
+      "source_location": "L15600",
       "target": "server_agent_service_test_deferredsession_send",
       "weight": 1.0
     },
@@ -199615,7 +199615,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15561",
+      "source_location": "L15553",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -199627,7 +199627,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15607",
+      "source_location": "L15599",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -199639,7 +199639,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_sendbesideshells",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15596",
+      "source_location": "L15588",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -199651,7 +199651,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17140",
+      "source_location": "L17132",
       "target": "server_agent_service_agentservice",
       "weight": 1.0
     },
@@ -199663,7 +199663,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17117",
+      "source_location": "L17109",
       "target": "server_agent_service_test_configurablemodel",
       "weight": 1.0
     },
@@ -199675,7 +199675,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17116",
+      "source_location": "L17108",
       "target": "server_agent_service_test_fakecopilotclient",
       "weight": 1.0
     },
@@ -199687,7 +199687,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17156",
+      "source_location": "L17148",
       "target": "server_agent_service_test_fakecopilotclient_start",
       "weight": 1.0
     },
@@ -199699,7 +199699,7 @@
       "relation": "calls",
       "source": "server_agent_service_test_startupfifofixture",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17141",
+      "source_location": "L17133",
       "target": "server_session_store_sessionstore",
       "weight": 1.0
     },
@@ -615022,7 +615022,7 @@
       "label": "agentStartedOutOfWindow()",
       "norm_label": "agentstartedoutofwindow()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L14696"
+      "source_location": "L14688"
     },
     {
       "_callable": true,
@@ -615046,7 +615046,7 @@
       "label": "closableService()",
       "norm_label": "closableservice()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19494"
+      "source_location": "L19486"
     },
     {
       "_callable": true,
@@ -615250,7 +615250,7 @@
       "label": "externalTerminalService()",
       "norm_label": "externalterminalservice()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15791"
+      "source_location": "L15783"
     },
     {
       "_callable": true,
@@ -615383,7 +615383,7 @@
       "label": "messagesAsEvents()",
       "norm_label": "messagesasevents()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19469"
+      "source_location": "L19461"
     },
     {
       "_callable": true,
@@ -615395,7 +615395,7 @@
       "label": "normalizeQueuedContent()",
       "norm_label": "normalizequeuedcontent()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15923"
+      "source_location": "L15915"
     },
     {
       "_origin": "ast",
@@ -615477,7 +615477,7 @@
       "label": "retryTerminalQueueClaim()",
       "norm_label": "retryterminalqueueclaim()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L16031"
+      "source_location": "L16023"
     },
     {
       "_callable": true,
@@ -615489,7 +615489,7 @@
       "label": "sendBesideShells()",
       "norm_label": "sendbesideshells()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15553"
+      "source_location": "L15545"
     },
     {
       "_callable": true,
@@ -615524,7 +615524,7 @@
       "label": "sessionState()",
       "norm_label": "sessionstate()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19537"
+      "source_location": "L19529"
     },
     {
       "_callable": true,
@@ -615536,7 +615536,7 @@
       "label": "startupFifoFixture()",
       "norm_label": "startupfifofixture()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L17111"
+      "source_location": "L17103"
     },
     {
       "_callable": true,
@@ -615573,7 +615573,7 @@
       "label": "terminalFake()",
       "norm_label": "terminalfake()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L19523"
+      "source_location": "L19515"
     },
     {
       "_callable": true,
@@ -615597,7 +615597,7 @@
       "label": "wakeTerminalQueue()",
       "norm_label": "waketerminalqueue()",
       "source_file": "server/agent-service.test.ts",
-      "source_location": "L15912"
+      "source_location": "L15904"
     },
     {
       "_callable": true,

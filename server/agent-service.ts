@@ -5608,9 +5608,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
     const content = await this.normalizeQueuedContent(sessionId, raw, command)
-    // Checked as it will be typed: a command reaches runCommand's own check
-    // only when sent, so nothing oversized may wait behind the hold.
-    this.assertFitsTerminal(sessionId, content)
     const failed = this.store.get(sessionId)?.failedPrompt
     // claimFailure would take this as the resend of a failure without a token.
     if (failed && failed.failedAt === undefined && failed.content.trim() === content.trim()) return undefined

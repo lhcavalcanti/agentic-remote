@@ -946,13 +946,14 @@ export class RemoteNodeClient extends EventEmitter<RemoteNodeClientEvents> {
     sessionId: string,
     input: ExecuteCommandInput,
   ): Promise<SessionDetail> {
-    const response = await this.request<{ session: SessionDetail }>(
+    const response = await this.request<{ session: SessionDetail; held?: unknown }>(
       `/node-api/sessions/${encodeURIComponent(sessionId)}/commands`,
       {
         method: 'POST',
         body: JSON.stringify(input),
       },
     )
+    noteForwardedHold(response?.held)
     return response.session
   }
 

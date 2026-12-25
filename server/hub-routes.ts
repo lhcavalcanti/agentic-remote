@@ -1336,15 +1336,14 @@ export async function registerHubRoutes(
 
   app.post<{ Params: SessionParams }>(
     '/api/computers/:computerId/sessions/:sessionId/commands',
-    async (request) => {
+    async (request, reply) => {
       const input = executeCommandSchema.parse(request.body)
-      return {
-        session: await manager.executeCommand(
-          pairedComputer(request),
-          request.params.sessionId,
-          input,
-        ),
-      }
+      const { session, held } = await sendReportingHold(() => manager.executeCommand(
+        pairedComputer(request),
+        request.params.sessionId,
+        input,
+      ))
+      return reply.code(202).send({ session, ...(held ? { held } : {}) })
     },
   )
 

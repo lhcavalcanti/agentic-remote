@@ -304,6 +304,31 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold.mock.calls).toEqual([['send']])
   })
 
+  // A click that names no pointer cannot say which press it ends; when the
+  // presses disagree on the hold, it answers nothing rather than the latest.
+  it('answers nothing for a click without a pointer while presses disagree', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 1 })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    const skip = screen.getByRole('button', { name: 'Skip it' })
+    fireEvent.pointerDown(skip, { pointerId: 2 })
+    fireEvent.click(skip, { detail: 1 })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    // A pointer with no record of its own, while another hold's press is kept.
+    view.rerender(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 1 })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    act(() => { screen.getByRole('button', { name: 'Skip it' })
+      .dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, pointerId: 9 })) })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Skip it' }), { pointerId: 3 })
+    fireEvent.click(screen.getByRole('button', { name: 'Skip it' }), { detail: 1 })
+    expect(onResolveQueueHold.mock.calls).toEqual([['skip']])
+  })
+
   it('forgets a press the browser cancelled', () => {
     const onResolveQueueHold = vi.fn()
     const first = held('failed')
@@ -384,6 +409,25 @@ describe('a queue on hold (#1052)', () => {
     view.rerender(<Composer {...props({ selected: held('unconfirmed', 4), queueHoldOwnSend: { id: 2, count: 3 } })} />)
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/)
+    // The same words again are news again: the region is emptied first.
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 3, count: 3 } })} />)
+    expect(live()).toHaveTextContent(/^$/)
+    await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/))
+  })
+
+  // The reply to this tab's own send can be what first shows the hold: that
+  // send is still news, and it is said alone, without the hold's sentence.
+  it('announces an own send that brings the line with it, and only that', async () => {
+    const live = () => screen.getByTestId('queue-hold-announcement')
+    const view = render(<Composer {...props()} />)
+    const heard: string[] = []
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2 } })} />)
+    const observer = new MutationObserver(() => heard.push(live().textContent ?? ''))
+    observer.observe(live(), { childList: true, characterData: true, subtree: true })
+    await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 2 messages are waiting\.$/))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    observer.disconnect()
+    expect(heard.filter(Boolean)).toEqual(['Queued behind your earlier message. 2 messages are waiting.'])
   })
 
   // The line names the held message; right-to-left text stays isolated so

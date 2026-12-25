@@ -2622,6 +2622,19 @@ describe('multi-node hub', () => {
       })
       expect(handed.statusCode, handed.body).toBe(202)
       expect(handed.json()).not.toHaveProperty('held')
+      vi.spyOn(service, 'executeCommand').mockImplementation(async (sessionId: string, _command: string, enqueue?: boolean) => {
+        const current = service.getSession(sessionId)!
+        if (!enqueue) return current
+        noteQueuedPrompt('later-command')
+        return { ...current, queuedPrompts: [{ id: 'later-command', content: '/usage', createdAt: new Date().toISOString(), command: true }] }
+      })
+      const command = await app.inject({
+        method: 'POST', url: `${base}/commands`, headers, payload: { command: '/usage', enqueue: true },
+      })
+      expect(command.statusCode, command.body).toBeLessThan(300)
+      expect(command.json().held).toEqual(held)
+      const direct = await app.inject({ method: 'POST', url: `${base}/commands`, headers, payload: { command: '/usage' } })
+      expect(direct.json()).not.toHaveProperty('held')
 
       const invalid = await app.inject({
         method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'discard' },
@@ -2692,11 +2705,16 @@ describe('multi-node hub', () => {
       .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held }, { status: 202 }))
       .mockResolvedValueOnce(Response.json({ session: { ...session('held', 'Held'), queueHold: held } }, { status: 202 }))
       .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held: { reason: 'other' } }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held') }))
     try {
       const send = () => sendReportingHold(() => client.sendMessage('held', { content: 'Synthetic message', enqueue: true }))
       expect((await send()).held).toEqual(held)
       expect(await send()).not.toHaveProperty('held')
       expect(await send()).not.toHaveProperty('held')
+      const command = () => sendReportingHold(() => client.executeCommand('held', { command: '/usage', enqueue: true }))
+      expect((await command()).held).toEqual(held)
+      expect(await command()).not.toHaveProperty('held')
     } finally {
       fetch.mockRestore()
       client.stop()

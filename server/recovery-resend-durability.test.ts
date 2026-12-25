@@ -398,7 +398,7 @@ describe('Durable recovery resend ownership', () => {
           acknowledgesFailure: prepared.json().submission.failedAt,
         },
       })
-      expect(decided.statusCode).toBe(kind === 'command' ? 200 : 202)
+      expect(decided.statusCode).toBe(202)
       expect(context.pastes).toEqual([context.submitted])
     }
   })
@@ -1954,7 +1954,7 @@ describe('Review 5125727881 runtime boundaries', () => {
       { method: 'GET' as const, url: route, expected: 200 },
       { method: 'PATCH' as const, url: route, payload: { title: 'Independent metadata edit' }, expected: 200 },
       { method: 'POST' as const, url: `${route}/messages`, payload: { content: 'Other queued work', enqueue: true }, expected: 202 },
-      { method: 'POST' as const, url: `${route}/commands`, payload: { command: '/usage other-work', enqueue: true }, expected: 200 },
+      { method: 'POST' as const, url: `${route}/commands`, payload: { command: '/usage other-work', enqueue: true }, expected: 202 },
     ]) {
       const { expected, ...input } = request
       const response = await app.inject({ ...input, headers: { host: 'localhost' } })

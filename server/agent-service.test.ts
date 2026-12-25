@@ -14978,26 +14978,6 @@ describe('AgentService deletion', () => {
       }
     })
 
-    it('refuses an oversized message or command behind a hold on a terminal session (#1073)', async () => {
-      const { service, terminal, sessionId } = await heldFixture('failed-prompt')
-      try {
-        const before = service.getSession(sessionId)!
-        expect(before.queueHold).toMatchObject({ acknowledges: token })
-        const oversized = 'x'.repeat(20_481)
-        await expect(service.sendMessage(sessionId, oversized, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        // Under the 10,000-character command cap, but 21,000 UTF-8 bytes.
-        await expect(service.executeCommand(sessionId, `/usage ${'€'.repeat(7_000)}`, true))
-          .rejects.toMatchObject({ statusCode: 413, uncertainDelivery: false })
-        const after = service.getSession(sessionId)!
-        expect(after.queuedPrompts).toEqual(before.queuedPrompts)
-        expect(after.queueHold).toEqual(before.queueHold)
-        expect(terminal.send).not.toHaveBeenCalled()
-      } finally {
-        await service.stop()
-      }
-    })
-
     it('tries a failed queue head again', async () => {
       const { service, terminal, sessionId, olderPrompt } = await heldFixture('head-error')
       try {

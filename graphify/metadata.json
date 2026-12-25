@@ -1051,9 +1051,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 395,
+  "communities": 376,
   "community_algorithm": "louvain-seed-42",
-  "edges": 45906,
+  "edges": 45907,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -2097,7 +2097,7 @@
     "server/terminal-queue-delivery.test.ts": "fc45db8cfc844669d8b567c22c8f3da63f7ab00ad8f305be1fcdc70f0259fa23",
     "server/terminal-send-uncertainty.test.ts": "f261c0bbff35184eec65a47f18ea3e123286e8b53f85b2b620f8b475de040f91",
     "server/terminal-session.test.ts": "83bdf78c3058534f50d7312465bc713272bb13682d2dee8481ec72723c72f0d0",
-    "server/terminal-session.ts": "77fab254dca5c638d0d3d893f44f0fd3003c76b85de28a41517c3fc8241a2ad6",
+    "server/terminal-session.ts": "e8a5b65d0f87d0cff99b85e46801b985cb23a7d82d084edb0a96481f70db73e5",
     "server/terminal-startup-deadline.test.ts": "0c194f2f7f054c1a706fea09c2e8eaaf159db71fb34a071e3c0520c473933059",
     "server/terminal-startup-queue.test.ts": "c5ac04c88797d428d18f6ac3cb38353ffda67a83394a93d1b2761f1db2ed4c33",
     "server/terminal-test-fixtures.ts": "4cdf35b6a303104cbec608edebb9fa8fcbdc912dbb1bfb5ab1a5cd3038402576",
@@ -2993,13 +2993,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "b3292cd0bcbff00ee0f53e876757754b7a43e175bcec5c7ddeeaee3d7aa93456",
-    "communities.json": "1257e5879dac3308a5088db07840c6491cfe131145eb4c832609664526f09b2c",
-    "graph.html": "15238c76e2daee0cb5cf7c5f9e4d7e9fc4a3437dba26f80a28f8a0ec1cfb4596",
-    "graph.json": "ee978dfb966442ba52cfe25856327539f01d3e5093ddeba7da729b039ecb4218"
+    "GRAPH_REPORT.md": "71d22fe625b579c73232319fe426a1e93681f586669643c7f5d47420057995df",
+    "communities.json": "72f450708888046729796beeb6ffbaa9cdd9fed9654a53992452c275693b6a5a",
+    "graph.html": "44f76fe0f5186fba311c11bcac3efed49c7f317cbe91d292a63798ad61c4ac0d",
+    "graph.json": "0b37bd16db00a00c0fd6ee4f938a184707e91390149c219a432a0264585fc289"
   },
   "schema_version": 1,
-  "source_commit": "2773e2d7a6844002ff6f4cc65e63a4b53b8cf0a9",
-  "source_fingerprint": "6071140e4c949575f1e8e4681c3911b0b159d8d3e106450ecc0d88d0d31ee5ad",
+  "source_commit": "fbf3ab97412da78c999fc17e11304a957308f4c5",
+  "source_fingerprint": "df7ed6cc340d6196d69d5df475f8392ab4efd785754f1a5d6d01f56038a4b361",
   "working_tree_changes": []
 }

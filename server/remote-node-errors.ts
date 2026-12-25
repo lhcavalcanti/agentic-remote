@@ -1,11 +1,12 @@
 import {
   httpDeliveryUncertain,
+  RECOVERY_DECISION_SPENT,
   SubmissionError,
   type SubmissionReceipt,
 } from '../shared/submission-error.js'
 
 export class RemoteNodeRequestError extends SubmissionError {
-  /** The node's own reason is not on the wire; only a draft conflict is. */
+  /** The node's own reason is not on the wire; only a draft conflict is, and a spent recovery token. */
   readonly reasonCode?: string
 
   constructor(
@@ -15,8 +16,10 @@ export class RemoteNodeRequestError extends SubmissionError {
     uncertainDelivery?: boolean,
     terminalDraftConflict?: boolean,
     definiteStatuses?: ReadonlySet<number>,
+    code?: unknown,
   ) {
     super(message, statusCode, submission, {
+      ...(code === RECOVERY_DECISION_SPENT ? { code } : {}),
       terminalDraftConflict,
       uncertainDelivery: httpDeliveryUncertain(
         statusCode,

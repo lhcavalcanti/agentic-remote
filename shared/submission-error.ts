@@ -28,6 +28,17 @@ export function deliveryUncertaintyFromError(error: unknown): boolean | undefine
   return typeof uncertain === 'boolean' ? uncertain : undefined
 }
 
+/**
+ * The recovery token a send answered was already spent: answered, released or
+ * replaced, from wherever. Nothing was sent. A browser holding that token
+ * keeps the text as a new message rather than the token (#1052).
+ */
+export const RECOVERY_DECISION_SPENT = 'recovery-decision-spent'
+
+export function recoveryDecisionSpentFromError(error: unknown): boolean {
+  return Boolean(error && typeof error === 'object' && Reflect.get(error, 'code') === RECOVERY_DECISION_SPENT)
+}
+
 export function terminalDraftConflictFromError(error: unknown): boolean {
   return Boolean(
     error &&

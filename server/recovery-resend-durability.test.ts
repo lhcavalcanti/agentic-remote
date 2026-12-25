@@ -5,7 +5,7 @@ import path from 'node:path'
 import type { SessionEvent } from '@github/copilot-sdk'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AgentService, type CopilotClientLike, type CopilotSessionLike } from './agent-service.js'
-import { SessionStore } from './session-store.js'
+import { SessionStore, type RecoveryResend } from './session-store.js'
 import { buildApp } from './app.js'
 import type { RemovedQueuedPrompt, SessionDetail } from '../shared/contracts.js'
 import type { SessionService } from './session-service.js'
@@ -83,7 +83,7 @@ async function fixture(kind: SendKind = 'message') {
       commands: {
         list: async () => ({
           commands: [{
-            name: 'usage', description: 'Show usage', kind: 'builtin',
+            name: 'usage', aliases: ['u'], description: 'Show usage', kind: 'builtin',
             allowDuringAgentExecution: true,
           }],
         }),
@@ -398,7 +398,7 @@ describe('Durable recovery resend ownership', () => {
           acknowledgesFailure: prepared.json().submission.failedAt,
         },
       })
-      expect(decided.statusCode).toBe(kind === 'command' ? 200 : 202)
+      expect(decided.statusCode).toBe(202)
       expect(context.pastes).toEqual([context.submitted])
     }
   })
@@ -541,6 +541,460 @@ describe('Durable recovery resend ownership', () => {
     await context.send(context.service, decision)
     expect(context.pastes).toEqual([context.submitted])
   })
+
+  // #1052: a send that joins a held queue is appended behind it in the same
+  // write that sees the hold. With no hold it takes the usual way, which
+  // refuses it while the resend has no receipt.
+  it.each([
+    ['terminal', 'message'],
+    ['terminal', 'command'],
+    ['sdk', 'message'],
+    ['sdk', 'command'],
+  ] as const)(
+    'queues a tokenless %s %s behind a held recovery attempt without a receipt',
+    async (backend, kind) => {
+      const context = backend === 'sdk' ? await sdkFixture() : await fixture()
+      await context.service.store.update(sessionId, (session) => {
+        Object.assign(session, {
+          recoveryResend: { failedAt: originalToken, content: context.original, accepted: false } satisfies RecoveryResend,
+        })
+      })
+      const before = context.service.getSession(sessionId)!
+      const text = kind === 'message' ? 'Synthetic later message' : '/usage later'
+      const send = (enqueue: boolean) => kind === 'message'
+        ? context.service.sendMessage(sessionId, text, enqueue)
+        : context.service.executeCommand(sessionId, text, enqueue)
+      const enqueued = vi.spyOn(context.catalog.rpc.commands, 'enqueue')
+      const unchanged = () => {
+        expect(context.service.getSession(sessionId)?.failedPrompt).toEqual(before.failedPrompt)
+        expect(context.service.store.recoveryResend(sessionId))
+          .toEqual({ failedAt: originalToken, content: context.original, accepted: false })
+        expect(context.pastes).toEqual([])
+        expect(enqueued).not.toHaveBeenCalled()
+      }
+
+      await expect(send(true)).rejects.toMatchObject({ statusCode: 409 })
+      expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+      unchanged()
+
+      await context.service.store.enqueuePrompt(sessionId, {
+        id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+      })
+      await expect(send(false)).rejects.toMatchObject({ statusCode: 409 })
+      await send(true)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      unchanged()
+      expect(context.service.store.get(sessionId)?.queuedPrompts?.map(({ content, command }) => ({ content, command })))
+        .toEqual([
+          { content: 'Synthetic earlier message', command: undefined },
+          { content: text, command: kind === 'command' ? true : undefined },
+        ])
+      expect(context.service.getSession(sessionId)?.queueHold)
+        .toMatchObject({ count: 2, acknowledges: originalToken })
+      if (backend === 'sdk') expect((context as Awaited<ReturnType<typeof sdkFixture>>).calls).toEqual([])
+    },
+  )
+
+  it('appends nothing once the last waiting message is removed before the write', async () => {
+    const context = await fixture()
+    await context.service.store.update(sessionId, (session) => {
+      Object.assign(session, {
+        recoveryResend: { failedAt: originalToken, content: context.original, accepted: false } satisfies RecoveryResend,
+      })
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    const append = context.service.store.appendBehindHold.bind(context.service.store)
+    vi.spyOn(context.service.store, 'appendBehindHold').mockImplementationOnce(async (...args) => {
+      await context.service.store.removeQueuedPrompt(sessionId, 'earlier')
+      return append(...args)
+    })
+    await expect(context.service.sendMessage(sessionId, 'Synthetic later message', true))
+      .rejects.toMatchObject({ statusCode: 409 })
+    expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+    expect(context.pastes).toEqual([])
+  })
+
+  it('reports a token spent by a hold answer committed after the claim check', async () => {
+    const context = await fixture()
+    const claim = context.service.store.claimFailedPrompt.bind(context.service.store)
+    vi.spyOn(context.service.store, 'claimFailedPrompt').mockImplementationOnce(async (...args) => {
+      await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+      return claim(...args)
+    })
+    await expect(context.send(context.service)).rejects.toMatchObject({
+      statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+    })
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1052: a held session in error (a terminal start that timed out, an SDK
+  // follow-up whose delivery is uncertain) still queues a send behind the
+  // hold rather than typing or starting it past the waiting messages.
+  it.each([
+    ['terminal', 'message'],
+    ['sdk', 'message'],
+    ['sdk', 'command'],
+  ] as const)(
+    'queues a %s %s behind a hold in error and keeps the order on Send again',
+    async (backend, kind) => {
+      const context = backend === 'sdk' ? await sdkFixture() : await fixture()
+      const token = backend === 'sdk' ? originalToken : 'terminal-start:synthetic'
+      await context.service.store.update(sessionId, (session) => {
+        session.status = 'error'
+        if (backend === 'terminal') {
+          session.failedPrompt = {
+            content: context.original, failedAt: token, uncertain: true, reason: 'terminal-start-timeout',
+          }
+        }
+      })
+      await context.service.store.enqueuePrompt(sessionId, {
+        id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+      })
+      expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ count: 1, acknowledges: token })
+      const sent = () => backend === 'sdk'
+        ? (context as Awaited<ReturnType<typeof sdkFixture>>).calls
+        : context.pastes
+      const queued = () => context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content) ?? []
+
+      const later = kind === 'message' ? 'Synthetic later message' : '/usage later'
+      if (kind === 'message') await context.service.sendMessage(sessionId, later, true)
+      else await context.service.executeCommand(sessionId, later, true)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      expect(sent()).toEqual([])
+      expect(queued()).toEqual(['Synthetic earlier message', later])
+      expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ count: 2, acknowledges: token })
+
+      await context.service.resolveQueueHold(sessionId, token, 'send')
+      await vi.waitFor(() => expect(sent().length).toBeGreaterThan(0), { timeout: 5_000 })
+      expect([...sent(), ...queued()].slice(0, 3))
+        .toEqual([context.original, 'Synthetic earlier message', later])
+    },
+  )
+
+  // #1069: a command has one form from the moment it arrives, so an
+  // unresolved recovery is known whatever separator or alias it comes back with.
+  it.each([
+    ['saved with a tab, sent with a space', '/usage\tlater', '/usage later'],
+    ['saved with a space, sent with a tab', '/usage later', '/usage\tlater'],
+    ['saved written out, sent as its alias', '/usage later', '/u\tlater'],
+    ['saved as its alias by an older version, sent written out', '/u\tlater', '/usage later'],
+  ])('refuses an unresolved recovery command behind a hold when %s', async (_label, saved, sent) => {
+    const context = await fixture('command')
+    const token = 'resend:synthetic'
+    await context.service.store.update(sessionId, (session) => {
+      session.failedPrompt = { content: saved, failedAt: token, uncertain: true, command: true }
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: token })
+    await expect(context.service.executeCommand(sessionId, sent, true)).rejects.toMatchObject({
+      statusCode: 409, submission: { failedAt: token, accepted: false },
+    })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1069: the one form of a command is written out. An older failure saved
+  // under an alias goes back to the queue under its full name.
+  it.each(['terminal', 'sdk'] as const)('writes out a %s failure saved under an alias on Send again', async (backend) => {
+    const context = backend === 'sdk' ? await sdkFixture('command') : await fixture('command')
+    await context.service.store.update(sessionId, (session) => {
+      session.failedPrompt = { content: '/u\tlater', failedAt: originalToken, uncertain: true, command: true }
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
+    const released = await context.service.resolveQueueHold(sessionId, originalToken, 'send')
+    expect(released.queuedPrompts?.map(({ content, command, submitted }) => ({ content, command, submitted }))).toEqual([
+      { content: '/usage later', command: true, submitted: '/u\tlater' },
+      { content: 'Synthetic earlier message', command: undefined, submitted: undefined },
+    ])
+  })
+
+  // #1069: a command keeps the text it was sent as beside its written-out
+  // name, from the claim or the queue to the failure and back, so the message
+  // box knows its own copy without a command list. Absent when they are equal.
+  it.each([
+    ['its alias', '/u edited', '/u edited'],
+    ['its full name', '/usage edited', undefined],
+  ])('keeps a retried command sent as %s with its failure', async (_label, sent, submitted) => {
+    const context = await fixture('command')
+    await expect(context.service.executeCommand(sessionId, sent, false, originalToken))
+      .rejects.toMatchObject({ statusCode: 409 })
+    const failure = context.service.getSession(sessionId)?.failedPrompt
+    expect(failure).toMatchObject({ content: '/usage edited', command: true })
+    expect(failure?.submitted).toBe(submitted)
+    expect((await context.persisted()).sessions[sessionId].failedPrompt?.submitted).toBe(submitted)
+  })
+
+  it('forgets the text a queued alias command was sent as when it is edited', async () => {
+    const context = await fixture('command')
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    await context.service.executeCommand(sessionId, '/u later', true)
+    const queued = context.service.store.get(sessionId)!.queuedPrompts!.at(-1)!
+    expect(queued.submitted).toBe('/u later')
+    await context.service.updateQueuedPrompt(sessionId, queued.id, '/usage edited')
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.at(-1))
+      .toEqual({ ...queued, content: '/usage edited', submitted: undefined })
+  })
+
+  it('keeps the text a queued alias command was sent as through Send again and a lost reply', async () => {
+    const context = await fixture('command')
+    const typing = gate()
+    context.terminal.send.mockImplementation(async (_id: string, content: string) => {
+      context.pastes.push(content)
+      if (content === '/usage later') {
+        typing.opened()
+        await typing.pending
+      }
+      return true
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
+    await context.service.executeCommand(sessionId, '/u later', true)
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.at(-1))
+      .toMatchObject({ content: '/usage later', command: true, submitted: '/u later' })
+    await context.service.resolveQueueHold(sessionId, originalToken, 'send')
+    await typing.started
+    expect(context.service.getSession(sessionId)?.failedPrompt)
+      .toMatchObject({ content: '/usage later', command: true, submitted: '/u later' })
+    expect((await context.persisted()).sessions[sessionId].failedPrompt)
+      .toMatchObject({ content: '/usage later', submitted: '/u later' })
+  })
+
+  // #1069: the queue's limit applies to the command as it is written out,
+  // which is what is stored and later typed.
+  it('refuses a command behind a hold that only its alias keeps within the limit', async () => {
+    const context = await fixture('command')
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toBeDefined()
+    const argument = 'x'.repeat(10_000 - '/u '.length)
+    await expect(context.service.executeCommand(sessionId, `/u ${argument}`, true)).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('10000'),
+    })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1069: the limit is checked in one place, on the written-out text, so a
+  // queued edit that only its alias keeps within it is refused as well.
+  it('refuses a queued edit that only its alias keeps within the limit', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'queued-command', content: '/usage later', createdAt: originalToken, command: true,
+    })
+    const argument = 'x'.repeat(10_000 - '/u '.length)
+    await expect(context.service.updateQueuedPrompt(sessionId, 'queued-command', `/u ${argument}`))
+      .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('10000') })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['/usage later'])
+  })
+
+  // #1069: a queued command is stored written out, so a catalog that cannot
+  // answer stores nothing.
+  it('refuses a queued command when the session\'s commands cannot be read', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    vi.spyOn(context.sdk.rpc.commands, 'list').mockRejectedValue(new Error('synthetic catalog failure'))
+    const enqueued = vi.spyOn(context.sdk.rpc.commands, 'enqueue')
+    await expect(context.service.executeCommand(sessionId, '/u later', true)).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('could not be checked'),
+    })
+    expect(enqueued).not.toHaveBeenCalled()
+    expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+  })
+
+  // #1069: an app-only command cannot wait in the app's queue; the refusal
+  // says what to do instead, in its own words.
+  it('tells the reader to run an app-only command when nothing is waiting', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    const refusal = await context.service.executeCommand(sessionId, '/cwd synthetic-folder', true).catch((error: unknown) => error)
+    expect(refusal).toMatchObject({
+      statusCode: 409, uncertainDelivery: false,
+      message: "/cwd can't wait in the queue; run it when nothing is waiting.",
+    })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+  })
+
+  // #1069: whatever refuses a send behind a hold refuses it before anything
+  // was stored or typed, so none of it may already have been sent.
+  it.each([
+    ['a command the session does not have', '/synthetic-unknown later'],
+    ['a command over the limit once written out', `/u ${'x'.repeat(10_000 - '/u '.length)}`],
+  ])('refuses %s behind a hold as definitely not sent', async (_label, text) => {
+    const context = await fixture('command')
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toBeDefined()
+    await expect(context.service.executeCommand(sessionId, text, true))
+      .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1069: just after a hold is answered the hub is delivering the queue's
+  // head, so no hold shows; a send then still waits behind it rather than
+  // being refused, and the head keeps its place whichever way it settles.
+  it.each([
+    ['message', 'accepted'],
+    ['message', 'failed'],
+    ['command', 'accepted'],
+    ['command', 'failed'],
+  ] as const)('queues a terminal %s behind the head being delivered when the head is %s', async (kind, outcome) => {
+    const context = await fixture()
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'head', content: 'Synthetic head', createdAt: originalToken,
+    })
+    const head = context.service.store.get(sessionId)!.queuedPrompts![0]!
+    const { dispatch } = await context.service.store.claimTerminalQueuedPrompt(sessionId, head, () => true)
+    expect(context.service.getSession(sessionId)?.queueHold).toBeUndefined()
+    const later = kind === 'message' ? 'Synthetic later message' : '/usage later'
+    if (kind === 'message') await context.service.sendMessage(sessionId, later, true)
+    else await context.service.executeCommand(sessionId, later, true)
+    expect(context.pastes).toEqual([])
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content)).toEqual([later])
+    await context.service.store.settleTerminalQueuedPrompt(sessionId, dispatch.id, outcome === 'accepted'
+      ? { kind: 'accepted', startedTurn: false }
+      : { kind: 'failed', uncertain: false })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.content))
+      .toEqual(outcome === 'accepted' ? [later] : ['Synthetic head', later])
+  })
+
+  // #1069: Restart drops the held message, whose only place was the hold's
+  // line; it leaves it quoted in the conversation, as Skip does.
+  it('leaves the held message quoted in the conversation when a restart drops it', async () => {
+    const context = await sdkFixture()
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
+    await context.service.restartSession(sessionId)
+    const stored = context.service.store.get(sessionId)!
+    expect(stored.failedPrompt).toBeUndefined()
+    const notices = stored.messages.filter((message) => message.role === 'notice')
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.content).toContain(context.original)
+  })
+
+  // #1069: while a failed head holds the queue, the box shows no failure
+  // either, so a separate failure a restart clears is left quoted too; the
+  // failed head itself stays in the queue.
+  it('leaves a separate failure quoted when a restart clears it behind a failed head', async () => {
+    const context = await sdkFixture()
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    await context.service.store.update(sessionId, (session) => {
+      session.queueState = { state: 'error', promptId: 'earlier', message: 'Synthetic refusal.', updatedAt: originalToken }
+    })
+    expect(context.service.getSession(sessionId)?.queueHold?.acknowledges).not.toBe(originalToken)
+    await context.service.restartSession(sessionId)
+    const stored = context.service.store.get(sessionId)!
+    expect(stored.failedPrompt).toBeUndefined()
+    const notices = stored.messages.filter((message) => message.role === 'notice')
+    expect(notices).toHaveLength(1)
+    expect(notices[0]!.content).toContain(context.original)
+    expect(notices[0]!.content).not.toContain('Synthetic earlier message')
+  })
+
+  // #1069: whether text is a command comes from how it was sent, never from
+  // a leading slash; plain messages compare as written.
+  it('compares a plain message that starts with a slash as written', async () => {
+    const context = await fixture()
+    const token = 'resend:synthetic'
+    await context.service.store.update(sessionId, (session) => {
+      session.failedPrompt = { content: '/usage\tlater', failedAt: token, uncertain: true }
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: token })
+    const sent = await context.service.sendMessage(sessionId, '/usage later', true)
+    expect(sent.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['Synthetic earlier message', '/usage later'])
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1069: while the answer to a hold is out, the hold is gone at the hub
+  // and the messages behind it have not run yet. An SDK command waits behind
+  // them in the app's queue rather than in Copilot's own, which they would
+  // never see.
+  it('queues an SDK command behind the app queue rather than in the native queue', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toBeUndefined()
+    const enqueued = vi.spyOn(context.sdk.rpc.commands, 'enqueue')
+    const sent = await context.service.executeCommand(sessionId, '/usage\tlater', true)
+    expect(enqueued).not.toHaveBeenCalled()
+    expect(sent.queuedPrompts?.map(({ content, command }) => ({ content, command }))).toEqual([
+      { content: 'Synthetic earlier message', command: undefined },
+      { content: '/usage later', command: true },
+    ])
+  })
+
+  // #1069: a resend of the failure is on its way; its hold is not shown, and
+  // a send without a token is refused rather than put behind it.
+  it.each(['message', 'command'] as const)(
+    'refuses a tokenless %s while a resend of the held failure is in flight',
+    async (kind) => {
+      const context = await fixture()
+      await context.service.store.enqueuePrompt(sessionId, {
+        id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+      })
+      const delivery = gate()
+      context.terminal.send.mockImplementationOnce(async (_id: string, content: string) => {
+        delivery.opened()
+        await delivery.pending
+        context.pastes.push(content)
+        return true
+      })
+      const resend = context.send(context.service, originalToken)
+      await delivery.started
+      expect(context.service.getSession(sessionId)?.queueHold).toBeUndefined()
+      const text = kind === 'message' ? 'Synthetic later message' : '/usage later'
+      const later = kind === 'message'
+        ? context.service.sendMessage(sessionId, text, true)
+        : context.service.executeCommand(sessionId, text, true)
+      await expect(later).rejects.toMatchObject({ statusCode: 409 })
+      expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+      delivery.release()
+      await resend
+      expect(context.pastes).toEqual([context.submitted])
+    },
+  )
+
+  // #1069: a token that names neither the current failure nor a claim still
+  // on its way is spent, and says so before any other reason to wait.
+  it.each(['message', 'command'] as const)(
+    'reports a spent %s token before the unsettled queue',
+    async (kind) => {
+      const context = await fixture(kind)
+      context.service['pendingTerminalPromptDispatches'].set(sessionId, { dispatchedAt: originalToken })
+      await expect(context.send(context.service, 'synthetic-spent-token')).rejects.toMatchObject({
+        statusCode: 409, code: 'recovery-decision-spent', uncertainDelivery: false,
+      })
+      expect(context.service.store.get(sessionId)?.failedPrompt?.failedAt).toBe(originalToken)
+      expect(context.pastes).toEqual([])
+    },
+  )
 
   it('does not treat an explicitly empty recovery token as an independent message', async () => {
     const context = await fixture()
@@ -1213,7 +1667,7 @@ describe('Recovery and admission integration', () => {
       expect(context.service['pendingAcknowledgements'].size).toBe(0)
       expect(context.service['acknowledgementTimers'].size).toBe(0)
       expect((await context.persisted()).sessions[sessionId].failedPrompt).toEqual({
-        content: context.submitted, failedAt: token, uncertain: true,
+        content: context.submitted, failedAt: token, uncertain: true, ...(kind === 'command' ? { command: true } : {}),
       })
       const writes = vi.mocked(writeFile).mock.calls.length
       await expect(context.service.store.update(sessionId, () => {})).rejects.toThrow('closed')
@@ -1392,7 +1846,7 @@ describe('Recovery and admission integration', () => {
     const restarted = await context.load(false)
     await expect(context.send(restarted)).rejects.toMatchObject({ statusCode: 409 })
     expect(restarted.store.get(sessionId)?.failedPrompt).toEqual({
-      content: context.submitted, failedAt: token, uncertain: true,
+      content: context.submitted, failedAt: token, uncertain: true, command: true,
     })
   })
 
@@ -1745,6 +2199,13 @@ describe('Review 5125727881 runtime boundaries', () => {
       })
       return service.reorderQueuedPrompts(sessionId, ['second', 'first'])
     },
+    resolveQueueHold: async ({ service }, snapshot) => {
+      vi.spyOn(service, 'getSession').mockReturnValue({
+        ...snapshot, queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-head' },
+      })
+      vi.spyOn(service.store, 'releaseQueueHold').mockResolvedValue(snapshot)
+      return service.resolveQueueHold(sessionId, 'synthetic-head', 'skip')
+    },
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot
       return service.sendMessage(sessionId, 'Independent text')
@@ -1816,7 +2277,7 @@ describe('Review 5125727881 runtime boundaries', () => {
       { method: 'GET' as const, url: route, expected: 200 },
       { method: 'PATCH' as const, url: route, payload: { title: 'Independent metadata edit' }, expected: 200 },
       { method: 'POST' as const, url: `${route}/messages`, payload: { content: 'Other queued work', enqueue: true }, expected: 202 },
-      { method: 'POST' as const, url: `${route}/commands`, payload: { command: '/usage other-work', enqueue: true }, expected: 200 },
+      { method: 'POST' as const, url: `${route}/commands`, payload: { command: '/usage other-work', enqueue: true }, expected: 202 },
     ]) {
       const { expected, ...input } = request
       const response = await app.inject({ ...input, headers: { host: 'localhost' } })

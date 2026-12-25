@@ -247,6 +247,7 @@ import {
   taskSnapshot,
 } from './session-presentation'
 import type { SessionSort } from './session-presentation'
+import { heldMessage } from './queue-hold'
 import { MermaidDiagram } from './MermaidDiagram.js'
 import {
   breadcrumbSegments,
@@ -284,6 +285,7 @@ import type {
   SessionOrderSnapshot,
   SessionStatus,
   QueuedPrompt,
+  QueueHoldAction,
   UserInputReplyInput,
   SlashCommand,
   WorkspaceFile,
@@ -310,6 +312,7 @@ import {
 } from '../shared/knowledge-path'
 import {
   deliveryUncertaintyFromError,
+  recoveryDecisionSpentFromError,
   SubmissionError,
   submissionReceiptFromError,
 } from '../shared/submission-error'
@@ -353,6 +356,7 @@ import {
   listWorkspace,
   moveSessionToTmux,
   removeQueuedPrompt,
+  resolveQueueHold,
   reorderQueuedPrompts,
   updateQueuedPrompt,
   dispatchQueuedPrompt,
@@ -378,6 +382,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  heldReply,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -476,7 +481,7 @@ import { prefetchCandidates } from './session-prefetch'
 import { useSessionPrefetch } from './use-session-prefetch'
 import { TRANSCRIPT_WINDOW } from '../shared/transcript-window'
 import { BackgroundTasksDialog } from './features/background-tasks/BackgroundTasksDialog'
-import { focusSessionActions } from './session-actions-focus'
+import { focusSessionActions, keepStatusRowFocus } from './session-actions-focus'
 import { backgroundTaskStopRequest } from './features/background-tasks/task-summary'
 import {
   PermissionCard,
@@ -566,15 +571,6 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   if (!strip || !conversation || typeof ResizeObserver !== 'function'
     || typeof MutationObserver !== 'function') return
   let row: Element | null = null
-  // That swap hides the row, so focus in it (its Tasks button) moves to Session
-  // actions first: as the window becomes short, whose change event comes before
-  // the new styles apply, and as the strip appears in a short window.
-  const short = typeof window.matchMedia === 'function' ? window.matchMedia('(max-height: 420px)') : undefined
-  const keepFocusVisible = () => {
-    const active = document.activeElement
-    if (short?.matches && document.documentElement.dataset.ui === 'v2' &&
-      !strip.closest('.app-shell--keyboard-open') && active && row?.contains(active)) focusSessionActions()
-  }
   const sizes = new ResizeObserver(() => {
     if (row) strip.style.setProperty('--fork-status-row-size', `${row.getBoundingClientRect().height}px`)
   })
@@ -589,12 +585,11 @@ function fillStatusRow(strip: HTMLDivElement | null) {
   const rows = new MutationObserver(followRow)
   rows.observe(conversation, { childList: true })
   followRow()
-  keepFocusVisible()
-  short?.addEventListener('change', keepFocusVisible)
+  const stopKeepingFocus = keepStatusRowFocus(strip)
   return () => {
     sizes.disconnect()
     rows.disconnect()
-    short?.removeEventListener('change', keepFocusVisible)
+    stopKeepingFocus?.()
   }
 }
 
@@ -4136,6 +4131,9 @@ const HUB_UNREACHABLE_MESSAGE = "Can't reach the hub. Retrying automatically…"
 const HUB_RESTARTING_MESSAGE = "Can't reach the hub. It may be restarting. Retrying automatically…"
 const HUB_RECONNECTING_MESSAGE = 'reconnecting to the hub'
 
+const UNCERTAIN_DELIVERY_WARNING =
+  'This message may still be in the terminal. Check there before sending it again.'
+
 function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClient }) {
   const desktopRail = usePreviewFeature('desktopRail')
   const uiV2 = usePreviewFeature('uiV2')
@@ -4708,6 +4706,35 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
+  // The sessions whose hold has an answer out: that line's two buttons are
+  // busy, another session's are not. Send stays free; a send meanwhile
+  // carries no token and only joins the queue (#1052). The hold is gone at the
+  // hub before the messages behind it drain, so a Send there joins the queue
+  // rather than being refused for the older prompts still waiting. The ref is
+  // read while sending, the state drawn; answeringQueueHold writes both.
+  const [queueHoldPending, setQueueHoldPending] = useState<ReadonlySet<string>>(() => new Set())
+  const queueHoldAnswering = useRef<ReadonlySet<string>>(new Set())
+  const answeringQueueHold = (key: string, out: boolean) => {
+    const next = new Set(queueHoldAnswering.current)
+    if (out) next.add(key)
+    else next.delete(key)
+    queueHoldAnswering.current = next
+    setQueueHoldPending(next)
+  }
+  // This tab's latest send that came back waiting behind a hold, and the
+  // session it went to; the hold line says it once. Ids only grow, so news
+  // dropped on a change of session never makes a later one look said.
+  const [queueHoldOwnSend, setQueueHoldOwnSend] = useState<{ key: string, id: number, count: number, acknowledges: string }>()
+  const queueHoldOwnSendId = useRef(0)
+  // Dropped when another session opens: back on it, the hold says itself
+  // with its current count.
+  useEffect(() => {
+    setQueueHoldOwnSend((last) => last && last.key !== selectedKey ? undefined : last)
+  }, [selectedKey])
+  // The hold whose untouched text each session's message box last cleared.
+  const releasedHolds = useRef(new Map<string, string>())
+  // The separate failure behind a failed head whose untouched text it last cleared.
+  const releasedFailures = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
   // session, so closing one never has to hold back another. The ref answers
   // a second click before React has rendered the first one.
@@ -6771,6 +6798,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     : undefined
   const selectedForking = Boolean(selected && forkingSessions.has(forkKey(selected)))
   const selectedForkOutcome = selected && !selectedForking ? forkOutcomes[forkKey(selected)] : undefined
+  // A v2 short window gives the status row's room to a fork strip or a held
+  // queue's line (#1052), so the row's tasks count is out of reach there.
+  const selectedHidesStatusRow = uiV2 && Boolean(selectedForking || selectedForkOutcome || selected?.queueHold)
   const selectedForkBlocked = selected ? forkBlockedReason(selected, {
     supported: (selected.provider ?? 'copilot') === 'copilot' && selectedProviderCapability?.supportsSessionFork === true,
     online: selectedComputerOnline, closing: selectedClosing, forking: selectedForking,
@@ -9795,6 +9825,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (handledFailures.current.get(key) === stamp || acceptedSubmissionTokens.current.get(key)?.has(stamp)) {
       return
     }
+    // A held message is only in its hold's line, never in the box (#1052);
+    // nor, while any hold shows, a separate failure, which would be sent
+    // again without its token (#1069).
+    if (sessionsRef.current.find((session) => sessionKey(session) === key)?.queueHold) {
+      return
+    }
     // An empty editor while a submission is pending is not a free draft.
     // Only the response to that request can release its ownership.
     if (
@@ -9860,6 +9896,40 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
+  // A held message's copy, or a failure's behind a failed head, leaves the
+  // message box (#1052): the line names it, and sending it would be a second
+  // copy. Only a delivery copy, restored or bound for that token or marked as
+  // possibly delivered, never a queued rewrite, and only while its text, pastes
+  // expanded and ends trimmed, is still the held message or a command as the
+  // user typed it before the hub wrote out its name (#1069). Equal words
+  // otherwise are the user's own and stay.
+  function clearHeldCopy(key: string, held: { content: string, submitted?: string, token: string }) {
+    const existing = composerDraftsRef.current[key]
+    const draft = existing ? durableComposerDraft(key, existing) : undefined
+    const deliveryCopy = Boolean(draft) && !draft?.queuedEdit && (
+      restoredDraftStamps.current[key] === held.token ||
+      failedSubmissionBindings.current[key] === held.token ||
+      Boolean(draft?.deliveryUncertain)
+    )
+    const written = draft?.text ? expandComposerPastes(draft.text, draft.pastes).trim() : ''
+    if (deliveryCopy && written && (written === held.content.trim() || written === held.submitted?.trim())) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      reconcileComposerAttachmentRows(key)
+    }
+  }
+
+  // A failure's token and what was remembered about it leave the message box
+  // while a hold shows (#1052), on every pass, so a token bound again
+  // meanwhile goes too. The draft stays, with any warning it carries.
+  function releaseHeldRecovery(key: string) {
+    forgetRestoredDraft(key)
+    handledFailures.current.delete(key)
+    restoredFailures.current.delete(key)
+    unshownFailures.current.delete(key)
+  }
+
   function submissionInFlight(key: string): boolean {
     return [...submissionsInFlight.current].some((submittedKey) =>
       followReplacementsRef.current(submittedKey) === key,
@@ -9884,6 +9954,42 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         failedSubmissionBindings.current[key] === restoredDraftStamps.current[key] &&
         failedSubmissionBindings.current[key] !== undefined,
       )
+      // While a hold shows, the held message, a failure or the failed head,
+      // is only in the line (#1052, #1069). Its untouched copy leaves the box
+      // once per hold; the same words typed again afterwards are the user's.
+      const hold = session.queueHold
+      const held = hold && heldMessage(session)
+      if (hold && held && releasedHolds.current.get(key) !== hold.acknowledges) {
+        releasedHolds.current.set(key, hold.acknowledges)
+        clearHeldCopy(key, { ...held, token: hold.acknowledges })
+      }
+      if (!hold) releasedHolds.current.delete(key)
+      // Nor is any failure in the box while a hold shows: a separate one
+      // behind a failed head would be sent again without its token. The box
+      // gives up its token every pass, and its untouched text once per that
+      // failure, apart from the hold's own once (for the held failure itself
+      // the same check twice in one pass).
+      if (failed?.content && hold) {
+        if (releasedFailures.current.get(key) !== stamped) {
+          releasedFailures.current.set(key, stamped)
+          clearHeldCopy(key, { content: failed.content, submitted: failed.submitted, token: stamped })
+        }
+        releaseHeldRecovery(key)
+        // The warning this tab already gave for it gives way to the line.
+        if (
+          selectedRef.current &&
+          sessionKey(selectedRef.current) === key &&
+          warnedUncertain.current.get(key) === stamped
+        ) {
+          setError((current) => current === UNCERTAIN_DELIVERY_WARNING ? undefined : current)
+        }
+        continue
+      }
+      releasedFailures.current.delete(key)
+      // A hold without a failure (a refused head) goes on below as any
+      // session without one: nothing is restored, a failed request's draft
+      // keeps its token (it joins the queue without it while the hold shows),
+      // and a copy handed for a failure that is gone leaves if untouched.
       if (failed?.content) {
         // A different failure from the one this client is holding. The one it
         // was handed has been answered by somebody, and leaving that text on
@@ -9914,9 +10020,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           warnedUncertain.current.get(key) !== stamped
         ) {
           warnedUncertain.current.set(key, stamped)
-          setError(
-            'This message may still be in the terminal. Check there before sending it again.',
-          )
+          setError(UNCERTAIN_DELIVERY_WARNING)
         }
         continue
       }
@@ -10773,7 +10877,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     })
   }
 
-  function focusComposer(targetKey: string | undefined, cursor?: number): boolean {
+  function focusComposer(
+    targetKey: string | undefined,
+    cursor?: number,
+    stillWanted?: () => boolean,
+  ): boolean {
     const current = selectedRef.current
     // A session still starting has a composer too, under its pending id.
     const showing = (key: string) => current
@@ -10807,7 +10915,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         textarea.disabled ||
         textarea.readOnly ||
         textarea.closest('[hidden], [inert]') ||
-        document.querySelector('.dialog[aria-modal="true"]')
+        document.querySelector('.dialog[aria-modal="true"]') ||
+        (stillWanted && !stillWanted())
       ) {
         return
       }
@@ -13020,6 +13129,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       return undefined
     }
     const targetKey = sessionKey(target)
+    // While this session's queue is held or its answer is out (#1052),
+    // everything sent from here joins the queue and answers no failure: the
+    // messages behind the hold go first, and an answered hold is gone at the
+    // hub before they drain.
+    const joinsQueue = Boolean(target.queueHold) || queueHoldAnswering.current.has(targetKey)
     const heldPairingIsCurrent = () => !held || (
       held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
     )
@@ -13032,7 +13146,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // and the status that follows it -- queued, sent to the terminal, the
     // reply arriving -- all happened somewhere off screen.
     if (!held || viewing) followLatest()
-    const submittedRecoveryToken = held
+    const submittedRecoveryToken = held || joinsQueue
       ? undefined
       : restoredFailures.current.get(targetKey) ??
         restoredDraftStamps.current[targetKey]
@@ -13063,7 +13177,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       ? []
       : attachmentsInContent(targetKey, displayContent)
     if (!held && editingQueuedPromptId) {
-      if (enqueue || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
+      if (enqueue || joinsQueue || selectedProviderCapability?.supportsQueuedPromptDispatch !== true) {
         await saveQueuedPromptEdit()
       } else {
         await sendQueuedPromptEdit()
@@ -13199,6 +13313,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const shouldEnqueue =
       enqueue ||
+      joinsQueue ||
       (target.status === 'running' &&
         isCommand &&
         !command?.allowDuringAgentExecution)
@@ -13282,6 +13397,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const liveKey = followReplacementsRef.current(targetKey)
+      const heldBehind = heldReply(response)
+      // The news is for the session open when the reply comes.
+      if (heldBehind && selectedKeyStateRef.current === liveKey) {
+        queueHoldOwnSendId.current += 1
+        setQueueHoldOwnSend({
+          key: liveKey, id: queueHoldOwnSendId.current, count: heldBehind.count, acknowledges: heldBehind.acknowledges,
+        })
+      }
       // The terminal took it, but Copilot may hold it as pending and log it
       // only later. A send the app queued instead is already shown in the
       // queue, as a prompt that was not there before this send.
@@ -13373,6 +13496,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         )
       }
       const receipt = submissionReceiptFromError(caught)
+      // The hub's own word that the token this send answered is spent --
+      // answered, released or replaced, here or anywhere -- and that nothing
+      // was sent. It is the one place that knows, whatever this tab saw.
+      const spent = !held && acknowledgedFailure !== undefined && recoveryDecisionSpentFromError(caught)
       const awaitingReplacement = receipt && receipt.sessionId !== target.id && liveKey === targetKey &&
         !removedSessions.current.has(`${target.computerId}:${receipt.sessionId}`)
       const refusal: HeldDeliveryOutcome = {
@@ -13422,6 +13549,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
+        } else if (spent) {
+          // The text is the user's again; the next Send is a new message.
+          if (restoredDraftStamps.current[liveKey] === acknowledgedFailure ||
+              failedSubmissionBindings.current[liveKey] === acknowledgedFailure) {
+            forgetRestoredDraft(liveKey)
+          }
+          if (restoredFailures.current.get(liveKey) === acknowledgedFailure) restoredFailures.current.delete(liveKey)
+          if (unshownFailures.current.get(liveKey)?.stamp === acknowledgedFailure) unshownFailures.current.delete(liveKey)
+          restoreComposerSubmission(targetKey, submission, false)
         } else {
           const token =
             receipt?.failedAt ??
@@ -13445,7 +13581,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             (!selectedRef.current && selectedKey === liveKey)
           )
         ) {
-          setError(caught instanceof Error ? caught.message : String(caught))
+          setError(spent
+            ? 'That message was already handled. Check the conversation; pressing Send now sends this text as a new message.'
+            : caught instanceof Error ? caught.message : String(caught))
         }
       } else if (held) {
         // Its session is gone, and its queue with it.
@@ -14743,6 +14881,54 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }
 
 
+  // #1052: send the message the queue waits behind again, or skip it. Focus
+  // moves only through the line's own report that it went away holding focus;
+  // a refused answer moves nothing.
+  async function answerQueueHold(action: QueueHoldAction) {
+    const target = selected
+    const hold = target?.queueHold
+    if (!target || !hold || selectedRetained) return
+    const key = sessionKey(target)
+    if (queueHoldAnswering.current.has(key)) return
+    answeringQueueHold(key, true)
+    setError(undefined)
+    try {
+      const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
+      if (stillListed(updated)) setSessions((current) => upsertSession(current, updated))
+    } catch (caught) {
+      // Said only over the session it was for; the reader may have moved on.
+      if (selectedRef.current && sessionKey(selectedRef.current) === key) {
+        setError(caught instanceof Error ? caught.message : String(caught))
+      }
+    } finally {
+      answeringQueueHold(key, false)
+    }
+  }
+
+  // Focus the hold line no longer has, through an answer here or a change from
+  // another window, goes where the fork strip sends it: to the message box on
+  // a desktop with nothing to answer, otherwise to Session actions. Only while
+  // it is still lost, up to the frame that moves it; focus the user has since
+  // put somewhere stays there.
+  function refocusLostQueueHold() {
+    const lost = () => {
+      const active = document.activeElement
+      return !active || active === document.body || !active.isConnected
+    }
+    window.requestAnimationFrame(() => {
+      if (!lost()) return
+      const current = selectedRef.current
+      const waiting = current?.pendingUserInput || current?.pendingPermission
+      if (desktopLayout && current && !waiting && focusComposer(sessionKey(current), undefined, lost)) {
+        // The message box can still decline in its own frame (a question
+        // arrived); this one runs right after it.
+        window.requestAnimationFrame(() => { if (lost()) focusSessionActions() })
+        return
+      }
+      focusSessionActions()
+    })
+  }
+
   async function manageQueuedPrompt(promptId: string, edit: boolean) {
     if (!selected || queueActionId || selectedRetained) {
       return
@@ -15119,6 +15305,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (event.key === 'Enter' &&
           (event.metaKey || event.ctrlKey || (!event.shiftKey && !phoneEnterCreatesNewline()))) {
         event.preventDefault()
+        if (event.repeat) return
         // A queued message being rewritten is saved back in place, as Enter
         // does without dictation.
         if (editingQueuedPromptId && !event.metaKey && !event.ctrlKey) sendAfterDictation('save-edit')
@@ -15144,7 +15331,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
       if (event.key === 'Enter' && !event.shiftKey && !phoneEnterCreatesNewline()) {
         event.preventDefault()
-        void saveQueuedPromptEdit()
+        if (!event.repeat) void saveQueuedPromptEdit()
         return
       }
     }
@@ -15216,9 +15403,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (event.key !== 'Enter') {
       return
     }
+    // A held Enter repeats into whatever has focus next, such as here after
+    // answering a held queue: only a new press sends. Line breaks repeat.
     if (event.metaKey || event.ctrlKey) {
       event.preventDefault()
-      void submitMessage(true)
+      if (!event.repeat) void submitMessage(true)
       return
     }
     if (phoneEnterCreatesNewline()) {
@@ -15228,7 +15417,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (!event.shiftKey) {
       event.preventDefault()
-      void submitMessage()
+      if (!event.repeat) void submitMessage()
     }
   }
 
@@ -17116,9 +17305,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
                 </button>
               ) : null}
               {/* The status line's task count opens them; while it's hidden, this does. A v2 short
-                  screen gives the status row to a fork strip, so the strip lists them here too. */}
+                  screen gives the status row to a fork strip or a held queue's line, so they're here too. */}
               {selectedSupportsBackgroundTasks && (!(statusline.enabled && statusline.backgroundTasks) ||
-                (uiV2 && (selectedForking || selectedForkOutcome))) ? (
+                selectedHidesStatusRow) ? (
                 <button className="session-action" onClick={openBackgroundTasks} type="button">
                   <ListTodo aria-hidden="true" size={17} />
                   <span>Background tasks</span>
@@ -17608,6 +17797,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onDiscardUnconfirmed={() => {
               if (selected?.queuedDispatch) void manageQueuedPrompt(selected.queuedDispatch.promptId, false)
             }}
+            onResolveQueueHold={(action) => void answerQueueHold(action)}
+            onQueueHoldFocusLost={refocusLostQueueHold}
+            queueHoldPending={selectedKey !== undefined && queueHoldPending.has(selectedKey)}
+            queueHoldOwnSend={queueHoldOwnSend && queueHoldOwnSend.key === selectedKey ? queueHoldOwnSend : undefined}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

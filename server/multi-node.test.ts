@@ -8,6 +8,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import WebSocket from 'ws'
 import { TRANSCRIPTION_OWNER_HEADER, type AudioOwnerPin } from '../shared/audio-owners.js'
 import { NODE_EVENT_IDENTITY_HEADER } from '../shared/event-socket.js'
+import { SubmissionError } from '../shared/submission-error.js'
 import type { ForkSessionInput } from '../shared/session-fork.js'
 import type {
   ActivityDetail,
@@ -57,6 +58,7 @@ import {
   type VoiceBackendSession,
 } from './oracle-voice-session.js'
 import { RemoteNodeClient } from './remote-node-client.js'
+import { noteQueuedPrompt, sendReportingHold } from './send-disposition.js'
 import { RemoteNodeRequestError } from './remote-node-errors.js'
 import { ProviderSessionService } from './provider-session-service.js'
 import { SessionDirectoryError } from './session-directory.js'
@@ -2588,6 +2590,164 @@ describe('multi-node hub', () => {
       expect(service.getSession('parent')?.isOpen).toBe(true)
     } finally {
       await app.close()
+    }
+  })
+
+  it.each(['hub', 'node'] as const)('reports and releases a held queue through the %s routes', async (role) => {
+    const held = { reason: 'unconfirmed' as const, count: 2, acknowledges: 'synthetic-failure-token' }
+    const service = new FakeSessionService({ ...session('held', 'Held'), queueHold: held })
+    const resolve = vi.fn(async (sessionId: string) => ({ ...service.getSession(sessionId)!, queueHold: undefined }))
+    Object.assign(service, { resolveQueueHold: resolve })
+    const { app, identity } = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-held-queue-route'), logger: false, role, service,
+    })
+    const base = role === 'hub'
+      ? `/api/computers/${identity.info.id}/sessions/held`
+      : '/node-api/sessions/held'
+    const headers = role === 'node' ? { authorization: `Bearer ${identity.token}` } : {}
+    vi.spyOn(service, 'sendMessage').mockImplementation(async (sessionId: string, _content: string, enqueue?: boolean) => {
+      const current = service.getSession(sessionId)!
+      if (!enqueue) return current
+      noteQueuedPrompt('later')
+      return { ...current, queuedPrompts: [{ id: 'later', content: 'Synthetic later message', createdAt: new Date().toISOString() }] }
+    })
+    try {
+      const sent = await app.inject({
+        method: 'POST', url: `${base}/messages`, headers, payload: { content: 'Synthetic later message', enqueue: true },
+      })
+      expect(sent.statusCode, sent.body).toBe(202)
+      expect(sent.json().held).toEqual(held)
+      const handed = await app.inject({
+        method: 'POST', url: `${base}/messages`, headers, payload: { content: 'Synthetic immediate message' },
+      })
+      expect(handed.statusCode, handed.body).toBe(202)
+      expect(handed.json()).not.toHaveProperty('held')
+      vi.spyOn(service, 'executeCommand').mockImplementation(async (sessionId: string, _command: string, enqueue?: boolean) => {
+        const current = service.getSession(sessionId)!
+        if (!enqueue) return current
+        noteQueuedPrompt('later-command')
+        return { ...current, queuedPrompts: [{ id: 'later-command', content: '/usage', createdAt: new Date().toISOString(), command: true }] }
+      })
+      const command = await app.inject({
+        method: 'POST', url: `${base}/commands`, headers, payload: { command: '/usage', enqueue: true },
+      })
+      expect(command.statusCode, command.body).toBeLessThan(300)
+      expect(command.json().held).toEqual(held)
+      const direct = await app.inject({ method: 'POST', url: `${base}/commands`, headers, payload: { command: '/usage' } })
+      expect(direct.json()).not.toHaveProperty('held')
+
+      const invalid = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'discard' },
+      })
+      expect(invalid.statusCode).toBe(400)
+      const released = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'skip' },
+      })
+      expect(released.statusCode, released.body).toBe(200)
+      expect(resolve).toHaveBeenCalledExactlyOnceWith('held', held.acknowledges, 'skip')
+      const body = released.json()
+      expect((role === 'hub' ? body.session : body).queueHold).toBeUndefined()
+
+      Object.assign(service, { resolveQueueHold: undefined })
+      const older = await app.inject({
+        method: 'POST', url: `${base}/queue/hold`, headers, payload: { acknowledges: held.acknowledges, action: 'send' },
+      })
+      expect(older.statusCode).toBe(409)
+    } finally {
+      await app.close()
+    }
+  })
+
+  it('tells the browser a spent recovery token was refused, on the hub and through a node (#1052)', async () => {
+    const localService = new FakeSessionService(session('local-session', 'Local'))
+    const remoteService = new FakeSessionService(session('remote-session', 'Remote'))
+    const hub = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-spent-hub'), logger: false, role: 'hub', service: localService,
+    })
+    const remote = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-spent-node'), logger: false, role: 'node', service: remoteService,
+    })
+    const spent = () => new SubmissionError(
+      'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+      409, undefined, { code: 'recovery-decision-spent', uncertainDelivery: false },
+    )
+    try {
+      await remote.app.listen({ host: '127.0.0.1', port: 0 })
+      const address = remote.app.server.address()
+      if (!address || typeof address === 'string') throw new Error('Node has no TCP address')
+      expect((await hub.app.inject({
+        method: 'POST', url: '/api/computers',
+        payload: { baseUrl: `http://127.0.0.1:${address.port}`, token: remote.identity.token, name: 'spent-node' },
+      })).statusCode).toBe(201)
+      vi.spyOn(localService, 'sendMessage').mockRejectedValueOnce(spent())
+      vi.spyOn(remoteService, 'sendMessage').mockRejectedValueOnce(spent())
+      for (const [computerId, sessionId] of [
+        [hub.identity.info.id, 'local-session'], [remote.identity.info.id, 'remote-session'],
+      ]) {
+        const refused = await hub.app.inject({
+          method: 'POST', url: `/api/computers/${computerId}/sessions/${sessionId}/messages`,
+          payload: { content: 'Synthetic retry', acknowledgesFailure: 'synthetic-token' },
+        })
+        expect(refused.statusCode, refused.body).toBe(409)
+        expect(refused.json()).toMatchObject({ code: 'recovery-decision-spent', uncertainDelivery: false })
+      }
+    } finally {
+      await Promise.all([hub.app.close(), remote.app.close()])
+    }
+  })
+
+  it('carries the text a failed command was sent as from a remote computer to the browser (#1069)', async () => {
+    const failedPrompt = {
+      content: '/allow-all on', submitted: '/yolo on', failedAt: 'synthetic-token', uncertain: true, command: true,
+    }
+    const remoteService = new FakeSessionService({ ...session('remote-session', 'Remote'), failedPrompt })
+    const hub = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-typed-hub'), logger: false, role: 'hub',
+      service: new FakeSessionService(session('local-session', 'Local')),
+    })
+    const remote = await buildApp({
+      dataDirectory: await temporaryDirectory('agentic-remote-typed-node'), logger: false, role: 'node', service: remoteService,
+    })
+    try {
+      await remote.app.listen({ host: '127.0.0.1', port: 0 })
+      const address = remote.app.server.address()
+      if (!address || typeof address === 'string') throw new Error('Node has no TCP address')
+      expect((await hub.app.inject({
+        method: 'POST', url: '/api/computers',
+        payload: { baseUrl: `http://127.0.0.1:${address.port}`, token: remote.identity.token, name: 'typed-node' },
+      })).statusCode).toBe(201)
+      const detail = await hub.app.inject({
+        method: 'GET', url: `/api/computers/${remote.identity.info.id}/sessions/remote-session`,
+      })
+      expect(detail.statusCode, detail.body).toBe(200)
+      expect(detail.json().session.failedPrompt).toEqual(failedPrompt)
+    } finally {
+      await Promise.all([hub.app.close(), remote.app.close()])
+    }
+  })
+
+  it('reports the hold a remote computer gave for a forwarded send, and nothing malformed (#1052)', async () => {
+    const client = new RemoteNodeClient({
+      id: 'node', name: 'Fake node', baseUrl: 'http://127.0.0.1:1', token: 'test-only-token',
+    })
+    const held = { reason: 'failed' as const, count: 1, acknowledges: 'synthetic-token' }
+    const fetch = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: { ...session('held', 'Held'), queueHold: held } }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held: { reason: 'other' } }, { status: 202 }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held'), held }))
+      .mockResolvedValueOnce(Response.json({ session: session('held', 'Held') }))
+    try {
+      const send = () => sendReportingHold(() => client.sendMessage('held', { content: 'Synthetic message', enqueue: true }))
+      expect((await send()).held).toEqual(held)
+      expect(await send()).not.toHaveProperty('held')
+      expect(await send()).not.toHaveProperty('held')
+      const command = () => sendReportingHold(() => client.executeCommand('held', { command: '/usage', enqueue: true }))
+      expect((await command()).held).toEqual(held)
+      expect(await command()).not.toHaveProperty('held')
+    } finally {
+      fetch.mockRestore()
+      client.stop()
     }
   })
 

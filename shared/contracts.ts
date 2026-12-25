@@ -257,6 +257,8 @@ export interface QueuedPrompt {
   // A slash command reports what it printed rather than starting a turn, so
   // draining it has to follow the command path and not the prompt one.
   command?: boolean
+  // A command as typed, when its name was written out differently (#1069).
+  submitted?: string
   // A steer the busy terminal could not take yet. It is typed into the
   // running turn as soon as the composer is back, rather than after the turn.
   steer?: boolean
@@ -309,6 +311,22 @@ export interface QueueState {
   updatedAt: string
   retryAt?: string
 }
+
+/**
+ * A queue that waits until somebody acts (#1052): behind a message that
+ * failed, or may not have arrived, or behind an error on its first message.
+ */
+export interface QueueHold {
+  /** 'unconfirmed': the earlier message may already have arrived. 'failed': it was not sent. */
+  reason: 'unconfirmed' | 'failed'
+  /** Queued messages waiting behind it, not counting it. 0 when a failed first message has nothing behind it. */
+  count: number
+  /** Names this hold to Send again or Skip it: the failure's failedAt, or the first queued message's id. */
+  acknowledges: string
+}
+
+/** 'send' delivers the held message again (it may arrive twice); 'skip' drops it and lets the queue go on. */
+export type QueueHoldAction = 'send' | 'skip'
 
 export interface SessionRuntimeInfo {
   model?: string
@@ -507,6 +525,8 @@ export interface SessionSummary {
    */
   recoveryAcknowledgementPending?: boolean
   queueState?: QueueState
+  /** Derived, never stored: absent from older nodes, which offer no way to release it. */
+  queueHold?: QueueHold
   /** A durable dispatch intent. It must never be retried automatically. */
   queuedDispatch?: QueuedPromptDispatch
   /**
@@ -531,6 +551,10 @@ export interface SessionSummary {
      * where a bare draft looks like anything else waiting to be sent.
      */
     uncertain?: boolean
+    /** A queued slash command, so sending it again keeps it one. Absent on older records and plain messages. */
+    command?: boolean
+    /** The command as typed, when its name was written out differently, so the copy in a message box is recognised (#1069). */
+    submitted?: string
   }
   activity?: string
   runtime?: SessionRuntimeInfo

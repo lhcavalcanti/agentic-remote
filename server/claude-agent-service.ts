@@ -42,6 +42,7 @@ import type {
   WorkspaceFile,
   WorkspaceListing,
   WorkspaceSearchResponse,
+  QueueHoldAction,
 } from '../shared/contracts.js'
 import { listHomeDirectories,
   type DirectoryScope,
@@ -64,12 +65,14 @@ import { SessionAdmissions, type PendingQueueAdmission } from './session-admissi
 import { LaunchCreations, awaitTermination, withSessionCreateBoundary } from './launch-identity.js'
 import {
   acceptanceReceipt,
+  busyRefusal,
   explicitlyRefused,
   preparePrompt,
   queueConflict,
   QueuedDelivery,
   QueuedDispatches,
   type QueuedDispatchTarget,
+  queueHeadHeld,
 } from './queued-dispatch.js'
 import {
   listWorkspace,
@@ -1188,7 +1191,7 @@ export class ClaudeAgentService
               current.status === 'waiting' || current.pendingPermission ||
               current.pendingUserInput || this.startingQueries.has(sessionId)
             ) {
-              throw queueConflict('Claude Agent is already running; queue this message instead')
+              throw busyRefusal('Claude Agent is already running; queue this message instead')
             }
           },
           delivery,
@@ -1406,6 +1409,23 @@ export class ClaudeAgentService
     } catch {
       // Keep the valid init report rather than interpreting malformed commands.
     }
+  }
+
+  /** Send again or Skip it on a held queue (#1052); see AgentService.resolveQueueHold. */
+  async resolveQueueHold(sessionId: string, acknowledges: string, action: QueueHoldAction): Promise<SessionDetail> {
+    const session = this.store.get(sessionId)
+    if (session?.queueHold?.acknowledges !== acknowledges) {
+      throw Object.assign(new Error('This changed while you were deciding. Check the conversation and try again.'), { statusCode: 409 })
+    }
+    const released = await this.admissions.run(sessionId, async () => {
+      const session = await this.store.releaseQueueHold(sessionId, acknowledges, action)
+      // Send again admitted work, so a Clear that waited on it must not discard it.
+      if (action === 'send') this.admissions.markCommitted(sessionId)
+      return session
+    })
+    this.publish(released)
+    this.wakeQueue(sessionId)
+    return this.queuedDispatches.view(released)
   }
 
   async executeCommand(
@@ -2816,7 +2836,8 @@ export class ClaudeAgentService
     }
     // A retained queue waits, untouched, for Reopen.
     if (session.interruption || session.archivedAt || session.closedAt) return undefined
-    if (!session.queuedPrompts?.length) {
+    // A head the drain refused waits for Send again or Skip it (#1069).
+    if (!session.queuedPrompts?.length || queueHeadHeld(session)) {
       return undefined
     }
     const assertIdle = (current: SessionDetail) => {

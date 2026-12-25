@@ -60,6 +60,7 @@ export function projectSessionResponse(
     failedPrompt: current.failedPrompt,
     recoveryAcknowledgementPending: current.recoveryAcknowledgementPending,
     queueState: current.queueState,
+    queueHold: current.queueHold,
   }, startedAt)
 }
 

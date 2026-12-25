@@ -283,6 +283,31 @@ describe('provider queued delivery', () => {
     },
   )
 
+  // #1069: what was sent is what may have arrived, so the failure takes the
+  // rewrite's kind, not the original row's.
+  it.each([
+    ['a message rewritten as a command', false, '/plan synthetic rewrite', true],
+    ['a command rewritten as a message', true, 'synthetic rewrite', undefined],
+  ] as const)('records the kind that was sent when %s may not have arrived', async (_label, wasCommand, content, command) => {
+    const { store } = await copilotFixture()
+    await store.update('session', (session) => {
+      session.queuedPrompts![1] = wasCommand
+        ? { ...session.queuedPrompts![1], content: '/plan original', command: true }
+        : session.queuedPrompts![1]
+    })
+    await new QueuedDispatches(store, () => {}).run(
+      'session', { promptId: 'middle', content },
+      async (text) => text,
+      async (_prompt, delivery) => {
+        delivery.submit()
+        throw new Error('Receipt unavailable')
+      },
+      () => {},
+    )
+    expect(store.get('session')?.failedPrompt).toMatchObject({ content, uncertain: true })
+    expect(store.get('session')?.failedPrompt?.command).toBe(command)
+  })
+
   it('sends the exact middle rewrite once and acknowledges the SDK receipt before completion', async () => {
     const { service, sdk, store } = await copilotFixture()
     const content = '  first line\n    indented line\n'
@@ -367,6 +392,89 @@ describe('provider queued delivery', () => {
     },
   )
 
+  // #1069: the queue's own drain refused its head for good. It is held as not
+  // sent, with Send again and Skip it, as the terminal drain holds one, rather
+  // than put back with nothing to answer and everything behind it waiting.
+  it.each([
+    ['copilot', 'message'], ['copilot', 'command'], ['claude', 'command'],
+  ] as const)('holds a %s %s the drain refused as not sent, and Send again sends it first', async (provider, kind) => {
+    const fixture = provider === 'copilot' ? await copilotFixture() : await claudeFixture()
+    const { service, store } = fixture
+    const sdk = provider === 'copilot' ? (fixture as Awaited<ReturnType<typeof copilotFixture>>).sdk : undefined
+    await store.update('session', (session) => {
+      session.queuedPrompts![0] = kind === 'command'
+        ? { ...originalQueue[0], content: '/synthetic-unknown later', command: true }
+        : originalQueue[0]
+    })
+    if (kind === 'message') sdk!.send.mockRejectedValueOnce(Object.assign(new Error('Invalid prompt'), { code: -32602 }))
+    const drain = () => service instanceof AgentService
+      ? (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+      : (service as unknown as { drainQueue(id: string): Promise<unknown> }).drainQueue('session')
+    const errors: string[] = []
+    ;(service as unknown as { on(name: 'event', listener: (event: { type: string, message?: string }) => void): void })
+      .on('event', (event) => {
+        if (event.type === 'error' && event.message) errors.push(event.message)
+      })
+    await drain()
+    // Nothing was rewritten: the session's error names the queued message.
+    expect(errors).toHaveLength(1)
+    expect(errors[0]).toMatch(/\. The queued message was not sent\.$/)
+    expect(errors[0]).not.toMatch(/rewrite/)
+    const hold = service.getSession('session')?.queueHold
+    expect(hold).toMatchObject({ reason: 'failed', count: 2 })
+    expect(store.get('session')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['first', 'middle', 'last'])
+    // Held, it is not tried again by itself.
+    await drain()
+    if (sdk) expect(sdk.send).toHaveBeenCalledTimes(kind === 'message' ? 1 : 0)
+    if (kind === 'command') {
+      await service.resolveQueueHold('session', hold!.acknowledges, 'skip')
+      expect(store.get('session')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['middle', 'last'])
+      return
+    }
+    await service.resolveQueueHold('session', hold!.acknowledges, 'send')
+    await vi.waitFor(() => expect(sdk!.send).toHaveBeenCalledTimes(2), { timeout: 5_000 })
+    expect(sdk!.send).toHaveBeenLastCalledWith({ prompt: 'original first', mode: 'immediate' })
+  })
+
+  // #1069: a session that is busy at that moment is no reason to hold the
+  // head; it waits for its turn as before.
+  it('leaves the head waiting, not held, when the session is busy as the drain sends it', async () => {
+    const { service, store, sdk } = await copilotFixture()
+    sdk.send.mockRejectedValueOnce(Object.assign(new Error('The session is already running; queue this message instead.'), {
+      statusCode: 409, busy: true, uncertainDelivery: false,
+    }))
+    await (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+    expect(service.getSession('session')?.queueHold).toBeUndefined()
+    expect(store.get('session')?.queueState).toBeUndefined()
+    expect(store.get('session')?.queuedPrompts).toEqual(originalQueue)
+  })
+
+  // #1069: a deadline that passes before anything was submitted is the
+  // session's timing, not the message's: the head waits, no hold.
+  it('leaves the head waiting, not held, when the drain\'s resume ends after the deadline', async () => {
+    const { service, store, sdk, client } = await copilotFixture()
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const began = pause()
+    const release = pause()
+    client.resumeSession.mockImplementationOnce(async () => {
+      began.resolve()
+      await release.promise
+      return sdk
+    })
+    const drained = (service as unknown as { drainSdkQueue(id: string): Promise<unknown> }).drainSdkQueue('session')
+    await began.promise
+    await vi.advanceTimersByTimeAsync(20_001)
+    release.resolve()
+    vi.useRealTimers()
+    await drained
+    await vi.waitFor(() => expect(store.get('session')?.queuedDispatch).toBeUndefined())
+    expect(service.getSession('session')?.queueHold).toBeUndefined()
+    expect(store.get('session')?.queueState).toBeUndefined()
+    // Waiting for its turn: still first, or sent on the drain's next turn.
+    if (sdk.send.mock.calls.length) expect(sdk.send).toHaveBeenCalledWith({ prompt: 'original first', mode: 'immediate' })
+    else expect(store.get('session')?.queuedPrompts?.[0]).toEqual(originalQueue[0])
+  })
+
   it('keeps a lost SDK receipt uncertain and allows only queue additions, not automatic dispatch', async () => {
     const { service, sdk, store } = await copilotFixture()
     sdk.send.mockRejectedValueOnce(new Error('Connection reset after submission'))
@@ -382,6 +490,48 @@ describe('provider queued delivery', () => {
     expect(sdk.send).toHaveBeenCalledTimes(1)
     expect(store.get('session')?.queuedPrompts?.map((entry) => entry.id)).not.toContain('middle')
   })
+
+  // #1069: a command sent to join the queue waits behind an unconfirmed Send
+  // now like a message does, rather than being refused.
+  it('queues a command behind an unconfirmed Send now', async () => {
+    const { service, sdk, store } = await copilotFixture()
+    sdk.send.mockRejectedValueOnce(new Error('Connection reset after submission'))
+    expect(await service.dispatchQueuedPrompt('session', 'middle', 'rewritten'))
+      .toMatchObject({ outcome: 'uncertain' })
+    const queued = await service.executeCommand('session', '/plan later', true)
+    expect(queued.queuedPrompts?.map((entry) => entry.content)).toEqual([
+      ...originalQueue.map((entry) => entry.content), '/plan later',
+    ])
+    expect(queued.queuedPrompts?.at(-1)?.command).toBe(true)
+    expect(sdk.rpc.commands.enqueue).not.toHaveBeenCalled()
+    expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+    expect(store.get('session')?.queuedDispatch).toBeDefined()
+  })
+
+  it.each(['sent', 'refused'] as const)(
+    'queues a command behind a Send now still in flight, and keeps it behind the head once %s',
+    async (outcome) => {
+      const { service, sdk, store } = await copilotFixture()
+      await store.update('session', (session) => { session.queuedPrompts = [originalQueue[1]]; session.queuedCount = 1 })
+      const delivered = gate()
+      sdk.send.mockImplementationOnce(async () => {
+        await delivered.promise
+        if (outcome === 'refused') throw Object.assign(new Error('Invalid prompt'), { code: -32602 })
+        return 'provider-receipt'
+      })
+      const dispatch = service.dispatchQueuedPrompt('session', 'middle', 'rewritten')
+      await vi.waitFor(() => expect(sdk.send).toHaveBeenCalledTimes(1))
+      expect(store.get('session')?.queuedPrompts).toEqual([])
+      await service.executeCommand('session', '/plan later', true)
+      expect(store.get('session')?.queuedPrompts?.map((entry) => entry.content)).toEqual(['/plan later'])
+      expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+      delivered.resolve()
+      expect(await dispatch).toMatchObject({ outcome })
+      expect(store.get('session')?.queuedPrompts?.map((entry) => entry.content))
+        .toEqual(outcome === 'sent' ? ['/plan later'] : [originalQueue[1].content, '/plan later'])
+      expect(sdk.rpc.commands.invoke).not.toHaveBeenCalled()
+    },
+  )
 
   it('does not call an accepted command refused when its generated prompt cannot be prepared', async () => {
     const { service, sdk, store } = await copilotFixture()

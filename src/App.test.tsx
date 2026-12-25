@@ -113,6 +113,8 @@ import {
   validateSessionDirectory,
   moveSessionToTmux,
   removeQueuedPrompt,
+  resolveQueueHold,
+  heldReply,
   addComputer,
   reconnectComputer,
   replaceComputer,
@@ -354,6 +356,8 @@ vi.mock('./api', async (importOriginal) => ({
   readBackgroundTask: vi.fn(),
   renameSession: vi.fn(),
   removeQueuedPrompt: vi.fn(),
+  resolveQueueHold: vi.fn(),
+  heldReply: vi.fn(() => undefined),
   reorderQueuedPrompts: vi.fn(),
   updateQueuedPrompt: vi.fn(),
   dispatchQueuedPrompt: vi.fn(),
@@ -6460,6 +6464,1078 @@ describe('App', () => {
     // Navigating again must not discard the dictated text.
     fireEvent.keyDown(textarea, { key: 'ArrowUp' })
     expect(textarea).toHaveValue('Unsent walking notes\n\nTranscribed walking idea')
+  })
+
+  // #1052: the queue waits behind a message that may not have arrived. Either
+  // answer releases it, and focus goes where the fork strip sends it.
+  it.each([
+    { layout: 'desktop', width: 1440, action: 'Send again', sent: 'send' },
+    { layout: 'phone', width: 390, action: 'Skip it', sent: 'skip' },
+  ])('answers a held queue with its token and moves focus ($layout)', async ({ layout, width, action, sent }) => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const released: ManagedSession = { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(released)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: action })
+      // A click focuses the button it presses.
+      button.focus()
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledWith(
+        heldSession.computerId, heldSession.id, 'synthetic-token', sent,
+      ))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('moves focus off the line when an answer reveals the next hold', async () => {
+    const queued = { id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [queued],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const nextHold: ManagedSession = {
+      ...heldSession,
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(nextHold)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      fireEvent.click(button)
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledTimes(1))
+      // A new decision must not inherit the keyboard from the last one.
+      await waitFor(() => expect(screen.getByRole('textbox', { name: 'Message' })).toHaveFocus())
+      expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeVisible()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  // Another window answered, or the hold moved on: the focused button goes
+  // away without an answer from here, and focus must not fall to the page.
+  it.each([
+    { change: 'replaced', layout: 'desktop', width: 1440 },
+    { change: 'released', layout: 'phone', width: 390 },
+  ])('moves focus off a hold $change elsewhere ($layout)', async ({ change, layout, width }) => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const updated: ManagedSession = change === 'replaced'
+      ? {
+          ...heldSession,
+          failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token-2', uncertain: true },
+          queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token-2' },
+        }
+      : { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: width })
+    try {
+      render(<App />)
+      ;(await screen.findByRole('button', { name: 'Skip it' })).focus()
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: updated }),
+        } as MessageEvent)
+      })
+      await waitFor(() => expect(layout === 'desktop'
+        ? screen.getByRole('textbox', { name: 'Message' })
+        : document.querySelector('.conversation-header .session-actions > button')).toHaveFocus())
+      expect(resolveQueueHold).not.toHaveBeenCalled()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('leaves focus the user moves before the message box takes it', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue({ ...heldSession, failedPrompt: undefined, queueHold: undefined })
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    const frames: FrameRequestCallback[] = []
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+      try {
+        fireEvent.click(button)
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+        // The check sees focus lost and asks the message box for it next frame.
+        for (const frame of frames.splice(0)) frame(0)
+        const elsewhere = document.querySelector<HTMLElement>('.conversation-header .session-actions > button')!
+        elsewhere.focus()
+        for (const frame of frames.splice(0)) frame(0)
+        expect(elsewhere).toHaveFocus()
+      } finally {
+        raf.mockRestore()
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  it('keeps a held queue offered and says why when the computer refuses the answer', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockRejectedValue(
+      new Error('This changed while you were deciding. Check the conversation and try again.'),
+    )
+    render(<App />)
+    const skip = await screen.findByRole('button', { name: 'Skip it' })
+    skip.focus()
+    fireEvent.click(skip)
+    expect((await screen.findAllByText('This changed while you were deciding. Check the conversation and try again.'))[0]).toBeVisible()
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled'))
+    // The line is still there, so focus stays on the button pressed.
+    await new Promise((resolve) => window.requestAnimationFrame(resolve))
+    expect(screen.getByRole('button', { name: 'Skip it' })).toHaveFocus()
+  })
+
+  // The hold line already says this failure may have arrived; an older
+  // computer sends no hold, and there the banner is the only word of it.
+  it.each([
+    { hold: true, banner: false },
+    { hold: false, banner: true },
+  ])('warns of an unconfirmed message once, through the hold when there is one (hold: $hold)', async ({ hold, banner }) => {
+    const failedSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      ...(hold ? { queueHold: { reason: 'unconfirmed' as const, count: 1, acknowledges: 'synthetic-token' } } : {}),
+    }
+    vi.mocked(listSessions).mockResolvedValue([failedSession])
+    vi.mocked(getSession).mockResolvedValue(failedSession)
+    render(<App />)
+    await screen.findByLabelText('Message')
+    // With a hold, the message is in the line and only there.
+    if (hold) {
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+      expect(screen.getByLabelText('Message')).toHaveValue('')
+    } else {
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Synthetic'))
+    }
+    const warning = () => screen.queryAllByText('This message may still be in the terminal. Check there before sending it again.')
+    if (banner) await waitFor(() => expect(warning().length).toBeGreaterThan(0))
+    else expect(warning()).toEqual([])
+    expect(screen.queryByRole('group', { name: 'Queue on hold' }) !== null).toBe(hold)
+  })
+
+  // A tap that does not focus its button (Safari) leaves focus on the page;
+  // a refusal then has nothing of the line's to put back.
+  it('leaves focus alone when an answer is refused with focus on the page', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockRejectedValue(new Error('Synthetic refusal'))
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    try {
+      render(<App />)
+      const skip = await screen.findByRole('button', { name: 'Skip it' })
+      ;(document.activeElement as HTMLElement | null)?.blur()
+      expect(document.body).toHaveFocus()
+      fireEvent.click(skip)
+      expect((await screen.findAllByText('Synthetic refusal'))[0]).toBeVisible()
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Skip it' })).not.toHaveAttribute('aria-disabled'))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      await new Promise((resolve) => window.requestAnimationFrame(resolve))
+      expect(document.body).toHaveFocus()
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
+  })
+
+  // A tab that already warned gives the warning up when the hold arrives:
+  // the line says it now, and saying it twice crowds a phone (#1052).
+  it('clears the warning it gave once a hold names the same failure', async () => {
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const warning = () => screen.queryAllByText('This message may still be in the terminal. Check there before sending it again.')
+    await waitFor(() => expect(warning().length).toBeGreaterThan(0))
+    current = {
+      ...current,
+      revision: (current.revision ?? 0) + 1,
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(warning()).toEqual([]))
+  })
+
+  // #1052: while a session has a hold, its held message is only in the line.
+  // The message box never holds that failure's token: text this tab got back
+  // from a failed send gives the token up when the hold arrives. Untouched
+  // text goes (the line names it); anything else stays as a new message.
+  it.each([
+    { failure: 'lost reply', draft: 'untouched' },
+    { failure: 'lost reply', draft: 'spaced' },
+    { failure: 'lost reply', draft: 'edited' },
+    { failure: 'never reached', draft: 'untouched' },
+    { failure: 'never reached', draft: 'edited' },
+  ] as const)('keeps a held message only in the line ($failure, $draft)', async ({ failure, draft }) => {
+    const token = 'synthetic-token'
+    const content = 'Synthetic restored text'
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 70,
+      messages: [],
+      failedPrompt: { content, failedAt: token, uncertain: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error(failure === 'lost reply' ? 'Synthetic lost response' : 'Synthetic network failure'))
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await waitFor(() => expect(box()).toHaveValue(content))
+    const typed = draft === 'edited' ? 'Synthetic edited text' : draft === 'spaced' ? `  ${content} \n` : content
+    if (typed !== content) fireEvent.change(box(), { target: { value: typed } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+      .toEqual({ 'computer-1:session-1': token }))
+    await waitFor(() => expect(box()).toHaveValue(typed))
+    current = {
+      ...current,
+      revision: 71,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    expect(await screen.findByRole('group', { name: 'Queue on hold' })).toHaveTextContent(`“${content}”`)
+    await waitFor(() => expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}'))
+      .toEqual({}))
+    if (draft === 'edited') {
+      expect(box()).toHaveValue('Synthetic edited text')
+    } else {
+      await waitFor(() => expect(box()).toHaveValue(''))
+      // The same words typed again are the user's, and stay.
+      fireEvent.change(box(), { target: { value: content } })
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+      expect(box()).toHaveValue(content)
+      fireEvent.change(box(), { target: { value: 'Synthetic next text' } })
+    }
+    vi.mocked(sendMessage).mockResolvedValue({ ...current, revision: 72 })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[1]!
+    expect(sent).toMatchObject({ content: draft === 'edited' ? 'Synthetic edited text' : 'Synthetic next text' })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+  })
+
+  // A token bound again while the hold still names its failure -- here a
+  // retyped copy refused with the hold's token -- is given up again: only the
+  // text is cleared once per hold, the token every time (#1052).
+  it('gives up a held failure\'s token bound again during its hold', async () => {
+    const token = 'synthetic-token'
+    const content = 'Synthetic held text'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 80,
+      messages: [],
+      failedPrompt: { content, failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const bindings = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    expect(box()).toHaveValue('')
+    fireEvent.change(box(), { target: { value: content } })
+    vi.mocked(sendMessage).mockRejectedValueOnce(new SubmissionError(
+      'Synthetic refusal', 409, { sessionId: session.id, failedAt: token, accepted: false }, { uncertainDelivery: false },
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    expect(vi.mocked(sendMessage).mock.calls[0]![2]).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    await waitFor(() => expect(box()).toHaveValue(content))
+    await waitFor(() => expect(bindings()).toEqual({}))
+    fireEvent.change(box(), { target: { value: 'Synthetic edited text' } })
+    vi.mocked(sendMessage).mockResolvedValueOnce({ ...current, revision: 81 })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[1]!
+    expect(sent).toMatchObject({ content: 'Synthetic edited text' })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+  })
+
+  // A tab that never sees the hold -- answered in another window, or while
+  // this one was offline -- still has its restored draft bound to the spent
+  // token. The hub's refusal says so, once; the text then sends as a new
+  // message (#1052). The same holds on main when another window resends.
+  it.each([
+    { via: 'another window', edited: false },
+    { via: 'another window', edited: true },
+    { via: 'a reload', edited: false },
+    { via: 'a reload', edited: true },
+  ])('sends a restored draft as new once the hub refuses its spent token, released through $via (edited $edited)', async ({ via, edited }) => {
+    const token = 'synthetic-token'
+    const content = 'Synthetic restored text'
+    const expected = edited ? 'Synthetic edited text' : content
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 100,
+      messages: [],
+      failedPrompt: { content, failedAt: token, uncertain: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(sendMessage).mockRejectedValueOnce(new Error('Synthetic lost response'))
+    const view = render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const bindings = () => JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') || '{}')
+    const upsert = async (next: ManagedSession) => {
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: next }),
+        } as MessageEvent)
+      })
+    }
+    await waitFor(() => expect(box()).toHaveValue(content))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    await waitFor(() => expect(bindings()).toEqual({ 'computer-1:session-1': token }))
+    await waitFor(() => expect(box()).toHaveValue(content))
+    if (edited) fireEvent.change(box(), { target: { value: expected } })
+    // Held and released elsewhere; this tab never saw the hold.
+    const released: ManagedSession = { ...current, revision: 102, failedPrompt: undefined }
+    current = released
+    if (via === 'a reload') {
+      view.unmount()
+      render(<App />)
+    } else {
+      await upsert(released)
+    }
+    await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+    await waitFor(() => expect(box()).toHaveValue(expected))
+
+    vi.mocked(sendMessage).mockRejectedValueOnce(new SubmissionError(
+      'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+      409, undefined, { code: 'recovery-decision-spent', uncertainDelivery: false },
+    ))
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(sendMessage).mock.calls[1]![2]).toMatchObject({ content: expected, acknowledgesFailure: token })
+    await waitFor(() => expect(document.querySelector('.error-banner')).toHaveTextContent(
+      'That message was already handled. Check the conversation; pressing Send now sends this text as a new message.',
+    ))
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    expect(bindings()).toEqual({})
+
+    vi.mocked(sendMessage).mockResolvedValueOnce({ ...released, revision: 103 })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(3))
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[2]!
+    expect(sent).toMatchObject({ content: expected })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+  })
+
+  // Its waiting messages removed, the hold goes while the failure stays; the
+  // message comes back to the box as it always has.
+  it('restores a held message to the box once its hold goes and the failure stays', async () => {
+    const token = 'synthetic-token'
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 60,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue('')
+    current = { ...current, revision: 61, queuedCount: 0, queuedPrompts: [], queueHold: undefined }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await waitFor(() => expect(box()).toHaveValue('Synthetic held text'))
+  })
+
+  // A hold on a failed head with a separate failure as well: no failure goes
+  // into the box while any hold shows, or it was sent again as a copy without
+  // its token. Once the hold goes, it comes back as it always has.
+  it('keeps a separate failure out of the box while a failed head is held', async () => {
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 70,
+      messages: [],
+      failedPrompt: { content: 'Synthetic separate failure', failedAt: 'resend:synthetic', uncertain: false },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic failed head', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue('')
+    current = { ...current, revision: 71, queuedCount: 0, queuedPrompts: [], queueState: undefined, queueHold: undefined }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await waitFor(() => expect(box()).toHaveValue('Synthetic separate failure'))
+  })
+
+  // A Send while the answer is out carries no token and joins the queue: the
+  // hold is gone at the hub before its waiting messages drain.
+  it('queues a new message sent while a hold is answered', async () => {
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+    vi.mocked(sendMessage).mockImplementation(async () => ({ ...current, revision: 91 }))
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+    fireEvent.change(box(), { target: { value: 'Synthetic other text' } })
+    expect(screen.getByRole('button', { name: 'Send message' })).toBeEnabled()
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    const [, , sent] = vi.mocked(sendMessage).mock.calls[0]!
+    expect(sent).toMatchObject({ content: 'Synthetic other text', enqueue: true })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  // While the queue is held, Send joins it: an idle session would otherwise
+  // refuse a direct send past the waiting prompts.
+  it.each([
+    ['message', 'Synthetic other text'],
+    ['command', '/model synthetic-model'],
+  ] as const)('queues a %s sent while the queue is held', async (kind, text) => {
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    const reply: ManagedSession = { ...current, revision: 91 }
+    vi.mocked(sendMessage).mockImplementation(async () => reply)
+    vi.mocked(executeCommand).mockImplementation(async () => reply)
+    vi.mocked(heldReply).mockImplementation((answered) => answered === reply ? { ...current.queueHold!, count: 2 } : undefined)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await screen.findByRole('button', { name: 'Send again' })
+    fireEvent.change(box(), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    const api = kind === 'message' ? sendMessage : executeCommand
+    await waitFor(() => expect(api).toHaveBeenCalledOnce())
+    const [, , sent] = vi.mocked(api).mock.calls[0]!
+    expect(sent).toMatchObject(kind === 'message' ? { content: text, enqueue: true } : { command: text, enqueue: true })
+    expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    await waitFor(() => expect(box()).toHaveValue(''))
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    expect(resolveQueueHold).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
+      .toHaveTextContent('Queued behind your earlier message. 2 messages are waiting.'))
+  })
+
+  // The news of a held send is for the session open when its reply comes.
+  it('records no own-send news for a session closed before its reply came', async () => {
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    const second: ManagedSession = { ...secondSession, status: 'idle', revision: 90 }
+    vi.mocked(listSessions).mockImplementation(async () => [current, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : current)
+    const reply: ManagedSession = { ...current, revision: 91 }
+    let answer: (value: ManagedSession) => void = () => undefined
+    vi.mocked(sendMessage).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+    vi.mocked(heldReply).mockImplementation((answered) => answered === reply ? { ...current.queueHold!, count: 2 } : undefined)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Send again' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Synthetic other text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    await act(async () => { answer(reply) })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${session.title},`) }))
+    await screen.findByRole('button', { name: 'Send again' })
+    await waitFor(() => expect(screen.getByTestId('queue-hold-announcement')).toHaveTextContent('1 message is waiting behind'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(screen.getByTestId('queue-hold-announcement')).not.toHaveTextContent('Queued behind your earlier message')
+  })
+
+  // The news is dropped when the open session changes: back on it, the hold
+  // says its own count.
+  it('drops own-send news not yet said when another session is opened', async () => {
+    const token = 'synthetic-token'
+    const next = 'synthetic-next-token'
+    const queuedPrompts = [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }]
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts,
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    const second: ManagedSession = { ...secondSession, status: 'idle', revision: 90 }
+    vi.mocked(listSessions).mockImplementation(async () => [current, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : current)
+    const reply: ManagedSession = { ...current, revision: 91 }
+    vi.mocked(sendMessage).mockImplementation(async () => reply)
+    // The reply names a newer hold than the one showing, so its news waits.
+    vi.mocked(heldReply).mockImplementation((answered) =>
+      answered === reply ? { reason: 'unconfirmed', count: 2, acknowledges: next } : undefined)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Send again' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Synthetic other text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    current = {
+      ...current,
+      revision: 92,
+      failedPrompt: { content: 'Synthetic held text', failedAt: next, uncertain: true },
+      queuedCount: 2,
+      queuedPrompts: [...queuedPrompts, { id: 'queue-2', content: 'Synthetic other text', createdAt: '2026-07-25T01:00:01.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 2, acknowledges: next },
+    }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${session.title},`) }))
+    await screen.findByRole('button', { name: 'Send again' })
+    await waitFor(() => expect(screen.getByTestId('queue-hold-announcement')).toHaveTextContent('2 messages are waiting behind'))
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(screen.getByTestId('queue-hold-announcement')).not.toHaveTextContent('Queued behind your earlier message')
+  })
+
+  // Each session's hold has its own busy state.
+  it('keeps another session\'s hold answerable while one hold\'s answer is out', async () => {
+    const held = (base: ManagedSession, token: string): ManagedSession => ({
+      ...base,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: `${token}-queued`, content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    })
+    const first = held(session, 'synthetic-first-token')
+    const second = held(secondSession, 'synthetic-second-token')
+    vi.mocked(listSessions).mockImplementation(async () => [first, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : first)
+    vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+    expect(screen.getByRole('button', { name: 'Send again' })).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    const again = await screen.findByRole('button', { name: 'Send again' })
+    expect(again).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(again)
+    await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledTimes(2))
+    expect(vi.mocked(resolveQueueHold).mock.calls[1]?.slice(1)).toEqual([second.id, 'synthetic-second-token', 'send'])
+  })
+
+  it('leaves another session\'s Send unchanged while a hold is answered', async () => {
+    const token = 'synthetic-token'
+    const held: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    const second: ManagedSession = { ...secondSession, status: 'idle', revision: 90 }
+    vi.mocked(listSessions).mockImplementation(async () => [held, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : held)
+    vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+    vi.mocked(sendMessage).mockImplementation(async () => ({ ...second, revision: 91 }))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
+    await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Synthetic other text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    const [, sessionId, sent] = vi.mocked(sendMessage).mock.calls[0]!
+    expect(sessionId).toBe(second.id)
+    expect(sent).toMatchObject({ content: 'Synthetic other text', enqueue: false })
+  })
+
+  describe('while a hold is answered', () => {
+    const token = 'synthetic-token'
+    const heldSession = (): ManagedSession => ({
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token, uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    })
+    const upsert = async (next: ManagedSession) => {
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: next }),
+        } as MessageEvent)
+      })
+    }
+
+    it('sends no recovery token', async () => {
+      let current = heldSession()
+      vi.mocked(listSessions).mockImplementation(async () => [current])
+      vi.mocked(getSession).mockImplementation(async () => current)
+      vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+      vi.mocked(sendMessage).mockImplementation(async () => ({ ...current, revision: 92 }))
+      render(<App />)
+      const box = () => screen.getByLabelText('Message')
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+      // The hold goes before the answer returns; the failure is handed back.
+      current = { ...current, revision: 91, queueHold: undefined }
+      await upsert(current)
+      await waitFor(() => expect(box()).toHaveValue('Synthetic held text'))
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      const [, , sent] = vi.mocked(sendMessage).mock.calls[0]!
+      expect(sent).toMatchObject({ content: 'Synthetic held text', enqueue: true })
+      expect(sent).not.toHaveProperty('acknowledgesFailure', expect.anything())
+    })
+
+    it('saves a queued rewrite in place rather than sending it now', async () => {
+      const current = heldSession()
+      vi.mocked(listSessions).mockImplementation(async () => [current])
+      vi.mocked(getSession).mockImplementation(async () => current)
+      vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+      vi.mocked(updateQueuedPrompt).mockImplementation(async () => ({
+        session: { ...current, revision: 91 },
+        prompt: { ...current.queuedPrompts![0]!, content: 'Synthetic rewrite' },
+      }))
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...computer,
+        providers: computer.providers?.map((provider) => ({ ...provider, supportsQueuedPromptDispatch: true })),
+      }])
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+      fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+      fireEvent.change(screen.getByRole('textbox', { name: 'Message' }), { target: { value: 'Synthetic rewrite' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send edited message' }))
+      await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledOnce())
+      expect(dispatchQueuedPrompt).not.toHaveBeenCalled()
+    })
+  })
+
+  // #1069: the hub keeps a command as it was sent beside its written-out name,
+  // so the alias in the box is the held copy without any command list, after
+  // a reload and after a lost reply too; text the user changed stays.
+  it.each([
+    { typed: undefined, reload: false, lost: false, expected: '' },
+    { typed: '/yolo on please', reload: false, lost: false, expected: '/yolo on please' },
+    { typed: undefined, reload: true, lost: false, expected: '' },
+    { typed: '/yolo on please', reload: true, lost: false, expected: '/yolo on please' },
+    { typed: undefined, reload: false, lost: true, expected: '' },
+  ])('clears a held alias command by the text it was sent as (typed $typed, reload $reload, lost reply $lost)', async ({ typed, reload, lost, expected }) => {
+    vi.mocked(listCommands).mockResolvedValue([])
+    const token = 'synthetic-token'
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: '/yolo on', pastes: [], ...(lost ? { deliveryUncertain: true } : {}) },
+    }))
+    if (!lost) {
+      localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': token }))
+    }
+    let current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: '/allow-all on', submitted: '/yolo on', failedAt: token, uncertain: true, command: true },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    const first = render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    await waitFor(() => expect(box()).toHaveValue('/yolo on'))
+    if (typed) fireEvent.change(box(), { target: { value: typed } })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    if (reload) {
+      first.unmount()
+      render(<App />)
+      await waitFor(() => expect(box()).toHaveValue(typed ?? '/yolo on'))
+      await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    }
+    current = {
+      ...current,
+      revision: 91,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: token },
+    }
+    await act(async () => {
+      MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: current }),
+      } as MessageEvent)
+    })
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue(expected)
+  })
+
+  // #1069: a hold on a refused head names no failure. A copy of that head
+  // the box kept because its enqueue reply was lost goes all the same, by
+  // either text, and stays gone after Send again; an edited one stays.
+  const refusedHeads = [
+    { label: 'an alias command', head: { content: '/allow-all on', submitted: '/yolo on', command: true }, draft: '/yolo on' },
+    { label: 'a plain message', head: { content: 'Synthetic queued text' }, draft: 'Synthetic queued text' },
+  ]
+  it.each(refusedHeads.flatMap((entry) => [
+    { ...entry, typed: undefined, expected: '' },
+    { ...entry, label: `${entry.label}, edited`, typed: `${entry.draft} please`, expected: `${entry.draft} please` },
+  ]))('clears the untouched copy of a refused head whose enqueue reply was lost: $label', async ({ head, draft, typed, expected }) => {
+    vi.mocked(listCommands).mockResolvedValue([])
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: draft, pastes: [], deliveryUncertain: true },
+    }))
+    let current: ManagedSession = { ...session, status: 'idle', revision: 80, messages: [] }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    const box = () => screen.getByLabelText('Message')
+    const upsert = async (next: ManagedSession) => {
+      current = next
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: current }),
+        } as MessageEvent)
+      })
+    }
+    await waitFor(() => expect(box()).toHaveValue(draft))
+    if (typed) fireEvent.change(box(), { target: { value: typed } })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    await upsert({
+      ...current,
+      revision: 81,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', createdAt: '2026-07-25T01:00:00.000Z', ...head }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    })
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(box()).toHaveValue(expected))
+    await upsert({ ...current, revision: 82, queueState: undefined, queueHold: undefined })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(box()).toHaveValue(expected)
+  })
+
+  // A failed head and a separate failure whose copy is in the box: that
+  // failure's token and untouched text leave it, as they do for a held one.
+  it('clears a separate failure\'s copy and token behind a failed head', async () => {
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: 'Synthetic separate failure', pastes: [] },
+    }))
+    localStorage.setItem('agentic-remote:composer-submission-failures', JSON.stringify({ 'computer-1:session-1': 'resend:synthetic' }))
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 85,
+      messages: [],
+      failedPrompt: { content: 'Synthetic separate failure', failedAt: 'resend:synthetic', uncertain: true },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic failed head', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueState: { state: 'error', promptId: 'queue-1', updatedAt: '2026-07-25T01:01:00.000Z', message: 'Synthetic error' },
+      queueHold: { reason: 'failed', count: 0, acknowledges: 'queue-1@2026-07-25T01:01:00.000Z' },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    await screen.findByRole('group', { name: 'Queue on hold' })
+    await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue(''))
+    expect(JSON.parse(localStorage.getItem('agentic-remote:composer-submission-failures') ?? '{}'))
+      .not.toHaveProperty('computer-1:session-1')
+  })
+
+  // Equal words the user wrote themselves are not the failure's copy.
+  it('keeps equal text in the box that is not the held failure\'s copy', async () => {
+    localStorage.setItem('agentic-remote:composer-drafts-v2', JSON.stringify({
+      'computer-1:session-1': { text: 'Synthetic held text', pastes: [] },
+    }))
+    const token = 'synthetic-token'
+    const current: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      messages: [],
+      failedPrompt: { content: 'Synthetic held text', failedAt: token },
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'failed', count: 1, acknowledges: token },
+    }
+    vi.mocked(listSessions).mockImplementation(async () => [current])
+    vi.mocked(getSession).mockImplementation(async () => current)
+    render(<App />)
+    await screen.findByRole('button', { name: 'Skip it' })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(screen.getByLabelText('Message')).toHaveValue('Synthetic held text')
+  })
+
+  // A refusal belongs to the session it was for; the reader has moved on.
+  it('shows a refused answer only over the session it was for', async () => {
+    const held: ManagedSession = {
+      ...session,
+      status: 'idle',
+      revision: 90,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+      queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const second: ManagedSession = { ...secondSession, status: 'idle', revision: 90 }
+    vi.mocked(listSessions).mockImplementation(async () => [held, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : held)
+    let refuse: () => void = () => undefined
+    vi.mocked(resolveQueueHold).mockImplementation(() => new Promise((_resolve, reject) => {
+      refuse = () => reject(new Error('Synthetic refusal'))
+    }))
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Skip it' }))
+    await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+    fireEvent.click(screen.getByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    await act(async () => { refuse() })
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(screen.queryAllByText('Synthetic refusal')).toEqual([])
+  })
+  // The banner belongs to the open session; another session's hold must not
+  // take it down.
+  it('leaves the open session\'s warning when a background session\'s hold arrives', async () => {
+    let second: ManagedSession = { ...secondSession, status: 'idle', revision: 10 }
+    let first: ManagedSession = { ...session, status: 'idle', revision: 10 }
+    vi.mocked(listSessions).mockImplementation(async () => [first, second])
+    vi.mocked(getSession).mockImplementation(async (_computer, id) => id === second.id ? second : first)
+    render(<App />)
+    const warning = () => screen.queryAllByText('This message may still be in the terminal. Check there before sending it again.')
+    const upsert = async (next: ManagedSession) => {
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: next }),
+        } as MessageEvent)
+      })
+    }
+    fireEvent.click(await screen.findByRole('button', { name: /^Second chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(secondSession.title))
+    second = { ...second, revision: 11, failedPrompt: { content: 'Synthetic second', failedAt: 'synthetic-second-token', uncertain: true } }
+    await upsert(second)
+    await waitFor(() => expect(warning().length).toBeGreaterThan(0))
+    fireEvent.click(screen.getByRole('button', { name: /^Project chat,/ }))
+    await waitFor(() => expect(document.querySelector('.conversation-header__title')).toHaveTextContent(session.title))
+    first = { ...first, revision: 11, failedPrompt: { content: 'Synthetic first', failedAt: 'synthetic-first-token', uncertain: true } }
+    await upsert(first)
+    await waitFor(() => expect(warning().length).toBeGreaterThan(0))
+    second = {
+      ...second,
+      revision: 12,
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-2', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-second-token' },
+    }
+    await upsert(second)
+    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+    expect(warning().length).toBeGreaterThan(0)
+  })
+
+  // The message box can decline in its own frame (a question arrived after
+  // the check); focus then goes to Session actions, not to the page.
+  it('moves focus to Session actions when the message box declines it after an answer', async () => {
+    const heldSession: ManagedSession = {
+      ...session,
+      status: 'idle',
+      queuedCount: 1,
+      queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+      failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: true },
+      queueHold: { reason: 'unconfirmed', count: 1, acknowledges: 'synthetic-token' },
+    }
+    const released: ManagedSession = { ...heldSession, failedPrompt: undefined, queueHold: undefined }
+    vi.mocked(listSessions).mockResolvedValue([heldSession])
+    vi.mocked(getSession).mockResolvedValue(heldSession)
+    vi.mocked(resolveQueueHold).mockResolvedValue(released)
+    const originalWidth = window.innerWidth
+    Object.defineProperty(window, 'innerWidth', { configurable: true, value: 1440 })
+    const frames: FrameRequestCallback[] = []
+    try {
+      render(<App />)
+      const button = await screen.findByRole('button', { name: 'Send again' })
+      button.focus()
+      const raf = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        frames.push(callback)
+        return frames.length
+      })
+      try {
+        fireEvent.click(button)
+        await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).toBeNull())
+        for (const frame of frames.splice(0)) frame(0)
+        // A question arrives between the check and the message box's frame.
+        await act(async () => {
+          MockWebSocket.instances.at(-1)?.onmessage?.({
+            data: JSON.stringify({
+              type: 'session.upserted',
+              session: {
+                ...released,
+                revision: (released.revision ?? 0) + 1,
+                pendingUserInput: { requestId: 'synthetic-question', question: 'Synthetic question?', choices: [], allowFreeform: true },
+              },
+            }),
+          } as MessageEvent)
+        })
+        ;(document.activeElement as HTMLElement | null)?.blur()
+        for (let round = 0; round < 3 && frames.length; round += 1) {
+          for (const frame of frames.splice(0)) frame(0)
+        }
+        expect(document.querySelector('.conversation-header .session-actions > button')).toHaveFocus()
+      } finally {
+        raf.mockRestore()
+      }
+    } finally {
+      Object.defineProperty(window, 'innerWidth', { configurable: true, value: originalWidth })
+    }
   })
 
   it('does not let history navigation overwrite a programmatic draft', async () => {
@@ -13210,6 +14286,21 @@ describe('App', () => {
     )
   })
 
+  // A held Enter repeats into whatever has focus next; it must never send.
+  it('sends on a new Enter only, not on a held one', async () => {
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    fireEvent.change(textarea, { target: { value: 'Synthetic held draft' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', ctrlKey: true, repeat: true })).toBe(false)
+    // Shift+Enter still repeats its line breaks.
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', shiftKey: true, repeat: true })).toBe(true)
+    expect(sendMessage).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('Synthetic held draft')
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+  })
+
   it('does not send the draft before a pasted attachment finishes uploading', async () => {
     let finishUpload:
       | ((value: { name: string; path: string; size: number }) => void)
@@ -14268,7 +15359,7 @@ describe('App', () => {
         queueState: {
           state: 'error' as const,
           promptId: 'q1',
-          message: 'The terminal owner disappeared. The queued prompt was not sent.',
+          message: 'The terminal owner disappeared.',
           updatedAt: new Date().toISOString(),
         },
       }
@@ -15930,6 +17021,40 @@ describe('App', () => {
       await waitFor(() => expect(screen.queryByRole('region', { name: 'Held messages' })).toBeNull())
     })
 
+    // #1052: a held message's delivery while the session's hold is answered
+    // joins the queue too.
+    it('queues a held message tried again while a hold is answered', async () => {
+      const creation = slowCreation()
+      answerAs(started())
+      vi.mocked(sendMessage).mockRejectedValueOnce(
+        new SubmissionError('The terminal is not ready yet', 409, undefined, { uncertainDelivery: false }),
+      )
+      vi.mocked(resolveQueueHold).mockImplementation(() => new Promise(() => undefined))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await startSession()
+      send('Synthetic held message')
+      await creation.finish(started())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      const held = await screen.findByRole('region', { name: 'Held messages' })
+      await act(async () => {
+        MockWebSocket.instances.at(-1)?.onmessage?.({
+          data: JSON.stringify({ type: 'session.upserted', session: started({
+            revision: 5,
+            failedPrompt: { content: 'Synthetic failed text', failedAt: 'synthetic-token' },
+            queuedCount: 1,
+            queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-23T00:00:01.000Z' }],
+            queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+          }) }),
+        } as MessageEvent)
+      })
+      fireEvent.click(await screen.findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(resolveQueueHold).toHaveBeenCalledOnce())
+      fireEvent.click(within(held).getByRole('button', { name: 'Try again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1]![2]).toMatchObject({ content: 'Synthetic held message', enqueue: true })
+    })
+
     it('keeps the draft and held messages when it cannot start, and Try again starts it the same way', async () => {
       const first = slowCreation()
       const second = slowCreation()
@@ -17248,6 +18373,19 @@ describe('App', () => {
     expect(textarea).toHaveValue('second original')
     return { ...result, textarea }
   }
+
+  it('saves a queued edit on a new Enter only, not on a held one', async () => {
+    const { textarea, queuedSession, prompts } = await openTargetedQueueEditor()
+    fireEvent.change(textarea, { target: { value: 'second rewritten' } })
+    expect(fireEvent.keyDown(textarea, { key: 'Enter', repeat: true })).toBe(false)
+    expect(updateQueuedPrompt).not.toHaveBeenCalled()
+    expect(textarea).toHaveValue('second rewritten')
+    vi.mocked(updateQueuedPrompt).mockResolvedValue({ session: queuedSession, prompt: prompts[1] })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    await waitFor(() => expect(updateQueuedPrompt).toHaveBeenCalledWith(
+      'computer-1', 'session-1', 'q2', 'second rewritten',
+    ))
+  })
 
   it('does not save a queued edit before its pasted attachment finishes uploading', async () => {
     let finishUpload:
@@ -19167,7 +20305,7 @@ describe('App', () => {
 
   it.each([
     ['waiting', 'Waiting for the terminal composer. Delivery will retry automatically.'],
-    ['error', 'The terminal owner disappeared. The queued prompt was not sent.'],
+    ['error', 'The terminal owner disappeared.'],
   ] as const)('shows the queued prompt %s state', async (state, message) => {
     const queuedSession = {
       ...session,
@@ -33901,6 +35039,33 @@ describe('App', () => {
       expect(forkStatus()).toBeNull()
       if (!header.queryByRole('group', { name: 'Session actions' })) fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
       expect(tasksAction()).toBeNull()
+    })
+
+    // A held queue's line takes the same row on a short v2 screen (#1052).
+    it.each([false, true])('lists Background tasks in Session actions while a held queue shows (v2 %s)', async (uiV2) => {
+      seedHubSettings({ previewFeatures: { uiV2 }, statusline: { enabled: true, backgroundTasks: true } })
+      vi.mocked(listComputers).mockResolvedValue([{
+        ...forkComputer,
+        providers: forkComputer.providers?.map((provider) => ({ ...provider, supportsBackgroundTasks: provider.id === 'copilot' })),
+      }])
+      vi.mocked(listBackgroundTasks).mockResolvedValue({ tasks: [], runningCount: 0, supported: true })
+      const held: ManagedSession = {
+        ...session,
+        queuedCount: 1,
+        queuedPrompts: [{ id: 'queue-1', content: 'Synthetic queued text', createdAt: '2026-07-25T01:00:00.000Z' }],
+        failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token' },
+        queueHold: { reason: 'failed', count: 1, acknowledges: 'synthetic-token' },
+      }
+      vi.mocked(listSessions).mockResolvedValue([held, sibling])
+      vi.mocked(getSession).mockImplementation(async (_computerId, id) => (id === sibling.id ? sibling : held))
+      const { container } = render(<App />)
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      const header = within(container.querySelector<HTMLElement>('.conversation-header')!)
+      fireEvent.click(header.getByRole('button', { name: 'Session actions' }))
+      const tasksAction = within(header.getByRole('group', { name: 'Session actions' }))
+        .queryByRole('button', { name: 'Background tasks' })
+      if (uiV2) expect(tasksAction).not.toBeNull()
+      else expect(tasksAction).toBeNull()
     })
 
     it.each([false, true])('closes the dialog at once and says in the parent that it is forking (v2 %s)', async (uiV2) => {

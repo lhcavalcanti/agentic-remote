@@ -1,4 +1,5 @@
 import { timingSafeEqual } from 'node:crypto'
+import { sendReportingHold } from './send-disposition.js'
 import { SKILL_SETTINGS_CAPABILITY } from '../shared/skill-settings.js'
 import type { SkillSettingsService } from './skill-settings.js'
 import { registerSkillSettingsRoutes } from './skill-settings-routes.js'
@@ -41,7 +42,7 @@ import {
   supportsSessionFile,
 } from './file-upload-routes.js'
 import { NodeIdentityStore } from './node-identity.js'
-import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
+import { deleteRetainedSession, dispatchConfirmedQueuedPromptOnOwner, queueHoldUnavailable, retainedDeleteQuerySchema, type SessionService } from './session-service.js'
 import { summarizeBackgroundTasks } from '../shared/background-tasks.js'
 import { readBackgroundTaskFrom } from './background-task-tracker.js'
 import { pageWholeSession, windowSession } from '../shared/transcript-window.js'
@@ -113,6 +114,11 @@ const discardQueuedDispatchSchema = z.object({
 
 const reorderQueueSchema = z.object({
   order: z.array(z.string().min(1)),
+})
+
+const resolveQueueHoldSchema = z.object({
+  acknowledges: z.string().min(1).max(64),
+  action: z.enum(['send', 'skip']),
 })
 
 const sendMessageSchema = z.object({
@@ -966,6 +972,15 @@ export async function registerNodeRoutes(
       )
 
       node.post<{ Params: { sessionId: string } }>(
+        '/sessions/:sessionId/queue/hold',
+        async (request) => {
+          const input = resolveQueueHoldSchema.parse(request.body)
+          if (!service.resolveQueueHold) throw queueHoldUnavailable()
+          return service.resolveQueueHold(request.params.sessionId, input.acknowledges, input.action)
+        },
+      )
+
+      node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/steer',
         async (request, reply) => {
           const input = steerMessageSchema.parse(request.body)
@@ -983,16 +998,17 @@ export async function registerNodeRoutes(
             if (!service.providers().some((provider) => provider.id === providerId &&
                 provider.supportsLaunchIdentity)) throw updateComputerForLaunchIdentity()
           }
-          const session = await service.sendMessage(
+          const { session, held } = await sendReportingHold(() => service.sendMessage(
             request.params.sessionId,
             input.content,
             input.enqueue,
             input.acknowledgesFailure,
             input.replaceTerminalDraft,
             ...(input.deliveryId !== undefined ? [input.deliveryId] : []),
-          )
+          ))
           return reply.code(202).send({
             session,
+            ...(held ? { held } : {}),
             ...(input.deliveryId !== undefined ? {
               receipt: session.promptReceipts?.find((receipt) => receipt.deliveryId === input.deliveryId),
             } : {}),
@@ -1002,17 +1018,16 @@ export async function registerNodeRoutes(
 
       node.post<{ Params: { sessionId: string } }>(
         '/sessions/:sessionId/commands',
-        async (request) => {
+        async (request, reply) => {
           const input = executeCommandSchema.parse(request.body)
-          return {
-            session: await service.executeCommand(
-              request.params.sessionId,
-              input.command,
-              input.enqueue,
-              input.acknowledgesFailure,
-              input.replaceTerminalDraft,
-            ),
-          }
+          const { session, held } = await sendReportingHold(() => service.executeCommand(
+            request.params.sessionId,
+            input.command,
+            input.enqueue,
+            input.acknowledgesFailure,
+            input.replaceTerminalDraft,
+          ))
+          return reply.code(202).send({ session, ...(held ? { held } : {}) })
         },
       )
 

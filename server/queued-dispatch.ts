@@ -5,7 +5,7 @@ import type {
   QueuedPromptDispatchResult,
   SessionDetail,
 } from '../shared/contracts.js'
-import { assertSessionNotRetained, type SessionStore } from './session-store.js'
+import { assertSessionNotRetained, typedAs, type SessionStore } from './session-store.js'
 
 export interface QueuedDispatchTarget {
   promptId: string
@@ -15,6 +15,46 @@ export interface QueuedDispatchTarget {
 
 export function queueConflict(message: string): Error {
   return Object.assign(new Error(message), { statusCode: 409 })
+}
+
+/**
+ * A refusal because of what the session was doing at that moment, not because
+ * of the message: a queue head refused this way waits and is tried again,
+ * rather than being held as one that was not sent (#1069).
+ */
+export function busyRefusal(message: string): Error {
+  return Object.assign(queueConflict(message), { busy: true })
+}
+
+function isBusyRefusal(error: unknown): boolean {
+  return error instanceof QueuedSubmissionDeferredError ||
+    Boolean(error && typeof error === 'object' && Reflect.get(error, 'busy') === true)
+}
+
+/** A reason as a sentence, ending in one period. */
+export function asSentence(reason: string): string {
+  return `${reason}${reason.endsWith('.') ? '' : '.'}`
+}
+
+/**
+ * The queue's own drain refused its head for good: it is held as not sent,
+ * with Send again and Skip it, as the terminal drain holds one. Put back with
+ * nothing to answer, it kept everything behind it waiting (#1069). A busy
+ * session only means it waits for its turn. The head's banner gives only the
+ * reason: the hold's line beside it already says the message wasn't sent.
+ */
+function refusedHeadState(promptId: string, error: unknown): QueueState {
+  return {
+    state: 'error',
+    promptId,
+    message: asSentence(errorMessage(error)),
+    updatedAt: new Date().toISOString(),
+  }
+}
+
+/** The queue's first message carries an error and waits for a decision (#1052). */
+export function queueHeadHeld(session: Pick<SessionDetail, 'queueState' | 'queuedPrompts'>): boolean {
+  return session.queueState?.state === 'error' && session.queueState.promptId === session.queuedPrompts?.[0]?.id
 }
 
 export function hasUncertainDelivery(error: unknown): boolean {
@@ -50,7 +90,7 @@ function errorMessage(error: unknown): string {
 
 async function preflight<T>(operation: () => Promise<T>, deadline: number): Promise<T> {
   const remaining = deadline - Date.now()
-  const expired = () => queueConflict('Queued dispatch preflight timed out. Nothing was sent.')
+  const expired = () => busyRefusal('Queued dispatch preflight timed out. Nothing was sent.')
   if (remaining <= 0) throw expired()
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
@@ -213,7 +253,7 @@ export class QueuedDispatches {
   assertAvailable(sessionId: string, attemptId?: string): void {
     const claim = this.store.get(sessionId)?.queuedDispatch
     if (claim && claim.attemptId !== attemptId) {
-      throw queueConflict(
+      throw busyRefusal(
         'A queued dispatch is unconfirmed. Check the provider and discard that queue item before sending more work.',
       )
     }
@@ -258,6 +298,26 @@ export class QueuedDispatches {
     })
     this.publish(result)
     return result
+  }
+
+  /** A head the drain refused before claiming it is held as not sent, as one refused after. */
+  private async holdRefusedHead(
+    sessionId: string,
+    original: QueuedPrompt,
+    error: unknown,
+  ): Promise<QueuedPromptDispatchResult> {
+    const held = await this.store.update(sessionId, (session) => {
+      if (!session.launchStopping && !session.queuedDispatch && session.queuedPrompts?.[0]?.id === original.id &&
+          session.queuedPrompts[0].content === original.content) {
+        session.queueState = refusedHeadState(original.id, error)
+      }
+    })
+    this.publish(held)
+    return {
+      outcome: 'refused', restored: true, promptId: original.id,
+      session: this.view(held),
+      message: `${asSentence(errorMessage(error))} The queued message was not sent.`,
+    }
   }
 
   async run(
@@ -316,9 +376,15 @@ export class QueuedDispatches {
     const command = target
       ? target.content.trimStart().startsWith('/')
       : original.command === true
-    const content = await preflight(
-      () => normalize(target?.content ?? original.content, command), deadline,
-    )
+    let content: string
+    try {
+      content = await preflight(
+        () => normalize(target?.content ?? original.content, command), deadline,
+      )
+    } catch (error) {
+      if (target || isBusyRefusal(error)) throw error
+      return this.holdRefusedHead(sessionId, original, error)
+    }
     const attemptId = randomUUID()
     const previousRecoveryAt = Math.max(
       Date.parse(before.failedPrompt?.failedAt || '') || 0,
@@ -336,6 +402,8 @@ export class QueuedDispatches {
       ...original,
       content,
       command: command || undefined,
+      // A rewrite is its own text; the typed form belongs to the original's.
+      submitted: content === original.content ? original.submitted : undefined,
     }
     const delivery = new QueuedDelivery(attemptId, beforeSubmit)
     this.active.set(sessionId, attemptId)
@@ -347,7 +415,7 @@ export class QueuedDispatches {
           if (session.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
           assertIdle(session)
           if (
-            session.queuedDispatch || session.failedPrompt ||
+            session.queuedDispatch || session.failedPrompt || (!target && queueHeadHeld(session)) ||
             !session.queuedPrompts?.some((entry) =>
               entry.id === original.id && entry.content === expectedContent &&
               entry.createdAt === original.createdAt && entry.command === original.command &&
@@ -375,7 +443,11 @@ export class QueuedDispatches {
             previousQueueState = structuredClone(session.queueState)
             session.queueState = undefined
           }
-          session.failedPrompt = { content, failedAt: recoveryFailedAt, uncertain: true }
+          session.failedPrompt = {
+            content, failedAt: recoveryFailedAt, uncertain: true,
+            ...(command ? { command: true } : {}),
+            ...typedAs(prompt),
+          }
         })
       } catch (error) {
         if (error && typeof error === 'object' && Reflect.get(error, 'statusCode') === 409) {
@@ -393,7 +465,7 @@ export class QueuedDispatches {
         let timeout: ReturnType<typeof setTimeout> | undefined
         try {
           const remaining = deadline - Date.now()
-          if (remaining <= 0) throw queueConflict('The dispatch deadline elapsed before invocation.')
+          if (remaining <= 0) throw busyRefusal('The dispatch deadline elapsed before invocation.')
           await Promise.race([
             dispatch(prompt, delivery),
             new Promise<never>((_resolve, reject) => {
@@ -473,6 +545,12 @@ export class QueuedDispatches {
                   queue[0]?.id === previousQueueState.promptId) {
                 session.queueState = previousQueueState
               }
+              // A deadline that passed before anything was submitted is the
+              // session's timing, not the message's: it waits for its turn.
+              if (!target && !deferred && !session.launchStopping && !isBusyRefusal(error) &&
+                  !(delivery.timedOut && !delivery.submitted) && queue[0]?.id === original.id) {
+                session.queueState = refusedHeadState(original.id, error)
+              }
               if (ownsDispatchRecovery(session)) session.failedPrompt = undefined
               session.queuedDispatch = undefined
               session.messages = session.messages.filter((message) =>
@@ -494,7 +572,10 @@ export class QueuedDispatches {
             return {
               outcome: 'refused', restored: true, promptId: original.id, attemptId,
               session: this.view(restored),
-              message: `${errorMessage(error)} The original queued message is unchanged; your rewrite was not sent.`,
+              // The automatic drain rewrote nothing.
+              message: target
+                ? `${errorMessage(error)} The original queued message is unchanged; your rewrite was not sent.`
+                : `${asSentence(errorMessage(error))} The queued message was not sent.`,
             }
           } catch (restoreError) {
             this.active.delete(sessionId)

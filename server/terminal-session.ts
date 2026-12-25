@@ -475,6 +475,29 @@ function terminalSessionInUseError(pane: string): Error {
 }
 
 /**
+ * How a send ended once its paste may have reached the prompt (#1052): logged
+ * by category alone, never with what was pasted.
+ */
+type PastedDeliveryCategory =
+  | 'paste-unacknowledged'
+  | 'paste-unconfirmed'
+  | 'changed-before-submit'
+  | 'owner-changed-before-submit'
+  | 'submit-failed'
+
+const pastedDeliveryCategory = Symbol('pastedDeliveryCategory')
+
+function categorized<T extends Error>(error: T, category: PastedDeliveryCategory): T {
+  return Object.assign(error, { [pastedDeliveryCategory]: category })
+}
+
+function categoryOf(error: unknown): PastedDeliveryCategory | undefined {
+  return error && typeof error === 'object' && pastedDeliveryCategory in error
+    ? (error as { [pastedDeliveryCategory]: PastedDeliveryCategory })[pastedDeliveryCategory]
+    : undefined
+}
+
+/**
  * Marks a refusal made before anything was typed as one a queued prompt waits
  * out at the head of its queue, to be tried again once the prompt is free.
  */
@@ -2879,6 +2902,8 @@ export class TmuxTerminalSessionController
               /^spawn(?: |$)/.test(error.syscall)) {
             throw error
           }
+          const category = categoryOf(error) ?? (pasteAcknowledged ? 'submit-failed' : 'paste-unacknowledged')
+          console.warn(`A paste in session ${sessionId} ended without a confirmed submission (${category})`)
           if (
             error &&
             typeof error === 'object' &&
@@ -2946,7 +2971,7 @@ export class TmuxTerminalSessionController
         // text may well be sitting in the prompt. That is said plainly instead:
         // a message left behind is recoverable by the person looking at it,
         // and their own unsent writing destroyed by us is not.
-        throw Object.assign(
+        throw categorized(Object.assign(
           new Error(
             'The terminal did not receive the message, and the text may still be in the prompt. Check the terminal before sending it again.',
           ),
@@ -2954,7 +2979,7 @@ export class TmuxTerminalSessionController
           // Every failure after the buffer was accepted is uncertain in the
           // same way, and matching on the message recognised only this one.
           { statusCode: 409, uncertainDelivery: true },
-        )
+        ), 'paste-unconfirmed')
       }
       if (paste.elapsedMs > SLOW_PASTE_CONFIRMATION_MS) {
         console.warn(
@@ -2989,18 +3014,21 @@ export class TmuxTerminalSessionController
           // with nothing open over it, captured once the event log has been
           // read, is pressed.
           if (!(await backgroundShellsAllow(() => capturePane(target), backgroundShellsOnly))) {
-            throw new Error('The terminal changed before queued submission')
+            throw categorized(new Error('The terminal changed before queued submission'), 'changed-before-submit')
           }
         } else if (idleOnly) {
           const current = await capturePane(target)
           if (isTerminalOverlay(current) || isTerminalAgentWorking(current)) {
-            throw new Error('The terminal changed before queued submission')
+            throw categorized(new Error('The terminal changed before queued submission'), 'changed-before-submit')
           }
         }
         // The paste may have been awaited for many seconds, and the event
         // log read since: Enter goes only to the owner the paste was typed in.
         if (!(await this.sameOwner(sessionId, owner))) {
-          throw new Error('The terminal owner changed before the message was submitted')
+          throw categorized(
+            new Error('The terminal owner changed before the message was submitted'),
+            'owner-changed-before-submit',
+          )
         }
         await execTmux(enqueue
             ? ['send-keys', '-t', target, '-H', '11']

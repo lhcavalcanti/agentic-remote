@@ -1,10 +1,14 @@
 import { Pencil, X } from 'lucide-react'
+import { useEffect, useRef } from 'react'
 import { SIDE_QUESTION_MAX_LENGTH } from '../../shared/side-question'
 import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
+import { QueueHoldLine } from './QueueHoldLine'
+import { queueHoldQuote } from '../queue-hold'
 import { SlashCommandMenu } from './SlashCommandMenu'
+import { sessionKey } from '../session-presentation'
 import type { ComposerProps } from './types'
 
 export function Composer(props: ComposerProps) {
@@ -38,6 +42,10 @@ export function Composer(props: ComposerProps) {
     composerRef,
     audioInputRef,
     onDiscardUnconfirmed,
+    onResolveQueueHold,
+    onQueueHoldFocusLost,
+    queueHoldPending,
+    queueHoldOwnSend,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -54,6 +62,70 @@ export function Composer(props: ComposerProps) {
     onRemoveHeldMessage,
     onRetryHeldMessages,
   } = props
+  // #1052: an answer belongs to the hold showing when the pointer went down.
+  // A tap is hit-tested where it ends, so it can click a button the next hold,
+  // or another session's, put in that place. Kept here, where it outlives the
+  // keyed line. A key's click (detail 0) goes to the focused button, which is
+  // its own hold's: it answers, and leaves a finger's record alone. Only a
+  // pointer's click reads and clears it; with none recorded (a screen
+  // reader) it answers. Another pointer's press or cancel does not touch the
+  // record while its pointer is down; once it is up without a click (dragged
+  // off), the next press elsewhere drops it.
+  const holdIdentity = selected.queueHold ? `${sessionKey(selected)}\n${selected.queueHold.acknowledges}` : undefined
+  const currentHold = useRef(holdIdentity)
+  currentHold.current = holdIdentity
+  // The last own held send said; it outlives the keyed hold line, so a send
+  // whose reply first shows the hold is still announced.
+  const ownSendAnnounced = useRef(queueHoldOwnSend?.id)
+  // Each pointer's press is its own record, so a second finger does not
+  // overwrite the first one's; a click is looked up by its own pointer.
+  const pressedHolds = useRef(new Map<number, { identity: string | undefined; up: boolean }>())
+  useEffect(() => {
+    const pressed = pressedHolds.current
+    const pointerDown = (event: PointerEvent) => {
+      // A press whose pointer is up never clicked (dragged off); any new press drops it.
+      for (const [pointerId, record] of pressed) if (record.up) pressed.delete(pointerId)
+      if (event.target instanceof Element && event.target.closest('.queue-hold')) {
+        pressed.delete(event.pointerId)
+        pressed.set(event.pointerId, { identity: currentHold.current, up: false })
+      }
+    }
+    const pointerUp = (event: PointerEvent) => {
+      const record = pressed.get(event.pointerId)
+      if (record) record.up = true
+    }
+    const pointerCancel = (event: PointerEvent) => {
+      pressed.delete(event.pointerId)
+    }
+    document.addEventListener('pointerdown', pointerDown, true)
+    document.addEventListener('pointercancel', pointerCancel, true)
+    document.addEventListener('pointerup', pointerUp, true)
+    return () => {
+      document.removeEventListener('pointerup', pointerUp, true)
+      document.removeEventListener('pointerdown', pointerDown, true)
+      document.removeEventListener('pointercancel', pointerCancel, true)
+    }
+  }, [])
+  const queueHoldDisabled = Boolean(queueHoldPending) || Boolean(queueActionId) || sending || selectedRetained
+  const answerQueueHold = (action: Parameters<typeof onResolveQueueHold>[0], fromKey: boolean, pointerId?: number) => {
+    let belongs = true
+    if (!fromKey) {
+      const records = pressedHolds.current
+      const own = pointerId !== undefined && pointerId >= 0 ? records.get(pointerId) : undefined
+      if (own) {
+        records.delete(pointerId!)
+        belongs = own.identity === holdIdentity
+      } else {
+        // A click that names no press of its own cannot say which one it ends:
+        // it answers only when every press kept began on this hold. It may end
+        // any press whose pointer is up; a finger still down keeps its own.
+        belongs = [...records.values()].every((record) => record.identity === holdIdentity)
+        for (const [id, record] of records) if (record.up) records.delete(id)
+      }
+    }
+    if (queueHoldDisabled || !belongs) return
+    onResolveQueueHold(action)
+  }
   // The line below the composer only explains a live state or mode; an idle
   // composer keeps no line. Send and Queue name their shortcuts in tooltips.
   // Recording has none either, whatever else applies: its panel is the status
@@ -96,6 +168,19 @@ export function Composer(props: ComposerProps) {
             : null
   return (
     <footer className="composer-area">
+      {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
+      {selected.queueHold && holdIdentity ? (
+        <QueueHoldLine
+          disabled={queueHoldDisabled}
+          hold={selected.queueHold}
+          quote={queueHoldQuote(selected)}
+          key={holdIdentity}
+          onFocusLost={onQueueHoldFocusLost}
+          onResolve={answerQueueHold}
+          ownSend={queueHoldOwnSend}
+          ownSendAnnounced={ownSendAnnounced}
+        />
+      ) : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (
@@ -119,7 +204,8 @@ export function Composer(props: ComposerProps) {
         {selected.queueState ? (
           <div
             className={`queued-edit-banner queued-edit-banner--queue-${selected.queueState.state}`}
-            role={selected.queueState.state === 'error' ? 'alert' : 'status'}
+            // A held queue announces this failure once, through its own line.
+            role={selected.queueState.state !== 'error' ? 'status' : selected.queueHold ? undefined : 'alert'}
           >
             <span>{selected.queueState.message}</span>
           </div>

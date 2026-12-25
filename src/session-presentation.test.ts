@@ -398,7 +398,7 @@ describe('session presentation', () => {
 
   it.each([
     ['waiting', 'Waiting for the terminal composer.'],
-    ['error', 'The queued prompt was not sent.'],
+    ['error', 'The terminal owner disappeared.'],
   ] as const)('keeps a queue %s state in Needs you', (state, message) => {
     expect(sessionPresentation({
       ...session,
@@ -431,5 +431,38 @@ describe('session presentation', () => {
     ['   ', true],
   ])('searches title, computer, provider, mode, and folder: %s', (query, matches) => {
     expect(matchesSessionSearch(session, query)).toBe(matches)
+  })
+})
+
+describe('a session whose queue is on hold (#1052)', () => {
+  const held = (reason: 'unconfirmed' | 'failed') => ({
+    ...session,
+    queuedCount: 2,
+    queueHold: { reason, count: 2, acknowledges: 'synthetic-token' },
+    failedPrompt: { content: 'Synthetic', failedAt: 'synthetic-token', uncertain: reason === 'unconfirmed' },
+  })
+
+  it.each([
+    { reason: 'unconfirmed' as const, why: '2 messages are waiting behind “Synthetic”, which may not have arrived.' },
+    { reason: 'failed' as const, why: '2 messages are waiting behind “Synthetic”, which wasn’t sent.' },
+  ])('reads Queue held with the reason, when otherwise idle ($reason)', ({ reason, why }) => {
+    expect(sessionPresentation(held(reason))).toMatchObject({
+      label: 'Queue held', description: why, needsAttention: true, working: false,
+    })
+  })
+
+  it('leaves a question, a permission or a running turn in front of the hold', () => {
+    const pendingPermission = { requestId: 'permission', title: 'Allow access?', options: [] }
+    expect(sessionPresentation({ ...held('failed'), pendingPermission })).toMatchObject({ label: 'Permission' })
+    expect(sessionPresentation({ ...held('failed'), status: 'running' }).label).not.toBe('Queue held')
+  })
+
+  it.each(['failed', 'unconfirmed'] as const)('reads Working while a turn runs in front of a %s hold', (reason) => {
+    expect(sessionPresentation({ ...held(reason), status: 'running' })).toMatchObject({
+      state: 'running', label: 'Working', working: true,
+    })
+    const headError = { ...held(reason), failedPrompt: undefined, status: 'running' as const,
+      queueState: { promptId: 'head', state: 'error' as const, message: 'Synthetic', updatedAt: 'synthetic' } }
+    expect(sessionPresentation(headError)).toMatchObject({ state: 'running', label: 'Working' })
   })
 })

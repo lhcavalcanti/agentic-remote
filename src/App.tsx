@@ -381,6 +381,7 @@ import {
   transcribeAudio,
   getTranscriptionOwner,
   uploadSessionFile,
+  heldReply,
 } from './api'
 import {
   HUB_SIGN_IN_EXPIRED_MESSAGE,
@@ -4707,6 +4708,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // An answer to a hold is out: the line's two buttons are busy. Send stays
   // free; a send meanwhile carries no token and only joins the queue (#1052).
   const [queueHoldPending, setQueueHoldPending] = useState(false)
+  // This tab's latest send that came back waiting behind a hold, and the
+  // session it went to; the hold line says it once.
+  const [queueHoldOwnSend, setQueueHoldOwnSend] = useState<{ key: string, id: number, count: number }>()
   // The session that answer is for. Its hold is gone at the hub before the
   // messages behind it drain, so a Send there joins the queue rather than
   // being refused for the older prompts still waiting.
@@ -13352,6 +13356,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return
       }
       const liveKey = followReplacementsRef.current(targetKey)
+      const heldBehind = heldReply(response)
+      if (heldBehind) {
+        setQueueHoldOwnSend((last) => ({ key: liveKey, id: (last?.id ?? 0) + 1, count: heldBehind.count }))
+      }
       // The terminal took it, but Copilot may hold it as pending and log it
       // only later. A send the app queued instead is already shown in the
       // queue, as a prompt that was not there before this send.
@@ -17748,6 +17756,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onResolveQueueHold={(action) => void answerQueueHold(action)}
             onQueueHoldFocusLost={refocusLostQueueHold}
             queueHoldPending={queueHoldPending}
+            queueHoldOwnSend={queueHoldOwnSend && queueHoldOwnSend.key === selectedKey ? queueHoldOwnSend : undefined}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}
             // A file is for the session; while the bar asks aside it would

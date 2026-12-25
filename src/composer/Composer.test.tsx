@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { createRef, StrictMode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { Composer } from './Composer'
@@ -284,6 +284,26 @@ describe('a queue on hold (#1052)', () => {
     expect(onResolveQueueHold).toHaveBeenCalledOnce()
   })
 
+  // Two fingers: each click is checked against the press its own pointer
+  // began, so a second press on the next hold does not vouch for the first.
+  it('checks each finger\'s click against its own press', () => {
+    const onResolveQueueHold = vi.fn()
+    const first = held('unconfirmed')
+    const next = { ...first, queueHold: { ...first.queueHold!, acknowledges: 'synthetic-token-2' } }
+    const view = render(<Composer {...props({ selected: first, onResolveQueueHold })} />)
+    fireEvent.pointerDown(screen.getByRole('button', { name: 'Send again' }), { pointerId: 1 })
+    view.rerender(<Composer {...props({ selected: next, onResolveQueueHold })} />)
+    const again = screen.getByRole('button', { name: 'Send again' })
+    fireEvent.pointerDown(again, { pointerId: 2 })
+    const click = (pointerId: number) => again.dispatchEvent(new PointerEvent('click', { bubbles: true, detail: 1, pointerId }))
+    fireEvent.pointerUp(again, { pointerId: 1 })
+    act(() => { click(1) })
+    expect(onResolveQueueHold).not.toHaveBeenCalled()
+    fireEvent.pointerUp(again, { pointerId: 2 })
+    act(() => { click(2) })
+    expect(onResolveQueueHold.mock.calls).toEqual([['send']])
+  })
+
   it('forgets a press the browser cancelled', () => {
     const onResolveQueueHold = vi.fn()
     const first = held('failed')
@@ -351,6 +371,19 @@ describe('a queue on hold (#1052)', () => {
     await new Promise((resolve) => setTimeout(resolve, 200))
     expect(live()).toHaveTextContent('3 messages are waiting behind')
     expect(screen.getByRole('group', { name: 'Queue on hold' })).toHaveTextContent('4 messages are waiting behind')
+  })
+
+  // #1052: this tab's own send that came back held is said once, politely;
+  // the hold is not announced again, and a count anyone else changes is not news.
+  it('announces once that this tab\'s own send waits behind the hold', async () => {
+    const live = () => screen.getByTestId('queue-hold-announcement')
+    const view = render(<Composer {...props({ selected: held('unconfirmed', 2), queueHoldOwnSend: { id: 1, count: 2 } })} />)
+    await vi.waitFor(() => expect(live()).toHaveTextContent('2 messages are waiting behind'))
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 3), queueHoldOwnSend: { id: 2, count: 3 } })} />)
+    await vi.waitFor(() => expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/))
+    view.rerender(<Composer {...props({ selected: held('unconfirmed', 4), queueHoldOwnSend: { id: 2, count: 3 } })} />)
+    await new Promise((resolve) => setTimeout(resolve, 200))
+    expect(live()).toHaveTextContent(/^Queued behind your earlier message\. 3 messages are waiting\.$/)
   })
 
   // The line names the held message; right-to-left text stays isolated so

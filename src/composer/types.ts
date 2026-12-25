@@ -90,6 +90,8 @@ export type ComposerProps = {
   /** The hold line went away, or was replaced, while it had focus. */
   onQueueHoldFocusLost?: () => void
   queueHoldPending?: boolean
+  /** This tab's latest send that came back waiting behind the hold, said once (#1052). */
+  queueHoldOwnSend?: { id: number, count: number }
   onSaveQueuedPromptEdit: () => void
   onCancelQueuedPromptEdit: () => void
   onDragOver: DragEventHandler<HTMLDivElement>

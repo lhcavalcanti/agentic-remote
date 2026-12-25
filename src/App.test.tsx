@@ -114,6 +114,7 @@ import {
   moveSessionToTmux,
   removeQueuedPrompt,
   resolveQueueHold,
+  heldReply,
   addComputer,
   reconnectComputer,
   replaceComputer,
@@ -356,6 +357,7 @@ vi.mock('./api', async (importOriginal) => ({
   renameSession: vi.fn(),
   removeQueuedPrompt: vi.fn(),
   resolveQueueHold: vi.fn(),
+  heldReply: vi.fn(() => undefined),
   reorderQueuedPrompts: vi.fn(),
   updateQueuedPrompt: vi.fn(),
   dispatchQueuedPrompt: vi.fn(),
@@ -6998,8 +7000,10 @@ describe('App', () => {
     }
     vi.mocked(listSessions).mockImplementation(async () => [current])
     vi.mocked(getSession).mockImplementation(async () => current)
-    vi.mocked(sendMessage).mockImplementation(async () => ({ ...current, revision: 91 }))
-    vi.mocked(executeCommand).mockImplementation(async () => ({ ...current, revision: 91 }))
+    const reply: ManagedSession = { ...current, revision: 91 }
+    vi.mocked(sendMessage).mockImplementation(async () => reply)
+    vi.mocked(executeCommand).mockImplementation(async () => reply)
+    vi.mocked(heldReply).mockImplementation((answered) => answered === reply ? { ...current.queueHold!, count: 2 } : undefined)
     render(<App />)
     const box = () => screen.getByLabelText('Message')
     await screen.findByRole('button', { name: 'Send again' })
@@ -7013,6 +7017,8 @@ describe('App', () => {
     await waitFor(() => expect(box()).toHaveValue(''))
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
     expect(resolveQueueHold).not.toHaveBeenCalled()
+    await waitFor(() => expect(screen.getByTestId('queue-hold-announcement'))
+      .toHaveTextContent('Queued behind your earlier message. 2 messages are waiting.'))
   })
 
   it('leaves another session\'s Send unchanged while a hold is answered', async () => {

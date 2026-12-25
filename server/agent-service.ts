@@ -5386,9 +5386,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     }
     this.assertRecoveryClaimAvailable(sessionId, acknowledgedFailure)
-    this.assertRecoveryAttemptAvailable(
-      sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, false)),
-    )
+    if (enqueue && acknowledgedFailure === undefined && !releaseTerminalImmediate && !answerDelivery) {
+      const held = await this.appendBehindHold(sessionId, content, false)
+      if (held) return held
+    }
+    this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
     if (
       !releaseTerminalImmediate &&
       !answerDelivery &&
@@ -5467,14 +5469,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<RecoveryResendClaim | undefined> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
-    if (acknowledged === undefined && stored?.failedAt?.startsWith('resend:') &&
-      stored.content.trim() === submitted.trim()) {
-      throw new SubmissionError(
-        'This text belongs to an unresolved recovery. Check the conversation and use its current recovery decision before retrying.',
-        409,
-        { sessionId, failedAt: stored.failedAt, accepted: false },
-      )
-    }
+    if (acknowledged === undefined) this.assertNotUnresolvedRecoveryText(sessionId, submitted)
     if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
       throw new SubmissionError(
         'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
@@ -5542,6 +5537,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       claimed = await this.store.claimFailedPrompt(sessionId, stored, submitted, failedAt, command)
     } catch (error) {
       release()
+      // A hold answer committed after the check above: the token is spent.
+      if (acknowledged !== undefined && this.store.get(sessionId)?.failedPrompt?.failedAt !== acknowledged) {
+        throw new SubmissionError(
+          'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+          409, undefined, { code: RECOVERY_DECISION_SPENT, uncertainDelivery: false },
+        )
+      }
       throw error
     }
     this.recoveryClaims.set(failedAt, claim)
@@ -5552,6 +5554,49 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       release()
       throw this.submissionFailure(error, sessionId, claim, false)
     }
+  }
+
+  private assertNotUnresolvedRecoveryText(sessionId: string, submitted: string): void {
+    const stored = this.store.get(sessionId)?.failedPrompt
+    if (stored?.failedAt?.startsWith('resend:') && stored.content.trim() === submitted.trim()) {
+      throw new SubmissionError(
+        'This text belongs to an unresolved recovery. Check the conversation and use its current recovery decision before retrying.',
+        409,
+        { sessionId, failedAt: stored.failedAt, accepted: false },
+      )
+    }
+  }
+
+  // A send that joins a held queue goes behind it in one store write, which
+  // decides it: whatever the session's status or backend, nothing passes the
+  // hold, and once its last waiting message is gone there is no hold and the
+  // send takes its usual way. An SDK command waits there too, rather than in
+  // the runtime's own queue, and runs in its turn.
+  private async appendBehindHold(
+    sessionId: string,
+    raw: string,
+    command: boolean,
+  ): Promise<SessionDetail | undefined> {
+    if (!this.store.get(sessionId)?.queueHold) return undefined
+    if (this.deletingSessions.has(sessionId)) throw queueConflict('The session is no longer available.')
+    this.assertNotRetained(sessionId, command ? 'running commands' : 'sending messages')
+    await this.store.readAfterWrites(sessionId)
+    this.assertSendNotHeld(sessionId)
+    if (this.admissionClosed.has(sessionId)) {
+      throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
+    }
+    const content = await this.normalizeQueuedContent(sessionId, raw, command)
+    const failed = this.store.get(sessionId)?.failedPrompt
+    // claimFailure would take this as the resend of a failure without a token.
+    if (failed && failed.failedAt === undefined && failed.content.trim() === content.trim()) return undefined
+    this.assertNotUnresolvedRecoveryText(sessionId, content)
+    const queued = await this.store.appendBehindHold(sessionId, {
+      id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
+    })
+    if (!queued) return undefined
+    this.admissions.markCommitted(sessionId)
+    this.publish(queued)
+    return queued
   }
 
   private assertRecoveryClaimAvailable(
@@ -5573,33 +5618,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  // Whether an enqueued send lands in this hub's queue behind prompts already
-  // waiting there, rather than being sent: only then is it held with them.
-  // An empty queue, a status the terminal path does not queue in, or an SDK
-  // command (the runtime's own queue takes it) would send it.
-  private async enqueueJoinsWaitingQueue(sessionId: string, command: boolean): Promise<boolean> {
-    const session = this.store.get(sessionId)
-    if (!session?.queuedPrompts?.length) return false
-    if (command && !(await this.terminalController.has(sessionId))) return false
-    return (
-      session.status === 'idle' ||
-      session.status === 'running' ||
-      session.status === 'waiting' ||
-      this.drainingSessions.has(sessionId)
-    )
-  }
-
-  // Guards sending other work. A send that joins the queue already waiting
-  // behind the unresolved attempt's failure sends nothing past it, and the
-  // failure stays as it is.
   private assertRecoveryAttemptAvailable(
     sessionId: string,
     acknowledged?: string,
-    joinsWaitingQueue = false,
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
-    if (joinsWaitingQueue) return
     throw new SubmissionError(
       'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
       409,
@@ -7487,6 +7511,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         { statusCode: 409, uncertainDelivery: false },
       )
     }
+    if (enqueue && acknowledgedFailure === undefined && !releaseTerminalImmediate) {
+      const held = await this.appendBehindHold(sessionId, command, true)
+      if (held) return held
+    }
     if (
       !releaseTerminalImmediate &&
       (
@@ -7495,9 +7523,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       )
     ) {
       this.assertRecoveryClaimAvailable(sessionId, acknowledgedFailure)
-      this.assertRecoveryAttemptAvailable(
-        sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, true)),
-      )
+      this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
       return this.serializeTerminalImmediate(sessionId, (releaseOrder) =>
         this.executeAdmittedCommand(
           sessionId,
@@ -7520,9 +7546,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.assertRecoverySeedSettled(sessionId)
     this.assertNotRetained(sessionId, 'running commands')
-    this.assertRecoveryAttemptAvailable(
-      sessionId, acknowledgedFailure, enqueue && (await this.enqueueJoinsWaitingQueue(sessionId, true)),
-    )
+    this.assertRecoveryAttemptAvailable(sessionId, acknowledgedFailure)
     const claim = await this.claimFailure(sessionId, command, acknowledgedFailure, true)
     const delivery: DeliveryBoundary = claim ?? { accepted: false }
     delivery.ordered = releaseTerminalImmediate

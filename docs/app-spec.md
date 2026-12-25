@@ -2349,10 +2349,16 @@ next Send carries no token. While the queue is held or its answer is out, a
 send joins the queue and carries no token (the hold can be gone before the
 messages behind it drain): a held message tried again is queued too, and Send
 now on a queued rewrite saves it in place; other sessions send as usual. The
-hub admits such a send while the resend has no delivery receipt only when it
-lands behind prompts already waiting in its own queue; with nothing waiting,
-or for an SDK command (the runtime queues those), it is refused with 409 as
-before. A
+hub decides it in one write: a queued send without a token is appended to the
+app's queue only while the session holds it, whatever its status (also in
+error after a terminal start that timed out or an SDK follow-up whose delivery
+is uncertain) and whatever its backend, an SDK command included, which waits
+there rather than in the runtime's own queue and runs in its turn. Without a
+hold at that moment, the last waiting message removed meanwhile included, the
+send takes its usual way, refused with 409 while a resend has no delivery
+receipt. That tab hears once, politely, "Queued behind your earlier message.
+3 messages are waiting."; the hold is not announced again, and a count changed
+by anyone else is not news. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When

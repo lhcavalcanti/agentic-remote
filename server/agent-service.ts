@@ -4428,6 +4428,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // The model the dialog knew: a /model taken in from here on, during the
     // catalog refresh too, would be undone by settings that name it.
     const knownModel = this.store.get(id)?.runtime?.model
+    // A terminal's status is known once its log is taken in, below.
+    const current = await this.store.readAfterWrites(id)
+    if (!this.externalSessionIds.has(id) && (current.status === 'running' || current.status === 'waiting')) {
+      throw new RuntimeConfigurationError('Runtime settings can only change while the session is idle', 409)
+    }
     // The catalog comes first: from taking in the log to the relaunch nothing
     // waits on the network, so a turn logged meanwhile can't be missed.
     try {
@@ -4826,6 +4831,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private async assertStillIdleForRelaunch(
     id: string,
     notIdle: () => Error,
+    // Restart's own condition: it would race a recovery seed's delivery.
+    seedDispatching = false,
   ): Promise<SessionDetail> {
     const external = this.externalSessionIds.has(id)
     let version: string | undefined
@@ -4848,7 +4855,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       stored.status === 'waiting' ||
       this.drainingSessions.has(id) ||
       this.dispatchingSessions.has(id) ||
-      this.store.recoverySeed(id)?.state === 'dispatching'
+      (seedDispatching && this.store.recoverySeed(id)?.state === 'dispatching')
     ) {
       throw notIdle()
     }
@@ -4877,7 +4884,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // hidden or read-only. Reopen is the one path that clears retention.
     this.assertNotRetained(id, 'restarting it')
     const stored = await this.assertStillIdleForRelaunch(id, () =>
-      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'))
+      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'), true)
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {

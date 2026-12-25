@@ -510,11 +510,19 @@ function shownSettings(
 /** How a terminal Copilot session takes the chosen settings, and the line that says so. */
 function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
   const plan = settingsPlan(input)
-  return input.currentKnown
-    ? plan
+  const unknown = input.currentKnown
+    ? ''
     : input.current
-      ? { ...plan, line: `Now on ${input.current}, which this list doesn’t offer. ${plan.line}` }
-      : { ...plan, line: `The current model isn’t known; this sets ${input.model.name}. ${plan.line}` }
+      ? `Now on ${input.current}, which this list doesn’t offer. `
+      : `The current model isn’t known; this sets ${input.model.name}. `
+  // A blocked queue comes first, once; a switch says it in its timing.
+  const failed = 'The queue is waiting on a message that failed'
+  const lead = !input.blocked
+    ? ''
+    : plan.kind === 'switch'
+      ? `${failed}; this switches after ${input.queued > 0 ? 'the queue' : 'it'}, without a restart. `
+      : `${failed}. `
+  return { ...plan, line: `${lead}${unknown}${plan.line}`.trim() }
 }
 
 function settingsPlan({
@@ -598,7 +606,7 @@ function settingsPlan({
       kind: 'restart',
       line:
         `Changing ${restarts[0]} ${restart}` +
-        (modelChanged && fits
+        (modelChanged && fits && waitingModel !== configuration.model
           ? ` Change only the model to switch ${
             queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
           }.`
@@ -623,11 +631,9 @@ function settingsPlan({
       ? `after the ${queued} queued messages, `
       : queued === 1
         ? 'after the queued message, '
-        : blocked
-          ? 'after the queue, '
-          : working
-            ? 'after this turn, '
-            : ''
+        : working
+          ? 'after this turn, '
+          : ''
   const long = slashModelContextTier(model) === 'long_context' ? ', and the context becomes its long window' : ''
   const effort = model.defaultReasoningEffort
     ? ` Effort becomes ${model.defaultReasoningEffort}, this model’s default${long}.`
@@ -639,9 +645,11 @@ function settingsPlan({
     : waitingSwitches > 1
       ? ` ${waitingSwitches} model switches are waiting in the queue; this one runs after them.`
       : ` ${waitingSwitch} is waiting in the queue; this one runs after it.`
+  // Kept to about three sentences when several things need saying.
+  const crowded = [blocked, Boolean(waitingSwitch), !currentKnown].filter(Boolean).length >= 3
   return {
     kind: 'switch',
-    line: `Switches ${when}without a restart.${effort}${waiting}` +
-      (blocked ? ' The queue is waiting on a message that failed.' : ''),
+    // A blocked queue's timing leads the line; changePlan says it.
+    line: `${blocked ? '' : `Switches ${when}without a restart.`}${crowded ? '' : effort}${waiting}`.trim(),
   }
 }

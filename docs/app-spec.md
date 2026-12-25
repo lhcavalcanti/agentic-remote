@@ -1931,10 +1931,12 @@ Questions and permissions are the highest-priority UI state.
   confirming message (by place in the log, not by time); the session then
   takes the status its log shows, unless a question or permission is up, and
   the queue goes on. Its start is kept once seen: the log reader holds only
-  the log's newest part, and after the confirming message has left it any
-  root turn completion still in it ends the delivery. When that part begins
-  after the key, a stop in it is no evidence of a drop; only a message with
-  exactly its text confirms it there. Every way the log is read, live
+  the log's newest part, with a few lifecycle records carried from before it,
+  and after the confirming message has left it a root turn completion logged
+  later than that message's time ends the delivery. When the contiguous part
+  begins after the key (the carried records do not count), a stop in it is
+  no evidence of a drop; only a message with exactly its text confirms it
+  there. Every way the log is read, live
   transcript or not, records these outcomes the same way, and an outcome
   whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
   expires the handoff: a message that started there ends it without a notice

@@ -128,6 +128,7 @@ import {
   stopActiveCopilotSession,
 } from './active-sessions.js'
 import {
+  contiguousLogStart,
   findFirstSessionEvent,
   forgetSessionEvents,
   readSessionEvents,
@@ -1192,7 +1193,9 @@ export class SessionEventProjection {
   private firstId?: string
   private lastId?: string
   private count = 0
-  // Whether the events taken in begin the log, and when the first was logged.
+  // Whether the events taken in begin the log, and when the first event of
+  // their contiguous part (after any the reader carried from before its
+  // window) was logged.
   private wholeLog = false
   private firstAt = NaN
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
@@ -1211,6 +1214,7 @@ export class SessionEventProjection {
   // The place in the log of the last root turn completion, or of Copilot
   // shutting down or resuming, either of which ends a turn.
   private lastEndIndex = -1
+  private lastEndAt = NaN
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
   // Where the marks from a key time start: found once, as marks are only appended.
@@ -1249,7 +1253,9 @@ export class SessionEventProjection {
     if (this.count === 0) {
       this.firstId = events[0]?.id
       this.wholeLog = events[0]?.type === 'session.start'
-      this.firstAt = Date.parse(events[0]?.timestamp ?? '')
+    }
+    if (Number.isNaN(this.firstAt)) {
+      this.firstAt = Date.parse(events[contiguousLogStart(events)]?.timestamp ?? '')
     }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
@@ -1295,7 +1301,10 @@ export class SessionEventProjection {
           })
         }
       }
-      if (isForegroundCompletionEvent(event) || event.type === 'session.resume') this.lastEndIndex = index
+      if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
+        this.lastEndIndex = index
+        this.lastEndAt = Date.parse(event.timestamp)
+      }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1371,8 +1380,9 @@ export class SessionEventProjection {
   }
 
   /**
-   * Whether the events taken in reach back to `time`. The log reader keeps
-   * only its newest part, which may begin after it.
+   * Whether the contiguous events taken in reach back to `time`. The log
+   * reader keeps only its newest part, which may begin after it, and carries
+   * a few lifecycle records from before it, which do not.
    */
   reachesBack(time: number): boolean {
     return this.wholeLog || this.firstAt <= time
@@ -1381,6 +1391,11 @@ export class SessionEventProjection {
   /** Whether a turn ended (completed, or Copilot shut down or resumed) after the log's `index`th event. */
   endedAfter(index: number): boolean {
     return this.lastEndIndex > index
+  }
+
+  /** Whether a turn ended later than `time`, for a message no longer in the log to place it by. */
+  endedSince(time: number): boolean {
+    return this.lastEndAt > time
   }
 }
 
@@ -1451,12 +1466,14 @@ function handoffStarted(projection: SessionEventProjection, handoff: TerminalHan
 /**
  * A queue delivery is finished by a root turn completion, or Copilot shutting
  * down or resuming, logged after the message that confirmed it. Once that
- * message has left the log's window, every event still in it came after it.
+ * message has left the log's window, the end has to be later than its kept
+ * start: an end the reader carried from before the window may be the turn
+ * ahead's.
  */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   const outcome = deliveryOutcome(projection, handoff)
   if (outcome?.kind === 'started') return projection.endedAfter(outcome.index)
-  return handoff.startedAt !== undefined && projection.endedAfter(-1)
+  return handoff.startedAt !== undefined && projection.endedSince(Date.parse(handoff.startedAt))
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */

@@ -37,6 +37,7 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
+import { CARRIED_FROM_BEFORE_WINDOW } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
@@ -12738,9 +12739,13 @@ describe('AgentService deletion', () => {
         await service.refreshTranscripts()
       }
       const shown = () => service.getSession(sessionId)?.queueState
-      // The log reader's window moves past its first `count` events.
-      const forget = (count: number) => {
-        events = events.slice(count)
+      // The log reader's window moves past its first `count` events, carrying
+      // the lifecycle records at `carried` in front of it as the reader does.
+      const forget = (count: number, carried: readonly number[] = []) => {
+        events = [
+          ...carried.map((index) => Object.assign({ ...events[index] }, { [CARRIED_FROM_BEFORE_WINDOW]: true })),
+          ...events.slice(count),
+        ]
         version = `events-v${serial}-from-${count}`
       }
       const logged = () => events.length
@@ -13504,6 +13509,46 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([expect.objectContaining({
           content: expect.stringContaining('did not start a recorded turn'),
         })])
+      })
+
+      it('takes no stop as a drop when only records carried from before the window precede its key', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it; the reader
+        // still carries the start of the turn ahead, logged before the key.
+        forget(logged(), [logged() - 1])
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not finished by the turn ahead\'s end carried from before the window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+
+        const ahead = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+
+        // The echo leaves the window; the reader carries both turns' starts
+        // and the end of the turn ahead.
+        forget(logged(), [ahead - 1, ahead, ahead + 2])
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
 
       it('keeps its stop recheck until the drop is written', async () => {

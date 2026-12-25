@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; keyLogSize?: number; submitKey?: 'Enter' | 'queue' }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; keyAfter?: string; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -190,13 +190,14 @@ export interface TerminalHandoff {
   handedAt: string
   workingAtSubmit?: boolean
   precedingDispatchAt?: string
-  /** Taken right before a queue delivery's key; only a message logged after it confirms it. */
+  /** When a queue delivery's key was pressed: set only for one whose key was. */
   keyAt?: string
   /**
-   * The event log's size in bytes, read before a queue delivery's key: every
-   * event logged from that offset on came after the key.
+   * The ID of the last event in the log read right before a queue delivery
+   * was typed, '' for an empty log: only what is logged after it bears on the
+   * delivery. Unset when that log could not be read.
    */
-  keyLogSize?: number
+  keyAfter?: string
   /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
   submitKey?: 'Enter' | 'queue'
   /**
@@ -3043,7 +3044,7 @@ export class SessionStore {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
           ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
-          ...(outcome.keyLogSize !== undefined ? { keyLogSize: outcome.keyLogSize } : {}),
+          ...(outcome.keyAfter !== undefined ? { keyAfter: outcome.keyAfter } : {}),
           ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })
         stored.foregroundTurnActive = true
@@ -3498,7 +3499,7 @@ export class SessionStore {
     observation: TranscriptObservation,
     // `dropped`: stopped before Copilot logged it; the session is as its log says now.
     // `ownerGone`: its terminal is gone, so it is settled even when the session is no longer
-    // open or a hub restart already marked it interrupted.
+    // open or a hub restart already marked it interrupted, and under an open card, which it keeps.
     { afterRestart = false, keepForeground = false, ownerGone = false, dropped }: {
       afterRestart?: boolean; keepForeground?: boolean; ownerGone?: boolean
       dropped?: { status: SessionStatus; foregroundTurnActive: boolean }
@@ -3510,7 +3511,7 @@ export class SessionStore {
       // which keeps the session's status, activity and card.
       const cardUp = Boolean(session.pendingUserInput || session.pendingPermission)
       if (handoff?.id !== handoffId || session.terminalQueueDispatch || session.archivedAt ||
-          (!ownerGone && (!session.isOpen || session.interruption)) || (cardUp && !dropped)) return false
+          (!ownerGone && (!session.isOpen || session.interruption)) || (cardUp && !dropped && !ownerGone)) return false
       session.terminalHandoff = undefined
       if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       const createdAt = new Date(this.now()).toISOString()
@@ -3535,7 +3536,7 @@ export class SessionStore {
           session.foregroundTurnActive = dropped.foregroundTurnActive
           if (dropped.status !== 'running') session.activity = undefined
         }
-      } else if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
+      } else if (!session.queueDispatchAt && !afterRestart && !keepForeground && !cardUp) {
         session.status = 'error'
         session.foregroundTurnActive = false
         session.activity = 'Terminal message did not start'

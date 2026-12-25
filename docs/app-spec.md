@@ -1916,9 +1916,11 @@ Questions and permissions are the highest-priority UI state.
   deleted. Enter is used instead only when the log shows the turn over with
   background shells running and no agent and the pane shows their wait or an
   idle footer, as Copilot holds Ctrl+Q until shells finish.
-- The root session's log decides such a delivery, by what follows its key in
-  log order, never by clock time. Its own message (the same text, but never
-  one an agent sent, an autopilot continuation or a steer) starts it, and the
+- The root session's log decides such a delivery, by the events logged after
+  the last one read right before its key, never by clock time or file size;
+  once that event has left the part of the log the hub still reads, only its
+  own message decides it. Its own message (the same text, but never one an
+  agent sent, an autopilot continuation or a steer) starts it, and the
   delivery lasts until that turn completes or Copilot shuts down or resumes;
   the session then takes the status its log shows, unless a question or
   permission is up, and the queue goes on. The confirming message is kept by
@@ -1935,8 +1937,8 @@ Questions and permissions are the highest-priority UI state.
   a card; a Ctrl+Q one also waits for background shells and agents, and for
   any the pane still shows when their start has left the hub's view of the
   log (a pane that can't be read, or shows no live prompt, keeps waiting). Its
-  start timeout counts from when that work ended, and then it gets the
-  uncertain notice. A background agent still running when the hub's view of
+  start timeout counts from the last time the hub saw it held, and starts
+  again after a hub restart; then it gets the uncertain notice. A background agent still running when the hub's view of
   the log moves on stays running, for this and in the session's task list,
   until its own completion or idling is logged or the process ends; after a
   hub restart the pane is the fallback. Clock steps move none of these waits.
@@ -1944,8 +1946,9 @@ Questions and permissions are the highest-priority UI state.
   its terminal is gone after its key was pressed (discovery no longer lists
   it, opening finds no owner, or recovery's probe finds none, and a fresh
   look agrees), the log decides before the session is marked interrupted: its
-  own message ends it without a notice, otherwise it is dropped with the
-  notice, and a log that can't be read leaves it uncertain. Closing, clearing
+  own message ends it without a notice, a stop or the process ending logged
+  after its key drops it with the notice, and otherwise it is uncertain. An
+  open question or permission card stays up. Closing, clearing
   or deleting the session discards it without a notice.
 - Ctrl+Q MUST NOT be pressed, and the send is uncertain with nothing cleared,
   when the last reading right before the key finds a question, another view,

@@ -448,6 +448,8 @@ interface RuntimeSettingsStep {
   effort?: string | null
   /** `null` when nobody chose one: `/model`, or a launch without `--context`. */
   tier?: ContextTier | null
+  /** A model change `/model` made, so a tier left out is the one it gives. */
+  slash?: boolean
 }
 
 interface CreationRuntime {
@@ -2255,17 +2257,26 @@ export function createRuntimeTracker(): RuntimeTracker {
         ) {
           const tier = stringValue(data.contextTier)
           const effort = stringValue(data.reasoningEffort)
+          const model = stringValue(
+            event.type === 'session.model_change' ? data.newModel : data.selectedModel,
+          ) || undefined
+          const source = stringValue(data.source)
           steps.push({
             at: Date.parse(event.timestamp),
             kind: event.type,
-            model: stringValue(
-              event.type === 'session.model_change' ? data.newModel : data.selectedModel,
-            ) || undefined,
-            // A model change gives its effort as is: `null` for a model without one.
+            model,
+            // Copilot leaves out the effort of a model without one: a model
+            // change, or a start or resume naming its model, clears it.
             ...(effort
               ? { effort }
-              : event.type === 'session.model_change' && 'reasoningEffort' in data ? { effort: null } : {}),
+              : model || (event.type === 'session.model_change' && 'reasoningEffort' in data)
+                ? { effort: null }
+                : {}),
             tier: tier === 'default' || tier === 'long_context' ? tier : null,
+            // Only `/model` (or a CLI that doesn't say) leaves the tier to the model.
+            ...(event.type === 'session.model_change' && (!source || source === 'model_command')
+              ? { slash: true }
+              : {}),
           })
         } else if (event.type === 'session.mode_changed') {
           const mode = stringValue(data.newMode)
@@ -2315,7 +2326,7 @@ export function createRuntimeTracker(): RuntimeTracker {
           if (step.effort !== undefined) runtime.reasoningEffort = step.effort || undefined
           if (step.tier) {
             runtime.contextTier = step.tier
-          } else if (step.kind === 'session.model_change' && modelLimits.size) {
+          } else if (step.slash && modelLimits.size) {
             // What `/model` gives: the long tier where the model offers it.
             runtime.contextTier = runtime.model && modelLimits.get(runtime.model)?.longContext
               ? 'long_context'
@@ -2323,7 +2334,10 @@ export function createRuntimeTracker(): RuntimeTracker {
           }
         }
         // A settings event's model, `auto` included, outranks what a message ran on.
-        if (!named && lastMessage && current(lastMessage.at)) runtime.model = lastMessage.model
+        // `auto` picks per message, so a message's model doesn't replace it.
+        if (!named && lastMessage && current(lastMessage.at) && runtime.model !== 'auto') {
+          runtime.model = lastMessage.model
+        }
         if (fields.allowAllPermissions) {
           runtime.allowAllPermissions = logged.allowAllPermissions
         }
@@ -4418,8 +4432,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'changing its runtime')
-    stored = await this.reconcileRuntimeStatus(stored)
-    await this.assertStillIdleForRelaunch(id, stored, () => new RuntimeConfigurationError(
+    stored = await this.assertStillIdleForRelaunch(id, () => new RuntimeConfigurationError(
       'Runtime settings can only change while the session is idle',
       409,
     ))
@@ -4682,6 +4695,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (
       stored.status === 'idle' ||
       !this.externalSessionIds.has(stored.id) ||
+      // A delivery in progress is ahead of what the log says.
+      this.store.queueDispatchAt(stored.id) ||
       this.activePrompts.has(stored.id) ||
       stored.pendingPermission ||
       stored.pendingUserInput
@@ -4776,15 +4791,20 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   /**
    * A relaunch acts on the session as taken in: it is idle, and for a
-   * terminal its log hasn't changed since (a turn logged while this waited, a
-   * log that went, or a take-in that returned early). No log ever matches no
-   * log, so a session can be set up before its first message.
+   * terminal its log hasn't changed since (a turn logged while this waited, or
+   * a take-in that returned early). Without a log only a session with no
+   * conversation yet passes. Returns the session as read for the check.
    */
   private async assertStillIdleForRelaunch(
     id: string,
-    stored: SessionDetail,
     notIdle: () => Error,
-  ): Promise<void> {
+  ): Promise<SessionDetail> {
+    const external = this.externalSessionIds.has(id)
+    const version = external ? await this.sessionEventVersion(id) : undefined
+    // Read after the version, with no await after it: a send that started
+    // meanwhile counts.
+    const stored = this.store.get(id)
+    if (!stored) throw new Error(`Session ${id} does not exist`)
     if (
       stored.status === 'running' ||
       stored.status === 'waiting' ||
@@ -4795,24 +4815,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw notIdle()
     }
     if (
-      this.externalSessionIds.has(id) &&
-      (await this.sessionEventVersion(id)) !== this.eventLogVersions.get(id)
+      external && (
+        version === undefined
+          ? stored.messages.some(({ role }) => role !== 'notice')
+          : version !== this.eventLogVersions.get(id)
+      )
     ) {
       throw lifecycleRefusal(
-        'The session changed meanwhile, so nothing was changed. Try again.',
+        'The session had new activity meanwhile, so nothing was changed. Try again.',
         'terminal-log-changed',
       )
     }
+    return stored
   }
 
   private async restartSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    await this.store.readAfterWrites(id)
     this.assertTerminalQueueSettled(id)
     this.queuedDispatches.assertAvailable(id)
     // Restart attaches a provider owner; a retained record would be live yet
     // hidden or read-only. Reopen is the one path that clears retention.
     this.assertNotRetained(id, 'restarting it')
-    await this.assertStillIdleForRelaunch(id, stored, () =>
+    const stored = await this.assertStillIdleForRelaunch(id, () =>
       lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'))
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
@@ -5028,12 +5052,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   }
 
   private async clearHeld(id: string, queuedAtClick: ReadonlySet<string>): Promise<SessionDetail> {
-    // Taking in the log can accept a message; Clear would drop it.
-    if (this.store.get(id)?.queuedPrompts?.some((prompt) => !queuedAtClick.has(prompt.id))) {
-      throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
-    }
-    await this.assertStillIdleForRelaunch(id, await this.store.readAfterWrites(id), () =>
-      Object.assign(new Error('Conversation can only be cleared while the session is idle'), { statusCode: 409 }))
     const observed = this.store.observeTranscript(id)
     try {
       return this.publicSession(await this.admissions.exclusive(id, (ownership) =>
@@ -5046,7 +5064,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             isCurrent: () => ownership.isCurrent() &&
               !this.activePrompts.has(id) && !this.drainingSessions.has(id) &&
               !(this.dispatchingSessions.get(id) || 0),
-          })
+          }, undefined, queuedAtClick)
         }),
       ))
     } finally {
@@ -5097,8 +5115,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     id: string,
     observed: TranscriptObservation,
     recoveryReason?: SessionRecoveryReason,
+    queuedAtClick?: ReadonlySet<string>,
   ): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
+    let stored = await this.store.readAfterWrites(id)
     // Clearing builds a live replacement; from a retained record it would be
     // live yet hidden behind the archive or interruption.
     this.assertNotRetained(id, recoveryReason ? 'recovering its conversation' : 'clearing it')
@@ -5116,13 +5135,24 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         'Wait for queued or running background tasks to finish before recovering the conversation',
       ), { statusCode: 409 })
     }
+    if (!recoveryReason) {
+      stored = await this.assertStillIdleForRelaunch(id, () =>
+        Object.assign(new Error('Conversation can only be cleared while the session is idle'), { statusCode: 409 }))
+      // Taking in the log, or the wait for these locks, can accept a message; Clear would drop it.
+      if (stored.queuedPrompts?.some((prompt) => !queuedAtClick?.has(prompt.id))) {
+        throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
+      }
+    }
     if (
-      stored.status === 'running' ||
-      stored.status === 'waiting' ||
+      (recoveryReason && (
+        stored.status === 'running' ||
+        stored.status === 'waiting' ||
+        this.drainingSessions.has(id) ||
+        (this.dispatchingSessions.get(id) || 0) > 0
+      )) ||
       ((stored.pendingPermission || stored.pendingUserInput) &&
         !(recoveryReason && stalePending)) ||
-      this.drainingSessions.has(id) || this.activePrompts.has(id) ||
-      (this.dispatchingSessions.get(id) || 0) > 0 ||
+      this.activePrompts.has(id) ||
       !this.store.isCurrentTranscript(id, observed)
     ) {
       throw Object.assign(new Error(

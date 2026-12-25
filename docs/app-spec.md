@@ -3055,12 +3055,15 @@ computer. See [the design](design/speech-to-text-models.md).
   waits on the network between reading the log and the relaunch. When the log
   can't be read, Restart, Clear and a runtime change refuse (503) and change
   nothing; Recover goes on. Clear refuses, clearing nothing, when a message
-  was queued after it was asked for. Right before it relaunches, each of
-  Restart, Clear and a runtime change checks once that the session is still
-  idle and nothing is being handed over, and that a terminal's log is the
-  version it took in; otherwise it refuses (409) and changes nothing. A
-  session with no log yet passes, so it can be set up before its first
-  message.
+  was queued after it was asked for, also while it waited for the session.
+  Right before it relaunches, each of Restart, Clear and a runtime change
+  reads a terminal's log version, then checks that the session is still idle
+  and nothing is being handed over, and that the log is the version it took
+  in; otherwise it refuses (409, "The session had new activity meanwhile, so
+  nothing was changed. Try again.") and changes nothing. Without a log only a
+  session with no conversation yet passes, so it can be set up before its
+  first message. Reading the settings doesn't mark a session idle while a
+  queued message is being delivered.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3085,11 +3088,14 @@ computer. See [the design](design/speech-to-text-models.md).
   `session.start`, `session.resume`, `session.model_change` and
   `session.mode_changed` events; the first three name a tier or `null`
   (Copilot 1.0.77–1.0.129). A message's model counts only when none of them
-  names one (so `auto` stays `auto`). A named tier
-  wins. `null` on a model change is what `/model` gives: `long_context` where
-  the loaded catalog offers that tier, otherwise `default` (with no catalog
-  the tier stays); on a start or resume it keeps the tier. A model change
-  gives its effort as it is, a cleared one included. A runtime change records
+  names one. A named tier
+  wins. `null` on a model change `/model` made (source `model_command`, or
+  none given) is what `/model` gives: `long_context` where the loaded
+  catalog offers that tier, otherwise `default` (with no catalog the tier
+  stays); on any other model change (managed settings, startup) and on a
+  start or resume it keeps the tier. A model change, and a start or resume
+  that names its model, gives its effort as it is: left out or `null`, the
+  model has none. A message's model never replaces `auto`. A runtime change records
   when it relaunched, and events older than that, a mode change included,
   never override it. The
   context limit is the catalog's window for the tier: the long limit (or the
@@ -3115,8 +3121,8 @@ computer. See [the design](design/speech-to-text-models.md).
   queue (with several, their number and the last one, without promising that
   removing one keeps the current model; a new switch then runs after them).
   For a restart change it says that the waiting `/model` runs after it and
-  changes the model again, also in a session in error, where Apply restarts.
-  It doesn't suggest changing only the model when the pick is the model the
+  changes the model again. In a session in error the same line speaks, with
+  a model change planned as a restart. It doesn't suggest changing only the model when the pick is the model the
   last waiting `/model` switches to, or while the queue waits on a failed
   message. When the
   queue waits on a failed message (a failed send, or an error on its head)
@@ -3130,7 +3136,8 @@ computer. See [the design](design/speech-to-text-models.md).
   stays at about three sentences. Apply reads "Apply
   after the queue" when anything is queued or the queue waits on a failed
   message, "Apply after this turn" while a turn is in progress (running or
-  waiting; a session in error is treated as idle, restart changes included),
+  waiting; a session in error is treated as idle, restart changes included;
+  without the capability settings change only while idle, as before),
   and is disabled when nothing changed
   or the pick is the waiting switch (the last one, compared by model id). An
   untouched form is no change, but a current model missing from the catalog

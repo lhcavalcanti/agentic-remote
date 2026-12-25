@@ -49,7 +49,7 @@ export function RuntimeDialog({
   const runtimeStatus =
     loadedStatus && (asked?.status ?? 0) === (changes.status ?? 0) ? loadedStatus : sessionStatus
   // A queued /model waits in error like every row, so a session in error
-  // restarts for a model change, as without the capability.
+  // restarts for a model change; the plan still says what Apply does.
   const switchable = modelSwitch && runtimeStatus !== 'error'
   // Only a turn in progress holds a change back; the hub takes one in error.
   const working = runtimeStatus === 'running' || runtimeStatus === 'waiting'
@@ -118,8 +118,9 @@ export function RuntimeDialog({
     (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
   )
   const plan =
-    switchable && options && configuration && base && selectedModel
+    modelSwitch && options && configuration && base && selectedModel
       ? changePlan({
+          restartsModel: !switchable,
           configuration,
           base,
           currentKnown: Boolean(currentModel),
@@ -139,16 +140,10 @@ export function RuntimeDialog({
           contextEstimated: current?.contextEstimated,
         })
       : undefined
-  // Without a plan (in error) Apply restarts, and a waiting /model still runs after it.
-  const fallbackTarget = lastSwitch && modelSwitchTarget(lastSwitch.content)
-  const fallbackAgain = !plan && fallbackTarget && selectedModel
-    ? fallbackTarget === selectedModel.id
-      ? `/model ${fallbackTarget} runs after this and may change these settings again. Remove it to keep them.`
-      : `/model ${fallbackTarget} runs after this and changes the model again. Remove it to keep ${selectedModel.name}.`
-    : undefined
+  // Without the capability, settings change only while idle, as before it.
   const canApply = plan
     ? plan.kind !== 'none' && !(plan.kind === 'restart' && working)
-    : !working
+    : runtimeStatus === 'idle'
 
   async function submit(event: FormEvent) {
     event.preventDefault()
@@ -329,10 +324,9 @@ export function RuntimeDialog({
               {session.provider === 'claude'
                 ? 'Claude settings apply to the next turn. Change settings only while the agent is idle.'
                 : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
-              {fallbackAgain ? ` ${fallbackAgain}` : null}
             </p>
           )}
-          {!plan && working ? (
+          {!plan && runtimeStatus !== 'idle' ? (
             <p className="form-error" role="status">
               Finish or stop the current response before changing runtime
               settings.
@@ -531,6 +525,7 @@ function changePlan(input: Parameters<typeof settingsPlan>[0]): ChangePlan {
 }
 
 function settingsPlan({
+  restartsModel = false,
   configuration,
   base,
   currentKnown,
@@ -544,6 +539,8 @@ function settingsPlan({
   contextTokens,
   contextEstimated = false,
 }: {
+  /** A model change restarts too (a session in error). */
+  restartsModel?: boolean
   configuration: ConfigureRuntimeInput
   /** The session's settings, as the form shows them untouched. */
   base: ConfigureRuntimeInput
@@ -566,6 +563,7 @@ function settingsPlan({
   const waitingSwitch = waitingModel && `/model ${waitingModel}`
   const modelChanged = configuration.model !== base.model || !currentKnown
   const restarts = [
+    restartsModel && modelChanged && 'the model',
     configuration.reasoningEffort !==
       (modelChanged ? model.defaultReasoningEffort : base.reasoningEffort) && 'effort',
     configuration.contextTier !== (modelChanged ? slashModelContextTier(model) : base.contextTier) &&
@@ -592,9 +590,11 @@ function settingsPlan({
       (restarts.length === 0 && waitingModel === configuration.model)) {
     return {
       kind: 'none',
-      line: stay ?? (sizeUnknown
-        ? 'The conversation’s size isn’t known yet, so a model change restarts Copilot.'
-        : 'Pick another model to switch without a restart.'),
+      line: stay ?? (restartsModel
+        ? 'A change restarts Copilot. The conversation is kept.'
+        : sizeUnknown
+          ? 'The conversation’s size isn’t known yet, so a model change restarts Copilot.'
+          : 'Pick another model to switch without a restart.'),
     }
   }
   const restart = working
@@ -611,7 +611,7 @@ function settingsPlan({
       kind: 'restart',
       line:
         `Changing ${restarts[0]} ${restart}` +
-        (modelChanged && fits && !blocked && waitingModel !== configuration.model
+        (modelChanged && fits && !blocked && !restartsModel && waitingModel !== configuration.model
           ? ` Change only the model to switch ${
             queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
           }.`

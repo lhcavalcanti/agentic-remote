@@ -4532,6 +4532,8 @@ describe('AgentService deletion', () => {
       event('session.resume', { selectedModel: model, reasoningEffort: 'medium', contextTier })
     const change = (model: string, contextTier: string | null) =>
       event('session.model_change', { newModel: model, reasoningEffort: 'high', contextTier })
+    const sourced = (model: string, source: string) =>
+      event('session.model_change', { newModel: model, reasoningEffort: 'high', contextTier: null, source })
     const limits = new Map([
       ['long-model', { default: 1_000, long: 2_000, maximum: 3_000, longContext: true }],
       ['short-model', { default: 500, maximum: 500 }],
@@ -4555,14 +4557,23 @@ describe('AgentService deletion', () => {
       ['without a catalog a switch keeps the tier and limit', () => [change('unknown-model', null)], 'long_context', 2_000, { model: 'long-model', contextTier: 'long_context', contextTokenLimit: 2_000 }, new Map()],
       ['events before the hub’s relaunch don’t override it', () => [change('long-model', null), resume('long-model', 'long_context')], 'default', 500, { model: 'short-model', contextTier: 'default', configuredAt: after }],
       ['events after it apply', () => [change('long-model', null)], 'long_context', 2_000, { model: 'short-model', contextTier: 'default', configuredAt: before }],
+      // Only `/model` (or a CLI that doesn't say) leaves the tier to the model.
+      ['/model’s own change without a tier', () => [resume('long-model', 'default'), sourced('long-model', 'model_command')], 'long_context', 2_000],
+      ['a managed change without a tier keeps the tier', () => [resume('long-model', 'default'), sourced('long-model', 'managed_settings')], 'default', 1_000],
+      ['a startup change without a tier keeps the tier', () => [resume('long-model', 'default'), sourced('long-model', 'startup')], 'default', 1_000],
     ] as Array<[string, () => unknown[], string, number | undefined, Parameters<typeof runtimeInfoFromEvents>[1]?, Parameters<typeof runtimeInfoFromEvents>[2]?]>)('%s', (_, events, contextTier, contextTokenLimit, saved, catalog) => {
       const runtime = runtimeInfoFromEvents(events() as unknown as SessionEvent[], saved, catalog ?? limits)
       expect(runtime?.contextTier).toBe(contextTier)
       expect(runtime?.contextTokenLimit).toBe(contextTokenLimit)
     })
 
-    it('a resume without an effort keeps it, and one before the relaunch doesn’t set it', () => {
+    // Copilot leaves out the effort of a model that has none.
+    it('a resume naming a model without an effort clears it; one without a model keeps it, and one before the relaunch doesn’t set it', () => {
       expect(runtimeInfoFromEvents([event('session.resume', { selectedModel: 'long-model', contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBeUndefined()
+      expect(runtimeInfoFromEvents([event('session.start', { selectedModel: 'long-model', reasoningEffort: null, contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
+        .toBeUndefined()
+      expect(runtimeInfoFromEvents([event('session.resume', { contextTier: null })] as unknown as SessionEvent[], { reasoningEffort: 'low' }, limits)?.reasoningEffort)
         .toBe('low')
       expect(runtimeInfoFromEvents([resume('long-model', 'default')] as unknown as SessionEvent[], { reasoningEffort: 'low', configuredAt: after }, limits)?.reasoningEffort)
         .toBe('low')
@@ -4586,6 +4597,9 @@ describe('AgentService deletion', () => {
         .toBe('auto')
       expect(runtimeInfoFromEvents([message(), message()] as unknown as SessionEvent[], { model: 'short-model' }, limits)?.model)
         .toBe('long-model')
+      // `auto` picks per message; the message doesn't make it fixed.
+      expect(runtimeInfoFromEvents([message()] as unknown as SessionEvent[], { model: 'auto' }, limits)?.model)
+        .toBe('auto')
     })
   })
 
@@ -4937,7 +4951,11 @@ describe('AgentService deletion', () => {
     }
   })
 
-  it('reconciles stale terminal status before returning runtime options', async () => {
+  // A delivery in progress outranks a log that hasn't caught up with it yet.
+  it.each([
+    ['reconciles stale terminal status before returning runtime options', false, 'idle'],
+    ['keeps a session running when its options are read during a delivery', true, 'running'],
+  ] as const)('%s', async (_, delivering, status) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
     directories.push(directory)
     const client = new FakeCopilotClient()
@@ -4985,11 +5003,16 @@ describe('AgentService deletion', () => {
     )
     await service.start()
     await service.store.updateStatus(client.session.sessionId, 'running')
+    if (delivering) {
+      await service.store.update(client.session.sessionId, (session) => {
+        (session as { queueDispatchAt?: string }).queueDispatchAt = new Date().toISOString()
+      })
+    }
 
     const options = await service.runtimeOptions(client.session.sessionId)
 
-    expect(options.status).toBe('idle')
-    expect(service.store.get(client.session.sessionId)?.status).toBe('idle')
+    expect(options.status).toBe(status)
+    expect(service.store.get(client.session.sessionId)?.status).toBe(status)
     await service.stop()
   })
 
@@ -6432,7 +6455,8 @@ describe('AgentService deletion', () => {
           : [],
       async () => undefined,
       async () => [],
-      async () => undefined,
+      // A log, even an empty one: without it a conversation can't relaunch.
+      async () => 'v1',
       terminal,
     )
     await service.start()
@@ -6718,8 +6742,10 @@ describe('AgentService deletion', () => {
   it('refuses to clear when a message is queued while Clear takes in the log', async () => {
     const terminal = { reset: vi.fn(async () => true) }
     const { service } = await switchedTerminal(terminal)
-    const sync = vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
-    sync.mockImplementation(async () => {
+    const internals = service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }
+    const synced = internals.syncSessionTranscript.bind(service)
+    vi.spyOn(internals, 'syncSessionTranscript').mockImplementation(async (id) => {
+      await synced(id)
       await service.store.update('switched', (session) => {
         session.queuedPrompts = [{ id: 'late', content: 'Run the tests', createdAt: new Date().toISOString() }]
         session.queuedCount = 1
@@ -6817,22 +6843,78 @@ describe('AgentService deletion', () => {
 
     await expect(act(service)).rejects.toMatchObject({
       statusCode: 409, reasonCode: 'terminal-log-changed',
-      message: 'The session changed meanwhile, so nothing was changed. Try again.',
+      message: 'The session had new activity meanwhile, so nothing was changed. Try again.',
     })
     expect(terminal[relaunch]).not.toHaveBeenCalled()
     await service.stop()
   })
 
-  it('refuses to restart when the log it took in is gone', async () => {
+  // A conversation without its log can't show it is idle, also when the hub
+  // restarted and never took that log in.
+  it.each([
+    ['taken in before', false],
+    ['never taken in since the hub started', true],
+  ] as const)('refuses to restart a conversation whose log is gone (%s)', async (_, hubRestarted) => {
     const terminal = { restart: vi.fn(async () => true) }
-    const { service, vanish } = await switchedTerminal(terminal)
+    const { service, log, vanish } = await switchedTerminal(terminal)
+    log({ type: 'user.message', id: 'ask', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { content: 'Run the tests' } })
+    log({ type: 'assistant.message', id: 'answer', parentId: 'ask', timestamp: '2026-07-22T00:00:03.000Z', data: { messageId: 'answer', content: 'Done' } })
     await service.refreshTranscripts()
+    expect(service.getSession('switched')?.messages.some(({ role }) => role === 'user')).toBe(true)
     vanish()
+    if (hubRestarted) {
+      (service as unknown as { eventLogVersions: Map<string, string> }).eventLogVersions.delete('switched')
+    }
     vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
       .mockResolvedValue(undefined)
 
     await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'terminal-log-changed' })
     expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // The status is read after the log's version, so a send in between counts.
+  it('refuses to restart when a send starts while the log’s version is read', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      syncSessionTranscript: (id: string) => Promise<void>
+      sessionEventVersion: (id: string) => Promise<string | undefined>
+    }
+    vi.spyOn(internals, 'syncSessionTranscript').mockResolvedValue(undefined)
+    const version = internals.sessionEventVersion
+    vi.spyOn(internals, 'sessionEventVersion').mockImplementation(async (id) => {
+      await service.store.updateStatus('switched', 'running')
+      return version(id)
+    })
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'restart.not-idle' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('keeps a message queued while Clear waits for the lifecycle, and clears nothing', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    const internals = service as unknown as {
+      serializeLifecycle: <T>(id: string, operation: () => Promise<T>) => Promise<T>
+    }
+    const serialize = internals.serializeLifecycle.bind(service)
+    vi.spyOn(internals, 'serializeLifecycle').mockImplementation(async (id, operation) => {
+      await service.store.update('switched', (session) => {
+        session.queuedPrompts = [{ id: 'late', content: 'Run the tests', createdAt: new Date().toISOString() }]
+        session.queuedCount = 1
+      })
+      return serialize(id, operation)
+    })
+
+    await expect(service.clearConversation('switched')).rejects.toMatchObject({
+      statusCode: 409, message: 'A message was queued meanwhile; nothing was cleared',
+    })
+    expect(terminal.reset).not.toHaveBeenCalled()
+    expect(service.getSession('switched')?.queuedPrompts?.map(({ id }) => id)).toEqual(['late'])
     await service.stop()
   })
 

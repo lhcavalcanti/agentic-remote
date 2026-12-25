@@ -714,24 +714,60 @@ it('keeps the current effort on a computer that cannot queue /model when the sho
 })
 
 // A session in error isn't switched in place: a model change restarts it, as without the capability.
+// In error a queued /model would wait, so the same plan restarts for it.
 it('restarts a session in error for a model change instead of queuing /model', async () => {
   vi.mocked(configureRuntime).mockResolvedValue({ ...terminal, status: 'idle' })
-  const { dialog, pick } = await show({ ...terminal, status: 'error' })
+  const { dialog, pick, line } = await show({ ...terminal, status: 'error' })
 
   pick('gpt-6.2-sol')
-  expect(dialog.queryByText(/without a restart/)).not.toBeInTheDocument()
-  fireEvent.click(dialog.getByRole('button', { name: 'Apply runtime settings' }))
+  expect(line()).toHaveTextContent('Changing the model restarts Copilot now. The conversation is kept.')
+  expect(line()).not.toHaveTextContent(/without a restart|Change only the model/)
+  const apply = dialog.getByRole('button', { name: 'Apply' })
+  expect(apply).toHaveAttribute('aria-describedby', line().id)
+  fireEvent.click(apply)
 
   await waitFor(() => expect(configureRuntime).toHaveBeenCalled())
   expect(executeCommand).not.toHaveBeenCalled()
 })
 
-it('applies settings to a session in error on a computer that cannot queue /model', async () => {
+it('says in error how many model switches wait and that they change the model again', async () => {
+  const { pick, line } = await show({
+    ...terminal, status: 'error',
+    queuedPrompts: [{ ...waitingSwitch('small-model'), id: 's1' }, { ...waitingSwitch('no-default'), id: 's2' }],
+  })
+
+  pick('gpt-6.2-sol')
+  expect(line()).toHaveTextContent(
+    'Changing the model restarts Copilot now. The conversation is kept. ' +
+    '2 model switches are waiting in the queue and change the model again after this; the last one is /model no-default.',
+    { normalizeWhitespace: true },
+  )
+})
+
+it('restarts in error when the current model isn’t known', async () => {
+  const unknown = { ...runtime, model: undefined }
+  vi.mocked(getRuntimeOptions).mockImplementation(async () => ({ current: { ...unknown }, models }))
+  const { line } = await show({ ...terminal, status: 'error', runtime: unknown })
+
+  expect(line()).toHaveTextContent('The current model isn’t known; this sets GPT 5.6 Luna. Changing the model restarts Copilot now.')
+  expect(line()).not.toHaveTextContent('without a restart')
+})
+
+it('leads with the blocked queue in error too', async () => {
+  const { pick, line } = await show({ ...terminal, status: 'error', ...failedMessage })
+
+  pick('gpt-6.2-sol')
+  expect(line().textContent).toMatch(
+    /^The queue is waiting on a message that failed\. Changing the model restarts Copilot now\./,
+  )
+})
+
+it('doesn’t apply settings to a session in error on a computer that cannot queue /model', async () => {
   const { dialog, effort } = await show({ ...terminal, status: 'error' }, false)
 
   fireEvent.change(effort(), { target: { value: 'low' } })
-  expect(dialog.queryByText(/Finish or stop the current response/)).not.toBeInTheDocument()
-  expect(dialog.getByRole('button', { name: 'Apply runtime settings' })).toBeEnabled()
+  expect(dialog.getByText(/Finish or stop the current response/)).toBeInTheDocument()
+  expect(dialog.getByRole('button', { name: 'Apply runtime settings' })).toBeDisabled()
 })
 
 const failedMessage = { failedPrompt: { content: 'Run the tests', failedAt: '2026-12-23T00:00:01.000Z' } }
@@ -788,12 +824,12 @@ it('leaves the model-only suggestion out while the queue is blocked', async () =
 })
 
 it('warns in error that a waiting /model changes the model again after Apply', async () => {
-  const { dialog, effort } = await show({ ...terminal, status: 'error', queuedPrompts: [waitingSwitch('small-model')] })
+  const { effort, line } = await show({ ...terminal, status: 'error', queuedPrompts: [waitingSwitch('small-model')] })
 
   fireEvent.change(effort(), { target: { value: 'low' } })
-  expect(dialog.getByText(
-    /\/model small-model runs after this and changes the model again\. Remove it to keep GPT 5\.6 Luna\./,
-  )).toBeInTheDocument()
+  expect(line()).toHaveTextContent(
+    '/model small-model runs after this and changes the model again. Remove it to keep GPT 5.6 Luna.',
+  )
 })
 
 it('doesn’t offer a model-only switch to the model the waiting /model already switches to', async () => {

@@ -13551,6 +13551,48 @@ describe('AgentService deletion', () => {
         expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
 
+      it('finishes by its own end in the window though the clock stepped back', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const ahead = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        forget(logged(), [ahead - 1, ahead, ahead + 2])
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        // The clock stepped back: its own end is dated before its start.
+        log('assistant.turn_end', {}, keyAt + 100)
+        log('session.idle', {}, keyAt + 101)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+      })
+
+      it('is not finished by the turn ahead\'s end while its confirming message is still in the window', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        // Copilot logs it as the transcript shows it, not as our exact text.
+        log('user.message', { content: `${prompt} (as logged)` }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+
+        // The window slides past the key, keeping the turn ahead's end and
+        // the message after it.
+        forget(aheadEnd)
+        await service.refreshTranscripts()
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
       it('keeps its stop recheck until the drop is written', async () => {
         const { service, sessionId, log, wait } = await deliveredBehindTurn()
         const stopAt = Date.now()

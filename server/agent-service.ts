@@ -1198,6 +1198,8 @@ export class SessionEventProjection {
   // window) was logged.
   private wholeLog = false
   private firstAt = NaN
+  // The place of that first contiguous event.
+  private contiguousStart?: number
   private readonly backgroundTasks = createBackgroundTaskProjector({ assumeBackground: true })
   private readonly transcript = createTranscriptBuilder()
   private readonly question = createPendingUserInputTracker()
@@ -1214,9 +1216,10 @@ export class SessionEventProjection {
   // The place in the log of the last root turn completion, or of Copilot
   // shutting down or resuming, either of which ends a turn.
   private lastEndIndex = -1
-  private lastEndAt = NaN
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
+  // The place of the first such message logged at each time.
+  private readonly messageIndexAt = new Map<number, number>()
   // Where the marks from a key time start: found once, as marks are only appended.
   private markStart: { time: number; start?: number; read: number } = { time: NaN, read: 0 }
 
@@ -1254,8 +1257,12 @@ export class SessionEventProjection {
       this.firstId = events[0]?.id
       this.wholeLog = events[0]?.type === 'session.start'
     }
-    if (Number.isNaN(this.firstAt)) {
-      this.firstAt = Date.parse(events[contiguousLogStart(events)]?.timestamp ?? '')
+    if (this.contiguousStart === undefined) {
+      const start = contiguousLogStart(events)
+      if (start < events.length) {
+        this.contiguousStart = start
+        this.firstAt = Date.parse(events[start].timestamp)
+      }
     }
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
@@ -1294,8 +1301,10 @@ export class SessionEventProjection {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
           const data = recordValue(event.data)
+          const at = Date.parse(event.timestamp)
+          if (!this.messageIndexAt.has(at)) this.messageIndexAt.set(at, index)
           this.keyMarks.push({
-            at: Date.parse(event.timestamp), index, kind: 'message', shown: shown !== '',
+            at, index, kind: 'message', shown: shown !== '',
             text: deliveredTextDigest(event.data.content),
             steering: data.delivery === 'steering', continuation: data.isAutopilotContinuation === true,
           })
@@ -1303,7 +1312,6 @@ export class SessionEventProjection {
       }
       if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
         this.lastEndIndex = index
-        this.lastEndAt = Date.parse(event.timestamp)
       }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
@@ -1385,6 +1393,7 @@ export class SessionEventProjection {
    * a few lifecycle records from before it, which do not.
    */
   reachesBack(time: number): boolean {
+    // By wall time: a backwards clock step after the window slid is not handled (#1113).
     return this.wholeLog || this.firstAt <= time
   }
 
@@ -1393,9 +1402,17 @@ export class SessionEventProjection {
     return this.lastEndIndex > index
   }
 
-  /** Whether a turn ended later than `time`, for a message no longer in the log to place it by. */
-  endedSince(time: number): boolean {
-    return this.lastEndAt > time
+  /** The place in the log of the user message logged at exactly `time`, if it is still there. */
+  messageLoggedAt(time: number): number | undefined {
+    return this.messageIndexAt.get(time)
+  }
+
+  /**
+   * Whether a turn ended in the contiguous part of the log. The records the
+   * reader carried in front of it never count.
+   */
+  endedInContiguousPart(): boolean {
+    return this.contiguousStart !== undefined && this.lastEndIndex >= this.contiguousStart
   }
 }
 
@@ -1465,15 +1482,17 @@ function handoffStarted(projection: SessionEventProjection, handoff: TerminalHan
 
 /**
  * A queue delivery is finished by a root turn completion, or Copilot shutting
- * down or resuming, logged after the message that confirmed it. Once that
- * message has left the log's window, the end has to be later than its kept
- * start: an end the reader carried from before the window may be the turn
- * ahead's.
+ * down or resuming, logged after the message that confirmed it, by place in
+ * the log. A confirmed message no longer read as its outcome is found by its
+ * kept time; once it has left the log's contiguous part, every event there
+ * came after it, and the records carried in front of it never count.
  */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   const outcome = deliveryOutcome(projection, handoff)
   if (outcome?.kind === 'started') return projection.endedAfter(outcome.index)
-  return handoff.startedAt !== undefined && projection.endedSince(Date.parse(handoff.startedAt))
+  if (handoff.startedAt === undefined) return false
+  const echo = projection.messageLoggedAt(Date.parse(handoff.startedAt))
+  return echo === undefined ? projection.endedInContiguousPart() : projection.endedAfter(echo)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */

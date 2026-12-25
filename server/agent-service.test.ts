@@ -6636,7 +6636,10 @@ describe('AgentService deletion', () => {
       unreadable = times
       version = 'unreadable'
     }
-    return { service, directory, log, failReads }
+    // The file changes without a new event, or goes.
+    const touch = () => { version = `${version}+` }
+    const vanish = () => { version = undefined as unknown as string }
+    return { service, directory, log, failReads, touch, vanish }
   }
 
   it('restarts on a model change logged since the last sync', async () => {
@@ -6797,6 +6800,96 @@ describe('AgentService deletion', () => {
     await service.stop()
   })
 
+  // What was taken in is what the relaunch acts on: a log that changed
+  // after it, unseen, may hold a turn.
+  it.each([
+    ['Restart', (service: AgentService) => service.restartSession('switched'), 'restart'],
+    ['Clear', (service: AgentService) => service.clearConversation('switched'), 'reset'],
+    ['a settings change', (service: AgentService) => service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }), 'configure'],
+  ] as const)('%s refuses when the log changed after it was taken in', async (_, act, relaunch) => {
+    const terminal = { restart: vi.fn(async () => true), reset: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    // A sync that returns early, or a turn logged while the lifecycle waits.
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockImplementation(async () => {
+        log({ type: 'assistant.turn_start', id: 'turn', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: {} })
+      })
+
+    await expect(act(service)).rejects.toMatchObject({
+      statusCode: 409, reasonCode: 'terminal-log-changed',
+      message: 'The session changed meanwhile, so nothing was changed. Try again.',
+    })
+    expect(terminal[relaunch]).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses to restart when the log it took in is gone', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, vanish } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    vanish()
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockResolvedValue(undefined)
+
+    await expect(service.restartSession('switched')).rejects.toMatchObject({ reasonCode: 'terminal-log-changed' })
+    expect(terminal.restart).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('restarts after a log change that adds no event', async () => {
+    const terminal = { restart: vi.fn(async () => true) }
+    const { service, touch } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    touch()
+
+    await service.restartSession('switched')
+
+    expect(terminal.restart).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('refuses a settings change while a queued message is being handed over', async () => {
+    const terminal = { configure: vi.fn(async () => true) }
+    const { service } = await switchedTerminal(terminal)
+    ;(service as unknown as { dispatchingSessions: Map<string, number> }).dispatchingSessions.set('switched', 1)
+
+    await expect(service.configureRuntime('switched', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' }))
+      .rejects.toThrow('Runtime settings can only change while the session is idle')
+    expect(terminal.configure).not.toHaveBeenCalled()
+    await service.stop()
+  })
+
+  it('recovers over a log that changed after it was taken in', async () => {
+    const terminal = { reset: vi.fn(async () => true) }
+    const { service, log } = await switchedTerminal(terminal)
+    await service.refreshTranscripts()
+    vi.spyOn(service as unknown as { syncSessionTranscript: (id: string) => Promise<void> }, 'syncSessionTranscript')
+      .mockImplementation(async () => {
+        log({ type: 'session.info', id: 'info', parentId: 'model', timestamp: '2026-07-22T00:00:02.000Z', data: { message: 'note' } })
+      })
+
+    await service.recoverConversation('switched', 'manual').catch(() => undefined)
+
+    expect(terminal.reset).toHaveBeenCalled()
+    await service.stop()
+  })
+
+  // Without an estimate there is no size, rather than the SDK's old count.
+  it('drops an exact count from before the session became a terminal when the log gives no estimate', async () => {
+    const { service, touch } = await switchedTerminal({})
+    await service.refreshTranscripts()
+    await service.store.update('switched', (session) => {
+      session.runtime = { ...session.runtime, contextTokens: 700, contextTokenLimit: 5, contextEstimated: false }
+    })
+    ;(service as unknown as { eventLogFingerprints: Map<string, string> }).eventLogFingerprints.delete('switched')
+    touch()
+
+    await service.refreshTranscripts()
+
+    expect(service.getSession('switched')?.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
+    await service.stop()
+  })
+
   // Recover exists for a session in trouble; the hold's read doesn't stop it.
   it('recovers when the hold can’t read the log', async () => {
     const terminal = { reset: vi.fn(async () => true) }
@@ -6826,6 +6919,30 @@ describe('AgentService deletion', () => {
     await service.restartSession('switched').catch(() => undefined)
 
     expect(wake).not.toHaveBeenCalledWith('switched')
+    await service.stop()
+  })
+
+  it('configures a terminal session that has no log yet', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    client.models = [configurableModel()]
+    const terminal = { has: vi.fn(async () => true), send: vi.fn(async () => true), cancel: vi.fn(async () => true), configure: vi.fn(async () => true) }
+    const service = new AgentService(
+      new SessionStore(path.join(directory, 'state')),
+      client,
+      async () => [{ id: 'fresh', cwd: directory, title: 'fresh', updatedAt: new Date().toISOString() }],
+      async () => undefined,
+      async () => [],
+      async () => undefined,
+      terminal,
+    )
+    await service.start()
+    await service.refreshTranscripts()
+
+    await service.configureRuntime('fresh', { model: 'fixture-configurable', reasoningEffort: 'high', contextTier: 'default' })
+
+    expect(terminal.configure).toHaveBeenCalled()
     await service.stop()
   })
 
@@ -7056,6 +7173,37 @@ describe('AgentService deletion', () => {
       )
       expect(moved.runtime?.allowAllPermissions).toBe(true)
       expect(store.get(created.id)?.runtime?.allowAllPermissions).toBe(true)
+    } finally {
+      await service.stop()
+    }
+  })
+
+  it('leaves the SDK’s live count behind when it moves to tmux', async () => {
+    const directory = await mkdtemp(path.join(tmpdir(), 'agent-service-test-'))
+    directories.push(directory)
+    const client = new FakeCopilotClient()
+    const store = new SessionStore(path.join(directory, 'state'))
+    const terminal = {
+      create: vi.fn(async () => ({ sessionName: 'agentic-remote', windowId: '@30' })),
+      has: vi.fn(async () => false),
+      send: vi.fn(async () => true),
+      cancel: vi.fn(async () => true),
+    }
+    const service = new AgentService(
+      store, client, async () => [], async () => undefined,
+      async () => [], async () => undefined, terminal,
+    )
+    await service.start()
+    try {
+      const created = await service.createSession(directory, false, false)
+      await store.update(created.id, (session) => {
+        session.runtime = { ...session.runtime, contextTokens: 700, contextTokenLimit: 1_000, contextEstimated: false }
+      })
+
+      const moved = await service.moveToTerminal(created.id)
+
+      expect(moved.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
+      expect(store.get(created.id)?.runtime).toMatchObject({ contextTokens: undefined, contextEstimated: true })
     } finally {
       await service.stop()
     }

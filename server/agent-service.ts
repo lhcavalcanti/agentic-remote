@@ -4419,12 +4419,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.queuedDispatches.assertAvailable(id)
     this.assertNotRetained(id, 'changing its runtime')
     stored = await this.reconcileRuntimeStatus(stored)
-    if (stored.status === 'running' || stored.status === 'waiting') {
-      throw new RuntimeConfigurationError(
-        'Runtime settings can only change while the session is idle',
-        409,
-      )
-    }
+    await this.assertStillIdleForRelaunch(id, stored, () => new RuntimeConfigurationError(
+      'Runtime settings can only change while the session is idle',
+      409,
+    ))
     const model = this.runtimeModels.get(input.model)
     if (!model) {
       throw new RuntimeConfigurationError('Selected model is not available', 400)
@@ -4776,13 +4774,17 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private async restartSerialized(id: string): Promise<SessionDetail> {
-    const stored = await this.store.readAfterWrites(id)
-    this.assertTerminalQueueSettled(id)
-    this.queuedDispatches.assertAvailable(id)
-    // Restart attaches a provider owner; a retained record would be live yet
-    // hidden or read-only. Reopen is the one path that clears retention.
-    this.assertNotRetained(id, 'restarting it')
+  /**
+   * A relaunch acts on the session as taken in: it is idle, and for a
+   * terminal its log hasn't changed since (a turn logged while this waited, a
+   * log that went, or a take-in that returned early). No log ever matches no
+   * log, so a session can be set up before its first message.
+   */
+  private async assertStillIdleForRelaunch(
+    id: string,
+    stored: SessionDetail,
+    notIdle: () => Error,
+  ): Promise<void> {
     if (
       stored.status === 'running' ||
       stored.status === 'waiting' ||
@@ -4790,8 +4792,28 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.dispatchingSessions.has(id) ||
       this.store.recoverySeed(id)?.state === 'dispatching'
     ) {
-      throw lifecycleRefusal('Session can only restart while idle', 'restart.not-idle')
+      throw notIdle()
     }
+    if (
+      this.externalSessionIds.has(id) &&
+      (await this.sessionEventVersion(id)) !== this.eventLogVersions.get(id)
+    ) {
+      throw lifecycleRefusal(
+        'The session changed meanwhile, so nothing was changed. Try again.',
+        'terminal-log-changed',
+      )
+    }
+  }
+
+  private async restartSerialized(id: string): Promise<SessionDetail> {
+    const stored = await this.store.readAfterWrites(id)
+    this.assertTerminalQueueSettled(id)
+    this.queuedDispatches.assertAvailable(id)
+    // Restart attaches a provider owner; a retained record would be live yet
+    // hidden or read-only. Reopen is the one path that clears retention.
+    this.assertNotRetained(id, 'restarting it')
+    await this.assertStillIdleForRelaunch(id, stored, () =>
+      lifecycleRefusal('Session can only restart while idle', 'restart.not-idle'))
     const pendingHandoff = this.store.terminalHandoff(id)
     let terminalRestarted = false
     if (this.externalSessionIds.has(id)) {
@@ -5010,6 +5032,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (this.store.get(id)?.queuedPrompts?.some((prompt) => !queuedAtClick.has(prompt.id))) {
       throw Object.assign(new Error('A message was queued meanwhile; nothing was cleared'), { statusCode: 409 })
     }
+    await this.assertStillIdleForRelaunch(id, await this.store.readAfterWrites(id), () =>
+      Object.assign(new Error('Conversation can only be cleared while the session is idle'), { statusCode: 409 }))
     const observed = this.store.observeTranscript(id)
     try {
       return this.publicSession(await this.admissions.exclusive(id, (ownership) =>
@@ -10965,6 +10989,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const handoff = projection && this.store.terminalHandoff(sessionId)
     const fingerprint = `${events.length}:${events.at(-1)?.id || ''}`
     if (this.eventLogFingerprints.get(sessionId) === fingerprint) {
+      // Nothing new in it: what was taken in stands for this version too.
+      this.eventLogVersions.set(sessionId, version)
       if (projection && handoff) await this.reconcileTerminalHandoff(sessionId, observed, handoff, projection)
       await this.recoverHiddenUserInput(sessionId, events)
       return
@@ -11055,7 +11081,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // usage_info never reaches a terminal's log, so its context is always
       // the log's estimate; an exact count from its SDK days doesn't stand.
       (session) => runtimeFromLog(
-        external && session.runtime ? { ...session.runtime, contextEstimated: true } : session.runtime,
+        external && session.runtime
+          ? {
+              ...session.runtime,
+              // Without an estimate there is no size, not the old count.
+              ...(session.runtime.contextEstimated === false ? { contextTokens: undefined } : {}),
+              contextEstimated: true,
+            }
+          : session.runtime,
         this.modelPromptLimits,
       ),
       (session) => projection

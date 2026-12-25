@@ -777,6 +777,25 @@ it('leaves the effort out when a blocked queue, a waiting /model and an unknown 
   expect(line()).not.toHaveTextContent('Effort becomes')
 })
 
+// The failed message decides first; a model-only switch can't promise its timing.
+it('leaves the model-only suggestion out while the queue is blocked', async () => {
+  const { pick, effort, line } = await show({ ...terminal, ...failedMessage })
+
+  pick('gpt-6.2-sol')
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  expect(line()).toHaveTextContent('Changing effort restarts Copilot now.')
+  expect(line()).not.toHaveTextContent('Change only the model')
+})
+
+it('warns in error that a waiting /model changes the model again after Apply', async () => {
+  const { dialog, effort } = await show({ ...terminal, status: 'error', queuedPrompts: [waitingSwitch('small-model')] })
+
+  fireEvent.change(effort(), { target: { value: 'low' } })
+  expect(dialog.getByText(
+    /\/model small-model runs after this and changes the model again\. Remove it to keep GPT 5\.6 Luna\./,
+  )).toBeInTheDocument()
+})
+
 it('doesn’t offer a model-only switch to the model the waiting /model already switches to', async () => {
   const { pick, effort, line } = await show({ ...terminal, queuedPrompts: [waitingSwitch('gpt-6.2-sol')] })
 

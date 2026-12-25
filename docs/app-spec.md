@@ -3055,7 +3055,12 @@ computer. See [the design](design/speech-to-text-models.md).
   waits on the network between reading the log and the relaunch. When the log
   can't be read, Restart, Clear and a runtime change refuse (503) and change
   nothing; Recover goes on. Clear refuses, clearing nothing, when a message
-  was queued after it was asked for.
+  was queued after it was asked for. Right before it relaunches, each of
+  Restart, Clear and a runtime change checks once that the session is still
+  idle and nothing is being handed over, and that a terminal's log is the
+  version it took in; otherwise it refuses (409) and changes nothing. A
+  session with no log yet passes, so it can be set up before its first
+  message.
 - On a computer that advertises `supportsModelSwitchCommand`, in a Copilot
   terminal session, a change of the model alone, at what `/model` gives, MUST
   be queued as the command `/model <id>`, idle or working. Without that
@@ -3091,8 +3096,9 @@ computer. See [the design](design/speech-to-text-models.md).
   maximum) for `long_context`, the standard one for `default` (the maximum
   only for a model with one window), none for a model a loaded catalog
   doesn't list. Since `session.usage_info` never reaches a terminal's log, its
-  context size is always the log's estimate, also over an exact count kept
-  from before it became a terminal.
+  context size is always the log's estimate. An exact count kept from before
+  it became a terminal (the move to tmux drops it) never stands in for one:
+  without an estimate the size is unknown.
 - That switch MUST NOT be offered when the conversation's size or the model's
   standard window is unknown, or the conversation is larger than the standard
   window, the smallest `/model` can leave; an estimated size needs a quarter
@@ -3109,8 +3115,10 @@ computer. See [the design](design/speech-to-text-models.md).
   queue (with several, their number and the last one, without promising that
   removing one keeps the current model; a new switch then runs after them).
   For a restart change it says that the waiting `/model` runs after it and
-  changes the model again, and it doesn't suggest changing only the model
-  when the pick is the model the last waiting `/model` switches to. When the
+  changes the model again, also in a session in error, where Apply restarts.
+  It doesn't suggest changing only the model when the pick is the model the
+  last waiting `/model` switches to, or while the queue waits on a failed
+  message. When the
   queue waits on a failed message (a failed send, or an error on its head)
   every line begins, once, with "The queue is waiting on a message that
   failed."; a switch folds it into its timing: "The queue is waiting on a

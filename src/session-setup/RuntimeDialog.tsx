@@ -139,6 +139,13 @@ export function RuntimeDialog({
           contextEstimated: current?.contextEstimated,
         })
       : undefined
+  // Without a plan (in error) Apply restarts, and a waiting /model still runs after it.
+  const fallbackTarget = lastSwitch && modelSwitchTarget(lastSwitch.content)
+  const fallbackAgain = !plan && fallbackTarget && selectedModel
+    ? fallbackTarget === selectedModel.id
+      ? `/model ${fallbackTarget} runs after this and may change these settings again. Remove it to keep them.`
+      : `/model ${fallbackTarget} runs after this and changes the model again. Remove it to keep ${selectedModel.name}.`
+    : undefined
   const canApply = plan
     ? plan.kind !== 'none' && !(plan.kind === 'restart' && working)
     : !working
@@ -322,6 +329,7 @@ export function RuntimeDialog({
               {session.provider === 'claude'
                 ? 'Claude settings apply to the next turn. Change settings only while the agent is idle.'
                 : 'Tmux sessions restart their Copilot pane with the same session ID. Change settings only while the agent is idle.'}
+              {fallbackAgain ? ` ${fallbackAgain}` : null}
             </p>
           )}
           {!plan && working ? (
@@ -603,7 +611,7 @@ function settingsPlan({
       kind: 'restart',
       line:
         `Changing ${restarts[0]} ${restart}` +
-        (modelChanged && fits && waitingModel !== configuration.model
+        (modelChanged && fits && !blocked && waitingModel !== configuration.model
           ? ` Change only the model to switch ${
             queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
           }.`

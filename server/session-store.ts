@@ -462,11 +462,16 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
 
+/**
+ * A steer typed into the turn a queue delivery waits behind joins that turn:
+ * the delivery keeps its handoff and dispatch, and the steer sets neither.
+ */
+function steerBehindDelivery(session: StoredSession, handoff?: TerminalHandoff): boolean {
+  return session.terminalHandoff?.keyAt !== undefined && handoff?.workingAtSubmit === true
+}
+
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
-  // A steer typed into the turn a queue delivery waits behind joins that
-  // turn; the delivery keeps its handoff, and the steer needs none.
-  if (previous?.keyAt !== undefined && handoff.workingAtSubmit === true) return
   if (previous && previous.id !== handoff.id) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
@@ -3423,8 +3428,10 @@ export class SessionStore {
     handoff?: TerminalHandoff,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      session.queueDispatchAt = dispatchedAt
-      if (handoff) recordTerminalHandoff(session, handoff)
+      if (!steerBehindDelivery(session, handoff)) {
+        session.queueDispatchAt = dispatchedAt
+        if (handoff) recordTerminalHandoff(session, handoff)
+      }
       session.status = 'running'
       session.foregroundTurnActive = true
       session.activity = activity

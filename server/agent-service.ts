@@ -1169,6 +1169,8 @@ const MAX_EVENT_PROJECTIONS = 16
 /** A user message or a stop, as a queue delivery's key is judged by it. */
 interface KeyMark {
   at: number
+  /** Its place in the log. */
+  index: number
   kind: 'message' | 'stop'
   /** Whether the transcript shows the message. */
   shown?: boolean
@@ -1199,6 +1201,9 @@ export class SessionEventProjection {
   private changedFolder = false
   private latestTurnEvidence = -Infinity
   private latestCompletion?: number
+  // The place in the log of the last root turn completion, or of Copilot
+  // shutting down or resuming, either of which ends a turn.
+  private lastEndIndex = -1
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
 
@@ -1228,20 +1233,21 @@ export class SessionEventProjection {
     let start = Math.max(this.metadataStart, this.count)
     for (let index = start; index < events.length; index += 1) {
       if (!isEmptyResponseNotice(events[index])) continue
-      this.apply(events.slice(start, index + 1))
+      this.apply(events.slice(start, index + 1), start)
       start = index + 1
     }
-    if (start < events.length) this.apply(events.slice(start))
+    if (start < events.length) this.apply(events.slice(start), start)
     if (this.count === 0) this.firstId = events[0]?.id
     this.count = events.length
     this.lastId = events[events.length - 1]?.id
   }
 
-  private apply(events: readonly SessionEvent[]): void {
+  private apply(events: readonly SessionEvent[], offset: number): void {
     this.backgroundTasks.apply(events)
     this.question.apply(events)
     this.lifecycle.apply(events)
-    for (const event of events) {
+    for (const [position, event] of events.entries()) {
+      const index = offset + position
       if (event.type === 'session.start' || event.type === 'session.resume' || isForegroundCompletionEvent(event)) {
         this.pendingTerminalPermissions.clear()
       } else if (event.type === 'permission.requested' && event.data.requestId && !event.data.resolvedByHook) {
@@ -1262,18 +1268,19 @@ export class SessionEventProjection {
       }
       // Copilot's own queue dies with a stop or with the process.
       if (event.type === 'abort' || event.type === 'session.shutdown' || event.type === 'session.resume') {
-        this.keyMarks.push({ at: Date.parse(event.timestamp), kind: 'stop' })
+        this.keyMarks.push({ at: Date.parse(event.timestamp), index, kind: 'stop' })
       } else if (event.type === 'user.message') {
         const shown = transcriptUserContent(event)
         if (shown !== undefined) {
           const data = recordValue(event.data)
           this.keyMarks.push({
-            at: Date.parse(event.timestamp), kind: 'message', shown: shown !== '',
+            at: Date.parse(event.timestamp), index, kind: 'message', shown: shown !== '',
             text: deliveredTextDigest(event.data.content),
             steering: data.delivery === 'steering', continuation: data.isAutopilotContinuation === true,
           })
         }
       }
+      if (isForegroundCompletionEvent(event) || event.type === 'session.resume') this.lastEndIndex = index
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1340,6 +1347,11 @@ export class SessionEventProjection {
   lastCompletion(): number | undefined {
     return this.latestCompletion
   }
+
+  /** Whether a turn ended (completed, or Copilot shut down or resumed) after the log's `index`th event. */
+  endedAfter(index: number): boolean {
+    return this.lastEndIndex > index
+  }
 }
 
 /** A message's text as Copilot logs it: CRLF as LF, each tab as four spaces, ends trimmed. */
@@ -1356,8 +1368,13 @@ function deliveredTextDigest(content: string): string {
  */
 function afterKey(mark: KeyMark, handoff: TerminalHandoff, own: string): 'started' | 'dropped' | undefined {
   if (mark.kind === 'stop') return 'dropped'
-  if (mark.continuation || (handoff.submitKey === 'queue' && mark.steering)) return undefined
+  if (!candidateMessage(mark, handoff)) return undefined
   return mark.shown || mark.text === own ? 'started' : undefined
+}
+
+/** A message that may be a queue delivery's: not an autopilot continuation, nor, behind Ctrl+Q, a steer. */
+function candidateMessage(mark: KeyMark, handoff: TerminalHandoff): boolean {
+  return mark.kind === 'message' && !mark.continuation && !(handoff.submitKey === 'queue' && mark.steering)
 }
 
 /**
@@ -1368,16 +1385,16 @@ function afterKey(mark: KeyMark, handoff: TerminalHandoff, own: string): 'starte
 function deliveryOutcome(
   projection: SessionEventProjection,
   handoff: TerminalHandoff,
-): { kind: 'started' | 'dropped'; at: number } | undefined {
+): { kind: 'started' | 'dropped'; index: number } | undefined {
   if (handoff.keyAt === undefined) return undefined
   const own = deliveredTextDigest(handoff.content)
   const marks = projection.marksAfter(Date.parse(handoff.keyAt))
   for (const [index, mark] of marks.entries()) {
     const outcome = afterKey(mark, handoff, own)
-    if (outcome === 'started') return { kind: 'started', at: mark.at }
+    if (outcome === 'started') return { kind: 'started', index: mark.index }
     if (outcome === 'dropped') {
-      const ran = marks.slice(index + 1).find((later) => later.kind === 'message' && later.text === own)
-      return ran ? { kind: 'started', at: ran.at } : { kind: 'dropped', at: mark.at }
+      const ran = marks.slice(index + 1).find((later) => candidateMessage(later, handoff) && later.text === own)
+      return { kind: ran ? 'started' : 'dropped', index: (ran ?? mark).index }
     }
   }
   return undefined
@@ -1393,10 +1410,13 @@ function handoffStarted(projection: SessionEventProjection, handoff: TerminalHan
     : deliveryOutcome(projection, handoff)?.kind === 'started'
 }
 
-/** A queue delivery is finished by a turn completion logged after the message that confirmed it. */
+/**
+ * A queue delivery is finished by a turn completion, or Copilot shutting down
+ * or resuming, logged after the message that confirmed it.
+ */
 function handoffFinished(projection: SessionEventProjection, handoff: TerminalHandoff): boolean {
   const outcome = deliveryOutcome(projection, handoff)
-  return outcome?.kind === 'started' && (projection.lastCompletion() ?? -Infinity) > outcome.at
+  return outcome?.kind === 'started' && projection.endedAfter(outcome.index)
 }
 
 /** `pendingUserInputFromEvents` that takes in its log a few events at a time. */

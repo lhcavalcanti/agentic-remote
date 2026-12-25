@@ -13109,6 +13109,56 @@ describe('AgentService deletion', () => {
         expect(notices(service, sessionId)).toEqual([])
       })
 
+      it.each([
+        ['a steer', { delivery: 'steering' }],
+        ['an autopilot continuation', { source: 'autopilot', isAutopilotContinuation: true }],
+      ])('stays dropped when only %s with its text follows the stop', async (_case, extra) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1)
+        log('user.message', { content: prompt, ...extra }, keyAt + 2)
+        log('session.idle', {}, keyAt + 3)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is finished by a completion logged after its message, whatever its time', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        // A clock step back: logged after its message, timed before it.
+        log('assistant.turn_end', {}, keyAt + 900)
+        log('session.idle', {}, keyAt + 901)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is finished when Copilot resumes in the middle of its turn', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('session.resume', {}, keyAt + 5_000)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
       it('is not dropped by a stop logged between its key time and its own message', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
 
@@ -13147,16 +13197,20 @@ describe('AgentService deletion', () => {
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
       })
 
-      it('keeps its handoff when a steer is typed into the turn it waits behind', async () => {
+      it('keeps its handoff and dispatch when a steer is typed into the turn it waits behind', async () => {
         const { service, sessionId } = await deliveredBehindTurn()
         const handoff = service.store.terminalHandoff(sessionId)
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+        expect(dispatchedAt).toBe(handoff?.dispatchedAt)
 
-        await service.store.markTerminalPromptDispatched(sessionId, new Date().toISOString(), 'Sent message', {
-          id: 'synthetic-steer', dispatchedAt: new Date().toISOString(), content: 'Synthetic steer',
+        const steerAt = new Date(Date.now() + 5_000).toISOString()
+        await service.store.markTerminalPromptDispatched(sessionId, steerAt, 'Sent message', {
+          id: 'synthetic-steer', dispatchedAt: steerAt, content: 'Synthetic steer',
           handedAt: new Date().toISOString(), workingAtSubmit: true,
         })
 
         expect(service.store.terminalHandoff(sessionId)).toEqual(handoff)
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
         expect(notices(service, sessionId)).toEqual([])
       })
 

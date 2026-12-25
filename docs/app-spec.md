@@ -1963,8 +1963,8 @@ Questions and permissions are the highest-priority UI state.
   sign, symbol, accent or emoji included. A blank repaint is not a refusal:
   the log and the pane are read again, briefly, before the send is refused.
   The prompt may show the paste's end scrolled into view, unless its
-  confirmation saw all of it, or a placeholder for it, drawn as its
-  confirmation drew it. A message is compared, on the screen
+  confirmation saw all of it or its collapse marker; a marker it saw stays
+  that marker or becomes the whole paste. A message is compared, on the screen
   and in the log, as Copilot draws it: escape codes as what they draw,
   control characters as nothing, a broken character as the replacement
   character, every line break one line feed. Its confirmation waits for the

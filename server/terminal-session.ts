@@ -6819,11 +6819,15 @@ export function queuedSubmitKey(
  * paste plus anything else is never ours alone, even when it was confirmed
  * that way. A collapse marker our text doesn't quote is ours only as the one
  * marker the confirmation drew. Otherwise what every drawing keeps, all a
- * person sees but whitespace and variation selectors, decides: it must be the
- * paste's, or, unless the confirmation saw all of it, its end scrolled into
- * view (a paste leaves the cursor there), long enough to be it (at least 32
- * characters, or all of a shorter paste's) or unchanged since the
- * confirmation drew it. A paste without any must be drawn as its confirmation
+ * person sees but whitespace and variation selectors, decides. All of the
+ * paste is ours. What the confirmation saw allows only its own continuation:
+ * seen whole, only the whole; seen as its collapse marker, only that marker or
+ * the whole; seen as a part (scrolled, or longer than the prompt) or unread,
+ * also its end scrolled into view (a paste leaves the cursor there), long
+ * enough to be it (at least 32 characters, or all of a shorter paste's) or
+ * unchanged since the confirmation drew it. Unread means the confirmation
+ * found the paste in the pane but could not read a prompt, so nothing it saw
+ * narrows the part. A paste without any must be drawn as its confirmation
  * drew it.
  */
 export function composerContradictsPaste(
@@ -6844,8 +6848,14 @@ export function composerContradictsPaste(
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn)
   if (drawnVisible === ownVisible) return false
-  // Seen whole, the paste fitted the prompt; only a part seen may stay a part.
-  if (confirmed !== undefined && visible(confirmed) === ownVisible) return true
+  // What the confirmation saw allows only its own continuation: seen whole or
+  // as its marker, only that (or, for the marker, the whole text) is ours. A
+  // part seen, or nothing read, may be a part of it now.
+  const saw = confirmed === undefined ? 'unread'
+    : visible(confirmed) === ownVisible ? 'whole'
+      : drawnPlaceholders(confirmed, pasted).length ? 'marker'
+        : 'part'
+  if (saw === 'whole' || saw === 'marker') return true
   return !(ownVisible.endsWith(drawnVisible) &&
     (drawnVisible.length >= Math.min(ownVisible.length, 32) || drawn === confirmed))
 }

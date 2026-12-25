@@ -2328,7 +2328,9 @@ error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Text this tab restored from that
 failure is then spent: the held message's own text, left untouched, goes;
 an edit, or a retry's text that never reached the hub, stays as a new message
-without the failure's token, and a send still out settles first. Either one clears a failed status, then
+without the failure's token. An answer and a send for the same session never
+overlap: answering waits for a send that is out, and while the answer is out
+that session's Send is disabled, Enter does nothing and the draft stays. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with

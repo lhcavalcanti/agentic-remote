@@ -115,7 +115,7 @@ export interface TerminalSendOptions {
    * Reports the last confirmed composer frame only after submission succeeds,
    * with the time taken right before the key was sent.
    */
-  onSubmitted?: (working: boolean | undefined, keyAt: number) => void
+  onSubmitted?: (working: boolean | undefined, keyAt: number, key: SubmitKey) => void
 }
 
 export interface TerminalCancelOptions {
@@ -2963,14 +2963,23 @@ export class TmuxTerminalSessionController
           `Copilot took ${paste.elapsedMs} ms to show a paste in session ${sessionId} (${readable})`,
         )
       }
-      let key: SubmitKey = enqueue ? 'queue' : 'Enter'
+      // The paste may have been awaited for many seconds, and the event
+      // log read since: the key goes only to the owner the paste was typed in.
+      const sameOwner = () => this.sameOwner(sessionId, owner)
       if (queueDelivery) {
-        // The log first, then the pane, so the key follows the capture.
-        const log = await queueDelivery.shellEvidence()
-        const read = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
-        if (!read) throw new Error('The terminal changed before queued submission')
-        key = read
-      } else if (backgroundShellsOnly) {
+        // Flow control goes off first, so the last reading is the one right
+        // before the key: the log, then the pane, then the owner. It does no
+        // harm if that reading picks Enter.
+        const { keyAt, key } = await withoutFlowControl(target, async () => {
+          const log = await queueDelivery.shellEvidence()
+          const key = queuedSubmitKey(await capturePane(target), log, content, paste.collapsed === true)
+          if (!key) throw new Error('The terminal changed before queued submission')
+          return { keyAt: await pressSubmitKey(target, key, sameOwner), key }
+        })
+        onSubmitted?.(paste.working, keyAt, key)
+        return true
+      }
+      if (backgroundShellsOnly) {
         // Enter goes to whatever has the keyboard, so only a live prompt
         // with nothing open over it, captured once the event log has been
         // read, is pressed.
@@ -2983,10 +2992,10 @@ export class TmuxTerminalSessionController
           throw new Error('The terminal changed before queued submission')
         }
       }
-      // The paste may have been awaited for many seconds, and the event
-      // log read since: the key goes only to the owner the paste was typed in.
-      const keyAt = await pressSubmitKey(target, key, () => this.sameOwner(sessionId, owner))
-      onSubmitted?.(paste.working, keyAt)
+      const keyAt = enqueue
+        ? await withoutFlowControl(target, () => pressSubmitKey(target, 'queue', sameOwner))
+        : await pressSubmitKey(target, 'Enter', sameOwner)
+      onSubmitted?.(paste.working, keyAt, enqueue ? 'queue' : 'Enter')
       return true
   }
 
@@ -6687,7 +6696,7 @@ async function loadTmuxBuffer(
   }
 }
 
-type SubmitKey = 'Enter' | 'queue'
+export type SubmitKey = 'Enter' | 'queue'
 
 /**
  * The key that submits a confirmed queued paste, from the last reading, the
@@ -6771,15 +6780,24 @@ async function pressSubmitKey(
     await execTmux(['send-keys', '-t', target, ...keys])
     return keyAt
   }
-  if (key === 'Enter') return press(['Enter'])
+  // Ctrl+Q needs flow control off: see `withoutFlowControl`.
+  return press(key === 'Enter' ? ['Enter'] : ['-H', '11'])
+}
+
+/**
+ * Runs `run` with the pane's flow control off, so Ctrl+Q reaches Copilot, and
+ * restores it. Restoring is best effort: it never turns a key that was sent
+ * into an uncertain delivery.
+ */
+async function withoutFlowControl<T>(target: string, run: () => Promise<T>): Promise<T> {
   const paneTty = (await execTmux(['display-message', '-p', '-t', target, '#{pane_tty}'])).stdout.trim()
   const restoreIxon = paneTty !== '' &&
     /(^|[\s;])ixon([\s;]|$)/.test((await execFileAsync('stty', ['-F', paneTty, '-a'])).stdout)
   if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, '-ixon'])
   try {
-    return await press(['-H', '11'])
+    return await run()
   } finally {
-    if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon'])
+    if (restoreIxon) await execFileAsync('stty', ['-F', paneTty, 'ixon']).catch(() => undefined)
   }
 }
 

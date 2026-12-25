@@ -1913,12 +1913,25 @@ Questions and permissions are the highest-priority UI state.
   refusals) MUST be submitted with Ctrl+Q, not Enter, once its paste is
   confirmed: Copilot sends it at once from an idle prompt and keeps it in its
   own queue behind a turn started since, so nothing is ever taken back or
-  deleted. The first user message or stop logged after its key decides it,
-  and nothing is decided before its delivery is settled: a message, whatever
-  its text, confirms it; a stop expires it at once with the notice quoting its
-  text, the session takes the status its log shows, and the queue goes on
-  when that is idle. Otherwise its start timeout counts from the end
-  of the turn it waits behind. Ctrl+Q MUST NOT be pressed, and the send is
+  deleted. The first user message or stop logged after its key that bears on
+  it decides it, and nothing is decided before its delivery is settled. A
+  message the transcript shows, or one with exactly its text (CRLF as LF, a
+  tab as four spaces, ends trimmed), confirms it, but never one an agent sent,
+  an autopilot continuation, or, behind Ctrl+Q, a steer (Copilot logs a
+  Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
+  Copilot shutting down or resuming, drops it with Copilot's own queue, unless
+  a later message has exactly its text: the notice quotes it ("This message
+  was waiting behind the agent's turn when that turn was stopped, so it was
+  not sent."), the session takes the status its log shows unless a question
+  or permission is up, which stays as it is, and the queue goes on when the
+  session is idle. Its handoff ends with a turn completion logged after the
+  confirming message. It never expires while the log shows a turn running or
+  waiting on a card, or background shells or agents running; its start
+  timeout counts from when the last of them ended. A steer sent while it
+  waits joins the running turn and leaves its handoff in place. Flow control
+  goes off before the last reading, so that reading is the one right before
+  the key; restoring flow control is best effort and never makes a sent key
+  uncertain. Ctrl+Q MUST NOT be pressed, and the send is
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,

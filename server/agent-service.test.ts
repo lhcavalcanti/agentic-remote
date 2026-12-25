@@ -12670,6 +12670,7 @@ describe('AgentService deletion', () => {
         pane: busy,
         // When set, the time the terminal reports its key was pressed at.
         keyAt: undefined as number | undefined,
+        key: 'queue' as 'Enter' | 'queue',
         afterKey: undefined as (() => Promise<void>) | undefined,
       }
       const terminal = {
@@ -12679,14 +12680,14 @@ describe('AgentService deletion', () => {
         sendWhenIdle: vi.fn(async (
           _id: string,
           _content: string,
-          options?: { onSubmitted?: (working: boolean | undefined, keyAt: number) => void },
+          options?: { onSubmitted?: (working: boolean | undefined, keyAt: number, key: 'Enter' | 'queue') => void },
         ) => {
           if (!terminalInputReady(current.pane)) {
             throw Object.assign(new Error('The terminal is not ready for this input.'), {
               statusCode: 409, uncertainDelivery: false, reasonCode: 'terminal-not-ready.queue',
             })
           }
-          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.keyAt)
+          if (current.keyAt !== undefined) options?.onSubmitted?.(undefined, current.keyAt, current.key)
           await current.afterKey?.()
           return true
         }),
@@ -12977,7 +12978,7 @@ describe('AgentService deletion', () => {
       const notices = (service: AgentService, sessionId: string) =>
         service.getSession(sessionId)?.messages.filter((message) => message.role === 'notice') ?? []
       const droppedNotice = expect.objectContaining({
-        content: expect.stringMatching(new RegExp(`did not start a recorded turn[^]*\\n\\n${prompt}$`)),
+        content: `This message was waiting behind the agent's turn when that turn was stopped, so it was not sent. Its text:\n\n${prompt}`,
       })
 
       // Delivered with Ctrl+Q while a turn whose message was logged
@@ -12997,17 +12998,187 @@ describe('AgentService deletion', () => {
         return { ...harness, keyAt }
       }
 
-      it('is confirmed by the message logged when the turn ahead of it ends', async () => {
+      it('is confirmed by the message logged when the turn ahead of it ends, and finished only by its own turn', async () => {
         const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        const dispatchedAt = service.store.queueDispatchAt(sessionId)
+        expect(dispatchedAt).toBeDefined()
 
         log('assistant.turn_end', {}, keyAt + 1_000)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
         log('user.message', { content: prompt }, keyAt + 1_080)
+        log('assistant.turn_start', {}, keyAt + 1_081)
+        await service.refreshTranscripts()
+
+        // The turn ahead ended before the message: the delivery still runs.
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.queueDispatchAt(sessionId)).toBe(dispatchedAt)
+        expect(service.getSession(sessionId)?.status).toBe('running')
+
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not confirmed by a message the transcript does not show', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('user.message', { content: 'Synthetic agent message', source: 'agent-synthetic' }, keyAt + 500)
+        log('user.message', { content: '<skill-context>Synthetic context</skill-context>' }, keyAt + 600)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('records a stop under a question, keeping the session as the card left it', async () => {
+        const { service, sessionId } = await deliveredBehindTurn()
+        const handoff = service.store.terminalHandoff(sessionId)!
+        const question = { requestId: 'terminal:synthetic', question: 'Synthetic question?', choices: [], allowFreeform: true }
+        await service.store.update(sessionId, (session) => {
+          session.pendingUserInput = question
+          session.status = 'waiting'
+          session.activity = 'Synthetic question?'
+        })
+
+        await service.store.expireTerminalHandoff(sessionId, handoff.id, service.store.observeTranscript(sessionId), {
+          dropped: { status: 'idle', foregroundTurnActive: false },
+        })
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+        expect(service.getSession(sessionId)).toMatchObject({
+          status: 'waiting', activity: 'Synthetic question?', pendingUserInput: question,
+        })
+      })
+
+      it.each([
+        ['a steer typed at the terminal', { content: 'Synthetic steer', delivery: 'steering' }],
+        ['an autopilot continuation', { content: 'Synthetic continuation', source: 'autopilot', isAutopilotContinuation: true }],
+      ])('is not confirmed by %s in the turn ahead of it', async (_case, message) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('user.message', message, keyAt + 500)
+        log('abort', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is confirmed by a steer when Enter sent it', async () => {
+        const harness = await queuedForPrompt(ready)
+        const keyAt = Date.now() + 2_000
+        harness.current.keyAt = keyAt
+        harness.current.key = 'Enter'
+        await harness.endTurn()
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toMatchObject({ submitKey: 'Enter' })
+
+        harness.log('user.message', { content: prompt, delivery: 'steering' }, keyAt + 300)
+        harness.log('assistant.turn_end', {}, keyAt + 1_000)
+        harness.log('session.idle', {}, keyAt + 1_001)
+        await harness.service.refreshTranscripts()
+
+        expect(harness.service.store.terminalHandoff(harness.sessionId)).toBeUndefined()
+        expect(notices(harness.service, harness.sessionId)).toEqual([])
+      })
+
+      it('is confirmed by its own text even when the transcript hides it', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+        // Copilot runs a message that begins with system context, unshown.
+        const handoff = service.store.terminalHandoff(sessionId)!
+        await service.store.update(sessionId, (session) => {
+          Object.assign(session, {
+            terminalHandoff: { ...handoff, content: `<system_reminder>Synthetic</system_reminder>\r\n\t${prompt}  ` },
+          })
+        })
+
+        log('user.message', { content: `<system_reminder>Synthetic</system_reminder>\n    ${prompt}` }, keyAt + 1_080)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
         await service.refreshTranscripts()
 
         expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is not dropped by a stop logged between its key time and its own message', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('abort', {}, keyAt + 1)
+        log('user.message', { content: 'Typed in between' }, keyAt + 2)
+        log('user.message', { content: prompt }, keyAt + 3)
+        log('assistant.turn_end', {}, keyAt + 5_000)
+        log('session.idle', {}, keyAt + 5_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it.each(['session.shutdown', 'session.resume'])('is dropped when Copilot logs %s after its key', async (type) => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log(type, {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('is held without a notice while a permission waits in the turn ahead of it', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('permission.requested', {
+          requestId: 'synthetic-permission', permissionRequest: { kind: 'shell', fullCommandText: 'true', intention: 'Synthetic' },
+        }, keyAt + 500)
+        await service.refreshTranscripts()
+        await wait(90_000)
+
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('keeps its handoff when a steer is typed into the turn it waits behind', async () => {
+        const { service, sessionId } = await deliveredBehindTurn()
+        const handoff = service.store.terminalHandoff(sessionId)
+
+        await service.store.markTerminalPromptDispatched(sessionId, new Date().toISOString(), 'Sent message', {
+          id: 'synthetic-steer', dispatchedAt: new Date().toISOString(), content: 'Synthetic steer',
+          handedAt: new Date().toISOString(), workingAtSubmit: true,
+        })
+
+        expect(service.store.terminalHandoff(sessionId)).toEqual(handoff)
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('is held without a notice while a background shell runs, then counts from its end', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        const keyAt = Date.now() + 2_000
+        current.keyAt = keyAt
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        await wait(90_000)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('system.notification', { kind: { type: 'shell_completed', shellId: '7', exitCode: 0 } }, Date.now())
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(notices(service, sessionId)).toEqual([
+          expect.objectContaining({ content: expect.stringContaining('did not start a recorded turn') }),
+        ])
       })
 
       it.each([
@@ -13168,9 +13339,13 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 301)
         await service.refreshTranscripts()
 
-        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
         expect(notices(service, sessionId)).toEqual([])
         expect(service.getSession(sessionId)?.status).toBe('running')
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        log('session.idle', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([])
       })
     })
   })

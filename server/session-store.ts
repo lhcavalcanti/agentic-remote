@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -192,6 +192,8 @@ export interface TerminalHandoff {
   precedingDispatchAt?: string
   /** Taken right before a queue delivery's key; only a message logged after it confirms it. */
   keyAt?: string
+  /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
+  submitKey?: 'Enter' | 'queue'
 }
 
 export interface TerminalPlanDelivery {
@@ -462,6 +464,9 @@ const terminalHandoffNoticePrefix = 'terminal-handoff:'
 
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
+  // A steer typed into the turn a queue delivery waits behind joins that
+  // turn; the delivery keeps its handoff, and the steer needs none.
+  if (previous?.keyAt !== undefined && handoff.workingAtSubmit === true) return
   if (previous && previous.id !== handoff.id) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
@@ -3023,6 +3028,7 @@ export class SessionStore {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
           ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
+          ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
@@ -3460,15 +3466,19 @@ export class SessionStore {
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoff = session.terminalHandoff
+      // A dropped message is recorded under a question or permission too,
+      // which keeps the session's status, activity and card.
+      const cardUp = Boolean(session.pendingUserInput || session.pendingPermission)
       if (handoff?.id !== handoffId || session.terminalQueueDispatch ||
-          !session.isOpen || session.archivedAt || session.interruption ||
-          session.pendingUserInput || session.pendingPermission) return false
+          !session.isOpen || session.archivedAt || session.interruption || (cardUp && !dropped)) return false
       session.terminalHandoff = undefined
       if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       const createdAt = new Date(this.now()).toISOString()
-      let notice = afterRestart
-        ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
-        : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
+      let notice = dropped
+        ? 'This message was waiting behind the agent\'s turn when that turn was stopped, so it was not sent. Its text:'
+        : afterRestart
+          ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
+          : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
       if (session.failedPrompt || dropped) {
         notice += `\n\n${handoff.content}`
       } else {
@@ -3480,9 +3490,11 @@ export class SessionStore {
         id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
       })
       if (dropped) {
-        session.status = dropped.status
-        session.foregroundTurnActive = dropped.foregroundTurnActive
-        if (dropped.status !== 'running') session.activity = undefined
+        if (!cardUp) {
+          session.status = dropped.status
+          session.foregroundTurnActive = dropped.foregroundTurnActive
+          if (dropped.status !== 'running') session.activity = undefined
+        }
       } else if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
         session.status = 'error'
         session.foregroundTurnActive = false

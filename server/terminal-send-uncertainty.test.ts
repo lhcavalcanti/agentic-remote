@@ -57,7 +57,8 @@ describe('Native send effect classification', () => {
     { failureAt: 'post-paste capture', uncertain: true },
     { failureAt: 'post-paste capture spawn', uncertain: true },
     { failureAt: 'Enter acknowledgement', uncertain: true },
-    { failureAt: 'terminal settings restoration', uncertain: true },
+    // Putting flow control back is best effort: the key was already sent.
+    { failureAt: 'terminal settings restoration', uncertain: false },
   ])('classifies $failureAt without inventing confirmed delivery', async ({ failureAt, uncertain }) => {
     const controller = new TmuxTerminalSessionController()
     const owner = { pid: 1234, target: '%owned', rootPid: 1234 }
@@ -121,7 +122,10 @@ describe('Native send effect classification', () => {
     const result = await controller.send('owned', text, failureAt === 'terminal settings restoration')
       .then((value) => ({ value }), (error: unknown) => ({ error }))
     expect(loaded).toBe(failureAt === 'preflight capture' ? '' : text)
-    if (uncertain) {
+    const sentAnyway = failureAt === 'terminal settings restoration'
+    if (sentAnyway) {
+      expect(result).toEqual({ value: true })
+    } else if (uncertain) {
       expect(result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true, cause: failure } })
     } else if (failureAt === 'load-buffer') {
       // tmux's own error names the command, so it is not passed on.
@@ -130,7 +134,7 @@ describe('Native send effect classification', () => {
     } else {
       expect(result).toEqual({ error: failure })
     }
-    expect(pasted).toBe(uncertain)
+    expect(pasted).toBe(uncertain || sentAnyway)
     expect(submits).toBe(['Enter acknowledgement', 'terminal settings restoration'].includes(failureAt) ? 1 : 0)
     expect(controller.sending('owned')).toBe(false)
     expect([...stored]).toEqual([])
@@ -153,6 +157,8 @@ describe('Native send effect classification', () => {
 })
 
 // Two readings confirm the paste; the third is the last one before the key.
+// With `restoreFails`, putting flow control back on fails.
+let restoreFails = false
 async function submitQueued(
   content: string,
   last: (content: string) => string,
@@ -170,17 +176,20 @@ async function submitQueued(
   controller['inputReadySessions'].set('owned', owner)
   let pasted = false
   let readsAfterPaste = 0
+  let lastReadWithoutFlowControl: boolean | undefined
   const keys: string[][] = []
   const stty: string[] = []
   const output = (stdout = '') => ({ stdout, stderr: '' })
   processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
     if (file === 'stty') {
       stty.push(args.at(-1)!)
+      if (restoreFails && args.at(-1) === 'ixon') throw new Error('Synthetic stty failure')
       return output(args.includes('-a') ? 'ixon' : '')
     }
     if (args[0] === 'capture-pane') {
       if (!pasted) return output(before)
       readsAfterPaste += 1
+      if (readsAfterPaste > 2) lastReadWithoutFlowControl = stty.at(-1) === '-ixon'
       return output(readsAfterPaste <= 2 ? shown(content) : last(content))
     }
     if (args[0] === 'load-buffer') {
@@ -200,9 +209,11 @@ async function submitQueued(
     throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
   }))
   const queueDelivery = { shellEvidence: shellEvidence ?? (async () => ({ turnOver: false, shellsRunning: false })) }
-  const result = await controller.sendWhenIdle('owned', content, { queueDelivery })
+  const submitted: string[] = []
+  const onSubmitted = (_working: boolean | undefined, _keyAt: number, key: string) => { submitted.push(key) }
+  const result = await controller.sendWhenIdle('owned', content, { queueDelivery, onSubmitted })
     .then((value) => ({ value }), (error: unknown) => ({ error }))
-  return { result, keys, stty, readsAfterPaste, pasted }
+  return { result, keys, stty, readsAfterPaste, pasted, lastReadWithoutFlowControl, submitted }
 }
 
 describe('The last reading before a queued message is submitted', () => {
@@ -222,13 +233,32 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.readsAfterPaste).toBe(3)
     expect(sent.keys).toEqual([['-H', '11']])
     expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
+    expect(sent.submitted).toEqual(['queue'])
+  })
+
+  it('reports a sent key as sent when putting flow control back fails', async () => {
+    restoreFails = true
+    try {
+      const sent = await submitQueued(text, (content) => composer(content))
+      expect(sent.result).toEqual({ value: true })
+      expect(sent.keys).toEqual([['-H', '11']])
+      expect(sent.submitted).toEqual(['queue'])
+    } finally {
+      restoreFails = false
+    }
+  })
+
+  it('takes the last reading after flow control is off, and restores it', async () => {
+    const sent = await submitQueued(text, (content) => composer(content))
+    expect(sent.lastReadWithoutFlowControl).toBe(true)
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
   it('presses nothing, and says so, when the last reading refuses', async () => {
     const sent = await submitQueued(text, () => question)
     expect(sent.result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true } })
     expect(sent.keys).toEqual([])
-    expect(sent.stty).toEqual([])
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
   })
 
   it('presses Enter when the log and the pane show only background shells running', async () => {
@@ -236,7 +266,8 @@ describe('The last reading before a queued message is submitted', () => {
       undefined, undefined, async () => ({ turnOver: true, shellsRunning: true }))
     expect(sent.result).toEqual({ value: true })
     expect(sent.keys).toEqual([['Enter']])
-    expect(sent.stty).toEqual([])
+    expect(sent.stty).toEqual(['-a', '-ixon', 'ixon'])
+    expect(sent.submitted).toEqual(['Enter'])
   })
 
   it.each([

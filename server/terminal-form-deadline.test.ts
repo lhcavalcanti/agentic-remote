@@ -62,7 +62,7 @@ const closedPane = ['Finished', '\u257B\u2584\u2584\u2584\u2584\u2584\u2584\u258
 const commitKeys = new Set(['Enter', 'Escape', 'C-d'])
 type Phase = 'capture' | 'commit' | 'cleanup'
 
-function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: number } = {}) {
+function fixture(options: { fields?: number; clipped?: boolean } = {}) {
   const fields = Array.from(
     { length: options.fields ?? 1 },
     (_, index) => index === 0 ? 'Synthetic decision' : `Synthetic field ${index}`,
@@ -92,26 +92,7 @@ function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: num
       await gate
     }
   }
-  let loads = 0
-  // loadTmuxBuffer writes the text to the command's stdin, so the promise it
-  // gets back carries the child process, as execFile's does.
-  const load = (args: string[]) => {
-    const refused = loads++ === options.refuseLoad
-    state.calls.push(refused ? 'load:refused' : 'load')
-    const stdin = { on: () => undefined, end: () => undefined }
-    return Object.assign(
-      refused
-        ? Promise.reject(new Error(`synthetic refusal: tmux ${args.join(' ')}`))
-        : Promise.resolve({ stdout: '', stderr: '' }),
-      { child: { stdin } },
-    )
-  }
-  const handle = async (args: string[]) => {
-    if (args[0] === 'delete-buffer') {
-      state.calls.push('delete')
-      await hold('cleanup')
-      return { stdout: '', stderr: '' }
-    }
+  tmux.handler = async (args) => {
     if (args[0] === 'capture-pane') {
       state.calls.push('capture')
       await hold('capture')
@@ -127,7 +108,6 @@ function fixture(options: { fields?: number; clipped?: boolean; refuseLoad?: num
     }
     throw new Error(`Unexpected tmux ${args.join(' ')}`)
   }
-  tmux.handler = (args) => args[0] === 'load-buffer' ? load(args) : handle(args)
   const controller = new TmuxTerminalSessionController()
   const owner = { pid: 4242, target: '%1', rootPid: 4242 }
   const boundOwner = vi.fn(async () => owner)
@@ -299,36 +279,6 @@ describe('bounded persisted terminal form replies', () => {
       expect.anything(), { width: 120, height: 40 }, true, false,
     )
     expect(f.state.keys.filter((key) => commitKeys.has(key))).toEqual([committed[action]])
-  })
-
-  it.each([
-    ['viewport restoration', { clipped: true, refuseLoad: 0 }],
-    ['deletion of an earlier field\'s buffer', { fields: 2, refuseLoad: 1 }],
-  ] as const)('keeps a refused text load as the fixed refusal when %s outlives the budget', async (_cleanup, options) => {
-    vi.useFakeTimers()
-    const f = fixture(options)
-    f.steps.forEach((_step, index) => { f.steps[index] = { kind: 'text', value: `Confidential synthetic answer ${index}` } })
-    const budget = terminalFormReplyBudget(f.identity.fields.length)
-    const release = f.block('cleanup')
-    const started = Date.now()
-    const reply = observe(f.reply('accept'))
-    await vi.advanceTimersByTimeAsync(budget - 1)
-    expect(f.state.calls).toContain('load:refused')
-    expect(f.state.calls).toContain('cleanup:held')
-    expect(reply.settled).toBe(false)
-
-    await vi.advanceTimersByTimeAsync(1)
-    expect(reply.at! - started).toBe(budget)
-    expect(reply.error).toBeInstanceOf(TerminalFormReplyError)
-    expect(reply.error).toMatchObject({
-      outcome: 'not-submitted', statusCode: 422, uncertainDelivery: false,
-      message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
-    })
-    expect((reply.error as Error).cause).toBeUndefined()
-
-    release()
-    await vi.runAllTimersAsync()
-    expect(f.state.keys).toEqual([])
   })
 
   it.each(actions)('confirms a %s closure within the budget and restores the viewport', async (action) => {

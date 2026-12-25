@@ -2099,40 +2099,6 @@ Questions and permissions are the highest-priority UI state.
 - Losing a paste acknowledgement MUST report uncertain delivery rather than
   authorize an automatic retry. Readiness MUST be checked again after owner
   validation and before the paste.
-- Text typed into a terminal (a message, a free-text answer or a form field)
-  MUST reach tmux on stdin (`load-buffer -`), never as a command argument:
-  tmux refuses a command over about 16 KiB, and its error repeats the command
-  line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
-  a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
-  error reaches the log, the error or the queue state. A form loads every
-  field's text before it moves or clears anything, so a refusal leaves the
-  form and its existing input untouched and stays a `422`, not a request to
-  wait. A stale answer's fallback keeps that `422` or a `413` as it is.
-- A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
-  tab as four spaces, as Copilot does. The text is counted as sent, so an
-  `Attached file:` line the composer added is included. Copilot CLI 1.0.129
-  keeps a paste up to that size in its prompt as `[Paste #N - L lines]` and
-  submits it exactly; a larger one it saves to a file in its session and
-  shows only a reference, which cannot be confirmed as this message. A longer
-  message is refused with `413`, `uncertainDelivery: false` and "This message
-  is too long for the terminal (limit 20 KB). Attach it as a file instead."
-  before anything is typed. Only the text that is stored and typed counts, so
-  surrounding whitespace that is trimmed away does not. Sending, slash
-  commands, queueing, editing a queued message and Send now with a rewrite are
-  all refused up front, so a direct send keeps its draft and nothing oversized
-  waits in the queue. A refused Send now changes nothing: the rewrite, with a
-  command written out in full, is checked before the queue item is claimed,
-  and a command catalog that cannot answer refuses it there. This Send now does
-  not wake the queue itself, whether the check or tmux refused it (`413` or
-  `422`, `uncertainDelivery: false`); the original keeps its place and goes in
-  its turn. A free-text or form answer that would be typed after its
-  question is dismissed is checked before the dismissal, so its card stays.
-  These checks on the way in are early advice; the check when the text is
-  typed is the rule. One queued by an older version, or accepted before the hub
-  knew the session was in a terminal, is held with the same reason when its
-  turn comes, and removing it or an edit lets the rest go on. An attached text
-  file has no such limit: Copilot reads it with its tools. Other messages are
-  limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.

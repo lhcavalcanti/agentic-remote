@@ -35,30 +35,31 @@ export function RuntimeDialog({
   const [loading, setLoading] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState<string>()
-  // The status read with the options, and the session's own status then.
-  const [loadedStatus, setLoadedStatus] = useState<{
-    status: ManagedSession['status']
-    since: ManagedSession['status'] | undefined
-  }>()
+  // The latest information wins: the status read with the options counts
+  // until the session's own status changes.
+  const [loadedStatus, setLoadedStatus] = useState<ManagedSession['status']>()
+  // A model picked by the user; until then the form follows the live model.
+  const [picked, setPicked] = useState(false)
   const computerId = session?.computerId
   const sessionId = session?.id
   const sessionStatus = session?.status
-  const sessionStatusRef = useRef(sessionStatus)
-  // The latest information wins: the status read with the options counts
-  // until the session's own status changes.
-  const runtimeStatus =
-    loadedStatus && (sessionStatus === undefined || sessionStatus === loadedStatus.since)
-      ? loadedStatus.status
-      : sessionStatus ?? loadedStatus?.status
+  const lastStatus = useRef(sessionStatus)
+  const statusChanges = useRef(0)
+  const liveModel = session?.runtime?.model
+  const followedModel = useRef(liveModel)
+  const runtimeStatus = loadedStatus ?? sessionStatus
+  // The model the session is on: read with the options, then followed live.
+  const [currentModelId, setCurrentModelId] = useState<string>()
   // Copilot's own /model switches a terminal session in place.
   const switchable =
     modelSwitch && session?.provider !== 'claude' && session?.executionMode === 'tmux'
   const lineId = useId()
 
   useEffect(() => {
-    sessionStatusRef.current = sessionStatus
-    setLoadedStatus((loaded) =>
-      loaded && sessionStatus !== undefined && sessionStatus !== loaded.since ? undefined : loaded)
+    if (lastStatus.current === sessionStatus) return
+    lastStatus.current = sessionStatus
+    statusChanges.current += 1
+    setLoadedStatus(undefined)
   }, [sessionStatus])
 
   // Loaded once per opening, so a turn starting or ending keeps the pick.
@@ -72,8 +73,9 @@ export function RuntimeDialog({
     setConfiguration(undefined)
     setInitial(undefined)
     setLoadedStatus(undefined)
+    setPicked(false)
     setError(undefined)
-    const since = sessionStatusRef.current
+    const changes = statusChanges.current
     void getRuntimeOptions(computerId, sessionId)
       .then((loaded) => {
         if (!active) {
@@ -82,9 +84,10 @@ export function RuntimeDialog({
         const current = loaded.models.find((entry) => entry.id === loaded.current.model)
         const model = current || loaded.models[0]
         setOptions(loaded)
+        setCurrentModelId(loaded.current.model)
         // An answer older than a status change is no news of the status.
-        if (loaded.status && sessionStatusRef.current === since) {
-          setLoadedStatus({ status: loaded.status, since })
+        if (loaded.status && statusChanges.current === changes) {
+          setLoadedStatus(loaded.status)
         }
         if (model) {
           // A model not in the catalog is shown as what /model to the
@@ -129,6 +132,45 @@ export function RuntimeDialog({
     }
   }, [computerId, open, sessionId, switchable])
 
+  // A model switched while the dialog is open: an edit without a pick of its
+  // own applies to that model, not the one the dialog opened on.
+  useEffect(() => {
+    if (!open || !options || !initial || !configuration) {
+      followedModel.current = liveModel
+      return
+    }
+    if (liveModel === undefined || liveModel === followedModel.current) return
+    followedModel.current = liveModel
+    setCurrentModelId(liveModel)
+    const model = options.models.find((entry) => entry.id === liveModel)
+    if (picked || !model) return
+    const live = session?.runtime
+    const effort = (value: unknown) => isRuntimeReasoningEffort(value) && model.reasoningEfforts.includes(value)
+      ? value
+      : undefined
+    const tier = (value: unknown) => value === 'long_context' && model.contextTiers.includes('long_context')
+      ? 'long_context' as const
+      : 'default' as const
+    const followed: ConfigureRuntimeInput = {
+      model: model.id,
+      reasoningEffort: effort(live?.reasoningEffort) ??
+        (switchable ? model.defaultReasoningEffort : model.reasoningEfforts[0]),
+      contextTier: tier(live?.contextTier),
+      mode: initial.mode,
+    }
+    setInitial(followed)
+    setConfiguration({
+      ...configuration,
+      model: model.id,
+      reasoningEffort: configuration.reasoningEffort === initial.reasoningEffort
+        ? followed.reasoningEffort
+        : effort(configuration.reasoningEffort) ?? followed.reasoningEffort,
+      contextTier: configuration.contextTier === initial.contextTier
+        ? followed.contextTier
+        : tier(configuration.contextTier),
+    })
+  }, [configuration, initial, liveModel, open, options, picked, session?.runtime, switchable])
+
   if (!open || !session) {
     return null
   }
@@ -138,7 +180,6 @@ export function RuntimeDialog({
     (model) => model.id === configuration?.model,
   )
   const queued = session.queuedPrompts || []
-  const currentModelId = options?.current.model
   const currentModel = options?.models.find((model) => model.id === currentModelId)
   const plan =
     switchable && options && configuration && initial && selectedModel
@@ -152,7 +193,8 @@ export function RuntimeDialog({
           queued: queued.filter(
             (prompt) => !(prompt.command && isModelSwitchCommand(prompt.content)),
           ).length,
-          waitingSwitch: queued.find(
+          // The last one decides which model the session ends on.
+          waitingSwitch: queued.findLast(
             (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
           )?.content.trim(),
           contextTokens: largerKnown(
@@ -222,6 +264,7 @@ export function RuntimeDialog({
                 if (!model) {
                   return
                 }
+                setPicked(true)
                 if (switchable) {
                   // What /model gives: the model's own defaults.
                   setConfiguration(
@@ -457,7 +500,9 @@ function settingsPlan({
   if (contextTokens === undefined || limit === undefined || contextTokens > limit) {
     return {
       kind: 'restart',
-      line: `This conversation may not fit ${model.name}, so the change ${restart}` + (stay ? ` ${stay}` : ''),
+      line: `This conversation may not fit ${model.name}, so the change ${
+        working ? 'restarts Copilot and applies only while idle. The conversation is kept.' : restart
+      }` + (stay ? ` ${stay}` : ''),
     }
   }
   const when =

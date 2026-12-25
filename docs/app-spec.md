@@ -3085,6 +3085,18 @@ computer. See [the design](design/speech-to-text-models.md).
   after this turn" while the agent works, and is disabled when nothing changed
   or the pick is the waiting switch. An untouched form is no change, but a
   current model missing from the catalog makes the shown model a change.
+- What a queued model switch doesn't promise:
+  - When a turn starts at the last moment, `/model` goes into Copilot's own
+    queue (Ctrl+Q, as every message handed over that way). From then on
+    Copilot decides when it runs. If that turn leaves background shells, it
+    holds `/model` until they end, and a message queued later can go first,
+    on the old model.
+  - A session whose event log can't be read takes the direct Queue path
+    (Copilot's own queue), like every queued command there.
+  - A restart change stays possible while idle with messages waiting; the
+    hub's own check decides when it applies.
+  - The form follows the session's live model until a model is picked, and
+    the last `/model` waiting in the queue is the one the dialog names.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false
   success.
 - Provider-specific capabilities MUST be derived from advertised runtime

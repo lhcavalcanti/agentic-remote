@@ -115,6 +115,18 @@ it.each([
   expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeEnabled()
 })
 
+it('names the last /model waiting in the queue, the one that decides', async () => {
+  const { dialog, pick, line } = await show({
+    ...terminal, queuedPrompts: [waitingSwitch('gpt-6.2-sol'), { ...waitingSwitch('small-model'), id: 'switch-2' }],
+  })
+
+  expect(line()).toHaveTextContent(
+    '/model small-model is waiting in the queue. Remove it there to stay on GPT 5.6 Luna.',
+  )
+  pick('small-model')
+  expect(dialog.getByRole('button', { name: 'Apply after the queue' })).toBeDisabled()
+})
+
 // A waiting /model is no message: it is named on its own.
 it('names a /model waiting in the queue, untouched or not, and runs another after it', async () => {
   const { dialog, pick, line } = await show({
@@ -308,6 +320,43 @@ it('ignores the status read with the options when the session’s own status cha
   const dialog = within(screen.getByRole('dialog', { name: 'Model and context' }))
   fireEvent.change(await dialog.findByRole('combobox', { name: 'Model' }), { target: { value: 'gpt-6.2-sol' } })
   expect(dialog.getByRole('button', { name: 'Apply after this turn' })).toBeEnabled()
+})
+
+it('ignores the status read with the options when the session’s own status changed and changed back meanwhile', async () => {
+  let answer: (options: Awaited<ReturnType<typeof getRuntimeOptions>>) => void = () => undefined
+  vi.mocked(getRuntimeOptions).mockImplementation(() => new Promise((resolve) => { answer = resolve }))
+  const onConfigured = vi.fn()
+  const dialogFor = (session: ManagedSession) =>
+    <RuntimeDialog open session={session} modelSwitch onClose={vi.fn()} onConfigured={onConfigured} />
+  const { rerender } = render(dialogFor(terminal))
+  rerender(dialogFor({ ...terminal, status: 'running' }))
+  rerender(dialogFor({ ...terminal, status: 'idle' }))
+  answer({ current: { ...runtime }, models, status: 'running' })
+
+  const dialog = within(screen.getByRole('dialog', { name: 'Model and context' }))
+  fireEvent.change(await dialog.findByRole('combobox', { name: 'Model' }), { target: { value: 'gpt-6.2-sol' } })
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeEnabled()
+})
+
+it('follows the session’s live model until a model is picked, and applies an edit to it', async () => {
+  const { dialog, model, effort, again, onConfigured } = await show()
+
+  again({ ...terminal, runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium' } })
+  await waitFor(() => expect(model).toHaveValue('gpt-6.2-sol'))
+  expect(effort()).toHaveValue('medium')
+  expect(dialog.getByRole('button', { name: 'Apply' })).toBeDisabled()
+  fireEvent.change(effort(), { target: { value: 'high' } })
+  fireEvent.click(dialog.getByRole('button', { name: 'Apply' }))
+  await waitFor(() => expect(onConfigured).toHaveBeenCalled())
+  expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+    model: 'gpt-6.2-sol', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+  })
+  cleanup()
+
+  const picked = await show()
+  picked.pick('small-model')
+  picked.again({ ...terminal, runtime: { ...runtime, model: 'gpt-6.2-sol', reasoningEffort: 'medium' } })
+  expect(picked.model).toHaveValue('small-model')
 })
 
 // An unknown effort is no change of its own; a model not in the catalog is.

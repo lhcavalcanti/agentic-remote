@@ -76,6 +76,7 @@ import type {
   WorkspaceSearchResponse,
   SideQuestionAnswer,
   SideQuestionExchange,
+  QueueHold,
   QueueHoldAction,
 } from '../shared/contracts.js'
 import { ACTIVITY_DETAIL_TEXT_LIMIT_BYTES } from '../shared/activity-details.js'
@@ -214,6 +215,7 @@ import {
 import { permissionActivity, terminalApprovalPresentation } from './terminal-approval-events.js'
 import { launchTmuxSocket } from './tmux-socket-routing.js'
 import { buildRecoveryBrief } from './recovery-context.js'
+import { canonicalSlashCommand, sameRecoveryText, slashCommandParts, typedSlashCommand } from './slash-command.js'
 import { silentStartupPhases, type StartupPhases } from './startup-phases.js'
 import {
   windowSession, type SessionReadOptions, type TranscriptPage, type TranscriptPageQuery,
@@ -1682,19 +1684,6 @@ function toolActivityContent(data: unknown): string {
   return `${title}\n${commandLike ? `$ ${detail}` : detail}`
 }
 
-// A slash command's name, and its argument kept exactly as it was written
-// after the one whitespace character that separates them.
-function slashCommandParts(command: string): { name: string; argument: string } {
-  const body = command.slice(1)
-  const name = body.split(/\s+/, 1)[0] ?? ''
-  return { name, argument: body.slice(name.length).replace(/^\s/, '') }
-}
-
-// The command as it is typed: the name, then one space and the argument.
-function typedSlashCommand(name: string, argument: string): string {
-  return `/${name}${argument ? ` ${argument}` : ''}`
-}
-
 function commandShortcut(value: string): string {
   const parts = value.split(/[-_]/)
   return parts.length > 1
@@ -2447,6 +2436,13 @@ function recoveredPermissionTitle(request: Record<string, unknown>): string {
       ? `Allow extension ${stringValue(request.extensionName)}`
       : undefined) ||
     'Permission required'
+}
+
+function spentRecoveryDecision(): SubmissionError {
+  return new SubmissionError(
+    'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
+    409, undefined, { code: RECOVERY_DECISION_SPENT, uncertainDelivery: false },
+  )
 }
 
 export class AgentService extends EventEmitter<AgentServiceEvents> {
@@ -5394,6 +5390,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     const content = rawContent.trim()
     if (this.stopped) throw queueConflict('The session service is stopping.')
+    this.assertRecoveryDecisionCurrent(sessionId, acknowledgedFailure)
     if (this.store.get(sessionId)?.queuedDispatch && (!enqueue || acknowledgedFailure)) {
       this.queuedDispatches.assertAvailable(sessionId)
     }
@@ -5492,19 +5489,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     this.assertRecoveryClaimAvailable(sessionId, acknowledged)
     const stored = this.store.get(sessionId)?.failedPrompt
     if (acknowledged === undefined) this.assertNotUnresolvedRecoveryText(sessionId, submitted)
-    if (acknowledged !== undefined && stored?.failedAt !== acknowledged) {
-      throw new SubmissionError(
-        'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
-        409, undefined, { code: RECOVERY_DECISION_SPENT, uncertainDelivery: false },
-      )
-    }
+    if (acknowledged !== undefined && stored?.failedAt !== acknowledged) throw spentRecoveryDecision()
     if (!stored) {
       return undefined
     }
     const isResend =
       (acknowledged !== undefined && acknowledged === stored.failedAt) ||
-      (stored.failedAt === undefined &&
-        stored.content.trim() === submitted.trim())
+      (stored.failedAt === undefined && sameRecoveryText(stored.content, submitted))
     if (!isResend) {
       return undefined
     }
@@ -5561,10 +5552,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       release()
       // A hold answer committed after the check above: the token is spent.
       if (acknowledged !== undefined && this.store.get(sessionId)?.failedPrompt?.failedAt !== acknowledged) {
-        throw new SubmissionError(
-          'That recovery decision has already been used. Review the current recovered prompt before sending it again.',
-          409, undefined, { code: RECOVERY_DECISION_SPENT, uncertainDelivery: false },
-        )
+        throw spentRecoveryDecision()
       }
       throw error
     }
@@ -5578,9 +5566,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  private assertNotUnresolvedRecoveryText(sessionId: string, submitted: string): void {
+  private assertNotUnresolvedRecoveryText(sessionId: string, ...forms: string[]): void {
     const stored = this.store.get(sessionId)?.failedPrompt
-    if (stored?.failedAt?.startsWith('resend:') && stored.content.trim() === submitted.trim()) {
+    if (stored?.failedAt?.startsWith('resend:') && forms.some((form) => sameRecoveryText(stored.content, form))) {
       throw new SubmissionError(
         'This text belongs to an unresolved recovery. Check the conversation and use its current recovery decision before retrying.',
         409,
@@ -5589,17 +5577,21 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
   }
 
-  // A send that joins a held queue goes behind it in one store write, which
-  // decides it: whatever the session's status or backend, nothing passes the
-  // hold, and once its last waiting message is gone there is no hold and the
-  // send takes its usual way. An SDK command waits there too, rather than in
-  // the runtime's own queue, and runs in its turn.
+  // A send that must not overtake what waits goes into the app's queue in one
+  // store write, which decides it (#1052, #1069): behind a hold, whatever the
+  // session's status or backend, and an SDK command behind any waiting
+  // message rather than into Copilot's own queue, which those messages never
+  // reach; it runs in its turn. A hold whose failure this process is sending
+  // again is not one to wait behind, and with nothing to wait behind the send
+  // takes its usual way.
   private async appendBehindHold(
     sessionId: string,
     raw: string,
     command: boolean,
   ): Promise<SessionDetail | undefined> {
-    if (!this.store.get(sessionId)?.queueHold) return undefined
+    const sdkCommand = command && this.store.backend(sessionId) !== 'terminal' && !this.externalSessionIds.has(sessionId)
+    const current = this.store.get(sessionId)
+    if (!current?.queueHold && !(sdkCommand && current?.queuedPrompts?.length)) return undefined
     if (this.deletingSessions.has(sessionId)) throw queueConflict('The session is no longer available.')
     this.assertNotRetained(sessionId, command ? 'running commands' : 'sending messages')
     await this.store.readAfterWrites(sessionId)
@@ -5608,17 +5600,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw Object.assign(new Error('The session is still reopening'), { statusCode: 409 })
     }
     const content = await this.normalizeQueuedContent(sessionId, raw, command)
+    // Compared as written as well as written out: an alias must not hide a
+    // recovery saved under its full name, nor the other way round.
     const failed = this.store.get(sessionId)?.failedPrompt
     // claimFailure would take this as the resend of a failure without a token.
-    if (failed && failed.failedAt === undefined && failed.content.trim() === content.trim()) return undefined
-    this.assertNotUnresolvedRecoveryText(sessionId, content)
+    if (failed && failed.failedAt === undefined &&
+        (sameRecoveryText(failed.content, raw) || sameRecoveryText(failed.content, content))) return undefined
+    this.assertNotUnresolvedRecoveryText(sessionId, raw, content)
+    this.assertFitsTerminal(sessionId, content)
     const queued = await this.store.appendBehindHold(sessionId, {
       id: randomUUID(), content, createdAt: new Date().toISOString(), ...(command ? { command: true } : {}),
+    }, {
+      behindQueue: sdkCommand,
+      waitsBehind: (hold) => this.holdAwaitsAnswer(sessionId, hold),
     })
     if (!queued) return undefined
     this.admissions.markCommitted(sessionId)
     this.publish(queued)
+    if (!queued.queueHold) this.wakeSdkQueue(sessionId)
     return queued
+  }
+
+  /**
+   * A token that names neither the current failure nor a claim of it still on
+   * its way was spent by a decision made elsewhere; that is said before any
+   * other reason to wait (#1069).
+   */
+  private assertRecoveryDecisionCurrent(sessionId: string, acknowledged?: string): void {
+    if (acknowledged === undefined) return
+    if (this.store.get(sessionId)?.failedPrompt?.failedAt === acknowledged) return
+    if (this.resendInFlight(sessionId, acknowledged)) return
+    throw spentRecoveryDecision()
   }
 
   private assertRecoveryClaimAvailable(
@@ -6740,7 +6752,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     rawContent: string,
     command: boolean,
   ): string {
-    const content = command ? rawContent.trim() : rawContent
+    // A command in its one form (#1069), before an alias is written out: a
+    // queued edit, Send now and the failure they leave all keep this text.
+    const content = command ? canonicalSlashCommand(rawContent.trim()) : rawContent
     if (!content.trim()) {
       throw new Error('Message cannot be empty')
     }
@@ -7513,6 +7527,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.recoveryClaims.has(failedAt) || this.claimedFailures.has(`${sessionId}:${failedAt}`)
   }
 
+  /**
+   * The store derives a hold from what it holds; it waits for an answer only
+   * while no resend of its failure is on its way from this process. Shown and
+   * joined by the same rule.
+   */
+  private holdAwaitsAnswer(sessionId: string, hold: QueueHold): boolean {
+    return !this.resendInFlight(sessionId, hold.acknowledges)
+  }
+
   async executeCommand(
     sessionId: string,
     rawCommand: string,
@@ -7544,11 +7567,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): Promise<SessionDetail> {
     if (this.store.get(sessionId)?.launchStopping) throw queueConflict('The launch is stopping; no new work can start.')
     if (this.stopped) throw queueConflict('The session service is stopping.')
+    this.assertRecoveryDecisionCurrent(sessionId, acknowledgedFailure)
     this.queuedDispatches.assertAvailable(sessionId)
-    const command = rawCommand.trim()
-    if (!command.startsWith('/')) {
+    const trimmed = rawCommand.trim()
+    if (!trimmed.startsWith('/')) {
       throw new Error('Slash command must start with /')
     }
+    // One form from here on (#1069): the failure, the queue, comparisons and
+    // the length check all see the text that would be typed.
+    const command = canonicalSlashCommand(trimmed)
     if (!command.slice(1).split(/\s+/, 1)[0]) {
       throw new Error('Slash command name is required')
     }
@@ -14040,7 +14067,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const shown = hold && (headError
       ? hold.acknowledges === queueErrorHoldToken(session.queueState!)
       : session.failedPrompt !== undefined && hold.acknowledges === session.failedPrompt.failedAt &&
-        !this.resendInFlight(session.id, session.failedPrompt.failedAt))
+        this.holdAwaitsAnswer(session.id, hold))
     return hold && !shown ? { ...session, queueHold: undefined } : session
   }
 

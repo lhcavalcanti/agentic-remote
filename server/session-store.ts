@@ -22,6 +22,7 @@ import type {
 } from '../shared/contracts.js'
 import { resolveDataDirectory } from './paths.js'
 import { noteQueuedPrompt } from './send-disposition.js'
+import { canonicalSlashCommand } from './slash-command.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
@@ -2483,11 +2484,24 @@ export class SessionStore {
     return queued
   }
 
-  // Appended only while the session holds its queue, decided in the same
-  // write: a hold that went meanwhile appends nothing.
-  async appendBehindHold(sessionId: string, prompt: QueuedPrompt): Promise<SessionDetail | undefined> {
+  /**
+   * Appends only what must wait, decided in the same write (#1069): behind a
+   * hold that `waitsBehind` accepts, or, with `behindQueue`, behind any
+   * message already waiting. A hold or queue that went meanwhile appends
+   * nothing, and the caller takes its usual way.
+   */
+  async appendBehindHold(
+    sessionId: string,
+    prompt: QueuedPrompt,
+    { behindQueue = false, waitsBehind = () => true }: {
+      behindQueue?: boolean
+      waitsBehind?: (hold: QueueHold) => boolean
+    } = {},
+  ): Promise<SessionDetail | undefined> {
     const queued = await this.updateIf(sessionId, (session) => {
-      if (!queueHoldOf(session) || session.closedAt || session.launchStopping) return false
+      if (session.closedAt || session.launchStopping) return false
+      const hold = queueHoldOf(session)
+      if (hold ? !waitsBehind(hold) : !(behindQueue && session.queuedPrompts?.length)) return false
       session.queuedPrompts = [...(session.queuedPrompts ?? []), prompt]
       session.queuedCount = session.queuedPrompts.length
       return true
@@ -3434,7 +3448,13 @@ export class SessionStore {
       if (action === 'send') {
         if (failed) {
           stored.queuedPrompts = [
-            { id: randomUUID(), content: failed.content, createdAt: new Date(this.now()).toISOString(), ...(failed.command ? { command: true } : {}) },
+            {
+              id: randomUUID(),
+              // A command goes back in its one form (#1069), whatever form it was saved in.
+              content: failed.command ? canonicalSlashCommand(failed.content.trim()) : failed.content,
+              createdAt: new Date(this.now()).toISOString(),
+              ...(failed.command ? { command: true } : {}),
+            },
             ...queue,
           ]
           stored.queuedCount = stored.queuedPrompts.length

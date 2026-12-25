@@ -377,7 +377,7 @@ export class QueuedDispatches {
           }
           session.failedPrompt = {
             content, failedAt: recoveryFailedAt, uncertain: true,
-            ...(original.command ? { command: true } : {}),
+            ...(command ? { command: true } : {}),
           }
         })
       } catch (error) {

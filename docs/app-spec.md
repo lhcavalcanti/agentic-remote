@@ -2393,19 +2393,32 @@ conversation; pressing Send now sends this text as a new message.", and the
 next Send carries no token. While the queue is held or its answer is out, a
 send joins the queue and carries no token (the hold can be gone before the
 messages behind it drain): a held message tried again is queued too, and Send
-now on a queued rewrite saves it in place; other sessions send as usual. The
+now on a queued rewrite saves it in place; other sessions send as usual, and
+their own holds stay answerable. The
 hub decides it in one write: a queued send without a token is appended to the
 app's queue only while the session holds it, whatever its status (also in
 error after a terminal start that timed out or an SDK follow-up whose delivery
 is uncertain) and whatever its backend, an SDK command included, which waits
-there rather than in the runtime's own queue and runs in its turn. Without a
+there rather than in the runtime's own queue and runs in its turn. A queued
+SDK command is appended there too, in the same write, whenever messages wait
+in the app's queue (as while an answer is out), so it never overtakes them.
+A hold whose failure this hub is sending again is not one to wait behind: the
+send takes its usual way, refused with 409. Without a
 hold at that moment, the last waiting message removed meanwhile included, the
 send takes its usual way, refused with 409 while a resend has no delivery
-receipt. That tab hears once, politely, "Queued behind your earlier message.
+receipt. A token that names neither the current failure nor a resend of it
+on its way is refused as spent before any other reason to wait. A command has
+one form from the moment it arrives, a queued edit and Send now included:
+"/name argument" with one space and the argument untouched, as it would be
+typed; the failure, the queue, recovery comparisons (made before an alias is
+written out) and the terminal's length check all see that text, and a failed
+command saved in another form goes back to the queue in it. A failed queued
+send keeps the kind of what was sent, a rewrite included. That tab hears once, politely, "Queued behind your earlier message.
 3 messages are waiting."; the hold is not announced again, and a count changed
 by anyone else is not news. The confirmation is said only if that session is
 the one open when the reply arrives; otherwise it is dropped, because returning
-to the session announces the hold itself with its current count. A
+to the session announces the hold itself with its current count; news not yet
+said is dropped when another session opens, for the same reason. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When

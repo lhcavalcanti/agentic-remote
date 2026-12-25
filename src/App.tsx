@@ -4705,16 +4705,31 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // bare id left the next session in edit mode, and Enter, Send and Escape all
   // acted on a message that was not in front of the reader.
   const [queueActionId, setQueueActionId] = useState<string>()
-  // An answer to a hold is out: the line's two buttons are busy. Send stays
-  // free; a send meanwhile carries no token and only joins the queue (#1052).
-  const [queueHoldPending, setQueueHoldPending] = useState(false)
+  // The sessions whose hold has an answer out: that line's two buttons are
+  // busy, another session's are not. Send stays free; a send meanwhile
+  // carries no token and only joins the queue (#1052). The hold is gone at the
+  // hub before the messages behind it drain, so a Send there joins the queue
+  // rather than being refused for the older prompts still waiting. The ref is
+  // read while sending, the state drawn; answeringQueueHold writes both.
+  const [queueHoldPending, setQueueHoldPending] = useState<ReadonlySet<string>>(() => new Set())
+  const queueHoldAnswering = useRef<ReadonlySet<string>>(new Set())
+  const answeringQueueHold = (key: string, out: boolean) => {
+    const next = new Set(queueHoldAnswering.current)
+    if (out) next.add(key)
+    else next.delete(key)
+    queueHoldAnswering.current = next
+    setQueueHoldPending(next)
+  }
   // This tab's latest send that came back waiting behind a hold, and the
-  // session it went to; the hold line says it once.
+  // session it went to; the hold line says it once. Ids only grow, so news
+  // dropped on a change of session never makes a later one look said.
   const [queueHoldOwnSend, setQueueHoldOwnSend] = useState<{ key: string, id: number, count: number, acknowledges: string }>()
-  // The session that answer is for. Its hold is gone at the hub before the
-  // messages behind it drain, so a Send there joins the queue rather than
-  // being refused for the older prompts still waiting.
-  const queueHoldAnswering = useRef<string | undefined>(undefined)
+  const queueHoldOwnSendId = useRef(0)
+  // Dropped when another session opens: back on it, the hold says itself
+  // with its current count.
+  useEffect(() => {
+    setQueueHoldOwnSend((last) => last && last.key !== selectedKey ? undefined : last)
+  }, [selectedKey])
   // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
@@ -13092,7 +13107,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // everything sent from here joins the queue and answers no failure: the
     // messages behind the hold go first, and an answered hold is gone at the
     // hub before they drain.
-    const joinsQueue = Boolean(target.queueHold) || queueHoldAnswering.current === targetKey
+    const joinsQueue = Boolean(target.queueHold) || queueHoldAnswering.current.has(targetKey)
     const heldPairingIsCurrent = () => !held || (
       held.message.pairing.computerId === target.computerId && isCurrentPairing(held.message.pairing)
     )
@@ -13359,9 +13374,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const heldBehind = heldReply(response)
       // The news is for the session open when the reply comes.
       if (heldBehind && selectedKeyStateRef.current === liveKey) {
-        setQueueHoldOwnSend((last) => ({
-          key: liveKey, id: (last?.id ?? 0) + 1, count: heldBehind.count, acknowledges: heldBehind.acknowledges,
-        }))
+        queueHoldOwnSendId.current += 1
+        setQueueHoldOwnSend({
+          key: liveKey, id: queueHoldOwnSendId.current, count: heldBehind.count, acknowledges: heldBehind.acknowledges,
+        })
       }
       // The terminal took it, but Copilot may hold it as pending and log it
       // only later. A send the app queued instead is already shown in the
@@ -14845,10 +14861,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   async function answerQueueHold(action: QueueHoldAction) {
     const target = selected
     const hold = target?.queueHold
-    if (!target || !hold || queueHoldPending || selectedRetained) return
+    if (!target || !hold || selectedRetained) return
     const key = sessionKey(target)
-    setQueueHoldPending(true)
-    queueHoldAnswering.current = key
+    if (queueHoldAnswering.current.has(key)) return
+    answeringQueueHold(key, true)
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
@@ -14859,8 +14875,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setError(caught instanceof Error ? caught.message : String(caught))
       }
     } finally {
-      if (queueHoldAnswering.current === key) queueHoldAnswering.current = undefined
-      setQueueHoldPending(false)
+      answeringQueueHold(key, false)
     }
   }
 
@@ -17758,7 +17773,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             }}
             onResolveQueueHold={(action) => void answerQueueHold(action)}
             onQueueHoldFocusLost={refocusLostQueueHold}
-            queueHoldPending={queueHoldPending}
+            queueHoldPending={selectedKey !== undefined && queueHoldPending.has(selectedKey)}
             queueHoldOwnSend={queueHoldOwnSend && queueHoldOwnSend.key === selectedKey ? queueHoldOwnSend : undefined}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}

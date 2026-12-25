@@ -626,19 +626,6 @@ describe('Reply durability regressions', () => {
   })
 
   it.each([
-    [413, 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.'],
-    [422, 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.'],
-  ] as const)('keeps the terminal\'s %s refusal of a stale answer so the reader knows what to change', async (statusCode, message) => {
-    const f = await staleFormFixture()
-    f.send.mockRejectedValueOnce(Object.assign(new Error(message), { statusCode, uncertainDelivery: false }))
-
-    await expect(f.reply()).rejects.toMatchObject({ message, statusCode, uncertainDelivery: false })
-
-    expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
-    expect(f.service['terminalFormContinuations'].size).toBe(0)
-  })
-
-  it.each([
     ['no queued prompts', []],
     ['queued prompts', [
       { id: 'queued-1', content: 'First queued follow-up', createdAt: '2026-09-06T00:00:01.000Z' },

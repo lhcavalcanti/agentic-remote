@@ -1,4 +1,3 @@
-import { Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TmuxTerminalSessionController } from './terminal-session.js'
 
@@ -8,20 +7,6 @@ vi.mock('node:child_process', () => {
   Object.defineProperty(execFile, Symbol.for('nodejs.util.promisify.custom'), { value: processAdapter.run })
   return { execFile }
 })
-
-// A promisified execFile also hands back its child, whose stdin load-buffer reads.
-function withStdin(run: (args: string[], input: () => Promise<string>) => Promise<unknown>) {
-  return (file: string, args: string[]) => {
-    let text = ''
-    let finished!: () => void
-    const ended = new Promise<void>((resolve) => { finished = resolve })
-    const stdin = new Writable({
-      write(chunk, _encoding, callback) { text += chunk; callback() },
-      final(callback) { finished(); callback() },
-    })
-    return Object.assign(run([file, ...args], async () => { await ended; return text }), { child: { stdin } })
-  }
-}
 
 const text = 'Keep possible native input'
 const composer = (draft = '') => `╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n┃ ${draft}\n╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n / commands\n`
@@ -34,7 +19,7 @@ afterEach(() => {
 describe('Native send effect classification', () => {
   it.each([
     { failureAt: 'preflight capture', uncertain: false },
-    { failureAt: 'load-buffer', uncertain: false },
+    { failureAt: 'set-buffer', uncertain: false },
     { failureAt: 'paste spawn', uncertain: false },
     { failureAt: 'paste acknowledgement', uncertain: true },
     { failureAt: 'post-paste capture', uncertain: true },
@@ -54,8 +39,7 @@ describe('Native send effect classification', () => {
       ['paste spawn', 'post-paste capture spawn'].includes(failureAt)
         ? { code: 'ENOENT', syscall: 'spawn tmux' } : { code: 73 })
     const output = (stdout = '') => ({ stdout, stderr: '' })
-    let loaded = ''
-    processAdapter.run.mockImplementation(withStdin(async ([file, ...args], input) => {
+    processAdapter.run.mockImplementation(async (file: string, args: string[]) => {
       if (file === 'stty') {
         if (args.includes('-a')) return output('ixon')
         if (args.at(-1) === 'ixon' && failureAt === 'terminal settings restoration') throw failure
@@ -67,13 +51,10 @@ describe('Native send effect classification', () => {
             (pasted && ['post-paste capture', 'post-paste capture spawn'].includes(failureAt))) throw failure
         return output(composer(pasted ? text : ''))
       }
-      if (args[0] === 'load-buffer') {
-        expect(args.slice(-1)).toEqual(['-'])
-        loaded = await input()
-        if (failureAt === 'load-buffer') throw failure
+      if (args[0] === 'set-buffer') {
+        if (failureAt === 'set-buffer') throw failure
         return output()
       }
-      if (args[0] === 'delete-buffer') return output()
       if (args[0] === 'paste-buffer') {
         if (failureAt === 'paste spawn') throw failure
         pasted = true
@@ -87,16 +68,11 @@ describe('Native send effect classification', () => {
         return output()
       }
       throw new Error(`Unexpected native operation: ${file} ${args.join(' ')}`)
-    }))
+    })
     const result = await controller.send('owned', text, failureAt === 'terminal settings restoration')
       .then((value) => ({ value }), (error: unknown) => ({ error }))
-    expect(loaded).toBe(failureAt === 'preflight capture' ? '' : text)
     if (uncertain) {
       expect(result).toMatchObject({ error: { statusCode: 409, uncertainDelivery: true, cause: failure } })
-    } else if (failureAt === 'load-buffer') {
-      // tmux's own error names the command, so it is not passed on.
-      expect(result).toMatchObject({ error: { statusCode: 422, uncertainDelivery: false } })
-      expect(result).not.toHaveProperty('error.cause')
     } else {
       expect(result).toEqual({ error: failure })
     }

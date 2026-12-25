@@ -2099,32 +2099,6 @@ Questions and permissions are the highest-priority UI state.
 - Losing a paste acknowledgement MUST report uncertain delivery rather than
   authorize an automatic retry. Readiness MUST be checked again after owner
   validation and before the paste.
-- Text typed into a terminal (a message, a free-text answer or a form field)
-  MUST reach tmux on stdin (`load-buffer -`), never as a command argument:
-  tmux refuses a command over about 16 KiB, and its error repeats the command
-  line. If tmux refuses the buffer, nothing was typed: the reply is `422` with
-  a fixed text and `uncertainDelivery: false`, and neither the text nor tmux's
-  error reaches the log, the error or the queue state. A form loads every
-  field's text before it moves or clears anything, so a refusal leaves the
-  form and its existing input untouched and stays a `422`, not a request to
-  wait. A stale answer's fallback keeps that `422` or a `413` as it is.
-- A terminal message is limited to 20 KiB: 20,480 UTF-8 bytes, counting each
-  tab as four spaces, as Copilot does. The text is counted as sent, so an
-  `Attached file:` line the composer added is included. Copilot CLI 1.0.129
-  keeps a paste up to that size in its prompt as `[Paste #N - L lines]` and
-  submits it exactly; a larger one it saves to a file in its session and
-  shows only a reference, which cannot be confirmed as this message. A longer
-  message is refused with `413`, `uncertainDelivery: false` and "This message
-  is too long for the terminal (limit 20 KB). Attach it as a file instead."
-  before anything is typed. Only the text that is stored and typed counts, so
-  surrounding whitespace that is trimmed away does not. Sending, slash
-  commands, queueing, editing a queued message and Send now with a rewrite are
-  all refused up front, so a direct send keeps its draft and nothing oversized
-  waits in the queue. A free-text or form answer that would be typed after its
-  question is dismissed is checked before the dismissal, so its card stays; one queued by an older version is held with
-  the same reason when its turn comes, to edit or remove. An attached text
-  file has no such limit: Copilot reads it with its tools. Other messages are
-  limited to 200,000 characters.
 - A recovered prompt or slash-command resend MUST durably consume its recovery
   token before delivery or queue admission. If that write cannot commit, no
   delivery may occur and the original token remains unused.
@@ -2340,8 +2314,10 @@ answer is pending both stay focusable but refuse it, and a held Enter or Space
 by its session and token, MUST get buttons of its own, and an answer belongs to
 the hold showing when the pointer went down: a tap that ends on a later hold's
 button, or another session's, answers nothing, while a key's click (on the
-focused button) or a click no pointer started (a screen reader) answers; a
-cancelled pointer leaves no press behind. The hold is announced politely once, when
+focused button) or a click no pointer started (a screen reader) answers and
+leaves a finger's press in place; a press elsewhere keeps it while that
+finger is down, and its own cancel, or a press after it lifted without a
+click, drops it. The hold is announced politely once, when
 it starts, from beside the line rather than inside it, and a failed
 head's own banner is then not an alert. Either answer MUST carry the token and
 be refused with 409 when it no longer matches or a resend of it is in flight.
@@ -2350,8 +2326,9 @@ queue as the kind it was last sent as (a command stays a command, also after a
 failed retry from the message box) or clears the failed head's
 error so it is retried; Skip it drops the failed message, or the head with its
 receipt marked stopped, with a notice. Text this tab restored from that
-failure is then spent: left untouched it goes, edited it stays as a new
-message without the failure's token. Either one clears a failed status, then
+failure is then spent: the held message's own text, left untouched, goes;
+an edit, or a retry's text that never reached the hub, stays as a new message
+without the failure's token, and a send still out settles first. Either one clears a failed status, then
 the queue drains in order; a Clear that waited on Send again is refused. When
 the line or its hold goes away while it has focus, through an answer here or a
 change from another window, focus moves to the message box on desktop with

@@ -246,6 +246,7 @@
     "e2e/session-reorder.pw.ts",
     "e2e/session-start.pw.ts",
     "e2e/session-unread.pw.ts",
+    "e2e/settled-layout.ts",
     "e2e/shell-fixtures.ts",
     "e2e/sign-in-expired.pw.ts",
     "e2e/speech-model-management.pw.ts",
@@ -1053,9 +1054,9 @@
     "tsconfig.server.json",
     "vite.config.ts"
   ],
-  "communities": 360,
+  "communities": 373,
   "community_algorithm": "louvain-seed-42",
-  "edges": 46077,
+  "edges": 46088,
   "generator_fingerprint": "70988d8af3b0a868975dc5533f5a233f8a96897018530e0b278e1d194818a6b4",
   "graphify_version": "0.9.54",
   "inputs": {
@@ -1393,13 +1394,13 @@
     "e2e/live-dictation.pw.ts": "b33fb9e43fff14221948c1f6a802496b1c138c0f95f9945b515f3c8fb5973be3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
-    "e2e/mermaid-viewer.pw.ts": "f79ec8e793f270a2649b3b02d19dfcc43d8026632ad062e18f4a2b53d21a1486",
+    "e2e/mermaid-viewer.pw.ts": "543f4db7a7d58d949d797d476d46464baaae4a7178ed8b127fdd491319f4c120",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
     "e2e/oracle-conversation-real.test.ts": "b13c24bb2dd23c1328031b0b8627f0f44cd46993b45cba6dca34424baef3ca41",
     "e2e/oracle-conversation.test.ts": "8a0290a54d4934d3d423d31b4301b2d58832538bf66a2ce3940b3ed3dd8e9576",
-    "e2e/oracle-dock.pw.ts": "7673c52e0111c84eece06639af440732378fa3bd7d258c77eb62c9ce1057b513",
+    "e2e/oracle-dock.pw.ts": "dceb38304006eca6d65c55dcc08fc0866b78d34fb6ae9fe0b38c7df3110b5bdb",
     "e2e/oracle-host-status-fixture.ts": "db31722317846bf9718be948ec0071944bf0ee18644a49a158eb291f36be7a09",
     "e2e/oracle-host-status.pw.ts": "d2958270cbcb6b926380eb0ec9fc5eec21eec1d88ccfdc208e90b1e2c7134cdf",
     "e2e/pairing-replacement.pw.ts": "2caba9b757175a245badb3f3a85be0b10445f7fd2a20b76eee785aa17cc42829",
@@ -1423,11 +1424,12 @@
     "e2e/session-reorder.pw.ts": "126117de38d99cf39a86bd1968aa14e60504b5c9c27c8e8ffc08a16b72b3feee",
     "e2e/session-start.pw.ts": "865808b616c838c22d5e9b5a9a2cc134ca78d41a3e35e2d330d3bb7d262e754c",
     "e2e/session-unread.pw.ts": "4a9bc4ce8dd0013069f1f573a67f628ca0739313f1ae3d0fe4d8f83e0b7fccec",
+    "e2e/settled-layout.ts": "393fc707bf664ef5d00d3b01423e5607b4bea6cf98dce671ab3ec8646d1226c0",
     "e2e/shell-fixtures.ts": "75d818141cbf8c849a212885fd945ff37ed70c54d2e3b7de15acce7dc08aabd8",
     "e2e/sign-in-expired.pw.ts": "424766f9ae7b84aebd4aa059b0fb98d2cfe6804e6a88b07f74cba09d87b2abac",
     "e2e/speech-model-management.pw.ts": "ced6a57af57a7137bfbc2b59649398dcd4a231d6324b07328ca4c321f9d3ced1",
     "e2e/transcript-window.pw.ts": "a83092b9dd59293e633094cfee8d51d30925314493052c98d0a7baaa821d001c",
-    "e2e/ui-locks.pw.ts": "b5dccc7d104626517d4524b0006727bc45f92f9673ddb0e5f549ea3942ee0ba5",
+    "e2e/ui-locks.pw.ts": "d7b04e702ca4b79c0dc8ae36f7d0b451095e78b9875397d1c7edc781275c802a",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-chromium-linux.png": "b88b8aa4babbf9153113054dec927b39f8ad4da1aabb9a1cdd54d409ba9212b6",
     "e2e/ui-locks.pw.ts-snapshots/desktop-activity-runs-open-chromium-linux.png": "ad08852497b25ebf6a47bf758b6b5eefbce396dd7d1298898ce552efb85727b2",
     "e2e/ui-locks.pw.ts-snapshots/desktop-app-settings-chromium-linux.png": "fc8b84c19fe4eb61b7b7f7ac4973507016eedb5c08affe6433f2a458f082c894",
@@ -2553,7 +2555,7 @@
     "vite.config.ts": "694c906dea88a2661a9d93125a816b4f85da54c3f3b5d438ce17de547702fa48"
   },
   "mode": "local-ast-only",
-  "nodes": 15933,
+  "nodes": 15936,
   "not_semantically_extracted": [
     ".github/CODEOWNERS",
     ".github/copilot-instructions.md",
@@ -2997,13 +2999,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "21c1f72f7128ccd02544f77f3aba85a43f827ad28cc5e0a9d00deb518a492272",
-    "communities.json": "55ca678bf68469f2928cb58a494254c0fdce7dab9bb4e4a2d903cbbec3887513",
-    "graph.html": "d209fe292300775fa7feeed328f68c8ce275c8f5039f16c2cb48d7f8ea600580",
-    "graph.json": "fc00ca2eb0debe593332096a18645695fcc5651c6e8d55414fd8f73f0903953f"
+    "GRAPH_REPORT.md": "f7cc1a58b6199f912b2e7e90c2917119aa43e7748d0187375313482b524ecce9",
+    "communities.json": "95557557549aec826d2e51eab06df4314f7e3a9b406a977d1ccf858075307ef1",
+    "graph.html": "e1accc1140e42a5ccd1cb2608f4f66f65069cb06a2b430c1fb69fb0dd1befbf5",
+    "graph.json": "af4e29bae487198a4398fe13ecd1d32fdbd48e817eee0c8e53b7a2f1b26b21f7"
   },
   "schema_version": 1,
-  "source_commit": "c1082578d193956738b9b9e8a0a82cb27f3044a8",
-  "source_fingerprint": "59f71a0ebd67472ceb0ee342ad7484ccf99bd7111045716f461e5af03c43b383",
+  "source_commit": "9ab35b2ff9c36dd434aba542087267bd9ddc0d0a",
+  "source_fingerprint": "9cccc30f0dc858d397647f9451e2bebd1d27ba7df78b0f28bf407a951f5c54be",
   "working_tree_changes": []
 }

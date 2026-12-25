@@ -16,7 +16,6 @@ import {
   isNativeTerminalApproval, terminalApprovalPresentation, terminalEventPermissionPrefix, type TerminalNativeApproval,
 } from './terminal-approval-events.js'
 import { tmuxNotInstalled } from './tmux-errors.js'
-import { isCompactBeforeSwitchDialog } from './terminal-model-switch.js'
 import { detachedTmuxCommand, execTmux, isTmuxSocketLabel, launchTmuxSocket, noServerOnTmuxSocket, tmuxSockets, tmuxTarget, tmuxTargetId, tmuxTargetSocket, type TmuxLaunchScope } from './tmux-socket-routing.js'
 import { SessionPaneRoots, type SessionPaneRoot } from './host-telemetry/session-pane-roots.js'
 import {
@@ -206,10 +205,15 @@ export interface TerminalSessionController {
     runtime?: SessionRuntimeInfo,
   ): Promise<{ sessionName: string; windowId: string }>
   rename?(sessionId: string, title: string): Promise<boolean>
+  /**
+   * With idleOnly, refuses before relaunching unless the pane shows an idle,
+   * empty composer, with the queue's not-ready refusal.
+   */
   configure?(
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    options?: { idleOnly?: boolean },
   ): Promise<boolean>
   reset?(
     sessionId: string,
@@ -281,11 +285,6 @@ export interface TerminalSessionController {
   ): Promise<boolean>
   sendWhenIdle?(sessionId: string, content: string): Promise<boolean>
   cancel(sessionId: string, options?: TerminalCancelOptions): Promise<boolean>
-  /**
-   * Presses Escape on Copilot's "Compact conversation before switching?"
-   * dialog, which keeps the current model, only while the pane shows it.
-   */
-  dismissModelSwitchDialog?(sessionId: string): Promise<boolean>
   capture?(sessionId: string): Promise<string | undefined>
   canHandleStartupPrompt?(
     sessionId: string,
@@ -904,6 +903,7 @@ export class TmuxTerminalSessionController
     sessionId: string,
     cwd: string,
     input: ConfigureRuntimeInput,
+    options: { idleOnly?: boolean } = {},
   ): Promise<boolean> {
     return this.serialize(sessionId, async () => {
       const resolvedCwd = await realpath(cwd)
@@ -913,6 +913,12 @@ export class TmuxTerminalSessionController
       const owner = await this.boundOwner(sessionId)
       if (!owner) {
         return false
+      }
+      if (options.idleOnly) {
+        const pane = await capturePane(owner.target)
+        if (!terminalInputReady(pane) || composerHoldsText(pane)) {
+          throw queuedDeliveryRefusal(new Error('The terminal is not ready for a restart; it is tried again when idle.'))
+        }
       }
       const originalCommand = await processCommand(owner.pid)
       const originalCwd = await readlink(`/proc/${owner.pid}/cwd`)
@@ -2251,15 +2257,6 @@ export class TmuxTerminalSessionController
         await execTmux(['send-keys', '-t', target, '-H', '03'])
         this.interruptedAt.set(sessionId, Date.now())
       }
-      return true
-    })
-  }
-
-  async dismissModelSwitchDialog(sessionId: string): Promise<boolean> {
-    return this.serialize(sessionId, async () => {
-      const target = await this.boundTarget(sessionId)
-      if (!target || !isCompactBeforeSwitchDialog(await capturePane(target))) return false
-      await execTmux(['send-keys', '-t', target, 'Escape'])
       return true
     })
   }

@@ -656,13 +656,24 @@ describe('send matrix with the app’s real send options', () => {
       session.pendingRuntime = {
         model: 'synthetic-next', contextTier: 'default', requestedAt: new Date().toISOString(), restart: false,
       }
+      // A known size: /model can make the switch without a compact dialog.
+      session.runtime = { ...session.runtime, contextTokens: 20_000 }
     })
 
-    const session = await sendLikeTheApp(fixture, 'idle', true)
+    // A started service knows its terminals: the prompt held while Copilot
+    // confirms the switch stays the terminal queue's.
+    fixture.service['externalSessionIds'].add(fixture.id)
+    // Only Copilot's logged switch, never the deadline, lets the prompt go.
+    fixture.service['terminalModelSwitchConfirmMs'] = 60_000
+    await sendLikeTheApp(fixture, 'idle', true)
 
-    expect(session.activity).toBe('Sent queued prompt')
-    expect(session.queuedPrompts ?? []).toEqual([])
+    // The prompt waits for Copilot's log to show the switch, which the
+    // transcript sync a started service polls with takes in.
+    await vi.waitFor(async () => expect((await fixture.receipt()).submits).toHaveLength(1), { timeout: 10_000 })
+    expect(fixture.store.get(fixture.id)?.queuedPrompts).toHaveLength(1)
+    await fixture.service['syncTranscriptFor'](fixture.id)
     await vi.waitFor(async () => expect((await fixture.receipt()).submits).toHaveLength(2), { timeout: 10_000 })
+    expect(fixture.store.get(fixture.id)?.queuedPrompts ?? []).toEqual([])
     await settle()
     expect(await fixture.receipt()).toEqual({
       pastes: ['/model synthetic-next', message],

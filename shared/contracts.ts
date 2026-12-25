@@ -426,6 +426,12 @@ export interface PendingRuntimeChange extends ConfigureRuntimeInput {
   requestedAt: string
   /** Terminal only: needs a relaunch (effort/size/mode); waits for attached background tasks. */
   restart?: boolean
+  /**
+   * Terminal only: when `/model` was about to be typed for it (epoch ms),
+   * stored before the first key. Copilot's log settles it from then on; it is
+   * never typed again.
+   */
+  typedAt?: number
 }
 
 export interface SessionRetention {

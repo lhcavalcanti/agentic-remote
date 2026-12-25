@@ -76,18 +76,30 @@ history is not transferred between providers.
   and applied where its queue drains. Copilot SDK sessions switch through the
   session RPCs; Claude applies it to the next turn. A Copilot tmux session
   types `/model <id>` for a model-only change (the mode kept, the context size
-  Copilot keeps, the new model's default effort) where its queue would send
-  next: at an empty,
+  Copilot keeps, the new model's default effort, the conversation's size
+  known) where its queue would send next: at an empty,
   ready prompt, or while Copilot only waits for background shells. Running
-  background agents keep the session working, so the change waits for them;
-  it never restarts for a model-only change. It is confirmed from
-  `session.model_change` in the event log; the
-  context window after `/model` is Copilot's choice. Effort, context-size and
+  background agents keep the session working, so the change waits for them.
+  With an unknown token count `/model` could stop on Copilot's
+  compact-before-switching dialog, so that change restarts instead
+  (**Restarts when idle**). The event log decides the outcome: a
+  `session.model_change` for the model after the request switched it; one to
+  another model the user chose in the terminal (`/model`, the picker,
+  `/settings` or `/config`) wins, while one Copilot made itself, such as an
+  automatic fallback, leaves the change waiting; and a typed switch fails only
+  when a log read begun more than 10 seconds after typing finds none. The owner
+  stores when it typed before the first key, so it never types a switch twice,
+  refuses a newer change or **Cancel** until the log settles it (its row reads
+  **Switching…**, without Cancel), and never presses Escape on
+  a dialog `/model` opened. A change made directly on an idle tmux session goes
+  the same way, so a restart waits for an empty prompt there too.
+  The context window after `/model` is Copilot's choice. Effort, context-size and
   mode changes restart the pane, waiting for attached background tasks unless
   **Restart now** is used (#1075 tracks doing effort and context in place).
   **Restart now** works while only attached background work runs, once the
   foreground turn has ended. Whether a
-  tmux change switches in place or restarts is decided when it applies, and
+  tmux change switches in place or restarts is decided when it applies, also
+  by **Restart now**, and
   checked again after the catalog read right before relaunching, so a
   change carried over from an SDK session takes the path its settings need
   and a turn that starts meanwhile is never stopped. An SDK change waits for

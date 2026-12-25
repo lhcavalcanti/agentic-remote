@@ -2992,30 +2992,61 @@ computer. See [the design](design/speech-to-text-models.md).
   owning computer (`pendingRuntime`) and applied where the queue drains: after
   the turn ends, before the next queued prompt, never between two autopilot
   steps. A newer change replaces it, **Cancel** drops it, and a direct change on
-  an idle session wins over it. It keeps a mode only when it changes the mode,
+  an idle session wins over it, except while a terminal's typed `/model` still
+  waits for the log: a change or a **Cancel** asked for then is refused with
+  409 `Copilot is still switching the model. Try again in a moment.`, so the
+  queue stays held. Its waiting row then reads `<Old> → <New> · Switching…`
+  and offers no **Cancel**. Each such request first reads the log, so a switch
+  it finds settles there and sends the queue on, whatever the request then
+  does. It keeps a mode only when it changes the mode,
   so a mode the session takes meanwhile, such as a plan approved during the
   turn, stays when the change applies. SDK sessions switch through the session RPCs;
   Claude applies it to the next turn. A change asked for as the turn ends
   MUST hold the queue until it is kept or refused, so no queued prompt runs
   ahead of it on the old settings. An SDK change, like a queued prompt, waits
-  while background agents still run.
+  while background agents still run, asked again after the catalog read with
+  the queue's own delivery test.
 - A Copilot terminal (tmux) session MUST switch a model-only change in place by
   typing `/model <id>`, never by restarting. It types it where the queue would
   send its next entry: once the prompt is empty and ready, or while Copilot only
   waits for background shells. While background agents run the session stays
   working, so the change waits for that point. Model-only means the mode stays,
-  the context size is the one Copilot keeps, and the effort is the new model's
-  default. The switch
+  the context size is the one Copilot keeps, the effort is the new model's
+  default, and the conversation's size is known (zero tokens is known): with an
+  unknown token count Copilot could stop on its compact-before-switching dialog, so the change
+  restarts instead and its waiting row says **Restarts when idle**. A known
+  size over every window the new model offers fails the change before anything
+  is typed.
+- One place acts on a kept terminal change, and Copilot's event log decides its
+  outcome. The owner stores the time it types `/model` (`typedAt`) before the
+  first key, so a stop or restart from then on never types it again. The switch
   counts only once Copilot logs `session.model_change` (source `model_command`)
-  for that model; the session then records the effort and context window
-  Copilot chose, and the notice names that window. The transcript sync confirms
-  it as it takes the log in; waiting for that, up to 10 seconds, MUST NOT hold a
-  transcript sync slot that other sessions need. When Copilot asks instead
-  whether to compact before switching, the owner answers Keep current model and
-  the change fails; an owner restart answers such a dialog the last owner left
-  open. An answered dialog left in the scrollback is not a live one.
+  for that model after the change was asked for; the session then records the
+  effort and context window Copilot chose, and the notice `Switched to <New>.`
+  names that window when Copilot logged it. A `session.model_change` to another
+  model logged after the request whose source is the user's own choice in the
+  terminal (`model_command`, `model_picker`, `settings_command`,
+  `config_command` or `changeboarding_shortcut`) wins, and the kept change is
+  dropped without a notice. A change Copilot made itself, such as an automatic
+  fallback, startup, plan mode, an agent, or managed or repository settings,
+  leaves the kept change waiting. The log is read back only to the request. A typed switch fails
+  only when a log read that began more than 10 seconds after `typedAt` finds no
+  switch: `Couldn't switch to <New>: Copilot didn't confirm the switch; check
+  the terminal. Still on <Old>.` A slow host or a slow read therefore never
+  fails a switch, and a switch logged after that notice replaces it with the
+  switched notice, for 10 minutes and until a newer runtime notice follows it. The transcript sync settles a switch as it takes the log in;
+  a timer wakes the queue just after the deadline so a read begins after it.
+  Until the log settles it, the queue holds its next entry, and waiting MUST
+  NOT hold a transcript sync slot that other sessions need. The app never
+  answers a dialog `/model` opened, and never presses Escape: it is the user's
+  to answer in the terminal, and the queue sends once the prompt is back.
 - Other terminal changes (effort, context size, mode) MUST restart the Copilot
-  pane with the same session ID and the new flags. #1075 tracks making effort
+  pane with the same session ID and the new flags. A change made directly on an
+  idle terminal is kept and acted on in the same place as a queued one: it
+  relaunches at once only when the prompt is empty and ready and no attached
+  background task runs; otherwise the response carries it as `pendingRuntime`,
+  its waiting row shows, and it relaunches once that holds, never failing for
+  a refusal. #1075 tracks making effort
   and context switch in place through Copilot's picker. Whether a change
   switches in place or restarts MUST be decided when it applies, against the
   session's runtime then, so a change carried over from an SDK session or one
@@ -3027,9 +3058,11 @@ computer. See [the design](design/speech-to-text-models.md).
   Right before relaunching, after the catalog read, the owner MUST check again
   that no turn is open, no attached task runs (a log that cannot be read keeps
   the change and tries again), the prompt is empty and ready, and the change
-  still needs a restart. **Restart now** makes the same check: it refuses a
-  change that now switches in place, which the queue then types, and drops one
-  Copilot already runs with.
+  still needs a restart; the relaunch itself refuses a pane that is not idle,
+  which keeps the change waiting. **Restart now** decides the change again the
+  same way: it types one that now switches in place, relaunching nothing,
+  drops one Copilot already runs with, and refuses while a typed switch still
+  waits for the log.
 - While a change is held (the prompt is not ready, attached background work
   delays a restart, or a turn is open), queued prompts MUST keep sending on the
   current settings; the change applies at the next point where the queue would
@@ -3042,13 +3075,14 @@ computer. See [the design](design/speech-to-text-models.md).
 - A queued change that fails MUST NOT hold the queue: it is dropped with a
   notice, `Couldn't switch to <New>: <reason>. Still on <Old>.`, for example
   because the model is no longer available, the conversation is over the new
-  model's limit, or Copilot didn't confirm the change; the queue then
+  model's limit, or Copilot didn't confirm the switch; the queue then
   continues.
 - A queued change MUST survive owner and hub restarts; the hub keeps no copy and
   reads it from the owner. After an owner restart, a terminal change that
-  Copilot logged after the request is recorded as done and any other is applied
-  again; a restart that already took effect is dropped; idle SDK and Claude
-  sessions apply theirs at startup.
+  Copilot logged after the request is recorded as done, a typed one is settled
+  by the log under the deadline rule and never typed again, and any other is
+  applied again; a restart that already took effect is dropped; idle SDK and
+  Claude sessions apply theirs at startup.
 - Partial runtime failures MUST surface explicitly and MUST NOT persist false
   success.
 - Provider-specific capabilities MUST be derived from advertised runtime

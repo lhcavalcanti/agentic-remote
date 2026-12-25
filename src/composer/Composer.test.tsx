@@ -198,9 +198,9 @@ describe('queued runtime change', () => {
     expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
   })
 
-  it('waits only for the turn when a restart has no attached work to stop', () => {
+  it('says a restart with no attached work to stop restarts when idle', () => {
     render(<Composer {...props({ selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 0 })} />)
-    expect(screen.getByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()
+    expect(screen.getByText('Fixture Model → Other Model · Restarts when idle')).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
   })
 
@@ -210,5 +210,16 @@ describe('queued runtime change', () => {
     })} />)
     expect(screen.getByRole('button', { name: 'Cancel the queued model change' })).toBeDisabled()
     expect(screen.getByRole('button', { name: 'Restart now' })).toBeDisabled()
+  })
+
+  // Typed is past taking back; only Copilot's log settles it.
+  it('says a typed switch is switching, with nothing left to cancel', () => {
+    const selected = pending()
+    render(<Composer {...props({
+      selected: { ...selected, pendingRuntime: { ...selected.pendingRuntime, typedAt: Date.parse('2026-11-19T12:04:00Z') } },
+      runtimeModelNames: names, onCancelPendingRuntime: vi.fn(), onApplyPendingRuntimeNow: vi.fn(),
+    })} />)
+    expect(screen.getByText('Fixture Model → Other Model · Switching…')).toHaveAttribute('role', 'status')
+    expect(screen.queryByRole('button', { name: 'Cancel the queued model change' })).not.toBeInTheDocument()
   })
 })

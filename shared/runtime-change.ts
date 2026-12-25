@@ -2,7 +2,11 @@ import type { ConfigureRuntimeInput, RuntimeModelOption, SessionRuntimeInfo } fr
 
 /**
  * How a terminal session takes a runtime change: `in-place` switches the
- * model in its running Copilot, `restart` relaunches it.
+ * model in its running Copilot, `restart` relaunches it. A model change is
+ * made in place only while the conversation's size is known, so the switch
+ * can be checked against the new model's window before /model is typed;
+ * otherwise Copilot could stop on a compact-before-switching dialog, which
+ * the app never answers.
  */
 export type RuntimeChangeKind = 'none' | 'in-place' | 'restart'
 
@@ -41,7 +45,7 @@ export function terminalRuntimeChangeKind(
       : 'restart'
   }
   return defaultEffort(target, input) && mode === currentMode(current) &&
-    input.contextTier === predictedTier(current, target)
+    input.contextTier === predictedTier(current, target) && typeof current?.contextTokens === 'number'
     ? 'in-place'
     : 'restart'
 }

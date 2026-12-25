@@ -23681,7 +23681,7 @@ describe('App', () => {
           : provider),
     }
     const catalog = {
-      current: { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive' },
+      current: { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', contextTokens: 20_000 },
       models: [
         {
           id: 'fixture-model',
@@ -23724,7 +23724,9 @@ describe('App', () => {
       runningCount: attached + 1,
       supported: true,
     })
-    const runtime = { model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive' }
+    const runtime = {
+      model: 'fixture-model', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', contextTokens: 20_000,
+    }
 
     function serveSession(current: ManagedSession, attached = 0) {
       vi.mocked(listComputers).mockResolvedValue([queueingComputer])
@@ -23841,6 +23843,15 @@ describe('App', () => {
       expect(consequence().textContent).toBe(`Plan mode needs a restart.${waits}`)
     })
 
+    it('says a model change restarts while the conversation size is unknown', async () => {
+      const unsized = { ...runtime, contextTokens: undefined }
+      serveSession({ ...session, runtime: unsized })
+      vi.mocked(getRuntimeOptions).mockResolvedValue({ ...catalog, current: unsized })
+      render(<App />)
+      fireEvent.change(await openRuntime(), { target: { value: 'other-model' } })
+      expect(screen.getByTestId('runtime-consequence').textContent).toBe('This change needs a restart.')
+    })
+
     it('promises no in-place switch on a computer that cannot make one', async () => {
       serveSession({ ...session, runtime })
       vi.mocked(listComputers).mockResolvedValue([computer])
@@ -23907,10 +23918,10 @@ describe('App', () => {
         pendingRuntime: { model: 'fixture-model', reasoningEffort: 'xhigh', contextTier: 'default', requestedAt: '2026-07-22T00:00:02.000Z', restart: true },
       }, 0)
       render(<App />)
-      expect(await screen.findByText('Fixture Model → Fixture Model after this turn')).toBeInTheDocument()
+      expect(await screen.findByText('Fixture Model → Fixture Model · Restarts when idle')).toBeInTheDocument()
       // The status line counts the detached shell only once the task snapshot is applied.
       expect(await screen.findByRole('button', { name: '1 background task running' })).toBeInTheDocument()
-      expect(screen.getByText('Fixture Model → Fixture Model after this turn')).toBeInTheDocument()
+      expect(screen.getByText('Fixture Model → Fixture Model · Restarts when idle')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
     })
 

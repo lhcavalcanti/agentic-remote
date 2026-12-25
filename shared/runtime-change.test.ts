@@ -10,7 +10,7 @@ const target: RuntimeModelOption = {
   contextTiers: ['default', 'long_context'],
 }
 const current: SessionRuntimeInfo = {
-  model: 'current', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive',
+  model: 'current', reasoningEffort: 'high', contextTier: 'default', mode: 'interactive', contextTokens: 20_000,
 }
 const change = (input: Partial<ConfigureRuntimeInput>): ConfigureRuntimeInput => ({
   model: 'target', contextTier: 'default', ...input,
@@ -41,8 +41,18 @@ describe('terminalRuntimeChangeKind', () => {
     expect(terminalRuntimeChangeKind(from, to as RuntimeModelOption, input)).toBe(kind)
   })
 
-  it('treats an unknown current runtime as a model change', () => {
-    expect(terminalRuntimeChangeKind(undefined, target, change({}))).toBe('in-place')
+  // Copilot asks before switching to a window the conversation outgrew, and
+  // the app never answers that dialog, so an unchecked switch restarts (#1072).
+  it.each([
+    ['an unknown current runtime', undefined],
+    ['an unknown conversation size', { ...current, contextTokens: undefined }],
+  ])('restarts a model change over %s', (_name, from) => {
+    expect(terminalRuntimeChangeKind(from, target, change({}))).toBe('restart')
+    expect(restartReason(from, target, change({}))).toBe('')
+  })
+
+  it('switches in place over an empty conversation, whose size is known', () => {
+    expect(terminalRuntimeChangeKind({ ...current, contextTokens: 0 }, target, change({}))).toBe('in-place')
   })
 })
 

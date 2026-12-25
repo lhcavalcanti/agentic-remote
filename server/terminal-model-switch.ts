@@ -1,74 +1,163 @@
 import type { SessionEvent } from '@github/copilot-sdk'
-import type { RuntimeModelOption } from '../shared/contracts.js'
+import type { PendingRuntimeChange, RuntimeModelOption } from '../shared/contracts.js'
 
 type ContextTier = RuntimeModelOption['contextTiers'][number]
 
-/** What Copilot logged for a `/model` switch: the change, and the line naming its window. */
-export interface LoggedModelSwitch {
+/** A model's prompt limits, in tokens, as the catalog lists them. */
+export interface PromptLimits {
+  default?: number
+  long?: number
+  maximum?: number
+}
+
+/**
+ * What the log says the latest model change left the session running:
+ * Copilot logs `session.model_change` and, right after it, a `session.info`
+ * line such as "Model changed from … to … (medium) (936K context) for this
+ * session".
+ */
+export interface LoggedRuntime {
+  /** The `session.model_change` this is read from. */
+  changeId: string
+  /** When it was logged, in epoch ms. */
+  at: number
+  source?: string
+  model?: string
   reasoningEffort?: string
-  /** The window Copilot chose, in tokens, read from its info line. */
-  windowTokens?: number
-  /** That window as Copilot wrote it, such as "936K". */
+  /** As logged, else the tier whose window is nearest the one named. */
+  contextTier?: ContextTier
+  /** That tier's limit, else the window named. */
+  contextTokenLimit?: number
+  /** The window as Copilot wrote it, such as "936K". */
   windowLabel?: string
-  /** False until the info line that follows the change is logged. */
-  described: boolean
 }
 
 function record(value: unknown): Record<string, unknown> {
   return value && typeof value === 'object' ? value as Record<string, unknown> : {}
 }
 
-/**
- * The latest `/model` switch to `model` logged at or after `since`. Copilot
- * logs `session.model_change` and, right after it, a `session.info` line
- * such as "Model changed from … to … (medium) (936K context) for this session".
- */
-export function loggedModelSwitch(
-  events: readonly SessionEvent[],
-  model: string,
-  since: string,
-): LoggedModelSwitch | undefined {
-  const sinceAt = Date.parse(since)
-  const index = events.findLastIndex((event) => {
-    const data = record(event.data)
-    return event.type === 'session.model_change' && data.source === 'model_command' &&
-      data.newModel === model && Date.parse(event.timestamp) >= sinceAt
-  })
-  if (index < 0) return undefined
-  const change = events[index]
-  const info = events.slice(index + 1).find((event) =>
-    event.type === 'session.info' && event.parentId === change.id && record(event.data).infoType === 'model')
-  const window = CONTEXT_WINDOW.exec(String(record(info?.data).message ?? ''))
-  const effort = record(change.data).reasoningEffort
-  return {
-    ...(typeof effort === 'string' ? { reasoningEffort: effort } : {}),
-    ...(window ? { windowTokens: windowTokens(window), windowLabel: window[1] + window[2] } : {}),
-    described: Boolean(info),
-  }
+// A background agent's events describe it, not the session.
+function isSessionModelChange(event: SessionEvent): boolean {
+  return event.type === 'session.model_change' && !record(event).agentId && !record(event.data).agentId
 }
 
 const CONTEXT_WINDOW = /\((\d+(?:\.\d+)?)([KM]) context\)/
 
-function windowTokens(match: RegExpExecArray): number {
-  return Number(match[1]) * (match[2] === 'M' ? 1_000_000 : 1_000)
+/** The windows a model offers by tier, as the runtime records them. */
+function tierWindows(limits: PromptLimits | undefined): Partial<Record<ContextTier, number>> {
+  const standard = limits?.default || limits?.maximum
+  return {
+    ...(standard ? { default: standard } : {}),
+    ...(limits?.long ? { long_context: limits.long } : {}),
+  }
 }
 
-/** The window, in tokens, a `/model` info line names, such as 936,000 for "(936K context)". */
-export function contextWindowTokens(message: string | undefined): number | undefined {
-  const window = message ? CONTEXT_WINDOW.exec(message) : null
-  return window ? windowTokens(window) : undefined
-}
-
-/** The tier of `model` whose window is nearest `tokens`. */
-export function nearestContextTier(model: RuntimeModelOption, tokens: number): ContextTier | undefined {
+function nearestTier(windows: Partial<Record<ContextTier, number>>, tokens: number): ContextTier | undefined {
   let nearest: ContextTier | undefined
-  for (const tier of model.contextTiers) {
-    const limit = model.contextTokenLimits?.[tier]
+  for (const tier of ['default', 'long_context'] as const) {
+    const limit = windows[tier]
     if (!limit) continue
-    const current = nearest && model.contextTokenLimits?.[nearest]
+    const current = nearest && windows[nearest]
     if (!current || Math.abs(limit - tokens) < Math.abs(current - tokens)) nearest = tier
   }
   return nearest
+}
+
+/**
+ * The runtime the latest model change in `events` gives, or nothing when the
+ * log has none. The transcript's runtime and a switch's confirmation both
+ * read it from here, so they cannot disagree.
+ */
+export function runtimeFromLog(
+  events: readonly SessionEvent[],
+  limitsOf?: (model: string) => PromptLimits | undefined,
+): LoggedRuntime | undefined {
+  const index = events.findLastIndex(isSessionModelChange)
+  return index < 0 ? undefined : runtimeOfChange(events, index, limitsOf)
+}
+
+/** The runtime the model change at `index` in `events` gives. */
+function runtimeOfChange(
+  events: readonly SessionEvent[],
+  index: number,
+  limitsOf?: (model: string) => PromptLimits | undefined,
+): LoggedRuntime {
+  const change = events[index]
+  const data = record(change.data)
+  const info = events.slice(index + 1).find((event) =>
+    event.type === 'session.info' && event.parentId === change.id && record(event.data).infoType === 'model')
+  const window = CONTEXT_WINDOW.exec(String(record(info?.data).message ?? ''))
+  const windowTokens = window ? Number(window[1]) * (window[2] === 'M' ? 1_000_000 : 1_000) : undefined
+  const model = typeof data.newModel === 'string' && data.newModel ? data.newModel : undefined
+  const windows = tierWindows(model ? limitsOf?.(model) : undefined)
+  const contextTier = data.contextTier === 'default' || data.contextTier === 'long_context'
+    ? data.contextTier
+    : windowTokens ? nearestTier(windows, windowTokens) : undefined
+  return {
+    changeId: change.id,
+    at: Date.parse(change.timestamp),
+    ...(typeof data.source === 'string' ? { source: data.source } : {}),
+    ...(model ? { model } : {}),
+    ...(typeof data.reasoningEffort === 'string' ? { reasoningEffort: data.reasoningEffort } : {}),
+    contextTier,
+    contextTokenLimit: (contextTier && windows[contextTier]) || windowTokens,
+    ...(window ? { windowLabel: window[1] + window[2] } : {}),
+  }
+}
+
+/** How the log settles a kept terminal change. */
+export type PendingSwitchOutcome =
+  /** Copilot logged the `/model` switch it asked for. */
+  | { kind: 'switched'; logged: LoggedRuntime }
+  /** The user switched the terminal to another model after asking: theirs wins. */
+  | { kind: 'superseded' }
+  /** Typed, and a read begun after the deadline found no switch. */
+  | { kind: 'unconfirmed' }
+  | { kind: 'waiting' }
+
+/**
+ * The sources of a model change the user chose in the terminal. Copilot's
+ * own choices, such as a rate-limit fallback, plan mode or startup, are not
+ * the user's and leave a kept change waiting.
+ */
+const USER_MODEL_CHANGE_SOURCES: ReadonlySet<string> = new Set([
+  'model_command', 'model_picker', 'settings_command', 'config_command', 'changeboarding_shortcut',
+])
+
+/**
+ * What the log read from `readStartedAt` says of `pending`. Only a change
+ * the user chose, logged at or after it was asked for, settles it: a
+ * `/model` to its model switched it; one to another model supersedes it.
+ * Only a read that began after `typedAt + confirmMs` can call a typed
+ * change unconfirmed, so a slow read or a busy host never turns a switch
+ * into a failure. The log is read back only to the request.
+ */
+export function pendingSwitchOutcome(
+  events: readonly SessionEvent[],
+  pending: Pick<PendingRuntimeChange, 'model' | 'requestedAt' | 'restart' | 'typedAt'>,
+  readStartedAt: number,
+  now: number,
+  confirmMs: number,
+  limitsOf?: (model: string) => PromptLimits | undefined,
+): PendingSwitchOutcome {
+  const since = Date.parse(pending.requestedAt)
+  for (let index = events.length - 1; index >= 0; index -= 1) {
+    const event = events[index]
+    if (Date.parse(event.timestamp) < since) break
+    if (!isSessionModelChange(event)) continue
+    const data = record(event.data)
+    if (typeof data.source !== 'string' || !USER_MODEL_CHANGE_SOURCES.has(data.source)) continue
+    if (data.newModel !== pending.model) return { kind: 'superseded' }
+    if (!pending.restart && data.source === 'model_command') {
+      return { kind: 'switched', logged: runtimeOfChange(events, index, limitsOf) }
+    }
+    break
+  }
+  if (pending.typedAt !== undefined) {
+    const deadline = pending.typedAt + confirmMs
+    if (now > deadline && readStartedAt > deadline) return { kind: 'unconfirmed' }
+  }
+  return { kind: 'waiting' }
 }
 
 /** The largest window `model` offers, in tokens. */
@@ -80,58 +169,4 @@ export function largestContextWindow(model: RuntimeModelOption): number | undefi
 /** Tokens as the notice states them: 170,291 is "170k". */
 export function thousands(tokens: number): string {
   return `${Math.round(tokens / 1_000)}k`
-}
-
-const COMPACT_DIALOG_TITLE = /Compact conversation before switching\?/
-// Below its last option the dialog has only its hint, frame, and footer.
-const ROWS_BELOW_DIALOG = 4
-
-function unframed(row: string): string {
-  return row.replace(/^\s*[│┃]/u, '').replace(/[│┃]\s*$/u, '').trim()
-}
-
-/**
- * The rows of the compact dialog Copilot is showing, from its title down,
- * or nothing when the pane shows none. An answered dialog stays in the
- * scrollback above the prompt, and its title can be quoted or typed, so only
- * the last title followed by both options, near the bottom, is live.
- */
-function liveCompactDialog(pane: string): string[] | undefined {
-  const rows = pane.split('\n').map(unframed)
-  const title = rows.findLastIndex((row) => COMPACT_DIALOG_TITLE.test(row))
-  if (title < 0) return undefined
-  const compact = rows.findIndex((row, index) => index > title && /^(?:❯\s*)?1\. Compact and switch\b/u.test(row))
-  const keep = compact < 0 ? -1 : rows.findIndex((row, index) => index > compact && /^2\. Keep current model\b/.test(row))
-  if (keep < 0) return undefined
-  const below = rows.slice(keep + 1).filter((row) => row && !/^[╰╯─━\s]*$/u.test(row))
-  // The dialog takes the prompt's place, so a prompt below it was answered.
-  if (below.length > ROWS_BELOW_DIALOG || below.some((row) => row.startsWith('❯'))) return undefined
-  return rows.slice(title)
-}
-
-/**
- * Copilot's dialog asking to compact before switching to a model whose
- * prompt limit the conversation exceeds. Escape keeps the current model.
- */
-export function isCompactBeforeSwitchDialog(pane: string): boolean {
-  return liveCompactDialog(pane) !== undefined
-}
-
-/**
- * The reason the compact dialog gives, from its "Your conversation is using
- * ~170,291 tokens, which exceeds …'s prompt limit of 136,000 tokens.", which
- * the dialog's frame may wrap over several rows.
- */
-export function compactDialogReason(pane: string): string {
-  const rows = liveCompactDialog(pane) ?? pane.split('\n').map(unframed)
-  const limits = /~([\d,]+) tokens\b.*?prompt limit of ([\d,]+) tokens/.exec(rows.join(' '))
-  if (!limits) return 'the conversation is over its limit'
-  const [used, limit] = [limits[1], limits[2]].map((value) => Number(value.replaceAll(',', '')))
-  return `the conversation (~${thousands(used)} tokens) is over its ${thousands(limit)} limit`
-}
-
-/** The model the compact dialog showing would switch to, from its "…exceeds <model>'s prompt limit…". */
-export function compactDialogModel(pane: string): string | undefined {
-  const rows = liveCompactDialog(pane)
-  return rows ? /\bexceeds\s+(\S+?)'s prompt limit\b/.exec(rows.join(' '))?.[1] : undefined
 }

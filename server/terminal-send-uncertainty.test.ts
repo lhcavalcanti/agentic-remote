@@ -1,6 +1,6 @@
 import { Writable } from 'node:stream'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { queuedSubmitKey, TmuxTerminalSessionController } from './terminal-session.js'
+import { composerTookPaste, queuedSubmitKey, TmuxTerminalSessionController } from './terminal-session.js'
 
 const processAdapter = vi.hoisted(() => ({ run: vi.fn() }))
 vi.mock('node:child_process', () => {
@@ -25,6 +25,19 @@ function withStdin(run: (args: string[], input: () => Promise<string>) => Promis
 
 const text = 'Keep possible native input'
 const composer = (draft = '') => `╻▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄▄\n┃ ${draft}\n╹▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀▀\n / commands\n`
+// Messages that quote Copilot's paste placeholders, drawn whole or scrolled
+// to their end: over 800 characters with the legacy form, and over ten lines
+// with the current one.
+const quotesLegacy = `Synthetic note: the older CLI drew [Pasted text #N +L lines] for a long paste. ${'filler words '.repeat(60)}It ended as [Pasted text #2 +40 lines] there.`
+const quotesCurrent = [
+  ...Array.from({ length: 10 }, (_, index) => `Synthetic line ${index + 1}`),
+  'It drew [Paste #3 - 12 lines] in place of a long paste, the note said',
+  'Synthetic line 12',
+].join('\n')
+const drawnWhole = (content: string) => content.split('\n').join('\n┃ ')
+const drawnScrolled = (content: string) => content.includes('\n')
+  ? content.split('\n').slice(-3).join('\n┃ ')
+  : content.slice(-100)
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -220,6 +233,15 @@ describe('The last reading before a queued message is submitted', () => {
     expect(sent.stty).toEqual([])
   })
 
+  it.each([
+    ['legacy', quotesLegacy],
+    ['current', quotesCurrent],
+  ])('confirms and queues a message quoting the %s placeholder', async (_, content) => {
+    const sent = await submitQueued(content, (pasted) => composer(drawnScrolled(pasted)), (pasted) => composer(drawnScrolled(pasted)))
+    expect(sent.result).toEqual({ value: true })
+    expect(sent.keys).toEqual([['-H', '11']])
+  })
+
   it('checks the owner once flow control is off, right before the key', async () => {
     const sent = await submitQueued(text, (content) => composer(content), undefined,
       { pid: 4321, target: '%owned', rootPid: 4321 })
@@ -249,6 +271,8 @@ describe('queuedSubmitKey', () => {
   const agentsRow = ' Autopilot · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'
   const idleDraftRow = ' Autopilot · Allow All ·  ctrl+c clear   Claude Opus 5.6 · Extra High · 1M con…'
   const shellsRow = ' ● Waiting for background shells ctrl+c interrupt'
+  const unfooted = (draft: string) => composer(draft).replace(' / commands\n', '')
+  const legacy = Array.from({ length: 32 }, (_, index) => `Synthetic legacy line ${index + 1} ${'x'.repeat(20)}`).join('\n')
 
   it.each([
     // Live prompts: Ctrl+Q sends at once when idle and waits behind a turn.
@@ -259,6 +283,15 @@ describe('queuedSubmitKey', () => {
     ['tabs and emoji drawn as spaces', composer('Ship  it 🚀 today ✅'), undefined, 'Ship\tit 🚀 today ✅', 'queue'],
     ['a long paste scrolled in the prompt', composer(tail), undefined, scrolled, 'queue'],
     ['its placeholder with the paste\'s line count', composer('[Paste #1 - 12 lines]'), undefined, lines, 'queue'],
+    ['the legacy placeholder with the paste\'s line count', composer('[Pasted text #1 +32 lines]'), undefined, legacy, 'queue'],
+    // The same rule as the reading before the paste: a stricter one would
+    // leave a typed message unsent.
+    ['a prompt drawn without a footer', unfooted(text), undefined, text, 'queue'],
+    // Placeholders the message itself quotes are its text, not a collapse.
+    ['a long message quoting the legacy form, whole', composer(drawnWhole(quotesLegacy)), undefined, quotesLegacy, 'queue'],
+    ['a long message quoting the legacy form, scrolled', composer(drawnScrolled(quotesLegacy)), undefined, quotesLegacy, 'queue'],
+    ['a long message quoting the current form, whole', composer(drawnWhole(quotesCurrent)), undefined, quotesCurrent, 'queue'],
+    ['a long message quoting the current form, scrolled', composer(drawnScrolled(quotesCurrent)), undefined, quotesCurrent, 'queue'],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
     ['background agents beside a draft', marked(text, agentsRow), undefined, text, 'queue'],
     ['background agents, the row clipped', marked(text, ' ◉ Waiting for backgr ctrl+c clear input · ctrl+q enqueue'), undefined, text, 'queue'],
@@ -276,6 +309,8 @@ describe('queuedSubmitKey', () => {
     ['the log and background agents', marked(text, agentsRow), shells, text, 'queue'],
     ['the log and a turn running', footer(text, ' ◉ Working ctrl+c interrupt'), shells, text, 'queue'],
     ['the shells row without the log', footer(text, shellsRow), undefined, text, 'queue'],
+    // Main's admission takes this pane as idle; Enter needs the pane's own sign.
+    ['the log, no footer drawn', unfooted(text), shells, text, 'queue'],
     ['the shells row with the turn not over', footer(text, shellsRow), { turnOver: false, shellsRunning: true }, text, 'queue'],
     ['the shells row with no shell in the log', footer(text, shellsRow), { turnOver: true, shellsRunning: false }, text, 'queue'],
     // The prompt visibly is not this paste, or does not have the keyboard.
@@ -283,6 +318,7 @@ describe('queuedSubmitKey', () => {
     ['words before the paste', composer(`My own words ${text}`), undefined, text, undefined],
     ['words beside its placeholder', composer('[Paste #1 - 12 lines] and my own words'), undefined, lines, undefined],
     ['a placeholder with another line count', composer('[Paste #1 - 9 lines]'), undefined, lines, undefined],
+    ['the legacy placeholder with another line count', composer('[Pasted text #1 +9 lines]'), undefined, legacy, undefined],
     ['a placeholder for a paste never collapsed', composer('[Paste #1 - 1 lines]'), undefined, text, undefined],
     ['a typed `>` where no marker is drawn', composer(`> ${text}`), undefined, text, undefined],
     ['a `>` typed after the marker', marked(`> ${text}`, agentsRow), undefined, text, undefined],
@@ -295,5 +331,16 @@ describe('queuedSubmitKey', () => {
     ['shell mode', marked(text, ' Shell · Allow All · ◉ Waiting for background agents ctrl+c clear input · ctrl+q enqueue'), undefined, text, undefined],
   ] as const)('%s', (_, pane, log, pasted, key) => {
     expect(queuedSubmitKey(pane, log, pasted)).toBe(key)
+  })
+})
+
+describe('composerTookPaste with a message quoting a placeholder', () => {
+  it.each([
+    ['legacy, whole', quotesLegacy, drawnWhole],
+    ['legacy, scrolled', quotesLegacy, drawnScrolled],
+    ['current, whole', quotesCurrent, drawnWhole],
+    ['current, scrolled', quotesCurrent, drawnScrolled],
+  ])('confirms the %s message', (_, content, drawn) => {
+    expect(composerTookPaste(composer(), composer(drawn(content)), content)).toBe(true)
   })
 })

@@ -6245,7 +6245,7 @@ export function paneEvidenceCount(
   const rendered = compact(
     pane.split('\n').map(cleanDialogLine).join(''),
   )
-  const haystack = rendered.replace(PASTED_PLACEHOLDERS, '')
+  const haystack = withoutPlaceholders(rendered, pasted)
   for (;;) {
     const at = haystack.indexOf(wanted, index)
     if (at < 0) {
@@ -6359,10 +6359,10 @@ export function composerHoldsOtherText(
   const couldHavePlaceholder = pasteCouldCollapse(pasted)
   if (
     couldHavePlaceholder &&
-    pastedPlaceholderCount(remainder) - pastedPlaceholderCount(before) === 1 &&
+    pastedPlaceholderCount(remainder, pasted) - pastedPlaceholderCount(before, pasted) === 1 &&
     qualifyingPasteCount(remainder, pasted) - qualifyingPasteCount(before, pasted) === 1
   ) {
-    remainder = remainder.replace(PASTED_PLACEHOLDER, ' ')
+    remainder = remainder.replace(drawnPlaceholders(remainder, pasted)[0][0], ' ')
   }
   // Likewise for the text itself, and at most once per line. This paste put
   // each line there once, so a second copy is somebody else typing the same
@@ -6390,8 +6390,25 @@ export function composerHoldsOtherText(
 const PASTE_ECHO_LIMIT = 800
 const PASTE_LINE_LIMIT = 10
 
-const PASTED_PLACEHOLDER = /\[(?:Pastedtext[^\]]*|Paste#\d+-(\d+)lines?)\]/u
+// The legacy form names its line count as `+L lines`, the current one as
+// `- L lines`; both count every line of the paste.
+const PASTED_PLACEHOLDER = /\[(?:Pastedtext(?:#\d+)?(?:\+(\d+)lines?)?[^\]]*|Paste#\d+-(\d+)lines?)\]/u
 const PASTED_PLACEHOLDERS = new RegExp(PASTED_PLACEHOLDER.source, 'gu')
+
+/**
+ * The placeholders drawn in compacted `text` that the CLI can have put there:
+ * one the pasted text itself contains is that text, quoted, not a collapse.
+ */
+function drawnPlaceholders(text: string, pasted: string): RegExpExecArray[] {
+  const own = pasted.replace(/\s+/gu, '')
+  return [...text.matchAll(PASTED_PLACEHOLDERS)].filter((match) => !own.includes(match[0]))
+}
+
+/** Compacted `text` without the placeholders `drawnPlaceholders` counts. */
+function withoutPlaceholders(text: string, pasted: string): string {
+  const own = pasted.replace(/\s+/gu, '')
+  return text.replace(PASTED_PLACEHOLDERS, (placeholder) => own.includes(placeholder) ? placeholder : '')
+}
 
 function pasteCouldCollapse(pasted: string): boolean {
   return pasted.length > PASTE_ECHO_LIMIT ||
@@ -6407,10 +6424,10 @@ function qualifyingPasteCount(text: string, pasted: string): number {
     pasted.trimEnd().split('\n').length,
     pasted.trim().split('\n').length,
   ])
-  return [...text.matchAll(PASTED_PLACEHOLDERS)].filter(
-    (match) => match[1] === undefined
-      ? pasted.length > PASTE_ECHO_LIMIT
-      : lineCounts.has(Number(match[1])),
+  return drawnPlaceholders(text, pasted).filter(
+    (match) => match[2] !== undefined
+      ? lineCounts.has(Number(match[2]))
+      : pasted.length > PASTE_ECHO_LIMIT && (match[1] === undefined || lineCounts.has(Number(match[1]))),
   ).length
 }
 
@@ -6421,8 +6438,8 @@ function occurrences(text: string, needle: string): number {
   return text.split(needle).length - 1
 }
 
-function pastedPlaceholderCount(text: string): number {
-  return (text.match(PASTED_PLACEHOLDERS) || []).length
+function pastedPlaceholderCount(text: string, pasted: string): number {
+  return drawnPlaceholders(text, pasted).length
 }
 
 /** The composer's text, and whether it opened with the prompt's own marker. */
@@ -6531,8 +6548,8 @@ export function composerTookPaste(
     const compactAfter = compact(paneAfter)
     const compactBefore = compact(paneBefore)
     const allAdded =
-      pastedPlaceholderCount(compactAfter) -
-      pastedPlaceholderCount(compactBefore)
+      pastedPlaceholderCount(compactAfter, pasted) -
+      pastedPlaceholderCount(compactBefore, pasted)
     if (allAdded > 0) {
       return (
         allAdded === 1 &&
@@ -6560,9 +6577,9 @@ export function composerTookPaste(
   const before = composerHoldsText(paneBefore) ? compact(drawnBefore || '') : ''
   // A paste too large to echo is shown as a placeholder instead of its text,
   // and only a send big enough to have produced one may claim it.
-  const plainAfter = after.replace(PASTED_PLACEHOLDERS, '').replace(/^[>\u276f]/u, '')
-  const plainBefore = before.replace(PASTED_PLACEHOLDERS, '').replace(/^[>\u276f]/u, '')
-  const newPlaceholders = pastedPlaceholderCount(after) - pastedPlaceholderCount(before)
+  const plainAfter = withoutPlaceholders(after, pasted).replace(/^[>\u276f]/u, '')
+  const plainBefore = withoutPlaceholders(before, pasted).replace(/^[>\u276f]/u, '')
+  const newPlaceholders = pastedPlaceholderCount(after, pasted) - pastedPlaceholderCount(before, pasted)
   if (newPlaceholders > 0) {
     return newPlaceholders === 1 &&
       qualifyingPasteCount(after, pasted) - qualifyingPasteCount(before, pasted) === 1 &&
@@ -6622,11 +6639,15 @@ type SubmitKey = 'Enter' | 'queue'
  * The key that submits a confirmed queued paste, from the last reading, the
  * event log read before the pane: Enter only when both show background shells
  * as all that runs -- the log's turn over with a shell running and no agent,
- * and the pane's shells row or an idle footer -- since Copilot would hold
- * Ctrl+Q until they end. Otherwise Ctrl+Q, which sends from an idle prompt and
- * waits behind a turn started since, so no reading can be outrun. Nothing
- * when no live prompt has the keyboard by its footer, or the prompt visibly
- * is not this paste.
+ * and the pane's own sign, its shells row or a drawn idle footer -- since
+ * Copilot would hold Ctrl+Q until they end. Otherwise Ctrl+Q, which sends
+ * from an idle prompt and waits behind a turn started since, so no reading
+ * can be outrun. Nothing when no live prompt has the keyboard, or the prompt
+ * visibly is not this paste.
+ *
+ * The last reading takes a live prompt by the same rule as the reading before
+ * the paste, a prompt without a footer included: a stricter one would leave a
+ * typed message unsent.
  */
 export function queuedSubmitKey(
   pane: string,
@@ -6636,8 +6657,11 @@ export function queuedSubmitKey(
   if (!terminalInputReady(pane, true) || composerContradictsPaste(readComposer(pane)?.body, pasted)) {
     return undefined
   }
+  const reading = idleButForBackgroundShells(pane)
+  const controls = terminalControlLines(pane)
+  const footerDrawn = controls.some((_, index) => isKnownTerminalFooterRow(controls, index, undefined))
   const besideShells = log?.turnOver === true && log.shellsRunning &&
-    idleButForBackgroundShells(pane) !== undefined
+    (reading === 'shells' || (reading === 'idle' && footerDrawn))
   return besideShells ? 'Enter' : 'queue'
 }
 
@@ -6656,8 +6680,8 @@ export function composerContradictsPaste(composer: string | undefined, pasted: s
   const drawn = compact(composer)
   const own = compact(pasted)
   if (own && drawn.includes(own)) return drawn.replace(own, '').length > 0
-  if (!pastedPlaceholderCount(drawn)) return false
-  return qualifyingPasteCount(drawn, pasted) !== 1 || drawn.replace(PASTED_PLACEHOLDER, '').length > 0
+  if (!pastedPlaceholderCount(drawn, pasted)) return false
+  return qualifyingPasteCount(drawn, pasted) !== 1 || withoutPlaceholders(drawn, pasted).length > 0
 }
 
 /**

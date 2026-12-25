@@ -283,6 +283,31 @@ describe('provider queued delivery', () => {
     },
   )
 
+  // #1069: what was sent is what may have arrived, so the failure takes the
+  // rewrite's kind, not the original row's.
+  it.each([
+    ['a message rewritten as a command', false, '/plan synthetic rewrite', true],
+    ['a command rewritten as a message', true, 'synthetic rewrite', undefined],
+  ] as const)('records the kind that was sent when %s may not have arrived', async (_label, wasCommand, content, command) => {
+    const { store } = await copilotFixture()
+    await store.update('session', (session) => {
+      session.queuedPrompts![1] = wasCommand
+        ? { ...session.queuedPrompts![1], content: '/plan original', command: true }
+        : session.queuedPrompts![1]
+    })
+    await new QueuedDispatches(store, () => {}).run(
+      'session', { promptId: 'middle', content },
+      async (text) => text,
+      async (_prompt, delivery) => {
+        delivery.submit()
+        throw new Error('Receipt unavailable')
+      },
+      () => {},
+    )
+    expect(store.get('session')?.failedPrompt).toMatchObject({ content, uncertain: true })
+    expect(store.get('session')?.failedPrompt?.command).toBe(command)
+  })
+
   it('sends the exact middle rewrite once and acknowledges the SDK receipt before completion', async () => {
     const { service, sdk, store } = await copilotFixture()
     const content = '  first line\n    indented line\n'

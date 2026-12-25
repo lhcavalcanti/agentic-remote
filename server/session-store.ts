@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; submitKey?: 'Enter' | 'queue' }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAt?: string; keyLogSize?: number; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -192,13 +192,18 @@ export interface TerminalHandoff {
   precedingDispatchAt?: string
   /** Taken right before a queue delivery's key; only a message logged after it confirms it. */
   keyAt?: string
+  /**
+   * The event log's size in bytes, read before a queue delivery's key: every
+   * event logged from that offset on came after the key.
+   */
+  keyLogSize?: number
   /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter. */
   submitKey?: 'Enter' | 'queue'
   /**
-   * When the message that confirmed a queue delivery was logged, kept once
+   * The log event ID of the message that confirmed a queue delivery, kept once
    * seen: the log reader's window can move past that message before its turn ends.
    */
-  startedAt?: string
+  startedEventId?: string
 }
 
 export interface TerminalPlanDelivery {
@@ -3038,6 +3043,7 @@ export class SessionStore {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
           ...(outcome.keyAt ? { keyAt: outcome.keyAt } : {}),
+          ...(outcome.keyLogSize !== undefined ? { keyLogSize: outcome.keyLogSize } : {}),
           ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })
         stored.foregroundTurnActive = true
@@ -3455,10 +3461,10 @@ export class SessionStore {
     })
   }
 
-  async confirmTerminalHandoffStart(sessionId: string, handoffId: string, startedAt: string): Promise<void> {
+  async confirmTerminalHandoffStart(sessionId: string, handoffId: string, startedEventId: string): Promise<void> {
     await this.mutate(sessionId, (session) => {
-      if (session.terminalHandoff) session.terminalHandoff.startedAt = startedAt
-    }, (session) => session.terminalHandoff?.id === handoffId && session.terminalHandoff.startedAt === undefined)
+      if (session.terminalHandoff) session.terminalHandoff.startedEventId = startedEventId
+    }, (session) => session.terminalHandoff?.id === handoffId && session.terminalHandoff.startedEventId === undefined)
   }
 
   async acknowledgeTerminalHandoff(

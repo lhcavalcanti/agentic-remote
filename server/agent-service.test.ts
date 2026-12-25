@@ -22,6 +22,7 @@ import {
   type CopilotClientLike,
   type CopilotSessionLike,
   foregroundTurnOpen,
+  SessionEventProjection,
   terminalFormSteps,
 } from './agent-service.js'
 // Each transcript, pending question, status and runtime is also projected a few
@@ -37,7 +38,7 @@ import {
   type CopilotTaskInfo,
   type CopilotTaskProgress,
 } from './background-task-adapter.js'
-import { CARRIED_FROM_BEFORE_WINDOW } from './event-log.js'
+import { CARRIED_FROM_BEFORE_WINDOW, setLogWindowStart } from './event-log.js'
 import { SessionStore } from './session-store.js'
 import { deleteRetainedSession } from './session-service.js'
 import { parseTerminalPermission, TerminalFormReplyError, terminalInputReady, TmuxTerminalSessionController, type TerminalCancelOptions } from './terminal-session.js'
@@ -12673,6 +12674,8 @@ describe('AgentService deletion', () => {
         keyAt: undefined as number | undefined,
         key: 'queue' as 'Enter' | 'queue',
         afterKey: undefined as (() => Promise<void>) | undefined,
+        // When set, the log's version cannot be read.
+        versionUnread: false,
       }
       const terminal = {
         has: vi.fn(async () => true),
@@ -12695,6 +12698,12 @@ describe('AgentService deletion', () => {
         capture: vi.fn(async () => current.pane),
         cancel: vi.fn(async () => true),
       }
+      // Each logged event takes `eventBytes` of the file. The reader's window
+      // begins at event `windowFrom`; the first `carriedCount` it returns are
+      // records it carried from before that.
+      const eventBytes = 100
+      let windowFrom = 0
+      let carriedCount = 0
       const service = new AgentService(
         new SessionStore(path.join(directory, 'state')),
         client,
@@ -12703,11 +12712,16 @@ describe('AgentService deletion', () => {
           updatedAt: new Date().toISOString(),
         }],
         async () => undefined,
-        async () => events,
-        async () => version,
+        async () => {
+          setLogWindowStart(events, windowFrom * eventBytes)
+          return events
+        },
+        async () => current.versionUnread ? undefined : version,
         terminal,
         async () => undefined,
         async () => undefined,
+        undefined,
+        async () => (windowFrom + events.length - carriedCount) * eventBytes,
       )
       const published: Array<SessionDetail['queueState']> = []
       service.on('event', (event: ServerEvent) => {
@@ -12721,12 +12735,14 @@ describe('AgentService deletion', () => {
       current.pane = paneAfterTurn
       let serial = events.length
       const log = (type: string, data: Record<string, unknown> = {}, at = Date.now() + 1_000) => {
+        const id = `${type}-${serial}`
         events = JSON.parse(JSON.stringify([...events, {
-          type, id: `${type}-${serial}`, parentId: events.at(-1)?.id ?? null,
+          type, id, parentId: events.at(-1)?.id ?? null,
           timestamp: new Date(at).toISOString(), data,
         }])) as SessionEvent[]
         serial += 1
         version = `events-v${serial}`
+        return id
       }
       const endTurn = async () => {
         log('assistant.turn_end')
@@ -12742,6 +12758,8 @@ describe('AgentService deletion', () => {
       // The log reader's window moves past its first `count` events, carrying
       // the lifecycle records at `carried` in front of it as the reader does.
       const forget = (count: number, carried: readonly number[] = []) => {
+        windowFrom += Math.max(0, count - carriedCount)
+        carriedCount = carried.length
         events = [
           ...carried.map((index) => Object.assign({ ...events[index] }, { [CARRIED_FROM_BEFORE_WINDOW]: true })),
           ...events.slice(count),
@@ -13002,8 +13020,9 @@ describe('AgentService deletion', () => {
         harness.current.keyAt = keyAt
         await harness.endTurn()
         expect(harness.terminal.sendWhenIdle.mock.calls).toEqual([[harness.sessionId, prompt, queueDeliveryOptions]])
+        // The log held its first three events, 100 bytes each, before the key.
         expect(harness.service.store.terminalHandoff(harness.sessionId))
-          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString() })
+          .toMatchObject({ content: prompt, keyAt: new Date(keyAt).toISOString(), keyLogSize: 300 })
         harness.log('user.message', { content: turnMessage }, keyAt - startedBeforeKey)
         harness.log('assistant.turn_start', {}, keyAt - startedBeforeKey + 1)
         await harness.service.refreshTranscripts()
@@ -13184,6 +13203,24 @@ describe('AgentService deletion', () => {
             content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
           })])
         }
+      })
+
+      it('is expired by a restart whose log cannot be read once the terminal was relaunched', async () => {
+        const { service, sessionId, terminal, log, keyAt } = await deliveredBehindTurn()
+        Object.assign(terminal, { restart: vi.fn(async () => true) })
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        await service.store.updateStatus(sessionId, 'idle')
+        Object.assign(service, { sessionEventReader: async () => { throw new Error('Synthetic unreadable log') } })
+
+        await expect(service.restartSession(sessionId)).resolves.toMatchObject({ status: 'idle' })
+
+        expect(service.getSession(sessionId)?.status).toBe('idle')
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('The terminal was restarted before its delivered message had a recorded turn.'),
+        })])
       })
 
       it('is finished when Copilot resumes in the middle of its turn', async () => {
@@ -13476,7 +13513,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         forget(logged())
         log('tool.execution_complete', {}, keyAt + 2_000)
@@ -13511,6 +13548,37 @@ describe('AgentService deletion', () => {
         })])
       })
 
+      it('takes no stop as a drop from a window past its unread message though the clock stepped back', async () => {
+        const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
+
+        // Unread, its message ran and the window moved past it.
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        forget(logged())
+        // The clock stepped back: the window's first event is dated before the key.
+        log('tool.execution_complete', {}, keyAt - 2_000)
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('takes a stop as a drop from a log window that begins right at its key', async () => {
+        const { service, sessionId, log, keyAt, forget, wait } = await deliveredBehindTurn()
+
+        // The window begins at the first event logged after the key.
+        forget(3)
+        log('abort', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await wait(2_500)
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
       it('takes no stop as a drop when only records carried from before the window precede its key', async () => {
         const { service, sessionId, log, keyAt, forget, logged, wait } = await deliveredBehindTurn()
 
@@ -13534,7 +13602,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         // The echo leaves the window; the reader carries both turns' starts
         // and the end of the turn ahead.
@@ -13582,7 +13650,7 @@ describe('AgentService deletion', () => {
         log('assistant.turn_start', {}, keyAt + 1_001)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId))
-          .toMatchObject({ startedAt: new Date(keyAt + 1_000).toISOString() })
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
 
         // The window slides past the key, keeping the turn ahead's end and
         // the message after it.
@@ -13591,6 +13659,228 @@ describe('AgentService deletion', () => {
         log('tool.execution_complete', {}, keyAt + 2_000)
         await service.refreshTranscripts()
         expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it.each([
+        ['background shells', ' ● Waiting for background shells ctrl+c interrupt'],
+        ['background agents', ' ◉ Waiting for background agents ctrl+c stop agents'],
+        ['background agents, the row clipped', ' ◉ Waiting for backgr ctrl+c stop'],
+        ['background agents beside a draft, the row clipped', ' ◉ Waiting for backgr ctrl+c clear input'],
+        ['background agents, an older footer', ' ◉ Waiting for background agents esc esc stop agents'],
+      ])('is held past its start timeout while the pane shows Copilot waiting on %s', async (_case, row) => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        // The turn ahead ends; the start of the background task it left
+        // running is no longer in the log's window.
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n${row}`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('expires by its start timeout when the pane is idle', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('expires by its start timeout when Enter sent it beside a running shell', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        log('system.notification', { kind: { type: 'shell_started', shellId: '7' } }, Date.now() - 30_000)
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('expires by its start timeout when Enter sent it and a background agent runs', async () => {
+        const { service, sessionId, current, log, endTurn, wait } = await queuedForPrompt(ready)
+        current.keyAt = Date.now() - 5_000
+        current.key = 'Enter'
+        await endTurn()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt, submitKey: 'Enter' })
+        const agent = { toolCallId: 'review-call', agentId: 'reviewer', agentName: 'reviewer', executionMode: 'background' }
+        log('subagent.started', agent, Date.now())
+        await service.refreshTranscripts()
+
+        await wait(55_000)
+        expect(notices(service, sessionId)).toEqual([])
+        await wait(10_000)
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([expect.objectContaining({
+          content: expect.stringContaining('did not start a recorded turn'),
+        })])
+      })
+
+      it('reads an unchanged log at most once a start timeout while its confirmed turn runs', async () => {
+        const { service, sessionId, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        await wait(65_000)
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+      })
+
+      it('does not expire on a read of a log whose version could not be read', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        current.versionUnread = true
+        // Its message is logged, and the version readable again, while the
+        // pane is looked at.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            current.versionUnread = false
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log at most once a start timeout while a turn holds it', async () => {
+        const { service, sessionId, wait } = await deliveredBehindTurn()
+
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('does not expire on a read the log has changed since', async () => {
+        const { service, sessionId, terminal, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        await service.refreshTranscripts()
+        // Its message is logged while the pane is looked at, after the read.
+        let echoed = false
+        terminal.capture.mockImplementation(async () => {
+          if (!echoed) {
+            echoed = true
+            log('user.message', { content: prompt }, Date.now())
+          }
+          return current.pane
+        })
+        await wait(65_000)
+        expect(echoed).toBe(true)
+        expect(notices(service, sessionId)).toEqual([])
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+      })
+
+      it('reads an unchanged log only when its recheck is due', async () => {
+        const { service, sessionId, current, log, keyAt, wait } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        current.pane = `${composer}\n ● Waiting for background shells ctrl+c interrupt`
+        await wait(65_000)
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+        const settle = vi.spyOn(service as unknown as { settleTerminalHandoff: () => Promise<unknown> }, 'settleTerminalHandoff')
+
+        await wait(30_000)
+        expect(settle).not.toHaveBeenCalled()
+        await wait(35_000)
+        expect(settle).toHaveBeenCalled()
+        expect(notices(service, sessionId)).toEqual([])
+      })
+
+      it('decides at once a stop dated past the settle wait, the clock set back after it', async () => {
+        const { service, sessionId, log } = await deliveredBehindTurn()
+
+        log('abort', {}, Date.now() + 10_000)
+        log('session.idle', {}, Date.now() + 10_001)
+        await service.refreshTranscripts()
+
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(notices(service, sessionId)).toEqual([droppedNotice])
+      })
+
+      it('finds its confirming message by its ID, not another logged at the same time', async () => {
+        const { service, sessionId, log, keyAt } = await deliveredBehindTurn()
+
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('session.idle', {}, keyAt + 501)
+        // A message the transcript hides runs and ends in the same millisecond
+        // as ours is logged.
+        log('user.message', { content: '<system_reminder>Synthetic</system_reminder>' }, keyAt + 1_000)
+        log('assistant.turn_end', {}, keyAt + 1_000)
+        const ours = log('user.message', { content: prompt }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ startedEventId: ours })
+
+        log('tool.execution_complete', {}, keyAt + 2_000)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toMatchObject({ content: prompt })
+
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+      })
+
+      it('is finished by its own end, not a later repeat of its text, once confirmed', async () => {
+        const { service, sessionId, log, keyAt, forget, logged } = await deliveredBehindTurn()
+
+        const aheadEnd = logged()
+        log('assistant.turn_end', {}, keyAt + 500)
+        log('user.message', { content: `${prompt} (as logged)` }, keyAt + 1_000)
+        log('assistant.turn_start', {}, keyAt + 1_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId))
+          .toMatchObject({ startedEventId: expect.stringMatching(/^user\.message-/) })
+        forget(aheadEnd)
+
+        // Its turn ends, and the same text, sent again, starts the next one.
+        log('assistant.turn_end', {}, keyAt + 3_000)
+        log('session.idle', {}, keyAt + 3_001)
+        log('user.message', { content: prompt }, keyAt + 4_000)
+        log('assistant.turn_start', {}, keyAt + 4_001)
+        await service.refreshTranscripts()
+        expect(service.store.terminalHandoff(sessionId)).toBeUndefined()
+        expect(service.store.queueDispatchAt(sessionId)).toBeUndefined()
       })
 
       it('keeps its stop recheck until the drop is written', async () => {
@@ -18038,6 +18328,36 @@ describe('AgentService recoverable close', () => {
 
     expect(store.get(created.id)).toBeUndefined()
     expect(existsSync(files)).toBe(false)
+  })
+})
+
+describe('SessionEventProjection.reachesBack', () => {
+  const event = (type: string, index: number, carried = false) => Object.assign(
+    { type, id: `${type}-${index}`, parentId: null, timestamp: new Date(1_000 + index).toISOString(), data: {} },
+    carried ? { [CARRIED_FROM_BEFORE_WINDOW]: true } : {},
+  ) as SessionEvent
+  const projected = (events: SessionEvent[], windowStart?: number) => {
+    if (windowStart !== undefined) setLogWindowStart(events, windowStart)
+    const projection = new SessionEventProjection()
+    projection.takeIn(events)
+    return projection
+  }
+
+  it('reaches back to a log size at or after where the window begins', () => {
+    const projection = projected([event('assistant.turn_start', 0), event('assistant.turn_end', 1)], 500)
+
+    expect(projection.reachesBack(499)).toBe(false)
+    expect(projection.reachesBack(500)).toBe(true)
+    expect(projection.reachesBack(800)).toBe(true)
+    // A delivery recorded without a size reaches back only from the log's start.
+    expect(projection.reachesBack(undefined)).toBe(false)
+    expect(projected([event('assistant.turn_start', 0)], 0).reachesBack(undefined)).toBe(true)
+  })
+
+  it('takes a log read from its start as reaching back without an offset, but not a slid window behind a carried start', () => {
+    expect(projected([event('session.start', 0), event('assistant.turn_start', 1)]).reachesBack(400)).toBe(true)
+    expect(projected([event('session.start', 0, true), event('assistant.turn_start', 1)]).reachesBack(400)).toBe(false)
+    expect(projected([event('assistant.turn_start', 1)]).reachesBack(400)).toBe(false)
   })
 })
 

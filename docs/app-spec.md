@@ -1921,8 +1921,9 @@ Questions and permissions are the highest-priority UI state.
   Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
   Copilot shutting down or resuming, drops it with Copilot's own queue, unless
   a later message with exactly its text would confirm it; a stop decides only
-  on a read begun at least 2 seconds after it, and until then the delivery is
-  undecided and the log is read again then: the notice quotes it ("This message
+  on a read begun at least 2 seconds after it, or at once when it is dated
+  more than 2 seconds after the read (the clock set back since), and until
+  then the delivery is undecided and the log is read again then: the notice quotes it ("This message
   was waiting behind the agent's turn when that turn was stopped, so it was
   not sent."), the session takes the status its log shows unless a question
   or permission is up, which stays as it is, and the queue goes on when the
@@ -1930,20 +1931,34 @@ Questions and permissions are the highest-priority UI state.
   completion, or Copilot shutting down or resuming, logged after the
   confirming message (by place in the log, not by time); the session then
   takes the status its log shows, unless a question or permission is up, and
-  the queue goes on. Its start is kept once seen: the log reader holds only
+  the queue goes on. The confirming message's log event ID is kept once seen
+  and then decides its end, so a later message with the same text or time
+  never stands in for it: the log reader holds only
   the log's newest part, with a few lifecycle records carried from before it,
   and after the confirming message has left it any root turn completion in
-  the contiguous part ends the delivery (the carried records never count). When the contiguous part
-  begins after the key (the carried records do not count), a stop in it is
-  no evidence of a drop; only a message with exactly its text confirms it
-  there. Every way the log is read, live
+  the contiguous part ends the delivery (the carried records never count). The
+  log's size is read before anything is typed and kept with the key time.
+  When the contiguous part begins past that byte offset (the carried records
+  do not count), by place in the file and never by time, a stop in it is no
+  evidence of a drop; only a message with exactly its text confirms it there.
+  A delivery kept without a size reaches back only from the log's own start. Every way the log is read, live
   transcript or not, records these outcomes the same way, and an outcome
   whose write fails is read again on the next poll, the log unchanged. A restart reads the log by the same rule before it
-  expires the handoff: a message that started there ends it without a notice
+  expires the handoff (a log it cannot read shows no start, and the restart still finishes): a message that started there ends it without a notice
   or failure. It never expires while the log shows a turn running or
   waiting on a card (an agent's own start or resume does not end the root's
-  turn), or background shells or agents running; its start
-  timeout counts from when the last of them ended. A steer sent while it
+  turn), nor a Ctrl+Q one while background shells or agents run, as only a
+  Ctrl+Q message waits for them; its start timeout counts from when the last
+  of them ended. An Enter one is held only by the root's own turn, open or
+  waiting on a card; background agents and shells don't hold it. Until it is
+  due, and while its confirmed turn runs, an unchanged log is read again at
+  most once a start timeout. Before a Ctrl+Q one expires by
+  that timeout (not when dropped), the pane is read once: while it shows
+  Copilot working, background agents (their busy row, whole or cut, or their footer, an older `esc esc stop agents` included) or its wait for
+  background shells, which the log may no longer show once their start has
+  left the reader's window, it is held, and the pane is read again a start
+  timeout later; no pane, or an idle one, expires it. When the log's version
+  differs from the one read, a version that could not be read included, nothing expires before the next read. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before
   the key; restoring flow control is best effort and never makes a sent key
@@ -1951,13 +1966,18 @@ Questions and permissions are the highest-priority UI state.
   uncertain with nothing cleared, when the last reading before it finds a
   question, another view or no live prompt, or a prompt that visibly is not
   the paste as its confirmation saw it (read without the prompt's own marker,
-  so a `>` somebody typed counts as text): empty; for a paste confirmed as one
-  collapse placeholder, anything but exactly one placeholder with the paste's
-  line count (`- L lines` or the legacy `+L lines`); for a paste confirmed as
-  text, other text beside it, only a placeholder, or a placeholder the message
-  itself does not contain. The confirmation takes a placeholder the message itself contains as
-  its text, unless it is all the prompt shows, which only a collapse can draw.
-  A paste the prompt does not show whole proves nothing and is pressed. The last reading
+  so a `>` somebody typed counts as text, and compared without whitespace):
+  empty, or the whole paste and anything more, even when the confirmation saw
+  it so. A placeholder the paste does not quote is that paste only when the
+  prompt is that one placeholder alone, drawn as the confirming reading drew
+  it. Otherwise only letters, digits and printable ASCII count, as every
+  drawing keeps them: they must be the paste's, or a part of it, scrolled, at
+  least 32 of them or all of the paste's, or unchanged since the confirming
+  reading drew it, and a paste without any, only other symbols or emoji, must
+  be drawn as the confirming reading drew it. A draft typed over the paste or
+  beside it, however short, is not the paste, nor an earlier line edited
+  since, a changed sign or other punctuation included. The confirmation takes a placeholder the message itself contains as
+  its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message
   unsent. Copilot's offer to clear the prompt's text (`ctrl+c clear input`,
@@ -1974,11 +1994,6 @@ Questions and permissions are the highest-priority UI state.
   idle footer, since Copilot holds Ctrl+Q until shells finish; an offer to
   clear the prompt is not idle, and a pane with no footer gives no sign, so
   both take Ctrl+Q like everything else.
-- What delivery confirmation doesn't promise: when the event log has slid
-  past the message (over 16 MB within one turn) AND the computer's clock
-  stepped backwards meanwhile, a delivered message can be reported as not
-  sent. #1113. Before this confirmation, a queue delivery was not confirmed
-  from the log at all.
 - Sending MUST NOT append to an existing terminal draft or uncertain paste.
   Eligible immediate sends to an idle or errored tmux session MUST request
   guarded terminal-draft replacement in the original attempt and MUST NOT show

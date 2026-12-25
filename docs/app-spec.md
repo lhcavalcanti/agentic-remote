@@ -2344,9 +2344,10 @@ refused with 409 and the hold stays, so Skip it still works. A tab that never
 saw the hold (another window, offline) may still hold the spent token: the
 hub's refusal of it carries that code, and the message box then keeps the text
 as an ordinary draft, says "That message was already handled. Check the
-conversation; Send sends this text as a new message.", and the next Send
-carries no token. A send while an
-answer is out carries no token, so it is only the next message in the queue. A
+conversation; pressing Send now sends this text as a new message.", and the
+next Send carries no token. A send while an answer is out carries no token
+and joins the queue, since the hold is gone before the messages behind it
+drain; other sessions send as usual. A
 refused answer is shown only over the session it was for. Either answer clears
 a failed status (to running while an SDK turn still runs), then
 the queue drains in order; a Clear that waited on Send again is refused. When

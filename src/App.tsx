@@ -4707,6 +4707,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // An answer to a hold is out: the line's two buttons are busy. Send stays
   // free; a send meanwhile carries no token and only joins the queue (#1052).
   const [queueHoldPending, setQueueHoldPending] = useState(false)
+  // The session that answer is for. Its hold is gone at the hub before the
+  // messages behind it drain, so a Send there joins the queue rather than
+  // being refused for the older prompts still waiting.
+  const queueHoldAnswering = useRef<string | undefined>(undefined)
   // The hold whose untouched text each session's message box last cleared.
   const releasedHolds = useRef(new Map<string, string>())
   // Keyed by session: the owning computer serializes lifecycle work per
@@ -13250,6 +13254,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const shouldEnqueue =
       enqueue ||
+      (!held && !appLocalCommand && queueHoldAnswering.current === targetKey) ||
       (target.status === 'running' &&
         isCommand &&
         !command?.allowDuringAgentExecution)
@@ -13510,7 +13515,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           )
         ) {
           setError(spent
-            ? 'That message was already handled. Check the conversation; Send sends this text as a new message.'
+            ? 'That message was already handled. Check the conversation; pressing Send now sends this text as a new message.'
             : caught instanceof Error ? caught.message : String(caught))
         }
       } else if (held) {
@@ -14818,6 +14823,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!target || !hold || queueHoldPending || selectedRetained) return
     const key = sessionKey(target)
     setQueueHoldPending(true)
+    queueHoldAnswering.current = key
     setError(undefined)
     try {
       const updated = await resolveQueueHold(target.computerId, target.id, hold.acknowledges, action)
@@ -14828,6 +14834,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         setError(caught instanceof Error ? caught.message : String(caught))
       }
     } finally {
+      if (queueHoldAnswering.current === key) queueHoldAnswering.current = undefined
       setQueueHoldPending(false)
     }
   }

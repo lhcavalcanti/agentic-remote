@@ -2217,8 +2217,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "53f417fb86147208642b1b0c562ce3cdd88ac932a183f898219a82f0ae72bd86",
-    "src/App.tsx": "ee5701e8e128d2d54794bc7071e950be7f3525eb34a2d18d837f3cecc1e5f98c",
+    "src/App.test.tsx": "ccda0225462646418c0b970568b72aeb061f36cb6d64c948498c89ad3a75f8fe",
+    "src/App.tsx": "343b9120144c9d3816264efc5dc4c1b39e64bca769ab8782b0ebb1b089707808",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -2993,13 +2993,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "1084d6bf4f77c99ef124b5b19c4718ed50d773e2439515d2d823c2b5d59f37ab",
+    "GRAPH_REPORT.md": "d67424bfae9d270dc488f7f412bf9c2dac17a5915460ff34795607eaa5d73e27",
     "communities.json": "1535678686f4fc0b943fae8e24f8251943900e9f2a481980141a2190758c3afe",
-    "graph.html": "386889566e3427ba4c5bc9a3e1ccaeed941d0a89f1594d7eed41eb6921f6f7a8",
-    "graph.json": "7da0a1b1b908cfcdf38a5d15e066eb577145c15f78b7aae58b6e942961840a53"
+    "graph.html": "12d677fa0e46654cb782652f729b08c28d4df2a831f144239c2afbba2b01a73b",
+    "graph.json": "a666f5bd7c0a7a9343e15f6bab28404b8e499abb337283e2ecd06901a9d41853"
   },
   "schema_version": 1,
-  "source_commit": "cefe782f9015f74d3e402b0a77cbba935cdfe33f",
-  "source_fingerprint": "ef749493d6604bf9dbeccd37c37dff4faee3e1b3f676c3c56339ac4760abb782",
+  "source_commit": "093c5b91f459c0158643cc241d550628bab7b41c",
+  "source_fingerprint": "63a7948ea5b2e09d14bb63c0797915e21f563b587e3ec43b3d4168f80ea710d1",
   "working_tree_changes": []
 }

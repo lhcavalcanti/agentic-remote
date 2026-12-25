@@ -172,6 +172,14 @@ const wideDownloadedUpdateFooter = [
 const shellReadyComposer =
   "printf '\\033[2J\\033[H╻▄▄▄▄\\n┃ \\n╹▀▀▀▀\\n\\033[2A\\033[2C'"
 
+// Copilot CLI 1.0.129 keeps a paste of up to 20 KiB in its prompt as
+// "[Paste #N - L lines]"; anything larger it saves to a file instead.
+function largestTerminalMessage(extra = 0): string {
+  const lines = Array.from({ length: 32 }, (_, index) =>
+    `line ${index} "$HOME" \\; Ω ${'large text '.repeat(56)}`).join('\n')
+  return lines + 'x'.repeat(20_480 + extra - Buffer.byteLength(lines))
+}
+
 async function deliveryFixture(
   working: boolean,
   nextPane?: string,
@@ -2789,6 +2797,8 @@ process.stdin.on('data', () => undefined)
     ['clipped', 0, false],
     ['previous-send-clearing', 0, false],
     ['existing-draft', 0, false],
+    // Over tmux's 16 KiB command limit, which a set-buffer argument hit (#1073).
+    ['large', 0, false],
   ] as const)('handles %s paste rendering after %dms (queue=%s) without duplicate input', async (format, delay, enqueue) => {
     const directory = await mkdtemp(path.join(tmpdir(), 'paste-receipt-test-'))
     directories.push(directory)
@@ -2799,7 +2809,9 @@ process.stdin.on('data', () => undefined)
       ? 'legacy text '.repeat(100)
       : format === 'clipped'
         ? 'prefix-' + 'content-'.repeat(160) + '-distinct-tail'
-        : Array.from({ length: 32 }, (_, index) => `line ${index}`).join('\n')
+        : format === 'large'
+          ? largestTerminalMessage()
+          : Array.from({ length: 32 }, (_, index) => `line ${index}`).join('\n')
     await writeFile(output, '')
     await writeFile(executable, `
 ${fixtureReceiptWriter(output)}
@@ -2859,6 +2871,7 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
       expect(await readFile(output, 'utf8')).toBe('')
       expect(await controller.capture(sessionId)).toContain('[Paste #1 - 32 lines][Paste #2 - 32 lines]')
     } else {
+      if (format === 'large') expect(Buffer.byteLength(content)).toBe(20_480)
       expect(await controller.send(sessionId, content, enqueue)).toBe(true)
       const received = await eventually(() => readFile(output, 'utf8'), (text) => text.length > 0)
       expect(JSON.parse(received)).toEqual({ content, enters: 1, queued: enqueue })
@@ -3038,6 +3051,74 @@ if (${JSON.stringify(format)} === 'previous-send-clearing') setTimeout(() => dra
     await expect(controller.send(sessionId, 'Do not append a duplicate', false))
       .rejects.toMatchObject({ statusCode: 409 })
     expect(await readFile(output, 'utf8')).toBe(received)
+  }, 15_000)
+
+  it('refuses text tmux will not load with a fixed error, never typing, passing or logging it', async () => {
+    const { controller, sessionId, output, directory } = await deliveryFixture(false)
+    const realTmux = (await execFileAsync('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(directory, 'bin')
+    await mkdir(bin)
+    const argv = path.join(directory, 'argv.log')
+    const wrapper = path.join(bin, 'tmux')
+    await writeFile(wrapper, [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$*" >> "$ARGV_LOG"',
+      'if [[ " $* " == *" load-buffer "* || " $* " == *" set-buffer "* ]]; then echo "synthetic refusal" >&2; exit 1; fi',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'))
+    await chmod(wrapper, 0o755)
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('ARGV_LOG', argv)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    const logged = [
+      vi.spyOn(console, 'log'), vi.spyOn(console, 'warn'), vi.spyOn(console, 'error'),
+    ]
+    try {
+      const secret = 'Confidential plan: rotate the vault key'
+      const error: unknown = await controller.send(sessionId, secret, false).then(() => undefined, (caught) => caught)
+      expect(error).toMatchObject({
+        statusCode: 422,
+        uncertainDelivery: false,
+        message: 'The terminal did not accept this message, so nothing was typed. Shorten or edit it and try again.',
+      })
+      expect(error).not.toHaveProperty('cause')
+      const described = error instanceof Error ? [error.message, error.stack, JSON.stringify(error)].join('\n') : ''
+      expect(described).not.toContain('Confidential')
+      expect(JSON.stringify(logged.flatMap((spy) => spy.mock.calls))).not.toContain('Confidential')
+      expect(await readFile(argv, 'utf8')).not.toContain('Confidential')
+      expect(await readFile(output, 'utf8')).toBe('')
+      expect(controller.sending(sessionId)).toBe(false)
+    } finally {
+      logged.forEach((spy) => spy.mockRestore())
+    }
+  }, 15_000)
+
+  it.each([
+    ['one byte over', largestTerminalMessage(1)],
+    // 20,000 bytes, but Copilot counts its 200 tabs as four spaces each.
+    ['tab-expanded over', `${'a\t'.repeat(200)}${'b'.repeat(19_600)}`],
+  ])('refuses a message Copilot would save to a file before typing or loading any of it (%s)', async (_case, content) => {
+    const { controller, sessionId, output, directory } = await deliveryFixture(false)
+    const realTmux = (await execFileAsync('sh', ['-c', 'command -v tmux'])).stdout.trim()
+    const bin = path.join(directory, 'bin')
+    await mkdir(bin)
+    const argv = path.join(directory, 'argv.log')
+    await writeFile(path.join(bin, 'tmux'), [
+      '#!/usr/bin/env bash',
+      'printf "%s\\n" "$1" >> "$ARGV_LOG"',
+      'exec "$REAL_TMUX" "$@"',
+    ].join('\n'), { mode: 0o755 })
+    vi.stubEnv('REAL_TMUX', realTmux)
+    vi.stubEnv('ARGV_LOG', argv)
+    vi.stubEnv('PATH', `${bin}:${process.env.PATH}`)
+    await expect(controller.send(sessionId, content, false)).rejects.toMatchObject({
+      statusCode: 413,
+      uncertainDelivery: false,
+      message: 'This message is too long for the terminal (limit 20 KB). Attach it as a file instead.',
+    })
+    expect((await readFile(argv, 'utf8')).split('\n')).not.toContain('load-buffer')
+    expect(await readFile(output, 'utf8')).toBe('')
+    expect(controller.sending(sessionId)).toBe(false)
   }, 15_000)
 
   it('exposes session-use warnings without approving a concurrent takeover', () => {

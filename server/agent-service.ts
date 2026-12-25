@@ -199,6 +199,7 @@ import {
   TerminalApprovalDeliveryUncertain,
   TERMINAL_PLAN_REQUEST_PREFIX,
   terminalOnlyApproval,
+  assertTerminalMessageFits,
   type BackgroundShellsEvidence,
   type TerminalFormStep,
   type TerminalApprovalRequest,
@@ -438,6 +439,12 @@ function isRuntimeReasoningEffort(
     value === 'xhigh' ||
     value === 'max'
   )
+}
+
+/** The terminal refused the text itself, so waiting for it to be idle would not help. */
+function terminalRefusedText(error: unknown): boolean {
+  const status = error && typeof error === 'object' ? Reflect.get(error, 'statusCode') : undefined
+  return status === 413 || status === 422
 }
 
 function terminalAnswerRefused(cause?: unknown): Error {
@@ -1670,6 +1677,19 @@ function toolActivityContent(data: unknown): string {
   }
   const commandLike = /(?:bash|shell|powershell)/i.test(toolName)
   return `${title}\n${commandLike ? `$ ${detail}` : detail}`
+}
+
+// A slash command's name, and its argument kept exactly as it was written
+// after the one whitespace character that separates them.
+function slashCommandParts(command: string): { name: string; argument: string } {
+  const body = command.slice(1)
+  const name = body.split(/\s+/, 1)[0] ?? ''
+  return { name, argument: body.slice(name.length).replace(/^\s/, '') }
+}
+
+// The command as it is typed: the name, then one space and the argument.
+function typedSlashCommand(name: string, argument: string): string {
+  return `/${name}${argument ? ` ${argument}` : ''}`
 }
 
 function commandShortcut(value: string): string {
@@ -5337,6 +5357,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           if (!existing?.promptReceipts?.some((receipt) => receipt.deliveryId === deliveryId)) {
             if (this.stopped || this.deletingSessions.has(sessionId)) throw queueConflict('The session service is stopping.')
             this.assertSendNotHeld(sessionId)
+            this.assertFitsTerminal(sessionId, rawContent.trim())
           }
           const accepted = await this.store.acceptIdentifiedPrompt(sessionId, deliveryId, rawContent, enqueue)
           this.admissions.markCommitted(sessionId)
@@ -5376,6 +5397,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!content) {
       throw new Error('Message cannot be empty')
     }
+    this.assertFitsTerminal(sessionId, content)
     if (replaceTerminalDraft && enqueue) {
       throw Object.assign(
         new Error('Terminal draft replacement is only available for immediate sends.'),
@@ -6629,6 +6651,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     const content = await this.normalizeQueuedContent(sessionId, rawContent)
     return this.admissions.run(sessionId, () => this.serializeQueue(sessionId, async () => {
       this.queuedDispatches.assertAvailable(sessionId)
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       const { session, prompt } = await this.store.updateQueuedPrompt(
         sessionId, promptId, content,
       )
@@ -6637,6 +6661,22 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       this.publish(session)
       return { session: this.publicSession(session), prompt }
     }))
+  }
+
+  // Refused on the way in, so an oversized message never waits in the queue.
+  // `liveOwner` is a tmux owner the caller already found.
+  private assertFitsTerminal(sessionId: string, content: string, liveOwner = false): void {
+    if (this.typesIntoTerminal(sessionId, liveOwner)) assertTerminalMessageFits(content)
+  }
+
+  // Whether text for this session is typed into tmux: a live owner, or a
+  // session stored as tmux, owned by the CLI, or moving there, even while
+  // its owner is briefly not found.
+  private typesIntoTerminal(sessionId: string, liveOwner = false): boolean {
+    return liveOwner ||
+      this.store.backend(sessionId) === 'terminal' ||
+      this.externalSessionIds.has(sessionId) ||
+      this.movingSdkToTerminal.has(sessionId)
   }
 
   private validateQueuedContent(
@@ -6670,9 +6710,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // invalid command goes back to the head of the queue after every failed
       // drain, and nothing behind it ever moves again. Better to refuse a
       // rewrite now, which the reader can repeat, than to wedge the queue.
-      const known = await this.knownQueueCommand(sessionId, name).catch(
-        () => undefined,
-      )
+      // A lookup that failed is not a catalog without the command.
+      const known = await this.knownQueueCommand(sessionId, name).catch((): never => {
+        throw Object.assign(
+          new Error("This session's commands could not be checked, so nothing was changed. Try again."),
+          { statusCode: 409, uncertainDelivery: false },
+        )
+      })
       if (!known) {
         throw Object.assign(
           new Error(`This session has no /${name}`),
@@ -6743,6 +6787,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       ...(steer ? { steer: true } : {}),
     }
     return this.serializeQueue(sessionId, async () => {
+      // Right before the write, where a move to tmux that began meanwhile shows.
+      this.assertFitsTerminal(sessionId, content)
       // One write when this is the answer to a failure. Queued first and the
       // marker let go of afterwards, a crash in between leaves both on disk,
       // and after a restart the reader is handed the text again while the
@@ -6777,6 +6823,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     priority = false,
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
+    assertTerminalMessageFits(content)
     const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
@@ -7488,8 +7535,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (!command.startsWith('/')) {
       throw new Error('Slash command must start with /')
     }
-    const body = command.slice(1)
-    const name = body.split(/\s+/, 1)[0]
+    const { name, argument } = slashCommandParts(command)
     if (!name) {
       throw new Error('Slash command name is required')
     }
@@ -7519,8 +7565,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Kept exactly as it was written. Splitting on whitespace and rejoining
     // with single spaces rewrote the argument, and `/cwd` carries a directory
     // that was validated before it got here: a folder whose name holds two
-    // spaces became a different folder, or none at all.
-    const argument = body.slice(name.length).replace(/^\s/, '')
+    // spaces became a different folder, or none at all (slashCommandParts).
     // A command reaches the same runtime as a message and takes just as long
     // to get there, so it holds the session for the whole of it.
     const releaseDispatch = this.holdDispatch(sessionId)
@@ -7685,9 +7730,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     if (fromQueue && !commandInfo) {
       throw queueConflict(`This session has no /${name}. The queued message was not sent.`)
     }
-    const canonicalCommand = `/${canonicalName}${
-      argument ? ` ${argument}` : ''
-    }`
+    const canonicalCommand = typedSlashCommand(canonicalName, argument)
+    this.assertFitsTerminal(sessionId, canonicalCommand)
     const stored = await this.store.readAfterWrites(sessionId)
     this.assertTerminalQueueSettled(sessionId)
     if (!catalog.session) this.assertStartupDispatchSettled(sessionId, enqueue)
@@ -9388,7 +9432,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       // readiness, and lock refusals all happen before anything is typed.
       if (!receipt.delivered && !isUncertainDelivery(error)) {
         forget()
-        if (terminalRefused(error)) throw terminalAnswerRefused(error)
+        if (terminalRefused(error) && !terminalRefusedText(error)) throw terminalAnswerRefused(error)
         if (error && typeof error === 'object' && deliveryUncertaintyFromError(error) === undefined) {
           Reflect.set(error, 'uncertainDelivery', false)
         }
@@ -9672,6 +9716,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         }
       }
       this.queuedDispatches.assertAvailable(sessionId)
+      // The answer is typed only after the question is dismissed, so its
+      // length is checked first, trimmed as delivery types it; a refusal
+      // afterwards would lose the card. A tmux session whose owner is briefly
+      // not found is still checked: the send below would refuse it.
+      this.assertFitsTerminal(
+        sessionId,
+        (request.form ? persistedFormAnswer(request, input.values || {}) : answer).trim(),
+        terminalBacked,
+      )
       if (terminalBacked && request.form) {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
@@ -12665,7 +12718,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     this.drainingSessions.add(sessionId)
     const releaseDispatch = this.holdDispatch(sessionId)
-    // A refused confirmation must not start a new automatic drain.
+    // A refused confirmation must not start a new automatic drain, and a
+    // refused terminal Send now does not wake the queue itself either: the
+    // original keeps its place and goes in its turn.
     let resumeQueue = target.expectedContent === undefined
     try {
       return await this.serializeQueue(sessionId, async () => {
@@ -12689,20 +12744,30 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         assertSessionNotRetained(stored, 'dispatching its queue')
         assertIdle(stored)
         let commandRefusal: unknown
+        // What a terminal types, checked in full before the claim.
+        let typed: string | undefined
         const result = await this.queuedDispatches.run(
           sessionId,
           target,
           async (queuedContent, command) => {
             terminal ||= await this.terminalController.has(sessionId)
-            return this.validateQueuedContent(queuedContent, command)
+            const content = this.validateQueuedContent(queuedContent, command)
+            // Written out and counted as it will be typed, before the queue
+            // item is claimed; a catalog that cannot answer refuses it here.
+            if (terminal) {
+              const expanded = command ? await this.normalizeQueuedContent(sessionId, content, true) : content
+              assertTerminalMessageFits(expanded)
+              typed = expanded
+            }
+            return content
           },
           async (prompt, delivery) => {
-            const content = prompt.command
+            const content = typed ?? (prompt.command
               ? await this.normalizeQueuedContent(sessionId, prompt.content, true).catch((error: unknown) => {
                 if (!delivery.closed && !delivery.timedOut) commandRefusal = error
                 throw error
               })
-              : prompt.content
+              : prompt.content)
             if (delivery.closed || delivery.timedOut) {
               throw queueConflict('The dispatch attempt ended before delivery.')
             }
@@ -12711,6 +12776,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             assertIdle(this.queuedDispatches.view(current))
             if (terminal) {
               await this.dispatchTargetedTerminalPrompt(sessionId, { ...prompt, content }, delivery)
+                .catch((error: unknown) => {
+                  if (terminalRefusedText(error)) commandRefusal = error
+                  throw error
+                })
             } else if (prompt.command) {
               await this.runCommand(
                 sessionId, content, false, undefined, true, delivery,
@@ -12722,10 +12791,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             }
           },
           assertIdle,
-        )
+        ).catch((error: unknown) => {
+          // Refused before the claim: nothing changed.
+          if (terminal) resumeQueue = false
+          throw error
+        })
         if (!result) throw queueConflict('The named queued prompt was not dispatched.')
         resumeQueue = true
         if (result.outcome === 'refused' && result.restored && commandRefusal !== undefined) {
+          // Refused by tmux; restored in place.
+          if (terminal) resumeQueue = false
           throw commandRefusal
         }
         if (result.outcome !== 'sent') {

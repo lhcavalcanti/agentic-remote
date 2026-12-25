@@ -696,6 +696,85 @@ describe('Durable recovery resend ownership', () => {
     expect(context.pastes).toEqual([])
   })
 
+  // #1069: the one form of a command is written out. An older failure saved
+  // under an alias goes back to the queue under its full name.
+  it.each(['terminal', 'sdk'] as const)('writes out a %s failure saved under an alias on Send again', async (backend) => {
+    const context = backend === 'sdk' ? await sdkFixture('command') : await fixture('command')
+    await context.service.store.update(sessionId, (session) => {
+      session.failedPrompt = { content: '/u\tlater', failedAt: originalToken, uncertain: true, command: true }
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: originalToken })
+    const released = await context.service.resolveQueueHold(sessionId, originalToken, 'send')
+    expect(released.queuedPrompts?.map(({ content, command }) => ({ content, command }))).toEqual([
+      { content: '/usage later', command: true },
+      { content: 'Synthetic earlier message', command: undefined },
+    ])
+  })
+
+  // #1069: the queue's limit applies to the command as it is written out,
+  // which is what is stored and later typed.
+  it('refuses a command behind a hold that only its alias keeps within the limit', async () => {
+    const context = await fixture('command')
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toBeDefined()
+    const argument = 'x'.repeat(10_000 - '/u '.length)
+    await expect(context.service.executeCommand(sessionId, `/u ${argument}`, true)).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('10000'),
+    })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+    expect(context.pastes).toEqual([])
+  })
+
+  // #1069: a queued command is stored written out, so a catalog that cannot
+  // answer stores nothing.
+  it('refuses a queued command when the session\'s commands cannot be read', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    vi.spyOn(context.sdk.rpc.commands, 'list').mockRejectedValue(new Error('synthetic catalog failure'))
+    const enqueued = vi.spyOn(context.sdk.rpc.commands, 'enqueue')
+    await expect(context.service.executeCommand(sessionId, '/u later', true)).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('could not be checked'),
+    })
+    expect(enqueued).not.toHaveBeenCalled()
+    expect(context.service.store.get(sessionId)?.queuedPrompts ?? []).toEqual([])
+  })
+
+  // #1069: an app-only command cannot wait in the app's queue; the refusal
+  // says what to do instead.
+  it('tells the reader to run an app-only command when nothing is waiting', async () => {
+    const context = await sdkFixture('command')
+    await context.service.store.update(sessionId, (session) => { session.failedPrompt = undefined })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    await expect(context.service.executeCommand(sessionId, '/cwd synthetic-folder', true)).rejects.toMatchObject({
+      statusCode: 409, message: expect.stringContaining('Run it when nothing is waiting'),
+    })
+    expect(context.service.store.get(sessionId)?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['earlier'])
+  })
+
+  // #1069: whether text is a command comes from how it was sent, never from
+  // a leading slash; plain messages compare as written.
+  it('compares a plain message that starts with a slash as written', async () => {
+    const context = await fixture()
+    const token = 'resend:synthetic'
+    await context.service.store.update(sessionId, (session) => {
+      session.failedPrompt = { content: '/usage\tlater', failedAt: token, uncertain: true }
+    })
+    await context.service.store.enqueuePrompt(sessionId, {
+      id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
+    })
+    expect(context.service.getSession(sessionId)?.queueHold).toMatchObject({ acknowledges: token })
+    const sent = await context.service.sendMessage(sessionId, '/usage later', true)
+    expect(sent.queuedPrompts?.map((prompt) => prompt.content)).toEqual(['Synthetic earlier message', '/usage later'])
+    expect(context.pastes).toEqual([])
+  })
+
   // #1069: while the answer to a hold is out, the hold is gone at the hub
   // and the messages behind it have not run yet. An SDK command waits behind
   // them in the app's queue rather than in Copilot's own, which they would
@@ -707,7 +786,7 @@ describe('Durable recovery resend ownership', () => {
       id: 'earlier', content: 'Synthetic earlier message', createdAt: originalToken,
     })
     expect(context.service.getSession(sessionId)?.queueHold).toBeUndefined()
-    const enqueued = vi.spyOn(context.catalog.rpc.commands, 'enqueue')
+    const enqueued = vi.spyOn(context.sdk.rpc.commands, 'enqueue')
     const sent = await context.service.executeCommand(sessionId, '/usage\tlater', true)
     expect(enqueued).not.toHaveBeenCalled()
     expect(sent.queuedPrompts?.map(({ content, command }) => ({ content, command }))).toEqual([

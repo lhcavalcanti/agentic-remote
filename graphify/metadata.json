@@ -1975,7 +1975,7 @@
     "server/recovery-context.test.ts": "3e2be03efeadf07c7944507e7749d134236113ace8cf1c158b638239db4b62b3",
     "server/recovery-context.ts": "e8b5edb1f3945252af3294c2b0a9a1c0395d3fb655e9626928a746b041f4ab37",
     "server/recovery-question-styles.test.ts": "a2b2670531022fefdad6728c3d1e0738c07d251f9d7e7207d599b01ddb11d0e8",
-    "server/recovery-resend-durability.test.ts": "5f16c4e8f72208e8d9e716fca97276f08a9cba19c949f76a9e237083da9f9a74",
+    "server/recovery-resend-durability.test.ts": "0e5c9b1c6885540a8b21a51b6d979187e693cb0d7e9d036865ce016f27430852",
     "server/recovery-seed-guards.test.ts": "160e953bd4df95e34fceef919508b17ba88f5687d978cf2aa8adf4d5cb44a3b2",
     "server/recovery-seed-legacy-fixture.ts": "9826186c940ebbb4c420fc209d23815ccbb43b1468cd9f676c554cde6730952f",
     "server/refusal-metrics-routes.test.ts": "d0a4305b5ffdbce843687ce50c234f267389bc6855fe805d18cc47054a2def6f",
@@ -3003,20 +3003,15 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "8e2fedb897e8ea6852c3fa69b31e243c7a7919d64aaa6a8ac6271a479087052c",
+    "GRAPH_REPORT.md": "5fad7db24e5b6131de2e48368b4a4dfb2104d4c5435e6c7a3cdee822c47cbcb1",
     "communities.json": "2e6558e10aee78710d52c9c98891b3e1978c9b3ffae787f0eaa16baf82f6ef74",
-    "graph.html": "9515109e4916fafdecc56bdfbfd28e43d81dbdda064bbc80235bb80dd65ee48d",
-    "graph.json": "1f5a4bafb1fb6ae7aef74966e787f382d478a82156801de2a3e25a61f460ab65"
+    "graph.html": "5b454e6edf54f6b441382782d113284152765e2f17ac83b21603f5a969e4281c",
+    "graph.json": "b2f76c8194cdbe8c4a93eb4cd69d8da1637bb7ec4e665fb041b4685a4a145623"
   },
   "schema_version": 1,
-  "source_commit": "e4a61d69c14a5910942747c0682aea96ea994c62",
-  "source_fingerprint": "9271b20e38a77b640d8f774efdaff4184778ca7004f6930efff25f4b5a3154a2",
+  "source_commit": "0651120121d2d81843ea7066366f8bb34fdeaa95",
+  "source_fingerprint": "fb45c19544134989325a82c90b153fe552f99369327702ef677c0b244ef67c39",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/agent-service.ts",
-    "server/queued-dispatch.ts",
-    "server/session-store.ts",
-    "server/slash-command.ts",
-    "src/App.tsx"
+    "server/recovery-resend-durability.test.ts"
   ]
 }

@@ -685,6 +685,51 @@ function holdingRenderer(held: string) {
   return { renderer, release: () => releaseHeld(waiting) }
 }
 
+/**
+ * Holds animation frames until the test runs them, as a busy browser might,
+ * and drops the ones cancelled meanwhile.
+ */
+function holdAnimationFrames() {
+  const frames = new Map<number, FrameRequestCallback>()
+  let next = 0
+  const request = vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+    frames.set(++next, callback)
+    return next
+  })
+  const cancel = vi.spyOn(window, 'cancelAnimationFrame').mockImplementation((id) => {
+    frames.delete(id)
+  })
+  return {
+    run: () => act(() => {
+      for (let ran = 0; frames.size && ran < 100; ran++) {
+        const [id, callback] = frames.entries().next().value!
+        frames.delete(id)
+        callback(performance.now())
+      }
+    }),
+    restore: () => {
+      request.mockRestore()
+      cancel.mockRestore()
+    },
+  }
+}
+
+/** The session timeline as a 500px view over content that scrolls as a browser's does. */
+function sizedTimeline(height = 2_000) {
+  const timeline = document.querySelector<HTMLElement>('.timeline')!
+  let top = 0
+  Object.defineProperties(timeline, {
+    clientHeight: { configurable: true, value: 500 },
+    scrollHeight: { configurable: true, get: () => height },
+    scrollTop: {
+      configurable: true,
+      get: () => top,
+      set: (value: number) => { top = Math.max(0, Math.min(value, height - 500)) },
+    },
+  })
+  return { timeline, grow: (by: number) => { height += by } }
+}
+
 async function openSessionActions() {
   const trigger = await screen.findByRole('button', { name: 'Session actions' })
   if (trigger.getAttribute('aria-expanded') !== 'true') {
@@ -20573,38 +20618,123 @@ describe('App', () => {
   })
 
   it('leaves a reader who just scrolled up where they are when an update lands before the scroll event', async () => {
-    render(<App />)
-    await screen.findByLabelText('Message')
-    await screen.findByText('Ready.')
-    const timeline = document.querySelector<HTMLElement>('.timeline')!
-    let top = 0
-    Object.defineProperties(timeline, {
-      clientHeight: { configurable: true, value: 500 },
-      scrollHeight: { configurable: true, value: 2_000 },
-      scrollTop: {
-        configurable: true,
-        get: () => top,
-        set: (value: number) => { top = Math.max(0, Math.min(value, 1_500)) },
-      },
-    })
-    timeline.scrollTop = timeline.scrollHeight
-    fireEvent.scroll(timeline)
+    // The setup's follow frame still waits when the reader scrolls, as on a
+    // busy machine or a busy browser.
+    const frames = holdAnimationFrames()
+    try {
+      render(<App />)
+      await screen.findByLabelText('Message')
+      await screen.findByText('Ready.')
+      const { timeline } = sizedTimeline()
+      timeline.scrollTop = timeline.scrollHeight
+      fireEvent.scroll(timeline)
 
-    // A wheel moves the view; its scroll event is still queued when the
-    // session changes under the conversation.
-    top = 900
-    act(() => {
-      MockWebSocket.instances.at(-1)?.onmessage?.({
-        data: JSON.stringify({
-          type: 'session.upserted',
-          session: { ...session, status: 'running', activity: 'Reading the plan' },
-        }),
-      } as MessageEvent)
-    })
-    await act(() => new Promise((resolve) => setTimeout(resolve, 10)))
+      // A wheel moves the view; its scroll event is still queued when the
+      // session changes under the conversation.
+      timeline.scrollTop = 900
+      upsertSession({ ...session, status: 'running', activity: 'Reading the plan' })
+      frames.run()
 
-    expect(timeline.scrollTop).toBe(900)
-    expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      expect(timeline.scrollTop).toBe(900)
+      expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+    } finally {
+      frames.restore()
+    }
+  })
+
+  describe('with a follow frame still to run', () => {
+    // Text streaming into the last message: only its content changes.
+    const streamed: ManagedSession = {
+      ...session,
+      status: 'running',
+      messages: [
+        ...session.messages.slice(0, -1),
+        { ...session.messages.at(-1)!, content: 'Ready. Still writing' },
+      ],
+    }
+
+    /** Follows the end, then lands `next`, whose follow frame waits. */
+    async function updateWhileFollowing(next: ManagedSession, shown: string) {
+      const frames = holdAnimationFrames()
+      try {
+        render(<App />)
+        await screen.findByText('Ready.')
+        const sized = sizedTimeline()
+        sized.timeline.scrollTop = sized.timeline.scrollHeight
+        fireEvent.scroll(sized.timeline)
+        frames.run()
+        upsertSession(next)
+        await screen.findByText(shown)
+        return { ...sized, frames }
+      } catch (error) {
+        frames.restore()
+        throw error
+      }
+    }
+
+    it('leaves a reader who scrolls up before it runs', async () => {
+      const { timeline, frames } = await updateWhileFollowing(streamed, 'Ready. Still writing')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(900)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('keeps following a reader who scrolls up and back to the end before it runs', async () => {
+      const { timeline, grow, frames } = await updateWhileFollowing(streamed, 'Ready. Still writing')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        timeline.scrollTop = timeline.scrollHeight
+        fireEvent.scroll(timeline)
+        grow(300)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(1_800)
+        expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('still brings a new question into view for a reader who scrolls up before it runs, who stays paused', async () => {
+      const asking: ManagedSession = {
+        ...session,
+        status: 'waiting',
+        pendingUserInput: {
+          requestId: 'new-question',
+          question: 'Choose the deployment target',
+          choices: ['Development', 'Production'],
+          allowFreeform: false,
+        },
+      }
+      const { timeline, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        // The card sits at the end, so revealing it scrolls the view there.
+        const scrollIntoView = vi.mocked(Element.prototype.scrollIntoView)
+        scrollIntoView.mockClear()
+        scrollIntoView.mockImplementation((options) => {
+          if (typeof options !== 'object' || options.block !== 'end') return
+          timeline.scrollTop = timeline.scrollHeight
+          fireEvent.scroll(timeline)
+        })
+        frames.run()
+
+        expect(scrollIntoView).toHaveBeenCalledWith({ block: 'end' })
+        expect(timeline.scrollTop).toBe(1_500)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
   })
 
   it('keeps a reader who sent a message at the end as the timeline grows under them', async () => {

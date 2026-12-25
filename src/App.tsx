@@ -9563,13 +9563,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!autoScrollRef.current && !pendingActionArrived) {
       return
     }
-    const preserveDisabledAutoScroll =
-      !autoScrollRef.current && pendingActionArrived
     let releaseFrame: number | undefined
     const frame = window.requestAnimationFrame(() => {
-      requiredActionScrollRef.current = preserveDisabledAutoScroll
+      // Decided when the frame runs (#1089): a reader who left the end since
+      // it was asked for stays where they went, except that a newly arrived
+      // question or permission still comes into view, leaving them paused.
+      const revealOnly = !autoScrollRef.current
+      if (revealOnly && !pendingActionArrived) return
+      requiredActionScrollRef.current = revealOnly
       bottomRef.current?.scrollIntoView({ block: 'end' })
-      if (preserveDisabledAutoScroll) {
+      if (revealOnly) {
         releaseFrame = window.requestAnimationFrame(() => {
           requiredActionScrollRef.current = false
         })

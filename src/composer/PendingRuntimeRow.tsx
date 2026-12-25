@@ -5,6 +5,7 @@ export function PendingRuntimeRow({
   selected,
   runtimeModelNames,
   attachedBackgroundTasks = 0,
+  foregroundTurnActive,
   pendingRuntimeBusy,
   onCancelPendingRuntime,
   onApplyPendingRuntimeNow,
@@ -20,7 +21,8 @@ export function PendingRuntimeRow({
         {name(selected.runtime?.model)} → {name(pending.model)}{' '}
         {waitsForBackgroundWork ? 'after the background work ends' : 'after this turn'}
       </span>
-      {waitsForBackgroundWork ? (
+      {/* The server restarts only once the turn has ended and just the background work runs. */}
+      {waitsForBackgroundWork && !foregroundTurnActive ? (
         <button
           className="queued-edit-banner__save"
           disabled={pendingRuntimeBusy}

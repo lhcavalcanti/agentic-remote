@@ -23141,9 +23141,9 @@ describe('App', () => {
       expect(configureRuntime).toHaveBeenCalledWith(
         'computer-1',
         'session-1',
+        // It advertises no default effort, so none is sent.
         {
           model: 'new-provider-model',
-          reasoningEffort: 'high',
           contextTier: 'default',
           mode: 'interactive',
         },
@@ -23775,8 +23775,24 @@ describe('App', () => {
       const model = await openRuntime()
       fireEvent.change(model, { target: { value: 'other-model' } })
       expect(screen.getByLabelText('Reasoning effort')).toHaveValue('medium')
-      fireEvent.change(model, { target: { value: 'plain-model' } })
-      expect(screen.getByLabelText('Reasoning effort')).toHaveValue('low')
+    })
+
+    it('leaves the effort to the provider for a model that advertises no default', async () => {
+      serveSession({ ...session, runtime })
+      vi.mocked(configureRuntime).mockResolvedValue({ ...session, runtime })
+      render(<App />)
+      fireEvent.change(await openRuntime(), { target: { value: 'plain-model' } })
+
+      expect(screen.getByLabelText('Reasoning effort')).toHaveValue('')
+      expect(screen.getByRole('option', { name: "This model's own default" })).toBeInTheDocument()
+      expect(screen.getByTestId('runtime-consequence').textContent)
+        .toBe("Switches without a restart. Effort becomes this model's own default.")
+      fireEvent.click(screen.getByRole('button', { name: 'Apply runtime settings' }))
+      await waitFor(() =>
+        expect(configureRuntime).toHaveBeenCalledWith('computer-1', 'session-1', {
+          model: 'plain-model', contextTier: 'default', mode: 'interactive',
+        }),
+      )
     })
 
     it('restores the session effort on going back to its model', async () => {

@@ -189,6 +189,15 @@ describe('queued runtime change', () => {
     expect(onApplyPendingRuntimeNow).toHaveBeenCalledTimes(1)
   })
 
+  it('offers no restart while the turn itself still runs, as the server refuses one then', () => {
+    render(<Composer {...props({
+      selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 1, foregroundTurnActive: true,
+      onCancelPendingRuntime: vi.fn(), onApplyPendingRuntimeNow: vi.fn(),
+    })} />)
+    expect(screen.getByText('Fixture Model → Other Model after the background work ends')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Restart now' })).not.toBeInTheDocument()
+  })
+
   it('waits only for the turn when a restart has no attached work to stop', () => {
     render(<Composer {...props({ selected: pending(true), runtimeModelNames: names, attachedBackgroundTasks: 0 })} />)
     expect(screen.getByText('Fixture Model → Other Model after this turn')).toBeInTheDocument()

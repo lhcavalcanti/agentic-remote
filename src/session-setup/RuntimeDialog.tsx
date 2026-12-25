@@ -18,7 +18,10 @@ import {
   isRuntimeReasoningEffort,
 } from './runtime-presentation'
 
-/** The session's effort when `model` offers it, else that model's first. */
+/**
+ * The session's effort when `model` offers it, else that model's default,
+ * or none, which leaves it to the provider, when the model advertises none.
+ */
 function currentEffort(
   current: SessionRuntimeInfo,
   model: RuntimeModelOption,
@@ -26,7 +29,7 @@ function currentEffort(
   return isRuntimeReasoningEffort(current.reasoningEffort) &&
     model.reasoningEfforts.includes(current.reasoningEffort)
     ? current.reasoningEffort
-    : model.reasoningEfforts[0]
+    : model.defaultReasoningEffort
 }
 
 /** What applying does to a terminal session, or nothing when it changes nothing. */
@@ -40,9 +43,10 @@ function terminalConsequence(
   if (kind === 'none') return undefined
   const effort = input.reasoningEffort ?? model.defaultReasoningEffort
   if (kind === 'in-place') {
-    return model.reasoningEfforts.length > 0 && effort
+    if (model.reasoningEfforts.length === 0) return 'Switches without a restart.'
+    return effort
       ? `Switches without a restart. Effort becomes ${effort}, this model's default.`
-      : 'Switches without a restart.'
+      : 'Switches without a restart. Effort becomes this model\'s own default.'
   }
   const subject = restartReason(current, model, input) || 'This change'
   const waits = attachedBackgroundTasks === 1
@@ -206,7 +210,7 @@ export function RuntimeDialog({
                   // Back on the session's model, its own effort; else the new model's default.
                   reasoningEffort: model.id === options.current.model
                     ? currentEffort(options.current, model)
-                    : model.defaultReasoningEffort ?? model.reasoningEfforts[0],
+                    : model.defaultReasoningEffort,
                   contextTier: model.contextTiers.includes('long_context')
                     ? configuration.contextTier
                     : 'default',
@@ -228,15 +232,17 @@ export function RuntimeDialog({
               <select
                 className="dialog-select"
                 onChange={(event) => {
-                  if (isRuntimeReasoningEffort(event.target.value)) {
+                  if (event.target.value === '' || isRuntimeReasoningEffort(event.target.value)) {
                     setConfiguration({
                       ...configuration,
-                      reasoningEffort: event.target.value,
+                      reasoningEffort: event.target.value || undefined,
                     })
                   }
                 }}
-                value={configuration.reasoningEffort}
+                value={configuration.reasoningEffort ?? ''}
               >
+                {/* A model that advertises no default leaves the effort to the provider. */}
+                {selectedModel.defaultReasoningEffort ? null : <option value="">This model's own default</option>}
                 {selectedModel.reasoningEfforts.map((effort) => (
                   <option key={effort} value={effort}>
                     {effort}

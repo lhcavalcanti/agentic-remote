@@ -729,7 +729,14 @@ function sizedTimeline(height = 2_000) {
       set: (value: number) => { top = Math.max(0, Math.min(value, height - 500)) },
     },
   })
-  return { timeline, grow: (by: number) => { height += by } }
+  return {
+    timeline,
+    // Content that shrinks clamps the view at its new end, as a browser's does.
+    grow: (by: number) => {
+      height += by
+      top = Math.max(0, Math.min(top, height - 500))
+    },
+  }
 }
 
 async function openSessionActions() {
@@ -19647,6 +19654,36 @@ describe('App', () => {
         frames.run()
 
         expect(timeline.scrollTop).toBe(1_500)
+        expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
+
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        timeline.scrollTop = timeline.scrollHeight
+        fireEvent.scroll(timeline)
+        expect(screen.queryByRole('button', { name: 'Scroll to latest' })).not.toBeInTheDocument()
+      } finally {
+        frames.restore()
+      }
+    })
+
+    it('keeps a reader paused when the content shrinks between a reveal and its scroll event', async () => {
+      const { timeline, grow, frames } = await updateWhileFollowing(asking, 'Choose the deployment target')
+      try {
+        timeline.scrollTop = 900
+        fireEvent.scroll(timeline)
+        revealScrollsToEnd(timeline)
+        frames.frame()
+        expect(timeline.scrollTop).toBe(1_500)
+        // A delta shrinks the content before the reveal's scroll event: the
+        // browser clamps the view to the new end, lower than the reveal left it.
+        grow(-200)
+        upsertSession({ ...asking, messages: streamed.messages })
+        await screen.findByText('Ready. Still writing')
+        expect(timeline.scrollTop).toBe(1_300)
+        fireEvent.scroll(timeline)
+        frames.run()
+
+        expect(timeline.scrollTop).toBe(1_300)
         expect(screen.getByRole('button', { name: 'Scroll to latest' })).toBeInTheDocument()
 
         timeline.scrollTop = 900

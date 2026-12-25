@@ -9593,9 +9593,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     // Still where a reveal put the view: its own scroll, and the reader who
     // was not following still isn't. Anywhere else is the reader's doing.
+    // Lower than that AND at the very end is only the browser clamping it
+    // after the content shrank: a reader going up leaves the end, and one
+    // going down ends past revealedAt.
     const revealedAt = revealedScrollTopRef.current
     if (revealedAt !== undefined) {
-      if (Math.abs(timeline.scrollTop - revealedAt) < 1) {
+      const clamped = timeline.scrollTop < revealedAt &&
+        timeline.scrollHeight - timeline.scrollTop - timeline.clientHeight < 1
+      if (Math.abs(timeline.scrollTop - revealedAt) < 1 || clamped) {
+        if (clamped) revealedScrollTopRef.current = timeline.scrollTop
         setFollowsLatest(false)
         return
       }

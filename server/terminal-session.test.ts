@@ -110,7 +110,8 @@ function flatReadyComposer(
   return [
     ` ${cwd}                                      Session: 0 AIC used`,
     '────────────────────────────────────────────────────────────',
-    `❯${text ? ` ${text}` : ''}`,
+    // Copilot indents a draft's later rows by two columns.
+    `❯${text ? ` ${text.split('\n').join('\n  ')}` : ''}`,
     '────────────────────────────────────────────────────────────',
     working
       ? ' ◉ Working · esc interrupt'
@@ -127,7 +128,8 @@ function bareFlatComposer(
   return [
     ` ${cwd}                                      Session: 0 AIC used`,
     '────────────────────────────────────────────────────────────',
-    `❯${text ? ` ${text}` : ''}`,
+    // Copilot indents a draft's later rows by two columns.
+    `❯${text ? ` ${text.split('\n').join('\n  ')}` : ''}`,
     '────────────────────────────────────────────────────────────',
     ...(working ? [' ◉ Working · esc interrupt'] : []),
   ].join('\n')

@@ -3454,10 +3454,13 @@ export class SessionStore {
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
+    { endDispatch = false }: { endDispatch?: boolean } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      if (session.terminalHandoff?.id !== handoffId) return false
+      const handoff = session.terminalHandoff
+      if (handoff?.id !== handoffId) return false
       session.terminalHandoff = undefined
+      if (endDispatch && session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       return true
     }, true)
   }

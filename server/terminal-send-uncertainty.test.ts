@@ -354,9 +354,10 @@ describe('queuedSubmitKey', () => {
     // Drawn as its confirmation drew it, a paste stays what was confirmed.
     ['a message quoting a marker, unchanged since its confirmation', composer(drawnWhole(quotesOwnMarker)), undefined, quotesOwnMarker, 'queue', seen(quotesOwnMarker)],
     ['a long paste scrolled to its middle', composer(lines.split('\n').slice(4, 7).join('\n┃ ')), undefined, lines, 'queue', seen(lines.split('\n').slice(-3).join(''))],
-    // Every drawing keeps all but spaces, combining marks and format characters.
+    // Every drawing keeps all a person sees but whitespace and variation selectors.
     ['a short scrolled tail, as its confirmation drew it', composer('Synthetic line 12'), undefined, lines, 'queue', seen('Synthetic line 12')],
-    ['an accent and a tab drawn differently', composer('Cafe 🎉 ready to ship'), undefined, 'Café 🎉\tready to ship', 'queue'],
+    ['an é typed as e and its accent, drawn as one character, and a tab', composer('Caf\u00e9 🎉 ready to ship'), undefined, 'Cafe\u0301 🎉\tready to ship', 'queue'],
+    ['an é typed as one character, drawn as e and its accent', composer('Cafe\u0301 ready to ship'), undefined, 'Caf\u00e9 ready to ship', 'queue'],
     ['an emoji drawn without its variation selector', composer('👍 synthetic deploy'), undefined, '👍\ufe0f synthetic deploy', 'queue'],
     ['only an emoji, unchanged since its confirmation', composer('👍🏽'), undefined, '👍🏽', 'queue', seen('👍🏽')],
     // The clear-input footer is a live prompt, whole or clipped, any composer.
@@ -407,6 +408,8 @@ describe('queuedSubmitKey', () => {
     // A drawing is not trusted for what its visible characters contradict.
     ['an edited earlier line with the last line intact, as its confirmation drew it', composer(scrolled.replace('First', 'Edited').split('\n').join('\n┃ ')), undefined, scrolled, undefined, seen(scrolled.replace('First', 'Edited'))],
     ['a sign changed on an earlier line with the last line intact, as its confirmation drew it', composer(signed.replace('+100', '-100').split('\n').join('\n┃ ')), undefined, signed, undefined, seen(signed.replace('+100', '-100'))],
+    ['a superscript two replaced by a two, as its confirmation drew it', composer('Synthetic area in m2'), undefined, 'Synthetic area in m²', undefined, seen('Synthetic area in m2')],
+    ['an é replaced by e', composer('Cafe ready to ship'), undefined, 'Caf\u00e9 ready to ship', undefined],
     ['another symbol before the same words', composer('❌ synthetic deploy'), undefined, '✅ synthetic deploy', undefined],
     ['only an emoji, changed since its confirmation', composer('👍'), undefined, '👍🏽', undefined, seen('👍🏽')],
     ['confirmed as text, now a placeholder it does not contain', composer('[Paste #1 - 12 lines]'), undefined, lines, undefined],

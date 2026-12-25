@@ -1920,10 +1920,11 @@ Questions and permissions are the highest-priority UI state.
   an autopilot continuation, or, behind Ctrl+Q, a steer (Copilot logs a
   Ctrl+Q message as `queued`, after the turn ahead of it ends). A stop, or
   Copilot shutting down or resuming, drops it with Copilot's own queue, unless
-  a later message with exactly its text would confirm it; a stop decides only
-  on a read begun at least 2 seconds of monotonic time after the hub first
-  read it, whatever the wall clock does (a hub restart starts that wait
-  again), and until then the delivery is undecided and the log is read again then: the notice quotes it ("This message
+  a later message with exactly its text would confirm it; an abort decides
+  only on a read begun at least 2 seconds of monotonic time after the hub
+  first read it, whatever the wall clock does (a hub restart starts that wait
+  again), while the process ending (a shutdown or resume) decides at once, and
+  until then the delivery is undecided and the log is read again then: the notice quotes it ("This message
   was waiting behind the agent's turn when that turn was stopped, so it was
   not sent."), the session takes the status its log shows unless a question
   or permission is up, which stays as it is, and the queue goes on when the
@@ -1957,8 +1958,10 @@ Questions and permissions are the highest-priority UI state.
   Copilot working, background agents (their busy row, whole or cut, or their footer, an older `esc esc stop agents` included) or its wait for
   background shells, which the log may no longer show once their start has
   left the reader's window, it is held, and the pane is read again a start
-  timeout later, as it is when the pane cannot be read; only a pane read
-  idle expires it. When the log's version
+  timeout later, as it is when the pane cannot be read or shows no live
+  prompt (a blank repaint); only a pane read with a live prompt and no held
+  work expires it. Rechecks run on monotonic time, so a clock step moves
+  none. When the log's version
   differs from the one read, a version that could not be read included, nothing expires before the next read. A steer sent while it
   waits joins the running turn and leaves its handoff and dispatch in place. Flow control
   goes off before the last reading, so that reading is the one right before
@@ -1971,14 +1974,17 @@ Questions and permissions are the highest-priority UI state.
   empty, or the whole paste and anything more, even when the confirmation saw
   it so. A placeholder the paste does not quote is that paste only when the
   prompt is that one placeholder alone, drawn as the confirming reading drew
-  it. Otherwise everything but whitespace, combining marks (accents,
-  variation selectors) and format characters counts, as tmux gives symbols
-  and emoji back as they are: it must be the paste's, or a part of it,
+  it. Otherwise everything a person sees counts, accents, symbols and emoji
+  included, as tmux gives them back as they are, composed canonically (NFC,
+  so `é` typed either way is the same and `²` is not `2`); only whitespace,
+  control and format characters and variation selectors go. It must be the paste's, or a part of it,
   scrolled, at least 32 characters or all of the paste's, or unchanged since
   the confirming reading drew it, and a paste without any must be drawn as the
   confirming reading drew it. A draft typed over the paste or beside it,
   however short, is not the paste, nor an earlier line edited since, a changed
-  sign, symbol or emoji included. The confirmation takes a placeholder the message itself contains as
+  sign, symbol, accent or emoji included. What it doesn't promise: a change
+  of spaces or line breaks alone in the prompt isn't seen, because the
+  prompt wraps its text. The confirmation takes a placeholder the message itself contains as
   its text, unless it is all the prompt shows, which only a collapse can draw. The last reading
   takes a live prompt by the same rule as the reading before the paste, a
   prompt without a footer included: a stricter one would leave a typed message

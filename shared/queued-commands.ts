@@ -11,5 +11,10 @@ export function isAppOnlyQueuedCommand(content: string): boolean {
  * something else, so only this form goes in beside background shells.
  */
 export function isModelSwitchCommand(content: string): boolean {
-  return /^\/model\s+\S+$/i.test(content.trim())
+  return modelSwitchTarget(content) !== undefined
+}
+
+/** The model a `/model <id>` command switches to. */
+export function modelSwitchTarget(content: string): string | undefined {
+  return /^\/model\s+(\S+)$/i.exec(content.trim())?.[1]
 }

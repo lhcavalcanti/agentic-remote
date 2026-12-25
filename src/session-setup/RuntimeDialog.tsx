@@ -7,7 +7,7 @@ import type {
   RuntimeOptions,
   SessionRuntimeInfo,
 } from '../../shared/contracts'
-import { isModelSwitchCommand } from '../../shared/queued-commands'
+import { isModelSwitchCommand, modelSwitchTarget } from '../../shared/queued-commands'
 import { configureRuntime, executeCommand, getRuntimeOptions } from '../api'
 import { DialogFrame } from '../components/DialogFrame'
 import { providerName } from '../session-presentation'
@@ -45,10 +45,18 @@ export function RuntimeDialog({
   const lastStatus = useRef(sessionStatus)
   const statusChanges = useRef(0)
   const runtimeStatus = loadedStatus ?? sessionStatus
+  // The session's runtime when the options were asked for: a value changed
+  // since then is newer than the answer.
+  const [asked, setAsked] = useState<SessionRuntimeInfo>()
+  const liveRuntime = useRef(session?.runtime)
   // Copilot's own /model switches a terminal session in place.
   const switchable =
     modelSwitch && session?.provider !== 'claude' && session?.executionMode === 'tmux'
   const lineId = useId()
+
+  useEffect(() => {
+    liveRuntime.current = session?.runtime
+  })
 
   useEffect(() => {
     if (lastStatus.current === sessionStatus) return
@@ -69,12 +77,14 @@ export function RuntimeDialog({
     setLoadedStatus(undefined)
     setError(undefined)
     const changes = statusChanges.current
+    const runtimeAsked = liveRuntime.current
     void getRuntimeOptions(computerId, sessionId)
       .then((loaded) => {
         if (!active) {
           return
         }
         setOptions(loaded)
+        setAsked(runtimeAsked)
         // An answer older than a status change is no news of the status.
         if (loaded.status && statusChanges.current === changes) {
           setLoadedStatus(loaded.status)
@@ -100,16 +110,20 @@ export function RuntimeDialog({
   }
   const targetSession = session
 
-  // Read live on every render, so a late answer or a switch that lands
-  // can't leave the form on a model the session has left.
-  const currentModelId = session.runtime?.model ?? options?.current.model
+  // Read on every render, so a late answer or a switch that lands can't
+  // leave the form on a model the session has left.
+  const current = options ? latestRuntime(options.current, asked, session.runtime) : undefined
+  const currentModelId = current?.model
   const currentModel = options?.models.find((model) => model.id === currentModelId)
-  const base = options ? baseSettings(options, session.runtime, switchable) : undefined
+  const base = options && current ? baseSettings(options.models, current, switchable) : undefined
   const configuration = options && base ? shownSettings(options.models, base, edits, switchable) : undefined
   const selectedModel = options?.models.find(
     (model) => model.id === configuration?.model,
   )
   const queued = session.queuedPrompts || []
+  const lastSwitch = queued.findLast(
+    (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
+  )
   const plan =
     switchable && options && configuration && base && selectedModel
       ? changePlan({
@@ -123,13 +137,8 @@ export function RuntimeDialog({
             (prompt) => !(prompt.command && isModelSwitchCommand(prompt.content)),
           ).length,
           // The last one decides which model the session ends on.
-          waitingSwitch: queued.findLast(
-            (prompt) => prompt.command && isModelSwitchCommand(prompt.content),
-          )?.content.trim(),
-          contextTokens: largerKnown(
-            session.runtime?.contextTokens,
-            options.current.contextTokens,
-          ),
+          waitingModel: lastSwitch && modelSwitchTarget(lastSwitch.content),
+          contextTokens: current?.contextTokens,
         })
       : undefined
   const canApply = plan
@@ -145,12 +154,17 @@ export function RuntimeDialog({
     setError(undefined)
     try {
       if (plan?.kind === 'switch' && selectedModel) {
+        const returned = await executeCommand(targetSession.computerId, targetSession.id, {
+          command: `/model ${selectedModel.id}`,
+          enqueue: true,
+        })
+        // Said as the hub did it: still in the queue, or sent.
+        const waits = returned.queuedPrompts?.some(
+          (prompt) => prompt.command && modelSwitchTarget(prompt.content) === selectedModel.id,
+        )
         onConfigured(
-          await executeCommand(targetSession.computerId, targetSession.id, {
-            command: `/model ${selectedModel.id}`,
-            enqueue: true,
-          }),
-          plan.queued
+          returned,
+          waits
             ? `Model change queued: ${selectedModel.name}.`
             : `Switching to ${selectedModel.name}.`,
         )
@@ -197,7 +211,7 @@ export function RuntimeDialog({
                 // (and, without /model, the context) carries over.
                 setEdits({
                   model: model.id,
-                  contextTier: switchable ? undefined : edits.contextTier,
+                  contextTier: switchable ? undefined : configuration.contextTier,
                   mode: edits.mode,
                 })
               }}
@@ -325,7 +339,7 @@ export function RuntimeDialog({
 
 type ChangePlan =
   | { kind: 'none'; line: string }
-  | { kind: 'switch'; queued: boolean; line: string }
+  | { kind: 'switch'; line: string }
   | { kind: 'restart'; line: string }
 
 /**
@@ -358,23 +372,43 @@ function pickedDefaults(
 }
 
 /**
- * The session's settings as the untouched form shows them: live where the
- * session carries a value, otherwise as read with the options. A model not in
+ * The newer value of each field: the session's own once it has changed since
+ * the options were asked for, otherwise the options' answer (or the session's
+ * where the answer has none).
+ */
+function latestRuntime(
+  answer: SessionRuntimeInfo,
+  asked: SessionRuntimeInfo | undefined,
+  live: SessionRuntimeInfo | undefined,
+): SessionRuntimeInfo {
+  const latest = <K extends keyof SessionRuntimeInfo>(key: K): SessionRuntimeInfo[K] =>
+    live?.[key] !== undefined && live?.[key] !== asked?.[key] ? live?.[key] : answer[key] ?? live?.[key]
+  return {
+    model: latest('model'),
+    reasoningEffort: latest('reasoningEffort'),
+    contextTier: latest('contextTier'),
+    mode: latest('mode'),
+    contextTokens: latest('contextTokens'),
+  }
+}
+
+/**
+ * The session's settings as the untouched form shows them. A model not in
  * the catalog is shown as what a pick of the fallback would give.
  */
 function baseSettings(
-  options: RuntimeOptions,
-  live: SessionRuntimeInfo | undefined,
+  models: RuntimeModelOption[],
+  runtime: SessionRuntimeInfo,
   switchable: boolean,
 ): ConfigureRuntimeInput | undefined {
-  const current = options.models.find((entry) => entry.id === (live?.model ?? options.current.model))
-  const model = current ?? options.models[0]
+  const current = models.find((entry) => entry.id === runtime.model)
+  const model = current ?? models[0]
   if (!model) {
     return undefined
   }
-  const effort = live?.reasoningEffort ?? options.current.reasoningEffort
-  const tier = live?.contextTier ?? options.current.contextTier
-  const mode = live?.mode ?? options.current.mode
+  const effort = runtime.reasoningEffort
+  const tier = runtime.contextTier
+  const mode = runtime.mode
   const settings: ConfigureRuntimeInput = {
     model: model.id,
     reasoningEffort: model.reasoningEfforts[0],
@@ -440,7 +474,7 @@ function settingsPlan({
   model,
   working,
   queued,
-  waitingSwitch,
+  waitingModel,
   contextTokens,
 }: {
   configuration: ConfigureRuntimeInput
@@ -453,9 +487,11 @@ function settingsPlan({
   working: boolean
   /** Queued messages, not counting a waiting `/model`. */
   queued: number
-  waitingSwitch?: string
+  /** The model the last waiting `/model` switches to. */
+  waitingModel?: string
   contextTokens?: number
 }): ChangePlan {
+  const waitingSwitch = waitingModel && `/model ${waitingModel}`
   const modelChanged = configuration.model !== base.model || !currentKnown
   const restarts = [
     configuration.reasoningEffort !==
@@ -468,7 +504,7 @@ function settingsPlan({
     ? `${waitingSwitch} is waiting in the queue. Remove it there to stay on ${current ?? 'the current model'}.`
     : undefined
   if ((!modelChanged && restarts.length === 0) ||
-      (restarts.length === 0 && waitingSwitch === `/model ${configuration.model}`)) {
+      (restarts.length === 0 && waitingModel === configuration.model)) {
     return {
       kind: 'none',
       line: stay ?? 'Pick another model to switch without a restart.',
@@ -477,12 +513,16 @@ function settingsPlan({
   const restart = working
     ? 'restarts Copilot, so it applies only while idle. The conversation is kept.'
     : 'restarts Copilot now. The conversation is kept.'
+  // Weighed against the standard window, the smallest /model can leave:
+  // Copilot would stop on its compact dialog and hold the queue behind it.
+  const limit = model.contextTokenLimits?.default
+  const fits = contextTokens !== undefined && limit !== undefined && contextTokens <= limit
   if (restarts.length > 0) {
     return {
       kind: 'restart',
       line:
         `Changing ${restarts[0]} ${restart}` +
-        (modelChanged
+        (modelChanged && fits
           ? ` Change only the model to switch ${
             queued > 0 || waitingSwitch ? 'after the queue' : working ? 'after this turn' : 'without a restart'
           }.`
@@ -490,10 +530,7 @@ function settingsPlan({
         (stay ? ` ${stay}` : ''),
     }
   }
-  // Weighed against the standard window, the smallest /model can leave:
-  // Copilot would stop on its compact dialog and hold the queue behind it.
-  const limit = model.contextTokenLimits?.default
-  if (contextTokens === undefined || limit === undefined || contextTokens > limit) {
+  if (!fits) {
     return {
       kind: 'restart',
       line: `This conversation may not fit ${model.name}, so the change ${
@@ -520,12 +557,7 @@ function settingsPlan({
     : ''
   return {
     kind: 'switch',
-    queued: working || queued > 0 || Boolean(waitingSwitch),
     line: `Switches ${when}without a restart.${effort}${waiting}`,
   }
 }
 
-// The conversation only grows while the dialog is open.
-function largerKnown(live?: number, opening?: number): number | undefined {
-  return live === undefined ? opening : opening === undefined ? live : Math.max(live, opening)
-}

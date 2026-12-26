@@ -686,14 +686,6 @@ function recordingDuration(seconds: number): string {
 }
 
 const uncertainDeliveryWarning = 'This message may still be in the terminal. Check there before sending it again.'
-const previewDeliveryWarning = 'Your message from history may have been sent. Check the conversation before sending it again.'
-
-// The box looks the same after a sent and a refused history preview, so the
-// refusal says whose words it means.
-function previewRefusal(reason: string): string {
-  const sentence = /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`
-  return `Your message from history wasn’t sent: ${sentence}`
-}
 
 const pendingSessionPrefix = 'pending-session-'
 // Unique to this page, so nothing a previous page kept under a starting
@@ -13534,13 +13526,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         message: caught instanceof Error ? caught.message : String(caught),
         uncertain: deliveryUncertaintyFromError(caught) ?? true,
       }
-      // The box shows the parked draft, not the words that failed, so a
-      // banner about them says whose words it means.
-      let message = refusal.message
-      // The selection now, not the one this Send was rendered with: a session
-      // still starting has no row for selectedRef to hold.
-      const onScreen = (selectedRef.current && sessionKey(selectedRef.current) === liveKey) ||
-        (!selectedRef.current && selectedKeyStateRef.current === liveKey)
       if (!removedSessions.current.has(liveKey) || clearingSessions.current.has(liveKey) || awaitingReplacement) {
         if (receipt?.accepted) {
           acknowledgedStamp = submission.acknowledgesFailure
@@ -13583,27 +13568,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
-        } else if (preview && preview.draft && onScreen && !hubSignInExpired()) {
-          // #1147: a history preview's words are still in the conversation.
-          // Put back into the box they would mix with the draft parked behind
-          // the preview, so that draft stays as it was, binding included. With
-          // nothing parked, or with no banner that can be seen to say what
-          // happened (another session, or the sign-in notice in its place),
-          // they come back as on main.
-          updateComposerDrafts([], (current) => {
-            const draft = current[liveKey]
-            if (draft?.pendingSubmission?.id !== submission.id) {
-              return current
-            }
-            const { pendingSubmission: _refused, ...remaining } = draft
-            return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
-          })
-          message = refusal.uncertain ? previewDeliveryWarning : previewRefusal(refusal.message)
         } else {
           // A refusal of a Send that carried no token names the failure whose
           // resend is still open. While a queue waits behind that failure,
-          // its line answers it, so the words stay the person's own; with
-          // nothing waiting there is no line, and they take it on.
+          // its line answers it, so the words stay the person's own (and a
+          // copy parked behind a preview keeps its own binding); with nothing
+          // waiting there is no line, and they take it on.
           const othersFailure = acknowledgedFailure === undefined &&
             receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
           const token = othersFailure ? undefined : receipt?.failedAt ?? acknowledgedFailure
@@ -13613,7 +13583,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // perhaps by sending it, so the copy says it may already have
           // arrived. A lost answer keeps the token, and so does a 409 whose
           // body did not confirm the refusal, or a send that did not carry
-          // the copy's token.
+          // the copy's token, such as one from a history preview.
           const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
           const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
             !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
@@ -13634,8 +13604,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             spent || (deliveryUncertaintyFromError(caught) ?? true),
           )
         }
-        if (!held && onScreen) {
-          setError(message)
+        if (
+          !held && (
+            (selectedRef.current && sessionKey(selectedRef.current) === liveKey) ||
+            (!selectedRef.current && selectedKey === liveKey)
+          )
+        ) {
+          setError(caught instanceof Error ? caught.message : String(caught))
         }
       } else if (held) {
         // Its session is gone, and its queue with it.

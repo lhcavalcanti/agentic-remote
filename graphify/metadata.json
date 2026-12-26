@@ -2036,7 +2036,7 @@
     "server/session-patches.ts": "633521f91df523724d866fbb30e3584b18261c5abc9511e42655265c2bd365f2",
     "server/session-provenance.test.ts": "58da9f34b5f0b220c39c821069fcdc63b727ef0f84ae3c03b72c0cb645a2ad00",
     "server/session-provenance.ts": "e5367af4390ae7233b17346c665c7dc06fbf520e70deeef57eef84ea8d52495a",
-    "server/session-reply-durability.test.ts": "cc4ae0a83ca2c54a591ec73c2ecb2f18a77fdd1562528e8e9391abfd7cb99926",
+    "server/session-reply-durability.test.ts": "20d616ed8f4b98200602562ffe437e9e3e8ae4e8113f123612372a60d5ac4e33",
     "server/session-resource-cancellation.test.ts": "cda2bdb53d746f5062c123d18289a61b745fb1b9da5ee642c3142d01310b06a8",
     "server/session-resource-clear.test.ts": "7e17af8ab6d0a0319f0adc0e6d19693176ab2f37582f76d4b5560e8e1765f47c",
     "server/session-resource-providers.test.ts": "f37d050324717151b783d1d6cb75367a42bfc23faad66da6e6f22c84e22d3848",
@@ -2999,13 +2999,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "5642ea11b80f9461ce312a98ee0bcbc3206ed8e65fd811d94e03b16a389890e5",
+    "GRAPH_REPORT.md": "c5409728d5cdfdb6a8385189a9a22f44cca74c827bd4976cca775f645e5dcccc",
     "communities.json": "c40396547e5d051aabaff768c0ab506db52f8d988b84a9d3d034895dd02178b1",
-    "graph.html": "5de70e17c2a4fb7ae15081f4faeb2593132269ec1507a9f9e6b04d946e002f41",
-    "graph.json": "24efe095a818e06808a1f37ac246f031db265a8d6f20e064249d6408953e3ee8"
+    "graph.html": "22375f414137e6b82339d7766fc67996f799195d6432a95157bf1430d367ad3f",
+    "graph.json": "238a6f808c20bafd1564ca904b9de5c22467eeac7e1b62b316b7c3cc004eb50f"
   },
   "schema_version": 1,
-  "source_commit": "93d5c642d85fcce984381f3272fc8ba4856131f7",
-  "source_fingerprint": "9fbd0e2caeb9a67d9482555170b335c6588e789d35cbde129f38eb6eee6cdc7e",
+  "source_commit": "29a69bba741222973e21da3686d69f55ddd7ec2c",
+  "source_fingerprint": "9f91b4b71d9f77d961368577879f57f6a9b12b2f2c77ae4d3e5cfad37c37fbbb",
   "working_tree_changes": []
 }

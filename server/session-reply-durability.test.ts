@@ -2552,7 +2552,7 @@ describe('Answers queued with the clear of their question', () => {
       const f = await clearedAnswerFixture(site)
       stubWake(f)
       const save = f.store.saveAnswer.bind(f.store)
-      let returned: { session: SessionDetail } | undefined
+      let returned: { session: SessionDetail, owned: boolean } | undefined
       vi.spyOn(f.store, 'saveAnswer').mockImplementationOnce(async (...args) => {
         const saving = save(...args)
         void f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)

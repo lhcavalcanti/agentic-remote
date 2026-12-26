@@ -7346,7 +7346,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     folderTrust?: PendingPermission,
   ): Promise<SessionDetail> {
     assertTerminalMessageFits(content)
-    const wasIdle = this.store.get(sessionId)?.status === 'idle'
     // Every caller found the owner live, but only discovery grants it
     // recovery (see liveTerminalAdmissions). Recorded before the write so a
     // pass that lands with it still sees the admission.
@@ -7381,7 +7380,9 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       throw error
     }
     if (this.store.isManagedOpen(sessionId)) this.liveTerminalAdmissions.delete(sessionId)
-    if (!wasIdle || folderTrust) {
+    // The status as it is now: a pass that took the turn's end in while this
+    // write waited found no queue to drain.
+    if (this.store.get(sessionId)?.status !== 'idle' || folderTrust) {
       // Nothing else drains mid-turn, so the queue is polled for the composer.
       if (steer) this.retryTerminalQueueClaim(sessionId)
       return queued
@@ -11541,7 +11542,12 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       const latestCompletionAt = events.findLast((event, index) =>
         index >= (projection?.metadataStart ?? 0) && (isForegroundCompletionEvent(event) ||
           event.type === 'subagent.completed' || event.type === 'subagent.failed'))?.timestamp
-      if (latestCompletionAt && Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt)) {
+      // This pass turning the session idle is that end too: a message queued
+      // after Copilot logged it, but before the hub read it, has no later one.
+      if (
+        (!wasIdle && updated.status === 'idle') ||
+        (latestCompletionAt && Date.parse(latestCompletionAt) >= Date.parse(firstQueuedAt))
+      ) {
         // The turn holding the queue just ended: its head goes in now, not
         // when its wait for Copilot's prompt was next due to look.
         if (!wasIdle) this.clearTerminalQueueRetry(sessionId)

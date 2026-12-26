@@ -319,7 +319,7 @@
   }
 
   @media (max-height: 480px) {
-    :root[data-ui="v2"] .app-shell--bottom-notices .timeline {
+    :root[data-ui="v2"] .app-shell--bottom-notices:not(.app-shell--keyboard-open) .timeline {
       padding-block: 0;
     }
   }

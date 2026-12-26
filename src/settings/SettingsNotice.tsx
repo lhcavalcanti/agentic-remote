@@ -2,7 +2,8 @@ import { Settings, X } from 'lucide-react'
 
 /**
  * A setting the hub refused or another device changed first: in the app's
- * notices bar, or in classic App settings, which the bar waits behind.
+ * notices bar, or in a dialog that saves settings (classic App settings, Status
+ * line), which the bar waits behind.
  */
 export function SettingsNotice({ className = '', message, onDismiss }: {
   className?: string

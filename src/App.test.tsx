@@ -28229,6 +28229,23 @@ describe('App', () => {
     expect(screen.queryByText(/wasn’t saved/)).toBeNull()
   })
 
+  it('reports a refused status line choice inside the Status line dialog, which the notices wait behind', async () => {
+    render(<App />)
+    const textarea = await screen.findByLabelText('Message')
+    await waitFor(() => expect(fetchSettingsProfile).toHaveBeenCalled())
+    fireEvent.change(textarea, { target: { value: '/statusline' } })
+    fireEvent.keyDown(textarea, { key: 'Enter' })
+    const dialog = await screen.findByRole('dialog', { name: 'Status line' })
+    vi.mocked(saveSettingsChanges).mockRejectedValueOnce(
+      Object.assign(new Error('The hub refused it'), { statusCode: 400 }),
+    )
+    fireEvent.click(within(dialog).getByLabelText('Working directory'))
+    expect(await within(dialog).findByText('Status line wasn’t saved: The hub refused it')).toBeVisible()
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Dismiss settings notice' }))
+    expect(screen.queryByText(/wasn’t saved/)).toBeNull()
+    expect(dialog).toContainElement(document.activeElement as HTMLElement)
+  })
+
   it('does not report automatic order reconciliation as a failed user reorder', async () => {
     vi.mocked(listComputers).mockResolvedValue([computer, secondComputer])
     vi.mocked(listSessions).mockResolvedValue([session, secondSession])

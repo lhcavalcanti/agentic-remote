@@ -2522,13 +2522,17 @@ function EmptyConversation({ onCreate, onKnowledge }: {
 function StatuslineDialog({
   open,
   settings,
+  settingsNotice,
   onChange,
   onClose,
+  onDismissSettingsNotice,
 }: {
   open: boolean
   settings: StatuslineSettings
+  settingsNotice?: string
   onChange: (settings: StatuslineSettings) => void
   onClose: () => void
+  onDismissSettingsNotice: () => void
 }) {
   if (!open) {
     return null
@@ -2539,6 +2543,10 @@ function StatuslineDialog({
       onClose={onClose}
       title="Status line"
     >
+      {settingsNotice ? (
+        <SettingsNotice className="app-settings-dialog__notice" message={settingsNotice}
+          onDismiss={onDismissSettingsNotice} />
+      ) : null}
       <StatuslineControls onChange={onChange} settings={settings} />
     </DialogFrame>
   )
@@ -18316,8 +18324,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       <StatuslineDialog
         onChange={setStatusline}
         onClose={() => setStatuslineOpen(false)}
+        // The app's notices wait behind a dialog, in either UI.
+        onDismissSettingsNotice={() => settingsClient.dismissNotice()}
         open={statuslineOpen}
         settings={statusline}
+        settingsNotice={settingsNotice(settingsProfile)}
       />
       {selected ? (
         <BackgroundTasksDialog

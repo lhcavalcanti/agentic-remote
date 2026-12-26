@@ -3763,14 +3763,19 @@ Priority order:
 - On a short phone, on its side or above the keyboard, the bar MUST leave a
   message box with nothing above it (no fork strip or held queue's line) and
   Send in sight whenever the window has room for them without it, scrolling
-  its own notices instead. In a short v2 window, keyboard closed, the bar
+  its own notices instead. On a phone on its side (480 px high or less) the
+  keyboard leaves no room to share, so while it is open the bar waits at no
+  height, out of sight as it would be behind the keyboard: a notice that arrives
+  meanwhile MUST still be announced at once, and the bar MUST return when the
+  keyboard closes. In a short v2 window, keyboard closed, the bar
   takes the session status row's room while it shows, as a held queue's line
   does, moving focus from that row to Session actions, which MUST then list
   Background tasks. A
   conversation following its latest message MUST keep following it when the
   bar appears or changes height.
 - While a dialog is open, in either UI, the notices MUST be hidden and out of
-  reach, and they MUST return when it closes. Classic App settings, a dialog,
+  reach, and they MUST return when it closes. A dialog that saves a setting
+  while open (classic App settings, and the Status line dialog in either UI)
   MUST therefore report a refused or conflicting setting itself, inside the
   dialog and dismissible there, keeping the focus within the dialog.
 - A deployed UI change required to expose a newly available provider MUST

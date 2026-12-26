@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `ad7efe5264fe7ca5f489549fd4b8ad075b2d63ce74b12cf95edce6074cb9a062`
+Snapshot: `4c1a245eaa461a6a29da6f6ac9cb09b909031641250033d24b41a1341d154195`
 
-Source checkout: `d92e7102d38227b4716d20789fbf79fa9f247c25`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `c44a063c0dd50ae77701064e320c8b32012048b3`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 1059 files · ~1,820,687 words
+- 1059 files · ~1,820,705 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
@@ -1524,7 +1524,7 @@ Nodes (5): DocumentViewControls(), actions, outline, MarkdownDocumentView, Docum
 
 ### Community 286 - "MermaidDiagram.test.tsx"
 Cohesion: 0.22
-Nodes (3): getDiagramFromText, mermaidModule, render_
+Nodes (3): ganttLinks, mermaidModule, render_
 
 ### Community 287 - "Phase"
 Cohesion: 0.25

@@ -1400,7 +1400,7 @@
     "e2e/live-dictation.pw.ts": "b33fb9e43fff14221948c1f6a802496b1c138c0f95f9945b515f3c8fb5973be3",
     "e2e/live-dictation.pw.ts-snapshots/v2-listening-bars-no-preference-chromium-linux.png": "7ced9493eb3f01847a5693730249ede1a093db75e0b6225282e7b0e9fcd2c554",
     "e2e/long-sent-message.pw.ts": "9699dec72def8df45b0d60cd93b9dd1ef72ead0d61b1c68280fa61e21e9f9344",
-    "e2e/mermaid-viewer.pw.ts": "daef17716c22dfa6c84acbbc2515517aed8ffb69e758543b1df215cc60913600",
+    "e2e/mermaid-viewer.pw.ts": "d094e297247eeaa55a226e3ca2215f0ad7b94e021d993ee6bdb271ff8d049c6c",
     "e2e/nested-knowledge.pw.ts": "81eef00b2f302820e5efb66c32619c09d7378583bd3570723ff0b768161c93c9",
     "e2e/oracle-attachments.pw.ts": "e91cbefe109cb6226b1a5322a3853f93bfc893c9c352fb62eb12961ff68424d6",
     "e2e/oracle-automatic-turns.pw.ts": "2aecf14ebb4cded70771486d8789180a2dbe163c054e5822200d2cb5bbe2e6b4",
@@ -2244,8 +2244,8 @@
     "src/MarkdownCodeBlock.test.tsx": "f92210b2bad77a9df4da410e7b428737b033301ade52d5c08b610aafb2779885",
     "src/MarkdownCodeBlock.tsx": "d69989f2fb317145596010432b8ba5ae51e7733059d4e05e2c11625348fcdf7b",
     "src/MermaidDiagram.real.test.tsx": "ceb9a1f176b48b1c84b3cbf5174b16ac08dc833ce59b40613a380478588a2dcd",
-    "src/MermaidDiagram.test.tsx": "870bb608075060aafcba4c9ff1b141e896662d44f88fe27324ba23df0b9ad574",
-    "src/MermaidDiagram.tsx": "8d3494fc4498f1cf1c3eab3be2f9a79808bf9aa253d424f6369446225b8293d1",
+    "src/MermaidDiagram.test.tsx": "6ee351ea2974f7b43c214b15c4db5270f1d8029d0acfb44e78dced2a97ade015",
+    "src/MermaidDiagram.tsx": "d56df1b71a84e12de8cded8f750a61b9c66b97c8bed687bb88d0a6e2320c0830",
     "src/MessageTime.test.tsx": "1213cf06d48e39a9d71952d971e2d74f214085b0db40271024114ef829efefd7",
     "src/MessageTime.tsx": "f01bd1e9c20588c003f064e1c372f36d61994847b21f0a40293d98362eb46692",
     "src/ModelFamilyIcon.test.tsx": "81499ed571b87a0c53aeb1cd94c6132779e515057edf157815b4b47c57549f81",
@@ -3011,13 +3011,13 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "79ed3326415cc8b94b438776d9e9d72c66330edac918e89c53c78acf0ac75aef",
-    "communities.json": "ed82c7368fa6207c932b5db7ef734e1a177f7d4cdf6e8682fdacf988ab0e1b0c",
-    "graph.html": "78d402fcc5eecf85d8eaca46fd2e6711630db0e27cdb041747a21506c3aa8da8",
-    "graph.json": "0d74b8b1532744e8a9a81914dbd230a72a3a86e36b964b621ee7108d1dd8500c"
+    "GRAPH_REPORT.md": "c2ab4d222a0b6c40ab00b7d462ea6525c7315635029337482f5472fc7003783e",
+    "communities.json": "cdb7859c82f6e2fdd28785ecb6643e67094a1886de5761573d7a15aaba63347f",
+    "graph.html": "bc35439c711cdc67ea9446a841751b9d0fed20ccf908e8700ae5a077d1afe73a",
+    "graph.json": "e06a47a8f06007e4eda098819af4aa154a066c02b3b6ca11fd433c3488ab07f4"
   },
   "schema_version": 1,
-  "source_commit": "d92e7102d38227b4716d20789fbf79fa9f247c25",
-  "source_fingerprint": "ad7efe5264fe7ca5f489549fd4b8ad075b2d63ce74b12cf95edce6074cb9a062",
+  "source_commit": "c44a063c0dd50ae77701064e320c8b32012048b3",
+  "source_fingerprint": "4c1a245eaa461a6a29da6f6ac9cb09b909031641250033d24b41a1341d154195",
   "working_tree_changes": []
 }

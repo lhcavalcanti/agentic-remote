@@ -12076,8 +12076,12 @@ describe('AgentService deletion', () => {
       const recovery = service.store.get(client.session.sessionId)!.failedPrompt!
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
+      // The name it had before is this message, refused with its current name.
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({
+          statusCode: 409, uncertainDelivery: true, message: expect.stringContaining('sent again meanwhile'),
+          submission: { failedAt: recovery.failedAt, accepted: false },
+        })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()

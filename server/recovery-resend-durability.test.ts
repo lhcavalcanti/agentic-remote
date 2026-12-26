@@ -578,6 +578,35 @@ describe('Durable recovery resend ownership', () => {
     expect(context.service.store.get(sessionId)?.failedPrompt?.replaces).toBeUndefined()
   })
 
+  it.each(['message', 'command'] as const)('answers a %s sent under a name its failure had before with the current one, sending nothing', async (kind) => {
+    const context = await fixture(kind)
+    context.terminal.send.mockRejectedValueOnce(Object.assign(new Error('Check the native draft'), {
+      statusCode: 409, uncertainDelivery: true,
+    }))
+    await expect(context.send(context.service)).rejects.toMatchObject({ submission: { accepted: false } })
+    const claimed = context.service.store.get(sessionId)!.failedPrompt!.failedAt!
+    const decision = await prepareDecision(context, context.service, claimed)
+    const pastes = context.pastes.length
+    const deliveries = context.terminal.send.mock.calls.length
+    const persisted = JSON.stringify((await context.persisted()).sessions[sessionId].failedPrompt)
+    // Either name it had before is refused with its current one; nothing is written.
+    await expect(context.send(context.service, originalToken)).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: true, submission: { sessionId, failedAt: decision, accepted: false },
+    })
+    const refusal = await context.send(context.service, claimed).catch((error: unknown) => error)
+    expect(refusal).toMatchObject({
+      statusCode: 409, uncertainDelivery: true, submission: { sessionId, failedAt: decision, accepted: false },
+    })
+    expect((refusal as Error).message).toBe("This message was sent again meanwhile. Nothing was sent now: check the conversation, then send it again only if it's needed.")
+    expect(JSON.stringify((await context.persisted()).sessions[sessionId].failedPrompt)).toBe(persisted)
+    expect(context.pastes).toHaveLength(pastes)
+    expect(context.terminal.send.mock.calls.length).toBe(deliveries)
+    // A name it never had is still somebody else's answer: a definite no.
+    await expect(context.send(context.service, 'synthetic-unknown')).rejects.toMatchObject({
+      statusCode: 409, uncertainDelivery: false,
+    })
+  })
+
   it('never publishes a resend while it is out, and shows a refused one again', async () => {
     const context = await fixture()
     context.terminal.send.mockRejectedValueOnce(Object.assign(new Error('Check the native draft'), {

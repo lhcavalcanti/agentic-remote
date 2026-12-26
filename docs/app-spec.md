@@ -2445,13 +2445,18 @@ emptied by its own Send on its way is not empty here, since that Send's answer
 decides about the token. After a reload, the unconfirmed Send's text comes
 back with the token of the failure still shown; once no failure is shown, it
 comes back with its "Delivery could not be confirmed" warning and no token. A
-copy follows its failure's new name, which the hub gives: a failure renamed
-by a resend (its claim or a prepared decision) MUST list the tokens it had
-before (`replaces`, the last eight), and a new failure lists none. A copy whose
-token is among them, untouched, edited or bound by a refusal, MUST take the new
-token while the box has text, also when the rename came while its Send was out
-and a reload followed; an untouched copy whose words the hub no longer holds
-is replaced as before. The hub's refusal of other work while a recovery's resend awaits its
+copy in the box keeps the token it was handed: a failure renamed by a resend
+(its claim or a prepared decision) MUST list the tokens it had before
+(`replaces`, the last eight), and a new failure lists none. The line and the
+box treat a copy whose token is among them as this failure's copy while the
+box has text, and nothing in the browser is re-stamped. The hub MUST answer a
+Send carrying one of those earlier tokens without sending or writing anything:
+a 409 that may not have been delivered (`uncertainDelivery: true`) with a
+receipt naming the current token, so the box's next Send answers the current
+name. An older computer that renames without `replaces` behaves as before:
+the copy is treated as another failure's. A refusal of a Send that carried no
+token whose receipt names the failure already shown when that Send left binds
+nothing, since it is about that failure's own resend. The hub's refusal of other work while a recovery's resend awaits its
 receipt is about somebody else's message and is decided before anything of
 this one is claimed or written: it MUST be a definite 409
 (`uncertainDelivery: false`) that names no failure, so the words come back as

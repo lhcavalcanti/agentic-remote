@@ -813,6 +813,32 @@ function clearStored(key: string): void {
   }
 }
 
+const declinedFailurePrefix = 'agentic-remote:composer-declined:'
+
+function readDeclinedFailures(): Map<string, string> {
+  const declined = new Map<string, string>()
+  try {
+    for (let index = 0; index < localStorage.length; index += 1) {
+      const name = localStorage.key(index)
+      const stamp = name?.startsWith(declinedFailurePrefix) ? localStorage.getItem(name) : null
+      if (name && stamp) declined.set(name.slice(declinedFailurePrefix.length), stamp)
+    }
+  } catch {
+    // Unreadable storage remembers nothing, as with the other records.
+  }
+  return declined
+}
+
+// #1052: a token answers a failure under its current name or under one the
+// hub says it had before a resend renamed it.
+function answersFailure(
+  token: string | undefined,
+  failed: { content: string, failedAt?: string, replaces?: string[] } | undefined,
+): boolean {
+  if (token === undefined || !failed) return false
+  return token === (failed.failedAt || failed.content) || failed.replaces?.includes(token) === true
+}
+
 type CapturedTranscriptionOwner = { owner: AudioOwnerPin | undefined } | { error: unknown }
 
 const settingNames: Record<SettingsProfileKey, string> = {
@@ -4535,16 +4561,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // #1052: the failure whose copy the person emptied out of the box during a
   // hold. It is not put back for that failure; stamps are unique, so a renamed
   // one may be offered again.
-  // Kept across a reload beside the other recovery records.
-  const declinedFailures = useRef(new Map<string, string>(Object.entries(
-    readStoredOrder<Record<string, string>>('agentic-remote:composer-declined-failures', {}),
-  )))
-  // Per key: another window keeps its own sessions' entries.
+  // Kept across a reload beside the other recovery records, one item per
+  // session, so windows never write each other's.
+  const [declinedAtLoad] = useState(readDeclinedFailures)
+  const declinedFailures = useRef(declinedAtLoad)
   function storeDeclinedFailure(key: string, stamp?: string) {
-    const stored = readStoredOrder<Record<string, string>>('agentic-remote:composer-declined-failures', {})
-    if (stamp === undefined) delete stored[key]
-    else stored[key] = stamp
-    writeStored('agentic-remote:composer-declined-failures', JSON.stringify(stored))
+    if (stamp === undefined) clearStored(declinedFailurePrefix + key)
+    else writeStored(declinedFailurePrefix + key, stamp)
   }
   // Which draft was put in the composer by a recovery, and for which failure.
   // Survives a reload beside the draft itself, because after one the text is
@@ -9900,10 +9923,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     )
   }
 
-  function removeUntouchedRecovery(key: string, handed: string): boolean {
+  function removeUntouchedRecovery(key: string, handed: string) {
     const existing = composerDraftsRef.current[key]
     if (!existing) {
-      return false
+      return
     }
     const draft = durableComposerDraft(key, existing)
     // A missing failure marker does not acknowledge an HTTP submission.
@@ -9918,7 +9941,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // without its token, as an edited one does.
       boxBusyWriting(key)
     ) {
-      return false
+      return
     }
     // Cleared where it is: behind a history preview that is really open, in
     // the parked draft, so the preview stays; otherwise in the box.
@@ -9927,11 +9950,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       updateComposerDrafts([key], (current) =>
         writeComposerContent(current, key, { text: '', pastes: [] }),
       )
-      return true
+      return
     }
     composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
     updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
-    return true
   }
 
   // A queued message being rewritten, or dictation listening or finishing,
@@ -9986,27 +10008,19 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // screen has an offline tab resending it when it comes back.
         const held = restoredDraftStamps.current[key]
         const stamp = failed.failedAt || failed.content
-        // The same message under a new name, as the hub says (#1052): a
-        // copy of it, untouched, edited or bound by a refusal, follows it.
-        const renamed = held !== undefined && Boolean(failed.replaces?.includes(held))
-        if (held !== undefined && held !== stamp && (renamed || !protectedDraft)) {
+        // A copy of the same message under a name it had before (#1052)
+        // keeps that name while the box has text: the hub answers it with
+        // the current one.
+        const draft = composerDrafts[key]
+        const answering = answersFailure(held, failed) && Boolean(draft && durableComposerDraft(key, draft).text)
+        if (held !== undefined && held !== stamp && !protectedDraft && !answering) {
           const handed = restoredDraftContents.current[key]
-          // An untouched copy is replaced, unless it is still the words the
-          // hub holds under the new name.
-          const cleared = handed !== undefined && !protectedDraft &&
-            (!renamed || handed !== failed.content) && removeUntouchedRecovery(key, handed)
-          const draft = composerDrafts[key]
-          if (renamed && !cleared && draft && durableComposerDraft(key, draft).text) {
-            rememberRestoredDraft(key, stamp, handed ?? failed.content, protectedDraft)
-            handledFailures.current.set(key, stamp)
-            restoredFailures.current.set(key, stamp)
-            // The line reads the token from refs, which do not redraw.
-            updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
-          } else {
-            forgetRestoredDraft(key)
-            handledFailures.current.delete(key)
-            restoredFailures.current.delete(key)
+          if (handed !== undefined) {
+            removeUntouchedRecovery(key, handed)
           }
+          forgetRestoredDraft(key)
+          handledFailures.current.delete(key)
+          restoredFailures.current.delete(key)
         }
         restoreFailedPromptRef.current(key, failed.content, failed.failedAt)
         // Said again every time the text comes back. A reload, a reconnect or
@@ -13337,6 +13351,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // can tell that one from a failure it has not answered.
     let acknowledgedStamp: string | undefined
     const acknowledgedFailure = submission.acknowledgesFailure
+    // The failure on screen as this Send left: one it caused cannot have been.
+    const shownAtSend = failureStampFor(targetKey)
     let admitted = false
     // What became of a held message, for its queue.
     let outcome: HeldDeliveryOutcome | undefined
@@ -13546,7 +13562,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          const token = receipt?.failedAt ??
+          // A refusal of a Send without a token that names the failure already
+          // on screen is about that failure's own open resend (an older
+          // computer's answer), not this Send: the words stay the person's own.
+          const othersFailure = acknowledgedFailure === undefined && submittedRecoveryToken === undefined &&
+            receipt?.failedAt !== undefined && receipt.failedAt === shownAtSend
+          const token = othersFailure ? undefined :
+            receipt?.failedAt ??
             acknowledgedFailure ??
             submittedRecoveryToken
           // #1052: a refusal of a token nothing answers to any more releases
@@ -14910,14 +14932,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // #1052: the message box holds the copy of the failure a queue is held by,
   // so the box's own Send is that answer: the session's draft (the one parked
   // behind a history preview) has text, is not a queued message being
-  // rewritten, and carries the failure's token. The line reads only this.
+  // rewritten, and carries the failure's token, current or one the hub says
+  // it had before. The line reads only this.
   function boxHoldsFailure(session: ManagedSession | undefined): boolean {
     const failed = session?.failedPrompt
     if (!session || !failed) return false
     const key = sessionKey(session)
     const draft = composerDrafts[key]
     if (!draft || draft.queuedEdit) return false
-    if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failed.failedAt) return false
+    if (!answersFailure(restoredFailures.current.get(key) ?? restoredDraftStamps.current[key], failed)) return false
     const history = composerHistoryRef.current[key]
     const text = history && history.index < history.messages.length ? history.draft : draft.text
     return Boolean(text.trim())

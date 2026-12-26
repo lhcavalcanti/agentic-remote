@@ -358,6 +358,7 @@ export class ClaudeAgentService
         supportsTmuxMigration: false,
         supportsBackgroundTasks: false,
         supportsQueuedPromptDispatch: true,
+        supportsSkipFailedPrompt: true,
         supportsSteering: false,
         supportsLaunchIdentity: true,
         supportsSessionResources: true,
@@ -2673,6 +2674,14 @@ export class ClaudeAgentService
     }).finally(() => { pending.completion = undefined })
     pending.completion = completion
     return completion
+  }
+
+  /** Skip it on a held queue (#1052): drops the failure and lets the queue go on. */
+  async skipFailedPrompt(sessionId: string, failedAt: string): Promise<SessionDetail> {
+    const skipped = await this.store.skipFailedPrompt(sessionId, failedAt, this.active.has(sessionId))
+    this.publish(skipped)
+    if (skipped.queuedPrompts?.length) this.wakeQueue(sessionId)
+    return this.queuedDispatches.view(skipped)
   }
 
   private wakeQueue(sessionId: string): void {

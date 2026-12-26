@@ -23,6 +23,7 @@ import { resolveDataDirectory } from './paths.js'
 import { isNativeTerminalApproval, permissionActivity } from './terminal-approval-events.js'
 import { canArchiveSession, mergeSessionRetention, sessionRetentionSchema } from './session-retention.js'
 import { closedSessionContext, isClosedSessionContext } from '../shared/closed-sessions.js'
+import { skippedMessageNotice, skippedMessageNoticePrefix } from '../shared/skipped-message.js'
 import {
   pageTranscript, transcriptMoved, windowTranscript,
   type SessionReadOptions, type TranscriptPage, type TranscriptPageQuery, type TranscriptReader,
@@ -470,6 +471,18 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 }
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
+/** Notices the app wrote itself, kept when provider history replaces a transcript. */
+const retainedNoticePrefixes = [terminalHandoffNoticePrefix, skippedMessageNoticePrefix]
+
+/**
+ * Work still being delivered or recovered, which settles by itself: a
+ * recovery brief, a claimed terminal head, an SDK admission or a dispatch
+ * intent. src/queue-hold.ts names the same list as the client sees it, and
+ * server/session-store.test.ts pairs the two.
+ */
+function deliveringOrRecovering(session: Readonly<StoredSession>): boolean {
+  return Boolean(session.recoverySeed || session.terminalQueueDispatch || session.sdkQueueAdmission || session.queuedDispatch)
+}
 
 /**
  * A steer typed into the turn a queue delivery waits behind joins that turn:
@@ -749,6 +762,7 @@ function cloneSession(session: StoredSession): SessionDetail {
     messages: [...(archivedMessages || []), ...detail.messages],
     executionMode: backend === 'terminal' ? 'tmux' : 'sdk',
     ...(terminalQueueDispatch ? { terminalQueueDispatchPending: true } : {}),
+    ...(sdkQueueAdmission ? { sdkQueueAdmissionPending: true } : {}),
     ...(recoverySeed ? { recoverySeedState: recoverySeed.state } : {}),
     ...(restartRecovery ? { restartRecovery } : {}),
   }
@@ -1409,7 +1423,7 @@ export class SessionStore {
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoffNotices = session.messages.filter((message) =>
-        message.role === 'notice' && message.id.startsWith(terminalHandoffNoticePrefix) &&
+        message.role === 'notice' && retainedNoticePrefixes.some((prefix) => message.id.startsWith(prefix)) &&
         !messages.some((entry) => entry.id === message.id))
       session.messages = markGeneratedPrompt(session, handoffNotices.length
         ? [...messages, ...handoffNotices].sort((a, b) => a.createdAt.localeCompare(b.createdAt))
@@ -3346,6 +3360,39 @@ export class SessionStore {
       stored.failedPrompt = undefined
       stored.recoveryResend = undefined
     }, expected === undefined ? undefined : (stored) => stored.failedPrompt?.failedAt === expected)
+  }
+
+  /**
+   * Skip it (#1052): drops the failure that `failedAt` names, leaving its text
+   * quoted in the conversation, and settles an error status so the queue
+   * behind it can drain. Refused once somebody else has answered it, on a
+   * retained record, and while anything is still being delivered or recovered.
+   */
+  async skipFailedPrompt(sessionId: string, failedAt: string, running = false, now = Date.now()): Promise<SessionDetail> {
+    return this.mutate(sessionId, (stored) => {
+      assertSessionNotRetained(stored, 'skipping a held message')
+      const failed = stored.failedPrompt
+      if (failed?.failedAt !== failedAt) {
+        throw Object.assign(new Error('That message was already answered, here or in another window.'), { statusCode: 409 })
+      }
+      if (deliveringOrRecovering(stored)) {
+        throw Object.assign(new Error('A message is still being delivered or recovered. Wait for it to settle.'), { statusCode: 409 })
+      }
+      const createdAt = new Date(now).toISOString()
+      stored.messages.push({
+        id: `${skippedMessageNoticePrefix}${randomUUID()}`, role: 'notice', createdAt,
+        content: skippedMessageNotice(failed.content, failed.uncertain === true),
+      })
+      stored.failedPrompt = undefined
+      stored.recoveryResend = undefined
+      if (stored.status === 'error') {
+        // A turn still going on stays running, so nothing offered for an idle
+        // session appears beside it.
+        stored.status = stored.pendingPermission || stored.pendingUserInput ? 'waiting' : running ? 'running' : 'idle'
+        stored.activity = permissionActivity(stored.pendingPermission) || stored.pendingUserInput?.question
+      }
+      stored.updatedAt = createdAt
+    })
   }
 
   async shiftQueuedPrompt(

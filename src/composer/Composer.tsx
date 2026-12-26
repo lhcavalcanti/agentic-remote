@@ -4,6 +4,9 @@ import { AttachmentStrip } from './AttachmentStrip'
 import { ComposerActions } from './ComposerActions'
 import { HeldMessageList } from './HeldMessageList'
 import { QueuedPromptList } from './QueuedPromptList'
+import { DeliveryWaitLine, QueueHoldLine } from './QueueHoldLine'
+import { deliveryWait, queueHold, queueHoldQuote } from '../queue-hold'
+import { sessionKey } from '../session-presentation'
 import { SlashCommandMenu } from './SlashCommandMenu'
 import type { ComposerProps } from './types'
 
@@ -38,6 +41,11 @@ export function Composer(props: ComposerProps) {
     composerRef,
     audioInputRef,
     onDiscardUnconfirmed,
+    onResolveQueueHold,
+    onQueueHoldFocusLost,
+    queueHoldSkip,
+    queueHoldEditedCopy,
+    holdLineHidden,
     onSaveQueuedPromptEdit,
     onCancelQueuedPromptEdit,
     onDragOver,
@@ -94,8 +102,24 @@ export function Composer(props: ComposerProps) {
               </>
             )
             : null
+  const hold = queueHold(selected)
+  const wait = deliveryWait(selected)
   return (
     <footer className="composer-area">
+      {/* Outside the context's scroll, so no strip or list can push it out of sight. */}
+      {hold ? (
+        <QueueHoldLine
+          disabled={Boolean(queueActionId) || sending || uploadingFile || transcribing || selectedRetained}
+          editedCopy={queueHoldEditedCopy}
+          hidden={holdLineHidden}
+          hold={hold}
+          key={`${sessionKey(selected)}\n${hold.acknowledges}`}
+          onFocusLost={onQueueHoldFocusLost}
+          onResolve={(action) => onResolveQueueHold(action, hold.acknowledges)}
+          quote={queueHoldQuote(selected)}
+          skipAvailable={Boolean(queueHoldSkip)}
+        />
+      ) : wait ? <DeliveryWaitLine hidden={holdLineHidden} key={sessionKey(selected)} reason={wait} /> : null}
       <div className="composer-context">
         {notice}
         {selected.queuedDispatch || queuedEditUnconfirmed ? (

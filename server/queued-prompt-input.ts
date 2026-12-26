@@ -10,6 +10,9 @@ export const updateQueuedPromptSchema = z.object({
   content: promptContent.refine((content) => content.trim().length > 0, 'Message cannot be blank'),
 })
 
+/** Skip it on a held queue: names the failure it answers, as a send would. */
+export const skipFailedPromptSchema = z.object({ failedAt: z.string().min(1).max(64) })
+
 export const dispatchConfirmedQueuedPromptSchema = updateQueuedPromptSchema.extend({
   expectedContent: promptContent,
 })

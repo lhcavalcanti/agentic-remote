@@ -2408,6 +2408,53 @@ MUST NOT dispatch or enqueue another copy, or clear a newer recovery. Unrelated
 ordinary sends MUST NOT consume recovery. A new uncertain provider-start outcome
 MUST remain explicitly uncertain; the supplied token is not proof of delivery.
 
+A failed prompt with messages queued behind it, and no delivery or recovery in
+progress, MUST show as a held queue: a line above the message box quoting the
+failed message's first 30 graphemes (cut at a space among the last 10 when
+there is one) and how many messages wait, with Send again and Skip it. The
+session row's status MUST be "Queue held", or Working while a turn runs. While
+the hold exists, the red "may still be in the terminal" warning for the same
+failure MUST NOT show. While the line is on screen, neither does the "Delivery
+could not be confirmed" note for a copy of that failure in the box. The open
+on-screen keyboard hides the line (and the #1127 line), and the note MUST then
+show for a copy of an uncertain failure. Answering from the line MUST be the same
+as answering from another tab, with one text per failure: while the message box
+shows that failure's copy, restored or bound to its token, as the session's own
+draft (not behind a side question, a queued edit, a history preview, running
+dictation or a recording), Send again MUST be the box's
+Send with what the box holds now, and the line MUST say so once that copy is
+edited. Otherwise Send again MUST send the original with the failure's token,
+classified as the box classifies it, refuse one this app would answer itself,
+and leave the box, and any dictation or recording into it, as it is. While the
+box is sending, uploading or transcribing, Send again MUST be disabled. Skip it MUST be refused with 409 unless the token
+still matches, while the session is retained, and while a delivery or recovery
+is pending; otherwise it clears the failure, settles an error status, leaves a
+notice quoting its text, and wakes the queue; in the window that pressed it,
+the box's copy of that failure (the parked draft while a history preview is
+open, which stays open) MUST go if it equals the failed text exactly, and
+otherwise keep its text and stop answering the failure. A box Send carrying the
+token of the failure its copy answers that is refused with 409 and no receipt, while no recovery claim is
+live and the session no longer shows a failure under that token, MUST let go of
+the token, keep the text and the "Delivery could not be confirmed" warning, so
+the next Send is a new message; a lost answer keeps the token.
+While an answer from the line is out, neither the line nor the box MUST send
+again, and the hub MUST NOT show the failure while a recovery claim on it is
+live; while it is hidden so, no window restores, clears or unbinds a copy of
+it, even into a box cleared meanwhile, and a refused Send again shows it
+again. A computer
+that does not advertise Skip it MUST NOT show it, and the line then MUST NOT
+mention skipping.
+
+While the hub's own Ctrl+Q delivery has not started, and the event log shows
+the turn over, no card waiting, no background agent and an attached
+background shell running, the same place MUST say "Copilot is holding the last
+message sent from the queue until its background commands end.", with nothing
+to answer, until the message starts or those shells end. It is derived on each
+read of the log and never stored; a held queue shows instead when both apply
+(#1127). In a short UI v2 window the held queue's line takes the status row's
+place and Session actions MUST then list Background tasks; this line leaves
+the row in place, since its task count leads to those commands.
+
 If provider lookup fails before a query is registered, its unstarted queued
 admission MUST be restored before completion cleanup can erase it. Refused
 restoration MUST retain durable recovery, and cleanup MUST preserve newer owners.

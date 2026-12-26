@@ -195,14 +195,13 @@ function drawDiagram(
       // still being typed.
       suppressErrorRendering: true,
     })
-    // A Gantt task's links, as Mermaid parsed them. Read before rendering: a
-    // parse resets the diagram id Mermaid's own binding looks elements up by.
-    // Over the size limit, render draws its warning without parsing.
-    const db = /^\s*gantt\b/im.test(source) && source.length <= (mermaid.mermaidAPI.getConfig().maxTextSize ?? 50_000)
-      ? (await mermaid.mermaidAPI.getDiagramFromText(source)).db as { getLinks?: () => Map<string, string> }
+    // Mermaid opens a Gantt task's link itself. Its one Gantt store then holds
+    // the links of the chart it drew; an empty chart is how to reach it.
+    const gantt = /\bgantt\b/i.test(source)
+      ? (await mermaid.mermaidAPI.getDiagramFromText('gantt\n')).db as { getLinks?: () => Map<string, string> }
       : undefined
-    const links = db?.getLinks && new Map(db.getLinks())
     const result = await mermaid.render(id, source, measuringContainer())
+    const links = gantt?.getLinks && new Map(gantt.getLinks())
     return { ...result, links, bound: release }
   })
   drawing = next

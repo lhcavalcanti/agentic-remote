@@ -14885,7 +14885,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const draft = durableComposerDraft(key, existing)
     if (expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || [])) !== content) return
     const history = composerHistoryRef.current[key]
-    if (!history) {
+    if (!history || history.index >= history.messages.length) {
       setComposerForKey(key, '')
       return
     }

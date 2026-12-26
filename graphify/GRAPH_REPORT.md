@@ -1,8 +1,8 @@
 # Agentic Remote - Graphify code map
 
-Snapshot: `4295cc0da1cd0220c67930c507a72e18c59fd3e41c67d368034d793bd5c3de4a`
+Snapshot: `04231851897663b224be519269bb10e5f4a21110712ab9bc9c71586729497472`
 
-Source checkout: `cab8c799008b298c7cfe23160b1453315f3c8d21`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
+Source checkout: `9b514f5e85f7f2028ae6bf2ae0854c9ed612151b`; working-tree contents are hashed in `metadata.json`. Check freshness by content, not by comparing HEAD.
 
 Run `python3 graphify/manage.py check` before querying and `python3 graphify/manage.py update` after source changes.
 
@@ -12,7 +12,7 @@ Documentation, styles, images, and other non-code files are inventoried but **no
 
 
 ## Corpus Check
-- 1056 files · ~1,804,811 words
+- 1056 files · ~1,804,920 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary

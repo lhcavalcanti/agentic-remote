@@ -9573,6 +9573,23 @@ describe('App', () => {
       await waitFor(() => expect(box).toHaveValue(left))
     })
 
+    it('clears an untouched copy browsed back to from a history preview when Skip is answered', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const { box } = await boundCopy('Ship the synthetic report', [...heldSession.messages, earlier])
+      vi.mocked(skipFailedPrompt).mockResolvedValue({
+        ...heldSession, messages: [...heldSession.messages, earlier], failedPrompt: undefined, queuedPrompts: [],
+      })
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      fireEvent.keyDown(box, { key: 'ArrowDown' })
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.click(await within(screen.getByRole('group', { name: 'Queue on hold' })).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledTimes(1))
+      await waitFor(() => expect(box).toHaveValue(''))
+      expect(failures()).not.toHaveProperty(['computer-1:session-1'])
+    })
+
     it('keeps an edited copy parked behind a preview that reads as the skipped text', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }

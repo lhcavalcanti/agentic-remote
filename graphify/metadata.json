@@ -2225,8 +2225,8 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "b06300c1d62f5f4f9181d8e1b4ad77b132a7af99bdc5447cfb070e8fdb675531",
-    "src/App.tsx": "91087b639e232d0db738c813948045a7b79503b9a4931d5e7d54553a7e56d49f",
+    "src/App.test.tsx": "8bdaa424012853eab0995fa79cd30102d2219feef406a138ad171cb559bb2ecf",
+    "src/App.tsx": "8140bfc49ad1195262a055d501279d18f616523aeb0e4425d4a8ad0a466f9cd8",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
     "src/HtmlPreview.test.tsx": "05125e6ff6ee539f4ac2df066fdfc9878fa492484f9e87404b89834ccb6c5ed4",
@@ -3005,22 +3005,16 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "58bd3ced131f1fefc68c94a062fc24703aed329e3e2bd4c10124aaf94ac126d2",
+    "GRAPH_REPORT.md": "1dfdbdaea4a1b3bd57b509356a682f064c3243f7f2f619e5bf872ae4bf104630",
     "communities.json": "bffa2fe324eff2adfaaa13f44806632b0c83eac7d19111d92138ef4ea7537627",
-    "graph.html": "5a78bac102e5eddc91d1291d3e87941952b6125df7aabbfd58a9f7427862bb44",
-    "graph.json": "614d4d130787e828ef0a5f90727acc6e32118a9dc3e13aaa53e012051fb10d47"
+    "graph.html": "087c77fda2458640abbfe4ab0b5cabef13be327cd0957f9a6f86d129b7693b6f",
+    "graph.json": "c179c5b159231a16e883347b060a626475de2050ba68758592e2dd8b805a86ef"
   },
   "schema_version": 1,
-  "source_commit": "cab8c799008b298c7cfe23160b1453315f3c8d21",
-  "source_fingerprint": "4295cc0da1cd0220c67930c507a72e18c59fd3e41c67d368034d793bd5c3de4a",
+  "source_commit": "9b514f5e85f7f2028ae6bf2ae0854c9ed612151b",
+  "source_fingerprint": "04231851897663b224be519269bb10e5f4a21110712ab9bc9c71586729497472",
   "working_tree_changes": [
-    "docs/app-spec.md",
-    "server/session-store.test.ts",
-    "server/session-store.ts",
-    "shared/skipped-message.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/session-response-order.test.ts",
-    "src/session-response-order.ts"
+    "src/App.tsx"
   ]
 }

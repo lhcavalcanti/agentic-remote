@@ -2470,7 +2470,7 @@ words come back as the person's own, without a token or a warning. With
 nothing waiting there is no line, and the words take the receipt's token, so
 the next Send answers that failure. A declined copy belongs to its session's
 line: when /clear replaces the session the decline is dropped, and the new
-session offers the copy again. This does not promise anything more for older
+session offers the copy again; a deleted session's decline is forgotten. This does not promise anything more for older
 paired computers: one that renames without `replaces`, or that names an open
 resend while nothing waits, behaves as before this change; with messages
 waiting, own words stay unbound with them too. Otherwise Send

@@ -3936,10 +3936,37 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
    * A level check behind every wake of a terminal queue: a head left at rest
    * on an idle session, with nothing else owning its next step, is drained
    * as a message queued on an idle session would be. It goes however old the
-   * last completion is, since the hub tracks its own dispatches. A terminal
-   * that is gone is left to discovery and Reopen.
+   * last completion is, since the hub tracks its own dispatches. A due head
+   * is confirmed against the log as it is now: a version not yet taken in is
+   * left to the pass that takes it in, and a log whose last root start or end
+   * is a shutdown is left to discovery and Reopen, as is a terminal that is
+   * gone. A relaunched Copilot may log its resume only with the next input,
+   * but a message queued there goes by the direct drain; a lost wake needs a
+   * turn's end, which comes after a resume.
    */
   private async drainQueueAtRest(sessionId: string): Promise<void> {
+    const promptId = this.queueAtRest(sessionId)
+    const atRest = this.queuesAtRest.get(sessionId)
+    if (!promptId) {
+      this.queuesAtRest.delete(sessionId)
+    } else if (atRest?.promptId !== promptId) {
+      this.queuesAtRest.set(sessionId, { promptId, since: performance.now() })
+    } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
+      if (!(await this.terminalController.has(sessionId).catch(() => false))) {
+        this.queuesAtRest.delete(sessionId)
+      } else if (await this.sessionEventVersion(sessionId) === this.eventLogVersions.get(sessionId)) {
+        const events = await this.sessionEventReader(sessionId)
+        const shutDown = events.findLast((event) => rootProcessStart(event) || isForegroundCompletionEvent(event))
+          ?.type === 'session.shutdown'
+        // The awaits above can change anything, so the head must still be at rest.
+        this.queuesAtRest.delete(sessionId)
+        if (!shutDown && this.queueAtRest(sessionId) === promptId) await this.drainTerminalQueue(sessionId)
+      }
+    }
+  }
+
+  /** The head of a queue nothing else owns on an idle terminal session, if there is one. */
+  private queueAtRest(sessionId: string): string | undefined {
     const promptId = this.store.inspect(sessionId, (session) => {
       const head = session.queuedPrompts?.[0]
       return this.externalSessionIds.has(sessionId) && session.status === 'idle' && head &&
@@ -3948,19 +3975,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         !session.interruption && !session.archivedAt && !session.pendingPermission && !session.pendingUserInput
         ? head.id : undefined
     })
-    const atRest = this.queuesAtRest.get(sessionId)
     if (!promptId || this.stopped || this.deletedSessionIds.has(sessionId) || this.isTerminalRecoveryPending(sessionId) ||
         this.pendingTerminalQueueClaims.has(sessionId) || this.pendingTerminalQueueSettlements.has(sessionId) ||
         this.drainingSessions.has(sessionId) || this.pendingTerminalPromptDispatches.has(sessionId) ||
         this.heldTerminalQueues.has(sessionId) || this.startupTerminalQueues.has(sessionId) ||
-        this.terminalQueueStates.get(sessionId)?.message === QUEUE_REOPEN_MESSAGE) {
-      this.queuesAtRest.delete(sessionId)
-    } else if (atRest?.promptId !== promptId) {
-      this.queuesAtRest.set(sessionId, { promptId, since: performance.now() })
-    } else if (performance.now() - atRest.since >= QUEUE_AT_REST_MS) {
-      this.queuesAtRest.delete(sessionId)
-      if (await this.terminalController.has(sessionId).catch(() => false)) await this.drainTerminalQueue(sessionId)
-    }
+        this.rediscoveredTerminalQueues.has(sessionId) ||
+        this.terminalQueueStates.get(sessionId)?.message === QUEUE_REOPEN_MESSAGE) return undefined
+    return promptId
   }
 
   private isTerminalRecoveryPending(sessionId: string): boolean {
@@ -11206,6 +11227,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
 
   private async syncTranscripts(passStartedAt?: number): Promise<void> {
     if (this.stopped) return
+    for (const id of this.queuesAtRest.keys()) if (!this.externalSessionIds.has(id)) this.queuesAtRest.delete(id)
     const sessionIds = new Set([
       ...this.externalSessionIds,
       ...this.sessions.keys(),

@@ -556,8 +556,10 @@ enter an exclusive Clear lease from an unrelated admission.
 Every wake of a terminal queue has a level check behind it: after each
 transcript pass has taken in the log, the watcher drains a head left 1.5 s at
 rest on an idle session that nothing else owns (no retry, settlement, drain,
-dispatch, hold, failure, interruption or open request), and leaves a terminal
-that is gone to discovery and Reopen.
+dispatch, hold, rediscovery, failure, interruption or open request). A due head
+waits for the pass that takes in a log changed since the last one, and a
+terminal that is gone or a log whose last root start or end is a shutdown is
+left to discovery and Reopen.
 
 Native startup queue intent is captured from managed-open persisted sessions
 before discovery can mark other live terminals open. Startup seeds the existing

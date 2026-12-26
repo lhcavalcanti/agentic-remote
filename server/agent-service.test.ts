@@ -13217,6 +13217,7 @@ describe('AgentService deletion', () => {
         service['pendingTerminalQueueClaims'].set(sessionId, { retryAt: Date.now() + 60_000, retryDelay: 60_000 })
       }],
       ['a drain is running', (_service, _sessionId, holdDrain) => { holdDrain() }],
+      ['rediscovery owns the queue', (service, sessionId) => { service['rediscoveredTerminalQueues'].set(sessionId, 'resume') }],
       ['the queue waits for Reopen', (service, sessionId) => {
         service['terminalQueueStates'].set(sessionId, {
           state: 'waiting', promptId: 'left-queued', message: 'Reopen the session to resume queued delivery.',
@@ -13277,6 +13278,78 @@ describe('AgentService deletion', () => {
 
         setPaneBusy(false)
         await passes(10_000)
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a due head to the pass that takes in a log changed since the last one', async () => {
+      const { service, sessionId, terminal, log, sent, passes, settle } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        // The due check reads the terminal, and the log grows meanwhile.
+        const before = terminal.has.mock.calls.length
+        terminal.has.mockImplementationOnce(async () => {
+          log('session.idle', Date.now() - 400)
+          return true
+        })
+        let checks = 0
+        while (terminal.has.mock.calls.length === before) {
+          if ((checks += 1) > 10) throw new Error('The head never fell due')
+          await passes(750)
+        }
+        expect(sent()).toEqual([])
+
+        vi.advanceTimersByTime(750)
+        await service.refreshTranscripts()
+        await settle()
+
+        expect(sent()).toEqual(['queued after the end'])
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('leaves a queue alone when the log ends in a shutdown and the terminal still answers', async () => {
+      const { service, sessionId, terminal, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 1_000)
+        log('session.shutdown', Date.now() - 500, { shutdownType: 'routine' })
+        await service.sendMessage(sessionId, 'queued after the shutdown', true)
+        await service.refreshTranscripts()
+
+        await passes(3_000)
+
+        expect(terminal.has).toHaveBeenCalled()
+        expect(sent()).toEqual([])
+        expect(service.store.get(sessionId)).toMatchObject({ queuedCount: 1 })
+        expect(service.store.get(sessionId)?.failedPrompt).toBeUndefined()
+        expect(service.store.get(sessionId)?.queueState).toBeUndefined()
+      } finally {
+        await service.stop()
+      }
+    })
+
+    it('forgets a queue at rest whose session discovery dropped', async () => {
+      const { service, sessionId, log, sent, passes } = await idleTerminal()
+      try {
+        log('session.idle', Date.now() - 500)
+        await service.sendMessage(sessionId, 'queued after the end', true)
+        await service.refreshTranscripts()
+        await passes(750)
+        const external: Set<string> = service['externalSessionIds']
+        external.delete(sessionId)
+        await passes(3_000)
+
+        // Back after discovery: it rests 1.5 s again before it goes.
+        external.add(sessionId)
+        await passes(750)
+        expect(sent()).toEqual([])
+        await passes(1_500)
 
         expect(sent()).toEqual(['queued after the end'])
       } finally {

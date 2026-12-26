@@ -1904,26 +1904,29 @@ export function createBackgroundTaskProjector(
         if (!id) {
           continue
         }
-        // Work seen before by the agent's ID alone is this task's: it becomes
-        // the task, or its activity joins the one already there.
+        // Work seen before by the agent's ID alone is this task's: its start
+        // and activity join the task, which this event names and describes.
         const orphan =
           toolCallId && eventAgentId && eventAgentId !== id
             ? tasks.get(eventAgentId)
             : undefined
         if (orphan) tasks.delete(eventAgentId!)
-        const known = tasks.get(id)
-        const previous = known || (orphan && { ...orphan, id })
-        if (previous && !known) tasks.set(id, previous)
+        const previous = tasks.get(id)
         const current =
           event.type === 'subagent.started' &&
             previous &&
             isTerminalTaskStatus(previous.status)
             ? eventTask(id, event.timestamp, data, assumeBackground)
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
-        if (orphan && known) {
-          for (const line of orphan.progress?.recentActivity || []) {
-            addActivity(current, line.message, line.timestamp)
-          }
+        if (orphan) {
+          if (!previous) current.startedAt = orphan.startedAt
+          // In time order, so the newest lines survive the cap.
+          const lines = [
+            ...(orphan.progress?.recentActivity || []),
+            ...(current.progress?.recentActivity || []),
+          ].sort((a, b) => Date.parse(a.timestamp) - Date.parse(b.timestamp))
+          if (current.progress) current.progress = { ...current.progress, recentActivity: [] }
+          for (const line of lines) addActivity(current, line.message, line.timestamp)
         }
         if (eventAgentId) {
           aliases.set(eventAgentId, id)

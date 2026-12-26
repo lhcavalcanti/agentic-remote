@@ -1406,6 +1406,76 @@ describe('background task adapter', () => {
     expect(tasks[0].progress?.recentActivity).toEqual(seen)
   })
 
+  it('describes the task taken over from the agent ID by the event that names it', () => {
+    const events = [
+      {
+        type: 'tool.execution_start', id: 'agent-tool', parentId: null, agentId: 'agent-1',
+        timestamp: '2026-09-02T08:00:10.000Z',
+        data: { toolCallId: 'agent-shell', toolName: 'bash', executionMode: 'sync', arguments: { command: 'pnpm test', mode: 'sync' } },
+      },
+      {
+        type: 'subagent.completed', id: 'agent-done', parentId: null, timestamp: '2026-09-02T08:00:20.000Z',
+        data: { toolCallId: 'task-call', agentId: 'agent-1', agentName: 'reviewer', agentType: 'code-review' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const [task] = backgroundTasksFromEvents(events, { assumeBackground: true })
+
+    expect(task).toMatchObject({
+      id: 'task-call', agentType: 'code-review', description: 'reviewer', executionMode: 'background',
+      startedAt: '2026-09-02T08:00:10.000Z', status: 'completed',
+    })
+  })
+
+  it('keeps the newest activity, in time order, when an orphan joins a task with a full history', () => {
+    const at = (second: number) => `2026-09-02T08:${String(Math.floor(second / 60)).padStart(2, '0')}:${String(second % 60).padStart(2, '0')}.000Z`
+    const own = Array.from({ length: MAX_TASK_ACTIVITY_LINES + 5 }, (_, index) => ({
+      type: 'tool.execution_start', id: `own-${index}`, parentId: null, agentId: 'task-call',
+      timestamp: at(100 + index), data: { toolCallId: `own-tool-${index}`, toolName: `own-${index}` },
+    }))
+    const events = [
+      {
+        type: 'subagent.started', id: 'start', parentId: null, timestamp: at(1),
+        data: { toolCallId: 'task-call', agentName: 'reviewer', executionMode: 'background' },
+      },
+      {
+        type: 'tool.execution_start', id: 'orphan-tool', parentId: null, agentId: 'agent-1',
+        timestamp: at(50), data: { toolCallId: 'orphan-tool', toolName: 'orphan' },
+      },
+      ...own,
+      {
+        type: 'subagent.completed', id: 'done', parentId: null, timestamp: at(200),
+        data: { toolCallId: 'task-call', agentId: 'agent-1' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const task = backgroundTasksFromEvents(events, { assumeBackground: true }).find((entry) => entry.id === 'task-call')
+    const lines = task?.progress?.recentActivity || []
+
+    expect(lines.map((line) => line.message)).not.toContain('orphan')
+    expect(lines).toHaveLength(MAX_TASK_ACTIVITY_LINES)
+    expect(lines.at(-1)?.message).toBe(`own-${MAX_TASK_ACTIVITY_LINES + 4}`)
+    expect(lines.map((line) => line.timestamp)).toEqual([...lines.map((line) => line.timestamp)].sort())
+  })
+
+  it('takes over the work seen under the agent ID alone without its sync shell\'s mode', () => {
+    const events = [
+      {
+        type: 'tool.execution_start', id: 'agent-tool', parentId: null, agentId: 'agent-1',
+        timestamp: '2026-09-02T08:00:10.000Z',
+        data: { toolCallId: 'agent-shell', toolName: 'bash', executionMode: 'sync', arguments: { command: 'pnpm test', mode: 'sync' } },
+      },
+      {
+        type: 'subagent.completed', id: 'agent-done', parentId: null,
+        timestamp: '2026-09-02T08:00:20.000Z', data: { toolCallId: 'task-call', agentId: 'agent-1' },
+      },
+    ] as unknown as SessionEvent[]
+
+    const tasks = backgroundTasksFromEvents(events, { assumeBackground: true })
+
+    expect(tasks.map((task) => [task.id, task.executionMode])).toEqual([['task-call', 'background']])
+  })
+
   it('ends an idle multi-turn agent and works it again only while a message wakes it', () => {
     const events = [
       lifecycleEvent('start', 'subagent.started', '2026-09-03T08:00:00.000Z', {

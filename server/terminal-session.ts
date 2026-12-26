@@ -6836,7 +6836,7 @@ export function queuedSubmitKey(
  * found the paste in the pane but could not read a prompt, so nothing it saw
  * narrows the part. A paste without any must be drawn as its confirmation
  * drew it. Zero-width joiners count, in place, in every comparison once the
- * confirmation drew ours where we wrote them.
+ * prompt changed since the confirmation and either reading drew one.
  */
 export function composerContradictsPaste(
   composer: string | undefined,
@@ -6852,10 +6852,13 @@ export function composerContradictsPaste(
   if (own && drawn.includes(own)) return drawn !== own
   const markers = drawnPlaceholders(drawn, pasted)
   if (markers.length) return !(markers.length === 1 && markers[0][0] === drawn && drawn === confirmed)
-  // Joiners count once the confirmation drew ours where we wrote them; tmux
-  // or Copilot may drop them, and then they never count.
-  const keepJoiners = confirmed?.includes('\u200d') === true &&
-    visible(asDrawn(pasted), true).includes(visible(confirmed, true))
+  // Joiners count once the prompt changed since the confirmation and either
+  // reading drew one: the new reading must then match our text with its
+  // joiners. Unchanged, or none drawn (tmux or Copilot may drop them), they
+  // don't count. The cost: a terminal that drops some joiners and scrolls
+  // between the readings is refused.
+  const keepJoiners = confirmed !== undefined && drawn !== confirmed &&
+    (confirmed + drawn).includes('\u200d')
   const ownVisible = visible(asDrawn(pasted), keepJoiners)
   if (!ownVisible) return drawn !== confirmed
   const drawnVisible = visible(drawn, keepJoiners)

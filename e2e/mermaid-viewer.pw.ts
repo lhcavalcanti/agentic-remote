@@ -684,6 +684,8 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
       '  Ship :c, 2026-01-07, 3d',
       '  click a href "https://example.com/gantt"',
       '  CLICK c HREF "https://example.com/gantt"',
+      // Over Mermaid's 50,000-character limit only with its comments.
+      `%% ${'x'.repeat(50_000)}`,
     ].join('\n')
     const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(gantt) })
     try {

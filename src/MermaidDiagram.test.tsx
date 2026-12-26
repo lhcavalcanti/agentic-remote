@@ -5,12 +5,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MermaidDiagram } from './MermaidDiagram.js'
 
 const render_ = vi.hoisted(() => vi.fn())
-const getDiagramFromText = vi.hoisted(() => vi.fn(async () => ({ db: { getLinks: () => new Map() } })))
+// Mermaid's one Gantt store, which a render fills with the chart's links.
+const ganttLinks = vi.hoisted(() => new Map<string, string>())
 const mermaidModule = vi.hoisted(() => ({
   default: {
     initialize: vi.fn(),
     render: render_,
-    mermaidAPI: { getConfig: () => ({ maxTextSize: 50_000 }), getDiagramFromText },
+    mermaidAPI: { getDiagramFromText: async () => ({ db: { getLinks: () => ganttLinks } }) },
   },
 }))
 vi.mock('mermaid', () => mermaidModule)
@@ -234,15 +235,19 @@ describe('MermaidDiagram', () => {
     expect(description?.textContent).toBe('Open the notes')
   })
 
-  it('leaves a Gantt chart over Mermaid\'s size limit to Mermaid alone', async () => {
-    // Mermaid draws its size warning instead of parsing such a source.
-    getDiagramFromText.mockClear()
-    render_.mockResolvedValue({ svg: '<svg><title>Too big</title></svg>' })
-    const source = `gantt\n  Review :a, 2026-01-01, 1d\n%% ${'x'.repeat(50_000)}`
-    const { container } = render(<MermaidDiagram source={source} />)
+  it('opens a Gantt task\'s external link in a new tab, from the links the render parsed', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue(null)
+    render_.mockImplementation(async (id: string) => {
+      ganttLinks.clear()
+      ganttLinks.set('a', 'https://example.com/a')
+      return { svg: `<svg id="${id}"><rect id="${id}-a"></rect></svg>`, bindFunctions: () => {} }
+    })
+    const { container } = render(<MermaidDiagram source={'gantt\n  Review :a, 2026-01-01, 1d\n  click a href "https://example.com/a"'} />)
+    await waitFor(() => expect(container.querySelector('rect[id$="-a"]')).not.toBeNull())
 
-    await waitFor(() => expect(container.querySelector('.mermaid-diagram svg title')).toHaveTextContent('Too big'))
-    expect(getDiagramFromText).not.toHaveBeenCalled()
+    fireEvent.click(container.querySelector('rect[id$="-a"]')!)
+    expect(open).toHaveBeenCalledExactlyOnceWith('https://example.com/a', '_blank', 'noopener,noreferrer')
+    open.mockRestore()
   })
 
   it('keeps the description out of the name a node takes from its content', async () => {

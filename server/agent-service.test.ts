@@ -11990,7 +11990,7 @@ describe('AgentService deletion', () => {
     // the prompt a second time.
     await expect(
       service.sendMessage(created.id, 'the one that failed', true, failedAt),
-    ).rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+    ).rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('already been used') })
   })
 
   describe('Skip it on a held queue (#1052)', () => {
@@ -12077,7 +12077,7 @@ describe('AgentService deletion', () => {
       expect(recovery).toMatchObject({ content: 'Recovered prompt', uncertain: true })
       expect(recovery.failedAt).not.toBe(failedAt)
       await expect(service.sendMessage(client.session.sessionId, 'Recovered prompt', false, failedAt))
-        .rejects.toMatchObject({ statusCode: 409, message: expect.stringContaining('already been used') })
+        .rejects.toMatchObject({ statusCode: 409, uncertainDelivery: false, message: expect.stringContaining('already been used') })
       expect(terminal.send).toHaveBeenCalledOnce()
       if (acknowledgement) expect(acknowledgement).not.toHaveBeenCalled()
       acknowledgement?.mockRestore()

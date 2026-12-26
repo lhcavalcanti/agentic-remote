@@ -2437,7 +2437,9 @@ hold, a session's draft (the parked one behind an open history preview) that
 is empty, with no queued edit open and no dictation listening or finishing
 into it, MUST carry no failure token, however it was emptied (typing, a
 dictation that leaves nothing, a deleted history preview), and the copy is not
-put back, so words typed after it are a new message; selecting the copy and
+put back; a box emptied by its own Send on its way is not empty here, since
+that Send's answer decides about the token, and after a reload it holds the
+unconfirmed Send's text again, so words typed after it are a new message; selecting the copy and
 typing over it never empties the box, so that stays an edited copy. Otherwise Send
 again MUST send
 the original with the failure's token, classified as the box classifies it,
@@ -2459,7 +2461,10 @@ a whole body confirming nothing was handed over, while no recovery claim is
 live and the session no longer shows a failure under that token, MUST let go of
 the token, keep the text and the "Delivery could not be confirmed" warning, so
 the next Send is a new message; a lost answer, or a 409 whose body is
-missing, cut or unreadable, keeps the token.
+missing, cut or unreadable, keeps the token. The hub's refusal of a recovery
+token that has already been used is decided before anything is handed over,
+so it MUST say so (`uncertainDelivery: false`); an older computer that omits
+it keeps the token, as before.
 While an answer from the line is out, neither the line nor the box MUST send
 again, and the hub MUST NOT show the failure while a recovery claim on it is
 live; while it is hidden so, no window restores, clears or unbinds a copy of

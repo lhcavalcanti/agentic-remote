@@ -3263,7 +3263,7 @@ export class SessionStore {
       ) {
         throw Object.assign(
           new Error('That recovery decision has already been used. Review the current recovered prompt.'),
-          { statusCode: 409 },
+          { statusCode: 409, uncertainDelivery: false },
         )
       }
       // Checked in the same write that consumes the token: an interruption or

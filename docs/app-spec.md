@@ -2426,8 +2426,8 @@ is pending; otherwise it clears the failure, settles an error status, leaves a
 notice quoting its text, and wakes the queue; in the window that pressed it,
 the box's copy of that failure (the parked draft while a history preview is
 open, which stays open) MUST go if it equals the failed text exactly, and
-otherwise keep its text and stop answering the failure. A box Send answering a
-failure that is refused with 409 and no receipt, while no recovery claim is
+otherwise keep its text and stop answering the failure. A box Send carrying the
+token of the failure its copy answers that is refused with 409 and no receipt, while no recovery claim is
 live and the session no longer shows a failure under that token, MUST let go of
 the token, keep the text and the "Delivery could not be confirmed" warning, so
 the next Send is a new message; a lost answer keeps the token.

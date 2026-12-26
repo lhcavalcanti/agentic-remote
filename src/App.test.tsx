@@ -9590,6 +9590,58 @@ describe('App', () => {
       expect(failures()).not.toHaveProperty(['computer-1:session-1'])
     })
 
+    it('clears an untouched copy parked behind a preview when the skip reaches the socket first, leaving the preview open', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const messages = [...heldSession.messages, earlier]
+      holding({ ...heldSession, messages, failedPrompt: { ...heldSession.failedPrompt, uncertain: false } })
+      render(<App />)
+      await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      let answer!: (session: ManagedSession) => void
+      vi.mocked(skipFailedPrompt).mockReturnValue(new Promise((resolve) => { answer = resolve }))
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      fireEvent.click(await within(screen.getByRole('group', { name: 'Queue on hold' })).findByRole('button', { name: 'Skip it' }))
+      await waitFor(() => expect(skipFailedPrompt).toHaveBeenCalledTimes(1))
+      const skipped = { ...heldSession, messages, failedPrompt: undefined, queuedPrompts: [] }
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: skipped }),
+      } as MessageEvent))
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      expect(box).toHaveValue('Synthetic earlier message')
+      await act(async () => { answer(skipped) })
+      expect(box).toHaveValue('Synthetic earlier message')
+      fireEvent.keyDown(box, { key: 'ArrowDown' })
+      await waitFor(() => expect(box).toHaveValue(''))
+    })
+
+    it('keeps the parked copy\'s token and warning when a preview send is refused', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: '2026-07-22T00:00:01.000Z' }
+      const messages = [...heldSession.messages, earlier]
+      const { box, emit } = await boundCopy('Ship the edited synthetic report', messages)
+      // Every other condition for letting the token go holds: the failure was
+      // renamed and that one skipped.
+      emit({ type: 'session.upserted', session: { ...heldSession, messages, failedPrompt: undefined, queuedPrompts: [] } })
+      await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
+      const warned = screen.queryByText(/Delivery could not be confirmed/) !== null
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message'))
+      vi.mocked(sendMessage).mockRejectedValueOnce(spentToken())
+      await waitFor(() => expect(sendButton()).toBeEnabled())
+      fireEvent.click(sendButton())
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2].acknowledgesFailure).toBeUndefined()
+      await waitFor(() => expect(within(screen.getByRole('main')).getByRole('alert'))
+        .toHaveTextContent('This message was already answered.'))
+      expect(failures()).toHaveProperty(['computer-1:session-1'], 'failure-1')
+      // Main's restore puts the refused preview text back above the draft.
+      await waitFor(() => expect(box).toHaveValue('Synthetic earlier message\n\nShip the edited synthetic report'))
+      expect(screen.queryByText(/Delivery could not be confirmed/) !== null).toBe(warned)
+    })
+
     it('keeps an edited copy parked behind a preview that reads as the skipped text', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       const sent = { id: 'sent-1', role: 'user' as const, content: 'Ship the synthetic report', createdAt: '2026-07-22T00:00:01.000Z' }

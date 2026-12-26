@@ -9886,9 +9886,27 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     ) {
       return
     }
-    updateComposerDrafts([key], (current) =>
-      writeComposerContent(current, key, { text: '', pastes: [] }),
-    )
+    clearUntouchedCopy(key)
+  }
+
+  // #1052: an untouched copy that goes is cleared where it is: behind a
+  // history preview that is really open, in the parked draft, so the preview
+  // stays; otherwise in the box.
+  function clearUntouchedCopy(key: string) {
+    const history = composerHistoryRef.current[key]
+    if (!history || history.index >= history.messages.length) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    updateComposerDrafts([], (current) => {
+      const existing = current[key]
+      if (!existing) return current
+      const { deliveryUncertain: _copy, ...preview } = existing
+      return { ...current, [key]: preview }
+    })
   }
 
   function recoveryClaimLive(key: string): boolean {
@@ -13449,10 +13467,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it: the words stay, and the next Send is a new message rather
           // than the same refusal again. Somebody answered that failure,
           // perhaps by sending it, so the copy says it may already have
-          // arrived. A lost answer keeps the token.
-          const spent = token !== undefined && !receipt &&
-            caught instanceof SubmissionError && caught.statusCode === 409 &&
-            !recoveryClaimLive(liveKey) && failureStampFor(liveKey) !== token
+          // arrived. A lost answer keeps the token, and so does a send that
+          // did not carry the copy's token, such as one from a history preview.
+          const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
+          const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
+            !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
+            !recoveryClaimLive(liveKey) && failureStampFor(liveKey) !== acknowledgedFailure
           if (spent) {
             forgetRestoredDraft(liveKey)
             restoredFailures.current.delete(liveKey)
@@ -14884,14 +14904,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!existing) return
     const draft = durableComposerDraft(key, existing)
     if (expandComposerPastes(draft.text, activeComposerPastes(draft.text, draft.pastes || [])) !== content) return
-    const history = composerHistoryRef.current[key]
-    if (!history || history.index >= history.messages.length) {
-      setComposerForKey(key, '')
-      return
-    }
-    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
-    const { deliveryUncertain: _copy, ...preview } = existing
-    updateComposerDrafts([], (current) => ({ ...current, [key]: preview }))
+    clearUntouchedCopy(key)
   }
 
   // Focus the hold line no longer has, through an answer here or a change from

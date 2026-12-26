@@ -2572,65 +2572,93 @@ describe('Answers queued with the clear of their question', () => {
     expect(deliveredCopies(f, f.content)).toBe(1)
   })
 
-  it('stops holding the card after 90 s for a reply that never ends, and the next pass takes the log in', async () => {
+  it('ends a reply whose terminal hangs at its 90 s deadline with the answer saved, and presses nothing when the lock comes free later', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)
     const log = questionLog(f, 'ask-call')
-    let now = 1_000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    let hung = false
-    let release!: () => void
-    f.dismiss.mockImplementationOnce(() => new Promise<boolean>((resolve) => {
-      hung = true
-      release = () => resolve(false)
-    }))
-    const reply = f.reply().catch(() => undefined)
-    await vi.waitFor(() => expect(hung).toBe(true))
-
-    try {
-      // Copilot logs the dismissal, but the reply's tmux call never returns.
-      log.complete()
-      now += 89_000
-      await f.service.refreshTranscripts()
-      expect(f.store.get(sessionId)?.pendingUserInput?.requestId).toBe(f.requestId)
-
-      now += 2_000
-      await f.service.refreshTranscripts()
-      expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
-      expect(f.service['eventLogVersions'].get(sessionId)).toBeDefined()
-      expect(deliveredCopies(f, f.content)).toBe(1)
-    } finally {
-      release()
-      await reply
-    }
-  })
-
-  it('presses no key and accepts the reply when a pass replaces the card while the reply waits past its hold', async () => {
-    const f = await clearedAnswerFixture('free-text')
-    stubWake(f)
-    questionLog(f, 'ask-call')
-    let now = 1_000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    f.wait.mockResolvedValue(false)
+    let lockFree: (() => void) | undefined
     let pressed: boolean | undefined
     f.dismiss.mockImplementationOnce(async (...args: unknown[]) => {
-      // The reply waited for the terminal past its 90 s hold, and a permission
-      // took the pane; Copilot hasn't logged the question's end yet.
-      now += 91_000
-      f.terminal.pendingPermission = vi.fn(async () => ({
-        requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
-        options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
-      })) as never
-      f.terminal.inputReady = vi.fn(async () => false)
-      await f.service['syncTerminalUserInput'](sessionId)
+      await new Promise<void>((resolve) => { lockFree = resolve })
       pressed = await (args[3] as { stillPending: () => Promise<boolean> }).stillPending()
       return pressed
     })
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] })
+    let settled: unknown
+    try {
+      void f.reply().then(() => { settled = 'resolved' }, (error: unknown) => { settled = error })
+      await vi.waitFor(() => expect(lockFree).toBeDefined())
+      await vi.advanceTimersByTimeAsync(90_000)
+      expect(settled).toMatchObject({ statusCode: 409, uncertainDelivery: true })
+      // The abandoned dismissal gets the terminal after its deadline, the tool still open.
+      lockFree!()
+      await vi.waitFor(() => expect(pressed).toBeDefined())
+      expect(pressed).toBe(false)
+    } finally {
+      lockFree?.()
+      vi.useRealTimers()
+    }
+    expect(f.store.get(sessionId)?.pendingUserInput).toMatchObject({ requestId: f.requestId, savedAnswer: { content: f.content } })
 
-    await expect(f.reply()).resolves.toMatchObject({ pendingPermission: { requestId: 'terminal-permission:request' } })
-
-    expect(pressed).toBe(false)
+    // The hold ended with the reply, so the next pass takes the log in.
+    log.complete()
+    await f.service.refreshTranscripts()
+    expect(f.store.get(sessionId)?.pendingUserInput).toBeUndefined()
     expect(deliveredCopies(f, f.content)).toBe(1)
+  })
+
+  it('keeps a saved answer on its question beside a permission until the log closes the question', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    const log = questionLog(f, 'ask-call')
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    f.terminal.pendingPermission = vi.fn(async () => ({
+      requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+      options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+    })) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)).toMatchObject({
+      status: 'waiting',
+      pendingPermission: { requestId: 'terminal-permission:request' },
+      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
+    })
+    expect(queuedContents(f) ?? []).toEqual([])
+
+    log.complete()
+    f.complete.mockResolvedValue(true)
+    await f.service.refreshTranscripts()
+
+    expect(f.store.get(sessionId)).toMatchObject({
+      status: 'waiting', pendingUserInput: undefined, pendingPermission: { requestId: 'terminal-permission:request' },
+    })
+    expect(queuedContents(f)).toEqual([f.content])
+    expect(f.send).not.toHaveBeenCalled()
+  })
+
+  it('keeps a question beside the permission when its answer is saved while the permission probe runs', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    questionLog(f, 'ask-call')
+    f.terminal.pendingPermission = vi.fn(async () => {
+      await f.store.saveAnswer(sessionId, f.requestId, f.content)
+      return {
+        requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+        options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+      }
+    }) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)).toMatchObject({
+      pendingPermission: { requestId: 'terminal-permission:request' },
+      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
+    })
+    expect(queuedContents(f) ?? []).toEqual([])
   })
 
   it('keeps the card when an uncertain reply saves its answer and ends while the pane probe runs', async () => {
@@ -2739,6 +2767,8 @@ describe('Answers queued with the clear of their question', () => {
     f.service['activePrompts'].delete(sessionId)
     await f.store.saveAnswer(sessionId, f.requestId, f.content)
     await f.store.update(sessionId, (session) => { session.status = 'running' })
+    // The log has closed the question, so the permission replaces it.
+    f.complete.mockResolvedValue(true)
     f.terminal.pendingPermission = vi.fn(async () => ({
       requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
       options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
@@ -2781,6 +2811,7 @@ describe('Answers queued with the clear of their question', () => {
     const f = await clearedAnswerFixture('free-text')
     const log = questionLog(f, 'ask-call')
     log.complete()
+    f.complete.mockResolvedValue(true)
     await f.store.saveAnswer(sessionId, f.requestId, f.content)
     await f.store.update(sessionId, (session) => { session.status = 'running' })
     let permission: object | undefined = {

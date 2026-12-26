@@ -2964,7 +2964,6 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   private readonly terminalInputReplies = new Map<string, {
     input: UserInputReplyInput
     completion: Promise<SessionDetail>
-    since: number
   }>()
   private readonly terminalUserInputChecks = new Map<string, number>()
   private readonly terminalUpdateChecks = new Map<string, number>()
@@ -9781,7 +9780,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     }
     const completion = this.replyUserInputInternal(sessionId, requestId, input)
       .finally(() => this.terminalInputReplies.delete(key))
-    this.terminalInputReplies.set(key, { input: structuredClone(input), completion, since: performance.now() })
+    this.terminalInputReplies.set(key, { input: structuredClone(input), completion })
     return this.publicSession(await completion)
   }
 
@@ -10343,27 +10342,25 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
         return this.dismissTerminalFormForContinuation(sessionId, request, input, formDeadline)
       }
       if (terminalBacked) {
+        // Ends the reply, and with it its hold on the card, when tmux hangs.
+        const deadline = started + 90_000
+        const unsure = 'The question may not have closed. Your answer is saved and is sent once it closes; do not send it again.'
         let dismissed: boolean | undefined
         try {
-          dismissed = await this.terminalController.dismissUserInput?.(sessionId, undefined, undefined, {
-            stillPending: async () => this.store.get(sessionId)?.pendingUserInput?.requestId === requestId &&
-              !(await this.isToolCallComplete(sessionId, toolCallId)),
-          })
+          dismissed = await withSideQuestionTimeout(Promise.resolve(this.terminalController.dismissUserInput?.(sessionId, undefined, undefined, {
+            stillPending: async () => !(await this.isToolCallComplete(sessionId, toolCallId)) && Date.now() < deadline,
+          })), Math.max(0, deadline - Date.now()), unsure)
         } catch (error) {
           // The key may have gone out, so the answer stays saved; the log decides.
           dismissed = await this.waitForToolCompletion(sessionId, toolCallId)
-          const unsure = 'The question may not have closed. Your answer is saved and is sent once it closes; do not send it again.'
           if (!dismissed) {
             await this.store.claimTerminalRecovery(sessionId).catch(() => undefined)
             throw Object.assign(queueConflict(unsure), { uncertainDelivery: true, cause: error })
           }
         }
-        // A pass that cleared or replaced the card meanwhile has queued the answer.
-        const current = this.store.get(sessionId)
-        if (!dismissed && current && current.pendingUserInput?.requestId !== requestId) return this.publicSession(current)
         // Not dismissed: the prompt is probed before the log is read, so a
         // completion during the probe still counts.
-        const ready = !dismissed && await this.terminalHasEmptyReadyComposer(sessionId, Infinity)
+        const ready = !dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)
         if (dismissed) {
           await this.store.claimTerminalRecovery(sessionId)
           await this.waitForToolCompletion(sessionId, toolCallId)
@@ -11993,16 +11990,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       !this.answering(sessionId))
   }
 
-  /**
-   * A running reply owns its card: no refresh or pane sync touches it. A hung
-   * tmux call must not freeze the transcript, so the hold lasts 90 s at most
-   * (the longest form reply takes 60 s).
-   */
+  /** A running reply owns its card: no refresh or pane sync touches it. */
   private answering(sessionId: string): boolean {
     if (!this.terminalInputReplies.size) return false
     const id = this.store.inspect(sessionId, (s) => s.pendingUserInput?.requestId)
-    const reply = id === undefined ? undefined : this.terminalInputReplies.get(JSON.stringify([sessionId, id]))
-    return reply !== undefined && performance.now() - reply.since < 90_000
+    return id !== undefined && this.terminalInputReplies.has(JSON.stringify([sessionId, id]))
   }
 
   /**
@@ -12141,10 +12133,13 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (stored.permissionId === permission.requestId && stored.terminalOnly === permission.answerInTerminal) {
         return
       }
+      // A question with a saved answer stays beside the permission until the
+      // log closes it, as it would before a newer question; so does one saved during the probe.
+      const keepQuestion = stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (session.pendingPermission?.requestId !== stored.permissionId || currentEventReply() || this.answering(sessionId)) return false
         session.pendingPermission = permission
-        replaceQuestion(session)
+        if (!(session.pendingUserInput?.savedAnswer && (keepQuestion || !stored.savedAnswer))) replaceQuestion(session)
         session.status = 'waiting'
         session.activity = permissionActivity(permission)
         return true

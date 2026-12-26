@@ -1870,19 +1870,22 @@ Questions and permissions are the highest-priority UI state.
   that question (the reply, a refresh, a newer question or permission, a
   recovery) puts the saved answer first in the queue as a steer, behind a
   failed head, so a turn that goes on after the dismissal receives it and an
-  idle prompt takes it normally. While the reply runs it holds its card, for
-  at most 90 s: no transcript refresh or pane sync changes it, and the first
-  pass after the reply (or after those 90 s) takes in what the log gained
-  meanwhile. Outside a reply, a refresh
+  idle prompt takes it normally. While the reply runs it holds its card: no
+  transcript refresh or pane sync changes it, and the first pass after the
+  reply takes in what the log gained meanwhile. A free-text reply ends 90 s
+  after it starts, as a form reply ends at its budget: at that deadline it
+  returns HTTP 409 with `uncertainDelivery: true`, the answer stays saved, and
+  a dismissal that gets the terminal later presses nothing. Outside a reply, a refresh
   that observes the same question keeps the answer saved, and one that sees a
   different pane question keeps the card while the session log still shows
-  the saved one pending, or when the answer was saved during its probe. A permission that replaces the question queues the
-  answer, which waits until the permission is answered and then goes into the
-  turn that goes on. Closing the session, or a stopping launch, discards it
+  the saved one pending, or when the answer was saved during its probe. A
+  permission keeps such a question beside it by the same rule: both cards
+  show, the permission first, nothing is typed while either is open, and the
+  clear that follows once the log closes the question queues the answer. A
+  permission that replaces a closed question queues the answer, which waits
+  until the permission is answered and then goes into the turn that goes on. Closing the session, or a stopping launch, discards it
   with the rest of the queue. The reply wakes the queue and answers once the
-  clear is written; if a pass cleared or replaced the card while the reply
-  waited for the terminal past its hold, that clear queued the answer, so no
-  key is pressed and the reply is accepted. A tool that completes before the dismissal key, during
+  clear is written. A tool that completes before the dismissal key, during
   the save or while a free-text Escape waits for the terminal, is treated as
   one that completed before the reply: no key is pressed and the clear queues
   only an earlier attempt's answer, replaced by the newest text when a retry
@@ -1928,7 +1931,7 @@ Questions and permissions are the highest-priority UI state.
   dismissal Copilot does not log within 3 s keeps its question away: the
   question may come back while its answer waits, visibly, in the queue; or
   that a permission appearing during a reply shows before the reply ends
-  (normally seconds, at most the form's limit), the transcript of that
+  (normally seconds, at most the reply's 90 s or the form's limit), the transcript of that
   session waiting as long; or, for a refresh whose write is already being
   stored when a reply starts, that a retry is not told "Nothing was sent" or
   a Cancel does not succeed although the earlier answer was just queued: it

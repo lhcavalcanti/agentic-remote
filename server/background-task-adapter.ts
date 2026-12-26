@@ -1928,18 +1928,19 @@ export function createBackgroundTaskProjector(
             ? eventTask(id, event.timestamp, data, assumeBackground)
             : previous || eventTask(id, event.timestamp, data, assumeBackground)
         if (orphan) {
-          // What this event leaves out comes from the orphan, its mode only
-          // if the agent stated it.
+          // What this event leaves out comes from the orphan.
           if (!previous) {
             current.startedAt = orphan.startedAt
             if (current.description === 'Background agent') current.description = orphan.description
             current.agentType ||= orphan.agentType
             current.model ||= orphan.model
             current.prompt ||= orphan.prompt
-            if (orphanMode) {
-              current.executionMode = orphanMode
-              statedModes.set(id, orphanMode)
-            }
+          }
+          // A mode the agent stated wins over one only assumed for the task,
+          // never over one stated for it.
+          if (orphanMode && !statedModes.has(id)) {
+            current.executionMode = orphanMode
+            statedModes.set(id, orphanMode)
           }
           // In time order, so the newest lines survive the cap.
           const lines = [

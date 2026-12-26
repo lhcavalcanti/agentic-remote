@@ -14785,7 +14785,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const history = composerHistoryRef.current[key]
     if (history && history.index < history.messages.length) return undefined
     const text = expandComposerPastes(composer, activeComposerPastes(composer, composerDrafts[key]?.pastes || []))
-    return text.trim() === failed.content.trim() ? 'untouched' : 'edited'
+    // Exactly as restored: whitespace added or removed is an edit of its own.
+    return text === failed.content ? 'untouched' : 'edited'
   }
 
   // #1052: answer the failure a queue waits behind, from its line. It is the

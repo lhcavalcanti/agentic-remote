@@ -903,6 +903,8 @@ export interface WorkspaceFixtureOptions {
   sessionForks?: boolean
   /** The Copilot provider queues `/model <id>` for a model-only change. */
   modelSwitchCommand?: boolean
+  /** Every provider can skip a failed message (#1052). */
+  skipFailedPrompt?: boolean
   /** Keeps a speech model download or switch where it is, for a still picture of it. */
   holdSpeechModelProgress?: boolean
   /** Omitted keeps the hub notification center disabled, as in production. */
@@ -1503,14 +1505,17 @@ export async function setupWorkspaceFixture(
     }
     if (method === 'GET' && path === '/api/computers') {
       await respond({
-        computers: options.sessionForks || options.modelSwitchCommand ? fixtureComputers.map((computer) => ({
-          ...computer,
-          providers: computer.providers?.map((provider) => provider.id === 'copilot' ? {
-            ...provider,
-            ...(options.sessionForks ? { supportsSessionFork: true, supportsForkContextTier: true } : {}),
-            ...(options.modelSwitchCommand ? { supportsModelSwitchCommand: true } : {}),
-          } : provider),
-        })) : fixtureComputers,
+        computers: options.sessionForks || options.modelSwitchCommand || options.skipFailedPrompt
+          ? fixtureComputers.map((computer) => ({
+            ...computer,
+            providers: computer.providers?.map((provider) => ({
+              ...provider,
+              ...(provider.id === 'copilot' && options.sessionForks ? { supportsSessionFork: true, supportsForkContextTier: true } : {}),
+              ...(provider.id === 'copilot' && options.modelSwitchCommand ? { supportsModelSwitchCommand: true } : {}),
+              ...(options.skipFailedPrompt ? { supportsSkipFailedPrompt: true } : {}),
+            })),
+          }))
+          : fixtureComputers,
       })
       return
     }

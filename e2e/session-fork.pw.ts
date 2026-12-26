@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from '@playwright/test'
-import { createWorkspaceFixtureState, FIXTURE_NOW, fixtureComputers, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
+import { createWorkspaceFixtureState, FIXTURE_NOW, SELECTED_SESSION_ID, setupWorkspaceFixture } from './workspace-fixtures'
 import { uiContextOptions } from './ui-scenes'
 
 test.use(uiContextOptions)
@@ -583,13 +583,8 @@ for (const viewport of [
             deliveryHeldBy: 'background-commands',
           })
           const fixture = await setupWorkspaceFixture(page, {
-            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true,
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true,
           })
-          const computers = structuredClone(fixtureComputers)
-          for (const computer of computers) {
-            for (const provider of computer.providers ?? []) provider.supportsSkipFailedPrompt = true
-          }
-          await page.route('**/api/computers', (route) => route.fulfill({ json: { computers } }))
           await page.route((url) => url.pathname.endsWith('/fork'), (route) =>
             route.fulfill({ status: 409, json: { error: 'The parent folder is busy with another checkout.' } }))
           const line = page.getByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })

@@ -9399,6 +9399,7 @@ describe('App', () => {
     it.each([
       ['untouched', 'Ship the synthetic report', '', false],
       ['untouched, uncertain,', 'Ship the synthetic report', '', true],
+      ['edited by a trailing space', 'Ship the synthetic report ', 'Ship the synthetic report ', false],
       ['edited', 'Ship the edited synthetic report', 'Ship the edited synthetic report', false],
     ])('drops the %s copy a refused send bound to the failure once Skip succeeds', async (_kind, typed, left, uncertainDelivery) => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])

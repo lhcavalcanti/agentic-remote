@@ -12164,8 +12164,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.terminalAdmissionOperations.has(sessionId) &&
             this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
         session.pendingPermission = undefined
-        session.status = continuation.status
-        session.activity = continuation.activity
+        session.status = session.pendingUserInput ? 'waiting' : continuation.status
+        session.activity = session.pendingUserInput?.question || continuation.activity
         return true
       })
       if (updated) this.publish(updated)

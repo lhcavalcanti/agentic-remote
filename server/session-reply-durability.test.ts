@@ -2639,6 +2639,30 @@ describe('Answers queued with the clear of their question', () => {
     expect(f.send).not.toHaveBeenCalled()
   })
 
+  it('stays waiting when the pane sync clears a permission beside a question that remains', async () => {
+    const f = await clearedAnswerFixture('free-text')
+    stubWake(f)
+    questionLog(f, 'ask-call')
+    await f.store.saveAnswer(sessionId, f.requestId, f.content)
+    let permission: object | undefined = {
+      requestId: 'terminal-permission:request', title: 'Run the build', kind: 'terminal',
+      options: [{ optionId: 'terminal:allow', name: 'Yes', kind: 'allow_once' }],
+    }
+    f.terminal.pendingPermission = vi.fn(async () => permission) as never
+    f.service['terminalApprovalRequests'] = vi.fn(async () => [])
+    f.service['terminalContinuationState'] = vi.fn(async () => ({ status: 'running', activity: 'Continuing' })) as never
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    permission = undefined
+    await f.service['syncTerminalUserInput'](sessionId)
+
+    expect(f.store.get(sessionId)).toMatchObject({
+      status: 'waiting', pendingPermission: undefined,
+      pendingUserInput: { requestId: f.requestId, savedAnswer: { content: f.content } },
+    })
+    expect(f.store.get(sessionId)?.activity).toBe(f.store.get(sessionId)?.pendingUserInput?.question)
+  })
+
   it('keeps a question beside the permission when its answer is saved while the permission probe runs', async () => {
     const f = await clearedAnswerFixture('free-text')
     stubWake(f)

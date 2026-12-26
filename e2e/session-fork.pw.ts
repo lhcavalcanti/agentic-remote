@@ -641,6 +641,70 @@ for (const viewport of [
         })
       }
 
+      // The open keyboard hides either line; what a held queue's line stood
+      // for, the red warning, then shows instead, and goes when it closes.
+      for (const kind of ['answers', 'wait'] as const) {
+        test(`${ui}: with the keyboard open the ${kind === 'answers' ? 'held queue' : 'background-command wait'} line waits, leaving its warning to the page`, async ({ page, baseURL }) => {
+          test.skip(!viewport.hasTouch, 'Phone sizes and an on-screen keyboard')
+          const state = createWorkspaceFixtureState()
+          if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
+          const held = state.sessions.find(({ id }) => id === SELECTED_SESSION_ID)!
+          const content = 'Ship the synthetic report'
+          Object.assign(held, kind === 'answers' ? {
+            status: 'idle',
+            activity: undefined,
+            failedPrompt: { content, failedAt: 'synthetic-hold', uncertain: true },
+            queuedPrompts: [
+              { id: 'synthetic-q1', content: 'Synthetic queued message one', createdAt: FIXTURE_NOW },
+            ],
+            queuedCount: 1,
+          } : {
+            status: 'idle',
+            activity: undefined,
+            deliveryHeldBy: 'background-commands',
+          })
+          // The app's keyboard focus gap expires by the clock, so the clock has to run.
+          const fixture = await setupWorkspaceFixture(page, {
+            baseUrl: baseURL!, state, knowledgeMode: 'hidden', sessionForks: true, skipFailedPrompt: true, realClock: true,
+          })
+          const shell = page.locator('.app-shell')
+          const message = page.getByRole('textbox', { name: 'Message', exact: true })
+          const lines = page.locator('.queue-hold')
+          const line = page.getByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
+          const warning = page.getByText(/may still be in the terminal/)
+          try {
+            await page.setViewportSize({ width: 390, height: 844 })
+            await page.goto(fixture.url)
+            await expect(line).toBeVisible()
+            if (kind === 'answers') await expect(message).toHaveValue(content)
+            await expect(warning).toHaveCount(0)
+            for (const [width, height] of [[390, 470], [320, 300]] as const) {
+              await message.blur()
+              await page.setViewportSize({ width, height: 844 })
+              await message.focus()
+              await page.setViewportSize({ width, height })
+              await expect(shell).toHaveClass(/app-shell--keyboard-open/)
+              await afterPaint(page)
+              for (const each of await lines.all()) await expect(each).toBeHidden()
+              if (kind === 'answers') await expect(warning.first()).toBeVisible()
+              else await expect(warning).toHaveCount(0)
+              // Any red warning pushes v2's Send below a 320x300 keyboard
+              // window; main does the same without a hold, so only the line
+              // is held to it here.
+              if (!(ui === 'v2' && width === 320 && kind === 'answers')) {
+                await expect(page.getByRole('button', { name: 'Send message', exact: true }).first()).toBeInViewport()
+              }
+              await message.blur()
+              await page.setViewportSize({ width, height: 844 })
+              await expect(shell).not.toHaveClass(/app-shell--keyboard-open/)
+              await afterPaint(page)
+              await expect(line).toBeVisible()
+              await expect(warning).toHaveCount(0)
+            }
+          } finally { fixture.assertHealthy() }
+        })
+      }
+
       test(`${ui}: in a short window beside a docked panel, the strip fills the taller status row`, async ({ page, baseURL }) => {
         test.skip(ui !== 'v2' || viewport.hasTouch, 'The v2 desktop status row beside a docked panel')
         const state = createWorkspaceFixtureState()

@@ -9700,13 +9700,13 @@ describe('App', () => {
         box.focus()
         resize(510)
         await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('app-shell--keyboard-open'))
-        expect(line).toHaveClass('queue-hold--hidden')
+        expect(line).not.toBeVisible()
         await waitFor(() => expect(document.getElementById('composer-delivery-warning')).not.toBeNull())
         box.blur()
         resize(844)
         await waitFor(() => expect(document.querySelector('.app-shell')).not.toHaveClass('app-shell--keyboard-open'))
         await waitFor(() => expect(document.getElementById('composer-delivery-warning')).toBeNull())
-        expect(screen.getByRole('group', { name: 'Queue on hold' })).not.toHaveClass('queue-hold--hidden')
+        expect(screen.getByRole('group', { name: 'Queue on hold' })).toBeVisible()
       } finally {
         Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
       }

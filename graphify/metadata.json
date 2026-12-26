@@ -1419,7 +1419,7 @@
     "e2e/sdk-background-queue.pw.ts": "372f18c2ca1fd864e268d5e7dc3f4d9ed96c821ab3231a5cd5fc45086a32d2a2",
     "e2e/session-categories.pw.ts": "25817d269617adbf3c82af03507a3996ddf9be248b36b6baddeacfb0149c97e9",
     "e2e/session-follow.pw.ts": "f9105d041e1eab6a81dbfc9faeb4858e70b70dc2cf012a7a0853a3647a5ef135",
-    "e2e/session-fork.pw.ts": "f431f352d405314d60ca7a0319620551385311b045ec2067fa723f2082fa4a4a",
+    "e2e/session-fork.pw.ts": "aaa7c97e4aaaec2c33502efef85fa64044e4e3337377bb519045a831ac43680e",
     "e2e/session-hide.pw.ts": "52cf4aadfc0087bcf66e998aaa328486c009b3282c40b936b619e2624022f931",
     "e2e/session-list-deadline.pw.ts": "f6733eb9afd5b33ade660f7b6a1b3f75c0a7871ea3d4b3e43fc9e161f8161fbe",
     "e2e/session-navigation-history.pw.ts": "0a08dc24560264eb73821f7e9cfa90aa215cb2034afc5344b3aa4f98a66f193d",
@@ -2227,7 +2227,7 @@
     "src/ActivityFold.tsx": "3fda1fd7ea1d9ea69d77837eee9e86c64f30d0ea8c1f8f1013ec199a95c6c481",
     "src/ActivityRow.test.tsx": "d31627fba8d086f754261e06e4087da5f6b392fd6ac260af946aabe167eeb938",
     "src/ActivityRow.tsx": "555dffcd07fd420c139c3d91ab0f4093acf13f4532e7e8668bafefb6b83fb2fc",
-    "src/App.test.tsx": "2e487a8bd3bb874bc853264cf921f1d3086ccf66ba5e3c6df065436639610710",
+    "src/App.test.tsx": "148c808d7c717a712a940bb5fb66f5439f61ce4d27e1147981de2aac6686f331",
     "src/App.tsx": "70fa3e07619e8c5f088254de20afe1ee6c1cc22dd8975c1a8efe466c2767f653",
     "src/DocumentViewControls.test.tsx": "d5c15658d4dd44927ebaec31fa282027d8c5de1d91567fd13feeab9f9b2bdbbc",
     "src/DocumentViewControls.tsx": "254630c460593357c976058c7a2dbef8722af6e49f9980dcffd18746a7063dcf",
@@ -2306,7 +2306,7 @@
     "src/composer/ComposerActions.tsx": "ec58038aed7496f8e0778d30c3523ec0e8a8e6d51a0475bf2acc6fd481969f0e",
     "src/composer/ContextRing.tsx": "c732bba8225410dd60b6eb61a60b539ccbe130e539682c218e6f114b8ccc53b4",
     "src/composer/HeldMessageList.tsx": "4ce63a1b789aa463cd6048d6997fc1471db8f93323edc32ad999985862663e04",
-    "src/composer/QueueHoldLine.tsx": "1e0d55385069bbe7197909fcd1dbbc69066061405e3ccbd777715bb046486871",
+    "src/composer/QueueHoldLine.tsx": "2d7fcc70cd0dc85c6fc877329423ce8cb3ab2e9aaacd2466b6a5aaf80fdf9c17",
     "src/composer/QueuedPromptList.tsx": "730a0d18cb8158e56009cf5f0339cab7234bdd286df54543028fe8e9c9bacd15",
     "src/composer/RuntimeStatus.test.tsx": "c35e39d5f61911ddab037f613bd01b517526d3304d9b790581a9b8a1e1274532",
     "src/composer/RuntimeStatus.tsx": "69fcc3fb1c0efad8efbfc87995f8745504b99afcecaa6b99be342c503d0b6ac1",
@@ -2369,7 +2369,7 @@
     "src/hub-event-watchdog.ts": "3dc9979fa5c628b713f1f15bb1f76611186e69ba3ecf6b900209b3d03bba3325",
     "src/hub-reachability.ts": "806f714a4a7817a92a441c01591b9fb623505bcad9e70f6ffbe0f47479a7e15a",
     "src/hub-sign-in.ts": "bb68abb53da257f7c544d3824934d97768e110009412ea3d1a91d9202580d976",
-    "src/index.css": "9a926fb44746a3134765bf3a66792aa8e8ed66164ee1a9dcfe8bd8fdc479974e",
+    "src/index.css": "651252c7f8fdd1c87b8d0d8eb80a7735582a6478a846228b0011acb2958a1ec9",
     "src/knowledge-position.ts": "9e20ab8625c0c8b480509cfb40315edcd6833ae9c75f799e49da4f8639b22bf9",
     "src/knowledge-restore.test.ts": "7cda20b7eb1aee62312f77c4f422e3fc118ca10d7d62eeef47da9f44bdaa7506",
     "src/knowledge-restore.ts": "8bfef84aea981ff661bf03d86bb237a069f4a1bcfe7062b35a230906abcc7d31",
@@ -3007,21 +3007,18 @@
     "src/ui/tokens/tokens.json"
   ],
   "outputs": {
-    "GRAPH_REPORT.md": "4b065bb265be5e34039145cff52a3cff304e35b4394c5770715c8574e42aff4e",
+    "GRAPH_REPORT.md": "cc088dc7389d5c2d20ee998fc5505e4e0a82440e0749fcf8cdf649c5f4204710",
     "communities.json": "ee3b7de25356d20b52f4d0685c6a9f50cad14895407ef43a2be945a9db1697cd",
-    "graph.html": "c77cc1e5e09b972445b50e1255f9bfcc15f56872d59c5308848d8563ac75ad32",
-    "graph.json": "1a7f5e32534900f7b54e05fc4841fb764591dde5793bda23861c344e9a97be12"
+    "graph.html": "99a1c01e9143b5c3d61cf35e17df0d6fb2100a62ce1bf682c8760bd353d0c488",
+    "graph.json": "494d2501c97ffa360cabbd91b6a776a4970cbd7e3d5f697a507a89a7bc1b250a"
   },
   "schema_version": 1,
-  "source_commit": "64b922b3bd62682964b40779fb4c0679544f3c9b",
-  "source_fingerprint": "ffa51f19e65acf1048db8e1017c9160c19d258fa9baf9a954e43e0d89e43a223",
+  "source_commit": "0ac2ee940f2ad1ef4c81899c6ddb2e623d9ac24c",
+  "source_fingerprint": "39eeeee52e240c4434f3c477f295d19c0e3be5b434ea596bea9f56d770b2776e",
   "working_tree_changes": [
-    "docs/app-spec.md",
+    "e2e/session-fork.pw.ts",
     "src/App.test.tsx",
-    "src/App.tsx",
-    "src/composer/Composer.tsx",
     "src/composer/QueueHoldLine.tsx",
-    "src/composer/types.ts",
     "src/index.css"
   ]
 }

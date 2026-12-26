@@ -72,7 +72,7 @@ export function QueueHoldLine({ hold, quote, disabled, skipAvailable, editedCopy
   // the on-screen keyboard is open, and the news does not.
   return (
     <>
-    <div aria-label="Queue on hold" className={`queued-edit-banner queue-hold${hidden ? ' queue-hold--hidden' : ''}`} ref={root} role="group">
+    <div aria-label="Queue on hold" className="queued-edit-banner queue-hold" hidden={hidden} ref={root} role="group">
       {/* The quote is isolated, so right-to-left text in it cannot move the
           quote marks or the comma around it. */}
       <span>{parts.before}{parts.quote !== undefined ? <bdi className="queue-hold__quote">{parts.quote}</bdi> : null}{parts.after} <span id={`${id}-consequences`}>{queueHoldConsequences(hold, { skip: skipAvailable, editedCopy })}</span></span>
@@ -121,7 +121,7 @@ export function DeliveryWaitLine({ reason, hidden }: { reason: string, hidden?: 
   }, [reason])
   return (
     <>
-      <div aria-label="Message held" className={`queued-edit-banner queue-hold${hidden ? ' queue-hold--hidden' : ''}`} role="group">
+      <div aria-label="Message held" className="queued-edit-banner queue-hold" hidden={hidden} role="group">
         <span>{reason}</span>
       </div>
       <span aria-live="polite" className="visually-hidden" role="status">{announcement}</span>

@@ -503,10 +503,10 @@ export function replaceQuestion(session: SessionDetail, next?: PendingUserInput)
   else if (saved && !session.launchStopping) {
     const queue = session.queuedPrompts || []
     let behind = session.queueState?.state === 'error' && session.queueState.promptId === queue[0]?.id ? 1 : 0
-    // Behind earlier answers too, so two answers of one turn go in order.
-    while (queue[behind]?.steer) behind += 1
+    // Behind earlier answers only, so two answers of one turn go in order.
+    while (queue[behind]?.id.startsWith('answer:')) behind += 1
     // A steer, so a turn that goes on after the dismissal still receives it.
-    const answer = { id: randomUUID(), content: saved.content, createdAt: saved.at, steer: true }
+    const answer = { id: `answer:${randomUUID()}`, content: saved.content, createdAt: saved.at, steer: true }
     session.queuedPrompts = [...queue.slice(0, behind), answer, ...queue.slice(behind)]
     session.queuedCount = session.queuedPrompts.length
   }

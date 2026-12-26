@@ -2151,9 +2151,12 @@ describe('Answers queued with the clear of their question', () => {
     },
   )
 
-  it('queues a second answer of the same turn behind the first one still waiting', async () => {
+  it('queues a second answer of the same turn behind the first one, and both ahead of an older steer', async () => {
     const f = await clearedAnswerFixture('free-text')
-    await queueOlder(f)
+    await queueOlder(f, (session: { queuedPrompts: unknown[], queuedCount: number }) => {
+      session.queuedPrompts.unshift({ id: 'steer-0', content: 'An older steer', createdAt: '2026-09-06T00:00:00.500Z', steer: true })
+      session.queuedCount += 1
+    })
     stubWake(f)
     await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
     await f.store.update(sessionId, (session) => {
@@ -2162,7 +2165,7 @@ describe('Answers queued with the clear of their question', () => {
 
     await f.service.replyUserInput(sessionId, 'persisted-user-input:next', { answer: 'Use v2', wasFreeform: true })
 
-    expect(queuedContents(f)).toEqual([f.content, 'Use v2', ...olderContents])
+    expect(queuedContents(f)).toEqual([f.content, 'Use v2', 'An older steer', ...olderContents])
   })
 
   it('queues the answer first behind a failed message, which keeps it waiting', async () => {
@@ -2385,6 +2388,24 @@ describe('Answers queued with the clear of their question', () => {
       .toThrow('only on a persisted terminal question')
     expect(f.store.get(sessionId)?.pendingUserInput?.savedAnswer).toBeUndefined()
   })
+
+  it.each(['free-text', 'form'] as const)(
+    'accepts the %s reply with one queued copy when the refresh clears the card before a refused dismissal withdraws it', async (site) => {
+      const f = await clearedAnswerFixture(site)
+      await queueOlder(f)
+      stubWake(f)
+      f.dismiss.mockImplementationOnce(async () => {
+        await f.store.replaceTranscript(sessionId, (session) => session.messages, 'idle', undefined, undefined, undefined, false, null)
+        return false
+      })
+      f.inputReady.mockResolvedValue(false)
+
+      await expect(f.reply()).resolves.toMatchObject({ pendingUserInput: undefined })
+
+      expect(queuedContents(f)).toEqual([f.content, ...olderContents])
+      expect(f.send).not.toHaveBeenCalled()
+    },
+  )
 
   it('withdraws the answer and keeps the question when it was not dismissed and the prompt is still showing', async () => {
     const f = await clearedAnswerFixture('free-text')

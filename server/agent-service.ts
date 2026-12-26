@@ -10051,6 +10051,16 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     return this.settleDeliveredTerminalFormAnswer(sessionId, requestId)
   }
 
+  /**
+   * Withdraws a saved answer before its reply is refused. A clear that got
+   * there first has queued it, so the reply stands: that session is returned
+   * and the answer is never both queued and handed back.
+   */
+  private async withdrawAnswer(sessionId: string, requestId: string): Promise<SessionDetail | undefined> {
+    const session = await this.store.saveAnswer(sessionId, requestId)
+    return session.pendingUserInput?.requestId === requestId ? undefined : session
+  }
+
   private async dismissTerminalFormForContinuation(
     sessionId: string, request: PendingUserInput, input: UserInputReplyInput, deadline: number,
   ): Promise<SessionDetail> {
@@ -10080,7 +10090,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       if (error instanceof TerminalFormReplyError && error.outcome === 'not-submitted') {
         this.terminalFormContinuations.delete(key)
         this.answeredPersistedInputs.delete(sessionId)
-        await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
+        const queued = await this.withdrawAnswer(sessionId, requestId).catch(() => undefined)
+        if (queued) return queued
         throw error
       }
       dismissed = error instanceof TerminalFormReplyError && error.outcome === 'submitted'
@@ -10090,11 +10101,15 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // Nothing was dismissed: the answer is typed directly or refused, so the
     // saved copy is withdrawn first and a later clear queues nothing.
     if (!dismissed) {
-      await this.store.saveAnswer(sessionId, requestId).catch((error: unknown) => {
+      const queued = await this.withdrawAnswer(sessionId, requestId).catch((error: unknown) => {
         this.terminalFormContinuations.delete(key)
         this.answeredPersistedInputs.delete(sessionId)
         throw error
       })
+      if (queued) {
+        this.terminalFormContinuations.delete(key)
+        return queued
+      }
     }
     if (!dismissed && await this.terminalHasEmptyReadyComposer(sessionId, deadline)) {
       return this.continueStaleTerminalFormReply(sessionId, requestId, input, receipt)
@@ -10353,7 +10368,8 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
           this.answeredPersistedInputs.delete(sessionId)
           return this.publicSession(await this.releaseQuestion(sessionId, requestId, true, undefined, true))
         } else if (!(await this.terminalHasEmptyReadyComposer(sessionId, Infinity))) {
-          await this.store.saveAnswer(sessionId, requestId).catch(() => undefined)
+          const queued = await this.withdrawAnswer(sessionId, requestId).catch(() => undefined)
+          if (queued) return queued
           this.answeredPersistedInputs.delete(sessionId)
           throw Object.assign(queueConflict('The agent is still showing its prompt, so the answer was not sent. Try again.'), { uncertainDelivery: false })
         }

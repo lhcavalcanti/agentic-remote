@@ -3766,8 +3766,8 @@ Priority order:
   its own notices instead. On a phone on its side (480 px high or less) the
   keyboard leaves no room to share, so while it is open the bar waits at no
   height, out of sight as it would be behind the keyboard: a notice that arrives
-  meanwhile MUST still be announced at once, and the bar MUST return when the
-  keyboard closes. In a short v2 window, keyboard closed, the bar
+  meanwhile MUST still be announced at once, its actions wait out of the tab
+  order, and the bar MUST return when the keyboard closes. In a short v2 window, keyboard closed, the bar
   takes the session status row's room while it shows, as a held queue's line
   does, moving focus from that row to Session actions, which MUST then list
   Background tasks. A

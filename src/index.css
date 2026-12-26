@@ -10419,6 +10419,11 @@ button {
       overflow: hidden;
       border: 0;
     }
+
+    /* Its actions wait too, out of the tab order; the words still speak. */
+    .app-shell--keyboard-open > .bottom-notices button {
+      visibility: hidden;
+    }
   }
 
   /* Oracle over the app ends above the bar, like the app. */

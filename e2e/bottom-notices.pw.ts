@@ -954,6 +954,14 @@ test.describe('on a phone on its side with the keyboard open', () => {
       if (arrival.before !== 'none') {
         await expect(page.getByRole('alert').filter({ hasText: refusal }), 'the refusal is announced').toHaveCount(1)
       }
+      // Its actions wait with it, out of the tree and out of reach of the focus.
+      await expect(page.locator('.bottom-notices').getByRole('button')).toHaveCount(0)
+      expect(await page.locator('.bottom-notices button').evaluateAll((buttons) => buttons.filter((button) => {
+        (button as HTMLElement).focus()
+        return document.activeElement === button
+      }).length), 'buttons in the waiting bar that take the focus').toBe(0)
+      await expect(page.locator('.bottom-notices button')).not.toHaveCount(0)
+      await expect(message).toBeFocused()
       const noticed = await bounds(send)
       for (const edge of ['x', 'y', 'width', 'height'] as const) {
         expect(noticed[edge], `Send's ${edge} with the bar waiting`).toBeCloseTo(unnoticed[edge], 0)

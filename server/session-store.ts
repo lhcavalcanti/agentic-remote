@@ -180,7 +180,7 @@ interface SdkQueueAdmission {
 }
 
 export type TerminalQueueOutcome =
-  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string }
+  | { kind: 'accepted'; startedTurn: boolean; notice?: string; handedAt?: string; keyAfter?: string; submitKey?: 'Enter' | 'queue' }
   | { kind: 'failed'; uncertain: boolean; queueState?: QueueState }
 
 export interface TerminalHandoff {
@@ -190,6 +190,19 @@ export interface TerminalHandoff {
   handedAt: string
   workingAtSubmit?: boolean
   precedingDispatchAt?: string
+  /**
+   * The ID of the last event in the log read right before a queue delivery
+   * was typed, '' for an empty log: only what is logged after it bears on the
+   * delivery. Unset when that log could not be read.
+   */
+  keyAfter?: string
+  /** The key that submitted a queue delivery: Ctrl+Q (`queue`) or Enter; set only for one whose key was pressed. */
+  submitKey?: 'Enter' | 'queue'
+  /**
+   * The log event ID of the message that confirmed a queue delivery, kept once
+   * seen: the log reader's window can move past that message before its turn ends.
+   */
+  startedEventId?: string
 }
 
 export interface TerminalPlanDelivery {
@@ -458,9 +471,17 @@ function requiresExplicitTerminalReopen(session: StoredSession): boolean {
 
 const terminalHandoffNoticePrefix = 'terminal-handoff:'
 
+/**
+ * A steer typed into the turn a queue delivery waits behind joins that turn:
+ * the delivery keeps its handoff and dispatch, and the steer sets neither.
+ */
+function steerBehindDelivery(session: StoredSession, handoff?: TerminalHandoff): boolean {
+  return session.terminalHandoff?.submitKey !== undefined && handoff?.workingAtSubmit === true
+}
+
 function recordTerminalHandoff(session: StoredSession, handoff: TerminalHandoff): void {
   const previous = session.terminalHandoff
-  if (previous && previous.id !== handoff.id) {
+  if (previous && previous.id !== handoff.id && previous.startedEventId === undefined) {
     session.messages.push({
       id: `${terminalHandoffNoticePrefix}${previous.id}`, role: 'notice',
       content: `The previous message was delivered, but its start had not been confirmed when another message was sent. Check the conversation before sending it again.\n\n${previous.content}`,
@@ -3024,6 +3045,8 @@ export class SessionStore {
         if (!dispatch.prompt.command) recordTerminalHandoff(stored, {
           id: dispatch.id, dispatchedAt: dispatch.startedAt,
           content: dispatch.prompt.content, handedAt: outcome.handedAt ?? dispatch.startedAt,
+          ...(outcome.keyAfter !== undefined ? { keyAfter: outcome.keyAfter } : {}),
+          ...(outcome.submitKey ? { submitKey: outcome.submitKey } : {}),
         })
         stored.foregroundTurnActive = true
         if (stored.status === 'running') stored.activity = 'Sent queued prompt'
@@ -3418,8 +3441,10 @@ export class SessionStore {
     handoff?: TerminalHandoff,
   ): Promise<SessionDetail> {
     return this.mutate(sessionId, (session) => {
-      session.queueDispatchAt = dispatchedAt
-      if (handoff) recordTerminalHandoff(session, handoff)
+      if (!steerBehindDelivery(session, handoff)) {
+        session.queueDispatchAt = dispatchedAt
+        if (handoff) recordTerminalHandoff(session, handoff)
+      }
       session.status = 'running'
       session.foregroundTurnActive = true
       session.activity = activity
@@ -3438,14 +3463,33 @@ export class SessionStore {
     })
   }
 
+  async confirmTerminalHandoffStart(sessionId: string, handoffId: string, startedEventId: string): Promise<void> {
+    await this.mutate(sessionId, (session) => {
+      if (session.terminalHandoff) session.terminalHandoff.startedEventId = startedEventId
+    }, (session) => session.terminalHandoff?.id === handoffId && session.terminalHandoff.startedEventId === undefined)
+  }
+
   async acknowledgeTerminalHandoff(
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
+    // `endDispatch`: the delivery is over, its dispatch with it. `logged`: the
+    // session is then what its log says, unless a card or another dispatch is up.
+    { endDispatch = false, logged }: {
+      endDispatch?: boolean; logged?: { status: SessionStatus; foregroundTurnActive: boolean }
+    } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
-      if (session.terminalHandoff?.id !== handoffId) return false
+      const handoff = session.terminalHandoff
+      if (handoff?.id !== handoffId) return false
       session.terminalHandoff = undefined
+      if (endDispatch && session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
+      if (logged && !session.queueDispatchAt && !session.pendingUserInput && !session.pendingPermission) {
+        session.status = logged.status
+        session.foregroundTurnActive = logged.foregroundTurnActive
+        if (logged.status !== 'running') session.activity = undefined
+        session.updatedAt = new Date(this.now()).toISOString()
+      }
       return true
     }, true)
   }
@@ -3454,20 +3498,30 @@ export class SessionStore {
     sessionId: string,
     handoffId: string,
     observation: TranscriptObservation,
-    { afterRestart = false, keepForeground = false }: { afterRestart?: boolean; keepForeground?: boolean } = {},
+    // `dropped`: stopped before Copilot logged it; the session is as its log says now.
+    // `ownerGone`: its terminal is gone, so it is settled even when the session is no longer
+    // open or a hub restart already marked it interrupted, and under an open card, which it keeps.
+    { afterRestart = false, keepForeground = false, ownerGone = false, dropped }: {
+      afterRestart?: boolean; keepForeground?: boolean; ownerGone?: boolean
+      dropped?: { status: SessionStatus; foregroundTurnActive: boolean }
+    } = {},
   ): Promise<SessionDetail | undefined> {
     return this.installTranscript(sessionId, observation, (session) => {
       const handoff = session.terminalHandoff
-      if (handoff?.id !== handoffId || session.terminalQueueDispatch ||
-          !session.isOpen || session.archivedAt || session.interruption ||
-          session.pendingUserInput || session.pendingPermission) return false
+      // A dropped message is recorded under a question or permission too,
+      // which keeps the session's status, activity and card.
+      const cardUp = Boolean(session.pendingUserInput || session.pendingPermission)
+      if (handoff?.id !== handoffId || session.terminalQueueDispatch || session.archivedAt ||
+          (!ownerGone && (!session.isOpen || session.interruption)) || (cardUp && !dropped && !ownerGone)) return false
       session.terminalHandoff = undefined
       if (session.queueDispatchAt === handoff.dispatchedAt) session.queueDispatchAt = undefined
       const createdAt = new Date(this.now()).toISOString()
-      let notice = afterRestart
-        ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
-        : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
-      if (session.failedPrompt) {
+      let notice = dropped
+        ? 'This message was waiting behind the agent\'s turn when that turn was stopped, so it was not sent. Its text:'
+        : afterRestart
+          ? 'The terminal was restarted before its delivered message had a recorded turn. It was not resent. Check before sending it again.'
+          : 'The message was delivered to the terminal but did not start a recorded turn. It was not resent. Restart the session and check before sending it again.'
+      if (session.failedPrompt || dropped) {
         notice += `\n\n${handoff.content}`
       } else {
         session.failedPrompt = {
@@ -3477,7 +3531,13 @@ export class SessionStore {
       session.messages.push({
         id: `${terminalHandoffNoticePrefix}${handoff.id}`, role: 'notice', content: notice, createdAt,
       })
-      if (!session.queueDispatchAt && !afterRestart && !keepForeground) {
+      if (dropped) {
+        if (!cardUp) {
+          session.status = dropped.status
+          session.foregroundTurnActive = dropped.foregroundTurnActive
+          if (dropped.status !== 'running') session.activity = undefined
+        }
+      } else if (!session.queueDispatchAt && !afterRestart && !keepForeground && !cardUp) {
         session.status = 'error'
         session.foregroundTurnActive = false
         session.activity = 'Terminal message did not start'

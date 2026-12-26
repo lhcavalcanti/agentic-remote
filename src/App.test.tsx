@@ -11813,6 +11813,213 @@ describe('App', () => {
       fireEvent.click(first!.closest('button')!)
       await waitFor(() => expect(textarea).toHaveValue('First: spoken words, done'))
     })
+
+    it('restores a failed message only after dictation into the empty box has finished (#1132)', async () => {
+      render(<App />)
+      const { textarea, client } = await startDictating('')
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({
+          type: 'session.upserted',
+          session: {
+            ...session, revision: (session.revision || 0) + 3,
+            failedPrompt: { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' },
+          },
+        }),
+      } as MessageEvent))
+      act(() => client.callbacks.onText({ committed: 'spoken', tentative: '' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
+      act(() => client.callbacks.onFinal('spoken'))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      expect(textarea).toHaveValue('spoken')
+
+      fireEvent.change(textarea, { target: { value: '' } })
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+    })
+
+    it('keeps an untouched failed copy and the words dictated onto it, unbound, when the failure goes (#1132)', async () => {
+      const failed: ManagedSession = {
+        ...session,
+        failedPrompt: { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' },
+      }
+      vi.mocked(listSessions).mockResolvedValue([failed])
+      vi.mocked(getSession).mockResolvedValue(failed)
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      act(() => client.callbacks.onText({ committed: '', tentative: 'today' }))
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: { ...session, revision: (session.revision || 0) + 3 } }),
+      } as MessageEvent))
+      // Dictation writes at the caret, here before the restored text.
+      await waitFor(() => expect(textarea).toHaveValue('today Synthetic failed request'))
+      fireEvent.click(screen.getByRole('button', { name: 'Stop dictation' }))
+      act(() => client.callbacks.onFinal('today'))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      expect(textarea).toHaveValue('today Synthetic failed request')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(sendMessage).mock.calls[0][2].acknowledgesFailure).toBeUndefined()
+    })
+
+    it('sends dictated words once a send already on its way has finished, instead of dropping them', async () => {
+      let answer!: (value: ManagedSession) => void
+      vi.mocked(sendMessage).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve }))
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message') as HTMLTextAreaElement
+      fireEvent.change(textarea, { target: { value: 'First synthetic message' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      const client = liveDictationFake.clients[0]
+      act(() => client.callbacks.onText({ committed: 'second words', tentative: '' }))
+      fireEvent.keyDown(textarea, { key: 'Enter' })
+      expect(client.stop).toHaveBeenCalledOnce()
+      act(() => client.callbacks.onFinal('second words'))
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Start microphone recording' })).toBeEnabled())
+      expect(sendMessage).toHaveBeenCalledTimes(1)
+
+      await act(async () => { answer(session) })
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
+      expect(vi.mocked(sendMessage).mock.calls[1][2]).toEqual(expect.objectContaining({ content: 'second words' }))
+    })
+  })
+
+  describe('a failed message while something else writes in the box (#1132)', () => {
+    const failure = { content: 'Synthetic failed request', failedAt: '2026-09-03T00:00:00.000Z' }
+    let revision = (session.revision || 0) + 3
+
+    function upsert(next: ManagedSession) {
+      revision += 1
+      act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
+        data: JSON.stringify({ type: 'session.upserted', session: { ...next, revision } }),
+      } as MessageEvent))
+    }
+
+    describe('a queued message being rewritten', () => {
+      const busy: ManagedSession = {
+        ...session,
+        status: 'running',
+        queuedCount: 1,
+        queuedPrompts: [{ id: 'queued-1', content: 'Synthetic failed request', createdAt: session.updatedAt }],
+      }
+
+      it('is not filled with a failure that arrives after it was emptied', async () => {
+        vi.mocked(listSessions).mockResolvedValue([busy])
+        vi.mocked(getSession).mockResolvedValue(busy)
+        render(<App />)
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+        const textarea = await screen.findByLabelText('Message')
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+        fireEvent.change(textarea, { target: { value: '' } })
+        upsert({ ...busy, failedPrompt: failure })
+        await act(async () => { await Promise.resolve() })
+        expect(textarea).toHaveValue('')
+
+        fireEvent.click(screen.getByRole('button', { name: 'Stop editing this queued message' }))
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+        expect(screen.queryByRole('button', { name: 'Stop editing this queued message' })).not.toBeInTheDocument()
+      })
+
+      it('keeps its text when a failure with the same words goes away', async () => {
+        const failed = { ...busy, failedPrompt: failure }
+        vi.mocked(listSessions).mockResolvedValue([failed])
+        vi.mocked(getSession).mockResolvedValue(failed)
+        render(<App />)
+        const textarea = await screen.findByLabelText('Message')
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+        fireEvent.change(textarea, { target: { value: '' } })
+        fireEvent.click(await screen.findByRole('button', { name: 'Edit queued prompt 1' }))
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+        upsert(busy)
+        await act(async () => { await Promise.resolve() })
+        expect(textarea).toHaveValue('Synthetic failed request')
+        expect(screen.getByRole('button', { name: 'Stop editing this queued message' })).toBeInTheDocument()
+      })
+    })
+
+    describe('a recording', () => {
+      let originalMediaDevices: MediaDevices | undefined
+
+      beforeEach(() => {
+        class MockMediaRecorder extends EventTarget {
+          static isTypeSupported = vi.fn(() => true)
+          state: RecordingState = 'inactive'
+          mimeType = 'audio/mp4'
+          start() { this.state = 'recording' }
+          stop() {
+            this.state = 'inactive'
+            this.dispatchEvent(new BlobEvent('dataavailable', { data: new Blob(['voice'], { type: this.mimeType }) }))
+            this.dispatchEvent(new Event('stop'))
+          }
+        }
+        originalMediaDevices = navigator.mediaDevices
+        Object.defineProperty(navigator, 'mediaDevices', {
+          configurable: true,
+          value: { getUserMedia: vi.fn(async () => ({ getTracks: () => [{ stop() {} }] })) },
+        })
+        vi.stubGlobal('MediaRecorder', MockMediaRecorder)
+      })
+
+      afterEach(() => {
+        vi.unstubAllGlobals()
+        Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: originalMediaDevices })
+      })
+
+      async function startRecording() {
+        fireEvent.click(await screen.findByRole('button', { name: 'Start microphone recording' }))
+        await waitFor(() => expect(document.querySelector('.recording-panel')).toHaveTextContent('Recording 0:00'))
+      }
+
+      it('is transcribed into the empty box without a failure that arrived meanwhile', async () => {
+        render(<App />)
+        const textarea = await screen.findByLabelText('Message')
+        await startRecording()
+        upsert({ ...session, failedPrompt: failure })
+        fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+        await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+        await waitFor(() => expect(textarea).toHaveValue('Transcribed walking idea'))
+        await act(async () => { await Promise.resolve() })
+        expect(textarea).toHaveValue('Transcribed walking idea')
+      })
+
+      it('keeps an untouched failed copy when the failure goes while recording', async () => {
+        const failed = { ...session, failedPrompt: failure }
+        vi.mocked(listSessions).mockResolvedValue([failed])
+        vi.mocked(getSession).mockResolvedValue(failed)
+        render(<App />)
+        const textarea = await screen.findByLabelText('Message')
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+        await startRecording()
+        upsert(session)
+        fireEvent.click(screen.getByRole('button', { name: /Stop & transcribe/ }))
+        await waitFor(() => expect(transcribeAudio).toHaveBeenCalledOnce())
+        await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request\n\nTranscribed walking idea'))
+      })
+    })
+
+    it('clears an untouched copy behind an open history preview and leaves the preview open', async () => {
+      const earlier = { id: 'sent-1', role: 'user' as const, content: 'Synthetic earlier message', createdAt: session.updatedAt }
+      const answered = { ...session, messages: [...session.messages, earlier] }
+      const failed = { ...answered, failedPrompt: failure }
+      vi.mocked(listSessions).mockResolvedValue([failed])
+      vi.mocked(getSession).mockResolvedValue(failed)
+      render(<App />)
+      const textarea = await screen.findByLabelText('Message')
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic failed request'))
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      await waitFor(() => expect(textarea).toHaveValue('Synthetic earlier message'))
+      upsert(answered)
+      await act(async () => { await Promise.resolve() })
+      expect(textarea).toHaveValue('Synthetic earlier message')
+      fireEvent.keyDown(textarea, { key: 'ArrowDown' })
+      await waitFor(() => expect(textarea).toHaveValue(''))
+    })
   })
 
   it('queues pasted audio behind a stopped recording transcription', async () => {

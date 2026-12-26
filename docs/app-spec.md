@@ -2264,6 +2264,13 @@ Questions and permissions are the highest-priority UI state.
   replacement. A confirmed accepted submission MUST NOT be restored as an unsent
   draft. Missing error metadata MUST retain the original binding rather than
   silently turning a retry into an independent message.
+- A failed message MUST NOT be restored into, or cleared from, a message box
+  that something else is writing into: a queued message being rewritten,
+  dictation that is listening or finishing, or a recording being recorded,
+  transcribed or uploaded into it. A restore waits until the box is free. When
+  the failure goes away meanwhile, the box keeps its text and only loses the
+  failure's token, as an edited copy does. A dictated Enter that arrives while
+  another send is on its way MUST wait for it instead of being dropped.
 - HTTP session results serialized before an observed recovery event MUST NOT
   overwrite that event's recovery marker or pending acknowledgement at an equal
   or older durable revision.
@@ -2684,9 +2691,9 @@ This does not change the app's upload limits on other access paths.
   edit inside it MUST hand the text to the user and stop dictation.
 - Opening another session MUST stop dictation and put its final text in the
   draft of the session it started in.
-- Ending dictation MUST keep changes the saved draft received meanwhile, such
-  as a failed send's restored words, adding the dictated text instead of
-  replacing them. Side questions and queued-message editing MUST wait until
+- Ending dictation MUST keep changes the saved draft received meanwhile,
+  adding the dictated text instead of replacing them; a failed send's words
+  wait until dictation in that box has ended. Side questions and queued-message editing MUST wait until
   dictation ends.
 - Losing the microphone, backgrounding or locking the page, or an audio
   interruption MUST end dictation visibly and keep the confirmed words. A

@@ -5412,6 +5412,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // the reader is when its final text arrives.
   const [dictationTarget, setDictationTarget] = useState<string>()
   const dictationTargetRef = useRef<string | undefined>(undefined)
+  // Sessions a transcript is still on its way into.
+  const boxWriters = useRef(new Map<string, number>())
+  const [boxWritersReleased, setBoxWritersReleased] = useState(0)
   // Enter, Send or Queue while listening stops dictation; its final words are
   // then sent, queued, or saved back into the queued message being rewritten,
   // from the session they were dictated into.
@@ -6595,9 +6598,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   }, [selectedKey, dictationTarget, dictationStatus, stopDictation])
 
   // Once dictation has stored its final words, sends them as Enter or Send
-  // would have, but only while their session is still the open one.
+  // would have, but only while their session is still the open one. A send
+  // already on its way is waited for: sending now would drop them unsaid.
   useEffect(() => {
-    if (!dictationSend || dictationHere) return
+    if (!dictationSend || dictationHere || sending) return
     setDictationSend(undefined)
     if (!selectedKey || followReplacementsRef.current(selectedKey) !== followReplacementsRef.current(dictationSend.key)) {
       announceCategory('Not sent: another session is open')
@@ -6605,7 +6609,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     if (dictationSend.action === 'save-edit') void saveQueuedPromptEdit()
     else void submitMessage(dictationSend.action === 'queue')
-  }, [dictationSend, dictationHere, selectedKey, submitMessage, saveQueuedPromptEdit])
+  }, [dictationSend, dictationHere, sending, selectedKey, submitMessage, saveQueuedPromptEdit])
 
   const selectedAttachments = selectedKey
     ? composerAttachments[selectedKey] || []
@@ -9832,7 +9836,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       submissionInFlight(key) ||
       (composerDraftsRef.current[key]?.pendingSubmission &&
-        !composerDraftsRef.current[key]?.pendingSubmission?.accepted)
+        !composerDraftsRef.current[key]?.pendingSubmission?.accepted) ||
+      // Landing in a rewrite saves it into that queued message; landing under
+      // dictation or a transcript joins the two texts.
+      boxWriterBusy(key)
     ) {
       // Kept rather than dropped: if that submission then fails, nothing else
       // comes back to this, and the text would stay invisible while its
@@ -9883,13 +9890,55 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (
       (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
       draft.deliveryUncertain ||
-      draft.text !== handed
+      draft.text !== handed ||
+      // The same words in a rewrite are that queued message; under dictation
+      // or a recording they are the text the new words join. Either way the
+      // copy stays, without its token, as an edited one does.
+      boxWriterBusy(key)
     ) {
       return
     }
-    updateComposerDrafts([key], (current) =>
-      writeComposerContent(current, key, { text: '', pastes: [] }),
-    )
+    // Cleared where it is: behind a history preview that is really open, in
+    // the parked draft, so the preview stays; otherwise in the box.
+    const history = composerHistoryRef.current[key]
+    if (!history || history.index >= history.messages.length) {
+      updateComposerDrafts([key], (current) =>
+        writeComposerContent(current, key, { text: '', pastes: [] }),
+      )
+      return
+    }
+    composerHistoryRef.current[key] = { ...history, draft: '', draftPastes: [] }
+    updateComposerDrafts([], (current) => current[key] ? { ...current } : current)
+  }
+
+  // Something besides the person's typing writes into this box: a queued
+  // message being rewritten, dictation, a recording on its way to a
+  // transcript, or an upload. A failed message is neither put into the box
+  // nor taken out of it until that is over.
+  function boxWriterBusy(rawKey: string): boolean {
+    const key = followReplacementsRef.current(rawKey)
+    const writesHere = (other: string | undefined) =>
+      other !== undefined && followReplacementsRef.current(other) === key
+    return Boolean(composerDraftsRef.current[key]?.queuedEdit) ||
+      writesHere(dictationTargetRef.current) ||
+      writesHere(recordingSessionRef.current && sessionKey(recordingSessionRef.current)) ||
+      [...boxWriters.current.keys()].some(writesHere) ||
+      (composerAttachmentsRef.current[key] || []).some((attachment) => attachment.status === 'uploading')
+  }
+
+  /** Marks a transcript on its way into a box; the returned call lets go. */
+  function holdBoxWriter(rawKey: string): () => void {
+    const key = followReplacementsRef.current(rawKey)
+    boxWriters.current.set(key, (boxWriters.current.get(key) || 0) + 1)
+    let held = true
+    return () => {
+      if (!held) return
+      held = false
+      const left = (boxWriters.current.get(key) || 1) - 1
+      if (left > 0) boxWriters.current.set(key, left)
+      else boxWriters.current.delete(key)
+      setBoxWritersReleased((count) => count + 1)
+    }
   }
 
   function submissionInFlight(key: string): boolean {
@@ -9980,6 +10029,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // went on holding the queue.
   useEffect(() => {
     for (const [key, pending] of unshownFailures.current) {
+      if (boxWriterBusy(key)) continue
       const draft = composerDrafts[key]
       if (draft && (
         (draft.pendingSubmission && !draft.pendingSubmission.accepted) ||
@@ -9990,7 +10040,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       handledFailures.current.delete(key)
       restoreFailedPromptRef.current(key, pending.content, pending.stamp)
     }
-  }, [composerDrafts])
+  }, [composerDrafts, composerAttachments, dictationTarget, recording, boxWritersReleased])
 
   function rememberRestoredDraft(key: string, stamp: string, content: string, submitted = false) {
     restoredDraftStamps.current = {
@@ -13537,6 +13587,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     const targetKey = sessionKey(targetSession)
     setTranscribing(true)
+    const releaseBox = holdBoxWriter(targetKey)
     if (!reportBatchError) setError(undefined)
     try {
       const capture = await capturedOwner
@@ -13557,6 +13608,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       reportError(caught instanceof Error ? caught.message : String(caught))
     } finally {
       setTranscribing(false)
+      releaseBox()
       if (audioInputRef.current) {
         audioInputRef.current.value = ''
       }
@@ -13686,8 +13738,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         })
         const intakeSequence = recordingIntakeSequenceRef.current
         const releaseIntake = holdAttachmentIntake()
+        // From here the transcript may wait behind other work.
+        const releaseBox = targetSession ? holdBoxWriter(sessionKey(targetSession)) : () => {}
         void queueAttachmentWork(() => transcribeFile(file, targetSession, intakeSequence, { owner }))
           .then(releaseIntake, releaseIntake)
+          .finally(releaseBox)
       })
       recorder.addEventListener('error', () => {
         releaseRecording()

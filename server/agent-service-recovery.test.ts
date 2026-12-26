@@ -2187,6 +2187,56 @@ describe('PR167 reviewed-parent composition', () => {
     }
   })
 
+  it('leaves a message queued for Reopen when a question card is cleared after a logged shutdown (#1130)', async () => {
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      const f = await fixture()
+      f.ownership.aggregateError = undefined
+      f.ownership.owners.add('pending')
+      const now = Date.now()
+      const event = (type: string, offset: number, data: Record<string, unknown> = {}) =>
+        ({ id: type, parentId: null, timestamp: new Date(now + offset).toISOString(), type, data }) as unknown as SessionEvent
+      let events = [event('user.message', -3_000, { content: 'Work' }), event('assistant.turn_start', -2_000, { turnId: 't' })]
+      f.readEvents.mockImplementation(async () => events)
+      f.eventVersion.mockImplementation(async () => `v${events.length}`)
+      const question = { requestId: 'terminal:question', question: 'Choose a color', choices: ['Red', 'Blue'], allowFreeform: false }
+      let asking: typeof question | undefined = question
+      const terminal = f.terminal as typeof f.terminal & { pendingUserInput?: () => Promise<typeof question | undefined> }
+      terminal.pendingUserInput = vi.fn(async () => asking)
+      f.terminal.send.mockResolvedValue(false)
+      await f.service.start()
+      await f.service.refreshDiscovery()
+      await f.service.refreshTranscripts()
+      await f.service.refreshTranscripts()
+      expect(f.store.get('pending')).toMatchObject({ status: 'waiting', pendingUserInput: { requestId: question.requestId } })
+
+      await f.service.sendMessage('pending', 'After the shutdown', true)
+      events = [...events, event('session.shutdown', -1_000, { shutdownType: 'routine' })]
+      asking = undefined
+      await f.service.refreshTranscripts()
+      const wakes: Map<string, Promise<void>> = f.service['terminalQueueWakeups']
+      for (let rounds = 0; wakes.size; rounds += 1) {
+        if (rounds > 20) throw new Error('The queue kept waking')
+        await Promise.all(wakes.values())
+      }
+
+      expect(f.store.get('pending')?.pendingUserInput).toBeUndefined()
+      expect(f.terminal.send).not.toHaveBeenCalled()
+      expect(f.store.get('pending')).toMatchObject({ queuedPrompts: [{ content: 'After the shutdown' }] })
+      expect(f.store.get('pending')?.queueState).toBeUndefined()
+
+      f.ownership.owners.delete('pending')
+      await f.service.refreshDiscovery()
+      f.terminal.send.mockResolvedValue(true)
+      f.terminal.capture.mockResolvedValue(emptyComposer)
+      await expect(f.service.activateSession('pending')).resolves.toMatchObject({ queuedPrompts: [] })
+      expect(f.terminal.reopen).toHaveBeenCalledOnce()
+      expect(f.terminal.send).toHaveBeenCalledExactlyOnceWith('pending', 'After the shutdown', false)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not let the new queue pump bypass a still-deferred per-session probe', async () => {
     const f = await fixture()
     await f.store.enqueuePrompt('pending', prompt('Deliver after recovery settles'))

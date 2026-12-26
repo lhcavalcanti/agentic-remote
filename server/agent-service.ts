@@ -1253,6 +1253,8 @@ export class SessionEventProjection {
   // The place in the log of the last root turn completion, or of Copilot
   // shutting down or resuming, either of which ends a turn.
   private lastEndIndex = -1
+  // Whether the last root end, start or resume is Copilot's process ending.
+  private shutDown = false
   // Every user message not sent by an agent, and every stop, in log order.
   private readonly keyMarks: KeyMark[] = []
   private readonly messageIndexById = new Map<string, number>()
@@ -1371,6 +1373,9 @@ export class SessionEventProjection {
       if (isForegroundCompletionEvent(event) || event.type === 'session.resume') {
         this.lastEndIndex = index
       }
+      if (isForegroundCompletionEvent(event) || event.type === 'session.start' || event.type === 'session.resume') {
+        this.shutDown = event.type === 'session.shutdown'
+      }
       if (isForegroundCompletionEvent(event)) {
         const time = Date.parse(event.timestamp)
         if (
@@ -1397,6 +1402,14 @@ export class SessionEventProjection {
 
   terminalPermissionRequestIds(): readonly string[] {
     return [...this.pendingTerminalPermissions]
+  }
+
+  /**
+   * Whether the last end the log shows is Copilot's process ending. A relaunch
+   * logs `session.resume` right after it, so nothing follows until then.
+   */
+  endedByShutdown(): boolean {
+    return this.shutDown
   }
 
   status(): SessionStatus {
@@ -2090,15 +2103,6 @@ function isForegroundCompletionEvent(event: SessionEvent): boolean {
       event.type === 'abort' ||
       event.type === 'session.shutdown')
   )
-}
-
-/**
- * Whether the last end the log shows is Copilot's process ending. A relaunch
- * logs `session.resume` right after it, so nothing follows until then.
- */
-function endedByShutdown(events: readonly SessionEvent[]): boolean {
-  return events.findLast((event) => isForegroundCompletionEvent(event) ||
-    event.type === 'session.start' || event.type === 'session.resume')?.type === 'session.shutdown'
 }
 
 function isBackgroundTaskEvent(event: SessionEvent): boolean {
@@ -5036,7 +5040,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     ) {
       return stored
     }
-    const events = this.liveForkEvents(stored.id, await this.sessionEventReader(stored.id))
+    const log = await this.sessionEventReader(stored.id)
+    // Kept current for wakeQueueLeftIdle, which asks it about a shutdown.
+    this.eventProjection(stored.id, log)
+    const events = this.liveForkEvents(stored.id, log)
     const latestLifecycle = events.findLast(
       (event) =>
         isForegroundLifecycleEvent(event) &&
@@ -5071,7 +5078,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     })
     if (reconciled) {
       this.publish(reconciled)
-      void this.wakeQueueLeftIdle(stored.id, false, reconciled, events)
+      void this.wakeQueueLeftIdle(stored.id, false, reconciled)
       return reconciled
     }
     return this.store.readAfterWrites(stored.id)
@@ -11554,28 +11561,30 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     // What follows can wait on a terminal, which says nothing about how
     // costly taking this session's changes in is.
     takeIn.endedAt = performance.now()
-    await this.wakeQueueLeftIdle(sessionId, wasIdle, updated, events)
+    await this.wakeQueueLeftIdle(sessionId, wasIdle, updated)
   }
 
   /**
    * The one rule for a write that leaves a terminal session idle with a
    * queue: it wakes the queue, and one that turned it idle also drops a claim
    * retry, so the head goes now. The drain's own guards decide what is sent.
+   * A runnable head on an idle session goes, however old the last completion
+   * is: the hub tracks its own dispatches, so idle is never stale.
    * A turn that ended with Copilot's process leaves the queue for Reopen:
    * discovery has not seen the exit yet, so the head would be typed at a dead
-   * terminal. Callers that just used the live pane pass no log. A held queue
-   * is woken by withTerminalQueueHeld when it is released.
+   * terminal. The session's projection answers that for every caller; before
+   * any log is read there is none, and the queue wakes. A held queue is woken
+   * by withTerminalQueueHeld when it is released.
    */
   private wakeQueueLeftIdle(
     sessionId: string,
     wasIdle: boolean,
     updated: SessionDetail | undefined,
-    events?: readonly SessionEvent[],
   ): Promise<void> | undefined {
     if (
       updated?.status !== 'idle' || !updated.queuedPrompts?.length ||
       !this.externalSessionIds.has(sessionId) || this.heldTerminalQueues.has(sessionId) ||
-      (events && endedByShutdown(events))
+      this.eventProjections.get(sessionId)?.endedByShutdown()
     ) {
       return undefined
     }
@@ -12255,7 +12264,10 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
     since?: string,
   ): Promise<{ status: SessionStatus; activity?: string }> {
     try {
-      const events = this.liveForkEvents(sessionId, await this.sessionEventReader(sessionId))
+      const log = await this.sessionEventReader(sessionId)
+      // Kept current for wakeQueueLeftIdle, which asks it about a shutdown.
+      this.eventProjection(sessionId, log)
+      const events = this.liveForkEvents(sessionId, log)
       const relevant = since
         ? events.filter(
             (event) =>

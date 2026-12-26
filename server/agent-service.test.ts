@@ -12992,7 +12992,10 @@ describe('AgentService deletion', () => {
       // watcher; the queue's own wakes are awaited instead.
       const queueWakes = async () => {
         const wakes: Map<string, Promise<void>> = service['terminalQueueWakeups']
-        while (wakes.size) await Promise.all(wakes.values())
+        for (let rounds = 0; wakes.size; rounds += 1) {
+          if (rounds > 20) throw new Error('The queue kept waking')
+          await Promise.all(wakes.values())
+        }
       }
       return { service, sessionId, terminal, log, sent, ask, answered, queueWakes }
     }
@@ -13043,7 +13046,8 @@ describe('AgentService deletion', () => {
           // Only the status write lands inside the enqueue; the pass's own
           // drain runs beside it, as it would in the hub.
           pass = service.refreshTranscripts()
-          while (service.store.get(sessionId)?.status !== 'idle') {
+          for (let turns = 0; service.store.get(sessionId)?.status !== 'idle'; turns += 1) {
+            if (turns > 1_000) throw new Error('The pass never wrote idle')
             await new Promise((resolve) => setImmediate(resolve))
           }
           return queued

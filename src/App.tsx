@@ -4552,12 +4552,11 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
   // is cleared as soon as the composer is restored, but a refresh can have
   // omitted the row before that cleanup runs.
   const submissionAnchors = useRef(new Set<string>())
-  // Failures that could not be shown because newer text was in the way, and
-  // the stamp of the one a session's composer is currently holding.
+  // Failures that could not be shown because newer text was in the way,
+  // deferred until the composer is free to offer them.
   const unshownFailures = useRef(
     new Map<string, { content: string; stamp: string }>(),
   )
-  const restoredFailures = useRef(new Map<string, string>())
   // #1052: the failure whose copy the person emptied out of the box during a
   // hold. It is not put back for that failure; stamps are unique, so a renamed
   // one may be offered again.
@@ -8193,9 +8192,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // that token. An accepted recovery detaches it even if storage fails.
         const acknowledged = pending.acknowledgesFailure
         if (acknowledged !== undefined) {
-          if (restoredFailures.current.get(key) === acknowledged) {
-            restoredFailures.current.delete(key)
-          }
           if (restoredDraftStamps.current[key] === acknowledged) {
             const { [key]: _stamp, ...stamps } = restoredDraftStamps.current
             const { [key]: _content, ...contents } = restoredDraftContents.current
@@ -9400,7 +9396,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           declinedFailures.current.delete(removedKey)
           storeDeclinedFailure(removedKey)
           handledFailures.current.delete(removedKey)
-          restoredFailures.current.delete(removedKey)
           unshownFailures.current.delete(removedKey)
           acceptedSubmissionTokens.current.delete(removedKey)
         } else if (event.type === 'session.tasks.updated') {
@@ -9906,7 +9901,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // answering its failure without claiming unrelated newer writing.
       handledFailures.current.set(key, stamp)
       unshownFailures.current.delete(key)
-      restoredFailures.current.set(key, stamp)
       // A browser-only command can empty a recovery without answering it.
       if (!draft?.text) {
         updateComposerDrafts([key], (current) =>
@@ -9923,7 +9917,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     }
     handledFailures.current.set(key, stamp)
     unshownFailures.current.delete(key)
-    restoredFailures.current.set(key, stamp)
     rememberRestoredDraft(key, stamp, content)
     updateComposerDrafts([key], (current) =>
       writeComposerContent(current, key, { text: content, pastes: [] }),
@@ -9997,7 +9990,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     for (const session of sessions) {
       if (!queueHold(session)) continue
       const key = sessionKey(session)
-      if (!restoredFailures.current.has(key) && !(key in restoredDraftStamps.current)) continue
+      if (!(key in restoredDraftStamps.current)) continue
       const draft = composerDraftsRef.current[key]
       if (draft?.queuedEdit || boxBusyWriting(key)) continue
       // A Send on its way empties the box; its answer decides about the token.
@@ -10005,9 +9998,8 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       const history = composerHistoryRef.current[key]
       const text = history && history.index < history.messages.length ? history.draft : draft?.text ?? ''
       if (text) continue
-      const token = restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]
+      const token = restoredDraftStamps.current[key]
       forgetRestoredDraft(key)
-      restoredFailures.current.delete(key)
       // Only the failure this copy answers is declined: one that arrived
       // meanwhile has not been seen, and the sync effect offers it.
       if (!answersFailure(token, session.failedPrompt)) continue
@@ -10059,7 +10051,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           }
           forgetRestoredDraft(key)
           handledFailures.current.delete(key)
-          restoredFailures.current.delete(key)
         }
         restoreFailedPromptRef.current(key, failed.content, failed.failedAt)
         // Said again every time the text comes back. A reload, a reconnect or
@@ -10097,7 +10088,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         removeUntouchedRecovery(key, handed)
       }
       handledFailures.current.delete(key)
-      restoredFailures.current.delete(key)
       unshownFailures.current.delete(key)
       if (declinedFailures.current.delete(key)) storeDeclinedFailure(key)
       forgetRestoredDraft(key)
@@ -10187,24 +10177,15 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       }
     }
     const handled = handledFailures.current.get(fromKey)
-    const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
     // A decline answers the old session's line; the new one has none yet,
     // and offers the copy, so the decline's handled stamp stays behind too.
     const declined = declinedFailures.current.delete(fromKey)
     if (declined) storeDeclinedFailure(fromKey)
     handledFailures.current.delete(fromKey)
-    restoredFailures.current.delete(fromKey)
     unshownFailures.current.delete(fromKey)
     if (handled !== undefined && !declined && !handledFailures.current.has(toKey)) {
       handledFailures.current.set(toKey, handled)
-    }
-    if (
-      restored !== undefined &&
-      restoredDraftStamps.current[toKey] === restored &&
-      !restoredFailures.current.has(toKey)
-    ) {
-      restoredFailures.current.set(toKey, restored)
     }
     if (unshown !== undefined && !unshownFailures.current.has(toKey)) {
       unshownFailures.current.set(toKey, unshown)
@@ -10275,7 +10256,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!value && !fromHistory && !submissionInFlight(targetKey)) {
       forgetRestoredDraft(targetKey)
       handledFailures.current.delete(targetKey)
-      restoredFailures.current.delete(targetKey)
     }
     updateComposerDrafts(fromHistory ? [] : [targetKey], (current) => {
       const existing = current[targetKey] || { text: '', pastes: [] }
@@ -13200,8 +13180,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     if (!held || viewing) followLatest()
     const submittedRecoveryToken = held
       ? undefined
-      : restoredFailures.current.get(targetKey) ??
-        restoredDraftStamps.current[targetKey]
+      : restoredDraftStamps.current[targetKey]
     const history = held ? undefined : composerHistoryRef.current[targetKey]
     const preview = history && history.index < history.messages.length
       ? history
@@ -13465,9 +13444,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       retireAttachments(submittedAttachments)
       const acknowledged = acknowledgedFailure
       acknowledgedStamp = acknowledged
-      if (restoredFailures.current.get(liveKey) === acknowledged) {
-        restoredFailures.current.delete(liveKey)
-      }
       if (restoredDraftStamps.current[liveKey] === acknowledged) {
         forgetRestoredDraft(liveKey)
       }
@@ -13550,7 +13526,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           const handed = restoredDraftStamps.current[liveKey]
           if (handed && tokens.has(handed)) {
             forgetRestoredDraft(liveKey)
-            restoredFailures.current.delete(liveKey)
           }
           const deferred = unshownFailures.current.get(liveKey)
           if (deferred && tokens.has(deferred.stamp)) unshownFailures.current.delete(liveKey)
@@ -13595,18 +13570,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // arrived. A lost answer keeps the token, and so does a 409 whose
           // body did not confirm the refusal, or a send that did not carry
           // the copy's token.
-          const copyToken = restoredFailures.current.get(liveKey) ?? restoredDraftStamps.current[liveKey]
+          const copyToken = restoredDraftStamps.current[liveKey]
           const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
             !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
             caught.uncertainDelivery === false &&
             !recoveryClaimLive(liveKey) && !answersFailure(acknowledgedFailure, liveSessionFor(liveKey)?.failedPrompt)
           if (spent) {
             forgetRestoredDraft(liveKey)
-            restoredFailures.current.delete(liveKey)
           } else if (token) {
             rememberRestoredDraft(liveKey, token, displayContent, true)
             handledFailures.current.set(liveKey, token)
-            restoredFailures.current.set(liveKey, token)
             if (unshownFailures.current.get(liveKey)?.stamp === token) unshownFailures.current.delete(liveKey)
           }
           restoreComposerSubmission(
@@ -14960,7 +14933,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // #1142: its Send empties the box while it is on its way; it is still
     // the box's answer until it settles.
     if (answersFailure(draft.pendingSubmission?.acknowledgesFailure, failed)) return true
-    if (!answersFailure(restoredFailures.current.get(key) ?? restoredDraftStamps.current[key], failed)) return false
+    if (!answersFailure(restoredDraftStamps.current[key], failed)) return false
     const history = composerHistoryRef.current[key]
     const text = history && history.index < history.messages.length ? history.draft : draft.text
     return Boolean(text.trim())
@@ -15672,7 +15645,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       declinedFailures.current.delete(closedKey)
       storeDeclinedFailure(closedKey)
       handledFailures.current.delete(closedKey)
-      restoredFailures.current.delete(closedKey)
       unshownFailures.current.delete(closedKey)
       // Drafts are cleared for a closed session, and so is everything the
       // knowledge panel remembered about it.
@@ -16567,7 +16539,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       if (owned(key)) {
         forgetRestoredDraft(key)
         handledFailures.current.delete(key)
-        restoredFailures.current.delete(key)
         unshownFailures.current.delete(key)
       }
     }

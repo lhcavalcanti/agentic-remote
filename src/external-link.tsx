@@ -20,3 +20,6 @@ export function externalLinkProps(href: string | undefined): typeof newTab | Rec
 export function MarkdownLink({ node: _node, ...props }: AnchorHTMLAttributes<HTMLAnchorElement> & { node?: unknown }) {
   return <a {...props} {...externalLinkProps(props.href)} />
 }
+
+/** ReactMarkdown components that only open other sites in a new tab. */
+export const markdownLinks = { a: MarkdownLink }

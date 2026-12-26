@@ -669,6 +669,26 @@ test.describe('Mermaid viewer links in the expanded dialog', () => {
     }
   })
 
+  test('opens a Gantt task\'s external link once in a new tab, leaving the app in place', async ({ page, baseURL }) => {
+    const gantt = ['gantt', '  dateFormat YYYY-MM-DD', '  section Release', '  Review :a, 2026-01-01, 3d', '  click a href "https://example.com/gantt"'].join('\n')
+    const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(gantt) })
+    try {
+      await page.context().route('https://example.com/**', (route) => route.fulfill({ body: 'Gantt page' }))
+      const popups: Page[] = []
+      page.context().on('page', (opened) => popups.push(opened))
+      const viewer = page.locator('.timeline').getByRole('group', { name: 'Mermaid diagram' })
+      const bar = viewer.locator('.mermaid-diagram svg rect[id$="-a"]')
+      await expect(bar).toHaveCount(1, { timeout: 30_000 })
+      const app = page.url()
+      const [popup] = await Promise.all([page.waitForEvent('popup'), bar.click()])
+      await expect.poll(() => popup.url()).toBe('https://example.com/gantt')
+      expect(page.url()).toBe(app)
+      expect(popups).toHaveLength(1)
+    } finally {
+      fixture.assertHealthy()
+    }
+  })
+
   test('Tab reaches a link in the drawing before it wraps to Close', async ({ page, baseURL }) => {
     const fixture = await openConversation(page, baseURL!, { uiV2: false, content: fence(LINKED) })
     try {

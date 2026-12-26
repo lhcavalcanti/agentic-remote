@@ -17,6 +17,15 @@ it('retains a linked image label and removes links that would be unnamed', () =>
   expect(container.querySelector('img')).toBeNull()
 })
 
+it('opens an external link in a new tab, leaving the plan in place', () => {
+  render(<PlanApprovalCard plan={{
+    provider: 'copilot', actions: ['interactive'], markdown: 'Follow [the runbook](https://example.test/runbook).',
+  }} disabled={false} onReply={vi.fn()} />)
+  const link = screen.getByRole('link', { name: 'the runbook' })
+  expect(link).toHaveAttribute('target', '_blank')
+  expect(link).toHaveAttribute('rel', 'noopener noreferrer')
+})
+
 it.each([
   '<div>Hidden content</div>',
   '![Unreviewable image](https://example.test/plan.png)',

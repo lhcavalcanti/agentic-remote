@@ -167,6 +167,13 @@ function keepTooltipInView(node: Element | null) {
   }
 }
 
+/** A Gantt chart's `click <ids> ... href "<url>"` lines, as (task id, url) pairs. */
+function ganttLinks(source: string): [string, string][] {
+  if (!/^\s*gantt\b/m.test(source)) return []
+  return [...source.matchAll(/^\s*click\s+(\S+)\s.*?\bhref\s+"([^"]*)"/gm)]
+    .flatMap(([, ids, url]) => ids.split(',').map((id): [string, string] => [id, url]))
+}
+
 function drawDiagram(
   id: string,
   source: string,
@@ -347,6 +354,17 @@ function useMermaidDrawing(source: string) {
     for (const link of element?.querySelectorAll('a') ?? []) {
       const props = externalLinkProps(link.getAttribute('href') ?? link.getAttribute('xlink:href') ?? undefined)
       for (const [name, value] of Object.entries(props)) link.setAttribute(name, value)
+    }
+    // A Gantt task's link has no anchor: Mermaid binds a click that opens it in
+    // the app's tab. Ours runs first, in capture, and stops that one.
+    for (const [task, url] of element ? ganttLinks(source) : []) {
+      if (!externalLinkProps(url).target) continue
+      for (const suffix of ['', '-text']) {
+        element!.querySelector(`#${CSS.escape(`${drawn.id}-${task}${suffix}`)}`)?.addEventListener('click', (event) => {
+          event.stopImmediatePropagation()
+          window.open(url, '_blank', 'noopener,noreferrer')
+        }, true)
+      }
     }
     if (element && drawn.bind) {
       drawn.bind(element)

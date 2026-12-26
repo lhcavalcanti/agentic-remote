@@ -9415,7 +9415,7 @@ describe('App', () => {
       expect(vi.mocked(sendMessage).mock.calls[2][2].acknowledgesFailure).toBeUndefined()
     })
 
-    it.each(['the session is cleared', 'the waiting message is removed'] as const)('lets new words through in the end once nothing waits behind an open resend: %s', async (how) => {
+    it('lets new words through in the end once nothing waits behind an open resend: the waiting message is removed', async () => {
       vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
       // The hub holds this failure's resend open, with no delivery receipt.
       const opened = { ...heldSession, failedPrompt: { content: 'Ship the synthetic report', failedAt: 'resend:synthetic', uncertain: true } }
@@ -9429,21 +9429,11 @@ describe('App', () => {
       const emit = (event: unknown) => act(() => MockWebSocket.instances.at(-1)?.onmessage?.({
         data: JSON.stringify(event),
       } as MessageEvent))
-      let key = 'computer-1:session-1'
-      let id = 'session-1'
-      if (how === 'the session is cleared') {
-        const replacement = { ...opened, id: 'session-2', messages: [], queuedPrompts: [], replacedSessionIds: ['session-1'] }
-        holding(replacement)
-        emit({ type: 'session.removed', computerId: 'computer-1', sessionId: 'session-1', replacedBy: 'session-2' })
-        emit({ type: 'session.upserted', session: replacement })
-        key = 'computer-1:session-2'
-        id = 'session-2'
-      } else {
-        holding({ ...opened, queuedPrompts: [] })
-        emit({ type: 'session.upserted', session: { ...opened, queuedPrompts: [] } })
-      }
+      const key = 'computer-1:session-1'
+      const id = 'session-1'
+      holding({ ...opened, queuedPrompts: [] })
+      emit({ type: 'session.upserted', session: { ...opened, queuedPrompts: [] } })
       await waitFor(() => expect(screen.queryByRole('group', { name: 'Queue on hold' })).not.toBeInTheDocument())
-      expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:session-2')).toBeNull()
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Synthetic new words' } })
       const api = await vi.importActual<typeof import('./api')>('./api')
       const hub = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(JSON.stringify({
@@ -9467,6 +9457,40 @@ describe('App', () => {
       fireEvent.click(sendButton())
       await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(2))
       expect(vi.mocked(sendMessage).mock.calls[1][2]).toMatchObject({ content: 'Synthetic new words', acknowledgesFailure: 'resend:synthetic' })
+    })
+
+    it('offers the copy in the new session when a session whose held copy was emptied is cleared', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      const replacement = { ...heldSession, id: 'cleared-session', messages: [], queuedPrompts: [], replacedSessionIds: ['session-1'] }
+      vi.mocked(clearConversation).mockResolvedValue(replacement)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: '' } })
+      await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
+      holding(replacement)
+      fireEvent.click(await findSessionAction('Clear conversation'))
+      await waitFor(() => expect(clearConversation).toHaveBeenCalledWith('computer-1', 'session-1'))
+      await waitFor(() => expect(screen.getByLabelText('Message')).toHaveValue('Ship the synthetic report'))
+      expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:cleared-session')).toBeNull()
+    })
+
+    it('forgets a declined copy when its session is deleted for good', async () => {
+      vi.mocked(listComputers).mockResolvedValue([withSkip(true)])
+      holding(heldSession)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const box = screen.getByLabelText('Message')
+      await waitFor(() => expect(box).toHaveValue('Ship the synthetic report'))
+      fireEvent.change(box, { target: { value: '' } })
+      await waitFor(() => expect(buttons(line)).toEqual(['Send again', 'Skip it']))
+      expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:session-1')).toBe('failure-1')
+      fireEvent.click(await findSessionAction('Close session'))
+      confirmClose('Delete permanently')
+      await waitFor(() => expect(deleteSession).toHaveBeenCalledWith('computer-1', 'session-1'))
+      await waitFor(() => expect(localStorage.getItem('agentic-remote:composer-declined:computer-1:session-1')).toBeNull())
     })
 
     it.each(['a side question', 'a history preview'])('offers only Skip it while the copy waits behind %s', async (cover) => {

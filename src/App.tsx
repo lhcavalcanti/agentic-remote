@@ -9396,6 +9396,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           // it again. Left behind, the text of a prompt that failed stayed in
           // this browser's storage for good.
           forgetRestoredDraft(removedKey)
+          if (declinedFailures.current.delete(removedKey)) storeDeclinedFailure(removedKey)
           handledFailures.current.delete(removedKey)
           restoredFailures.current.delete(removedKey)
           unshownFailures.current.delete(removedKey)
@@ -10186,14 +10187,14 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const handled = handledFailures.current.get(fromKey)
     const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
-    // A decline answers the old session's line; the new one has none yet.
-    if (declinedFailures.current.delete(fromKey)) {
-      storeDeclinedFailure(fromKey)
-    }
+    // A decline answers the old session's line; the new one has none yet,
+    // and offers the copy, so the decline's handled stamp stays behind too.
+    const declined = declinedFailures.current.delete(fromKey)
+    if (declined) storeDeclinedFailure(fromKey)
     handledFailures.current.delete(fromKey)
     restoredFailures.current.delete(fromKey)
     unshownFailures.current.delete(fromKey)
-    if (handled !== undefined && !handledFailures.current.has(toKey)) {
+    if (handled !== undefined && !declined && !handledFailures.current.has(toKey)) {
       handledFailures.current.set(toKey, handled)
     }
     if (
@@ -15652,6 +15653,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         return remaining
       })
       forgetRestoredDraft(closedKey)
+      if (declinedFailures.current.delete(closedKey)) storeDeclinedFailure(closedKey)
       handledFailures.current.delete(closedKey)
       restoredFailures.current.delete(closedKey)
       unshownFailures.current.delete(closedKey)

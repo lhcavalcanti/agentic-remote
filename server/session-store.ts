@@ -3277,7 +3277,10 @@ export class SessionStore {
       // Consume the old token before delivery. The new token describes an
       // unresolved attempt, including the edited text, even if no later write
       // can commit or the process exits before it can record the receipt.
-      stored.failedPrompt = { content: submitted, failedAt: claimedAt, uncertain: true }
+      stored.failedPrompt = {
+        content: submitted, failedAt: claimedAt, uncertain: true,
+        replaces: [...(stored.failedPrompt.replaces ?? []), expected.failedAt].slice(-8),
+      }
       stored.recoveryResend = { content: submitted, failedAt: claimedAt, accepted: false }
     })
   }
@@ -3315,6 +3318,7 @@ export class SessionStore {
           stored.sdkQueueAdmission || stored.terminalQueueDispatch) {
         throw Object.assign(new Error('That recovery attempt no longer owns this decision'), { statusCode: 409 })
       }
+      stored.failedPrompt.replaces = [...(stored.failedPrompt.replaces ?? []), expected].slice(-8)
       stored.failedPrompt.failedAt = next
       stored.failedPrompt.uncertain = true
       stored.recoveryResend = undefined

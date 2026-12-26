@@ -555,6 +555,29 @@ describe('Durable recovery resend ownership', () => {
     expect(context.pastes).toEqual([context.submitted])
   })
 
+  it('names the tokens a resent message had before, across a claim and a prepared decision', async () => {
+    const context = await fixture()
+    expect(context.service.store.get(sessionId)?.failedPrompt?.replaces).toBeUndefined()
+    context.terminal.send.mockRejectedValueOnce(Object.assign(new Error('Check the native draft'), {
+      statusCode: 409, uncertainDelivery: true,
+    }))
+    await expect(context.send(context.service)).rejects.toMatchObject({ submission: { accepted: false } })
+    const claimed = context.service.store.get(sessionId)!.failedPrompt!
+    expect(claimed.replaces).toEqual([originalToken])
+    const decision = await prepareDecision(context, context.service, claimed.failedAt)
+    expect((await context.persisted()).sessions[sessionId].failedPrompt).toMatchObject({
+      failedAt: decision, replaces: [originalToken, claimed.failedAt],
+    })
+    expect(context.service['publicSession'](context.service.store.get(sessionId)!).failedPrompt?.replaces)
+      .toEqual([originalToken, claimed.failedAt])
+    await context.send(context.service, decision)
+    expect(context.service.store.get(sessionId)?.failedPrompt).toBeUndefined()
+    // A new failure is a message of its own.
+    await context.service.store.setFailedPrompt(sessionId, 'synthetic-fresh', 'Synthetic fresh message')
+    expect(context.service.store.get(sessionId)?.failedPrompt).toMatchObject({ content: 'Synthetic fresh message' })
+    expect(context.service.store.get(sessionId)?.failedPrompt?.replaces).toBeUndefined()
+  })
+
   it('never publishes a resend while it is out, and shows a refused one again', async () => {
     const context = await fixture()
     context.terminal.send.mockRejectedValueOnce(Object.assign(new Error('Check the native draft'), {
@@ -1269,7 +1292,7 @@ describe('Recovery and admission integration', () => {
       expect(context.service['pendingAcknowledgements'].size).toBe(0)
       expect(context.service['acknowledgementTimers'].size).toBe(0)
       expect((await context.persisted()).sessions[sessionId].failedPrompt).toEqual({
-        content: context.submitted, failedAt: token, uncertain: true,
+        content: context.submitted, failedAt: token, uncertain: true, replaces: [originalToken],
       })
       const writes = vi.mocked(writeFile).mock.calls.length
       await expect(context.service.store.update(sessionId, () => {})).rejects.toThrow('closed')
@@ -1448,7 +1471,7 @@ describe('Recovery and admission integration', () => {
     const restarted = await context.load(false)
     await expect(context.send(restarted)).rejects.toMatchObject({ statusCode: 409 })
     expect(restarted.store.get(sessionId)?.failedPrompt).toEqual({
-      content: context.submitted, failedAt: token, uncertain: true,
+      content: context.submitted, failedAt: token, uncertain: true, replaces: [originalToken],
     })
   })
 

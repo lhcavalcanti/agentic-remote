@@ -3787,10 +3787,12 @@ Priority order:
   in the accessibility tree and is announced as it is anywhere else, its
   actions wait out of the tab order, and the bar MUST return when the keyboard
   closes.
-- In a short window with the keyboard closed, the bar MUST leave a one-line
-  message box with nothing above it (no fork strip or held queue's line) and
-  Send in sight whenever the window has room for them without it, scrolling
-  its own notices instead. A longer draft can still push Send under the bar,
+- In a short window with the keyboard closed, at every width, the bar MUST
+  leave a one-line message box with nothing above it (no fork strip or held
+  queue's line) and Send in sight as long as the window also fits one notice
+  row (48 px), scrolling its own notices instead. In a window too short for
+  all of it, one notice row stays: hiding it would lose the notice; Send comes
+  back when it is dismissed, and a notice covered Send there before. A longer draft can still push Send under the bar,
   where a notice covered it before; dismissing the notice brings it back. In a
   short v2 window, the bar
   takes the session status row's room while it shows, as a held queue's line

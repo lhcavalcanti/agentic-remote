@@ -12135,11 +12135,11 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
       }
       // A question with a saved answer stays beside the permission until the
       // log closes it, as it would before a newer question; so does one saved during the probe.
-      const keepQuestion = stored.savedAnswer && !(await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length)))
+      const closed = stored.savedAnswer && await this.isToolCallComplete(sessionId, stored.userInputId!.slice('persisted-user-input:'.length))
       const updated = await this.store.updateIf(sessionId, (session) => {
         if (session.pendingPermission?.requestId !== stored.permissionId || currentEventReply() || this.answering(sessionId)) return false
         session.pendingPermission = permission
-        if (!(session.pendingUserInput?.savedAnswer && (keepQuestion || !stored.savedAnswer))) replaceQuestion(session)
+        if (!session.pendingUserInput?.savedAnswer || closed) replaceQuestion(session)
         session.status = 'waiting'
         session.activity = permissionActivity(permission)
         return true
@@ -12165,7 +12165,7 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
             this.answeredTerminalPermissions.get(sessionId)?.requestId === permission.requestId) return false
         session.pendingPermission = undefined
         session.status = session.pendingUserInput ? 'waiting' : continuation.status
-        session.activity = session.pendingUserInput?.question || continuation.activity
+        session.activity = session.pendingUserInput?.question ?? continuation.activity
         return true
       })
       if (updated) this.publish(updated)

@@ -1959,7 +1959,7 @@ export class TmuxTerminalSessionController
         '-t',
         owner.target,
         action === 'decline' ? 'C-d' : 'Escape',
-      ])
+      ], { timeout: 2_000 })
       return true
     })
   }

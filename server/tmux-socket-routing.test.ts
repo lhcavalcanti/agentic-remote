@@ -832,6 +832,14 @@ it.each([true, false])('presses the free-text Escape only while the question is 
   expect(await keys().catch(() => [])).toEqual(pending ? [['Escape']] : [])
 })
 
+it('ends a free-text Escape that tmux does not answer within its call timeout', async () => {
+  const { controller } = await fakePermission('│ > Type a message…             │')
+  vi.stubEnv('FAKE_TMUX_DELAY_MS', '6000')
+  const started = performance.now()
+  await expect(controller.dismissUserInput('fixture')).rejects.toThrow()
+  expect(performance.now() - started).toBeLessThan(4_000)
+}, 10_000)
+
 it.each([
   ['model', [
     '❯ Auto                       —          —',

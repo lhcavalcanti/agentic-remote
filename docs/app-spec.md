@@ -1875,13 +1875,17 @@ Questions and permissions are the highest-priority UI state.
   reply takes in what the log gained meanwhile. A free-text reply ends 90 s
   after it starts, as a form reply ends at its budget: at that deadline it
   returns HTTP 409 with `uncertainDelivery: true`, the answer stays saved, and
-  a dismissal that gets the terminal later presses nothing. Outside a reply, a refresh
+  a dismissal that gets the terminal later presses nothing. Its Escape is
+  bounded like the other tmux calls, so a hanging tmux ends in that 409
+  within seconds. Outside a reply, a refresh
   that observes the same question keeps the answer saved, and one that sees a
   different pane question keeps the card while the session log still shows
   the saved one pending, or when the answer was saved during its probe. A
   permission keeps such a question beside it by the same rule: both cards
   show, the permission first, nothing is typed while either is open, and the
-  clear that follows once the log closes the question queues the answer. A
+  clear that follows once the log closes the question queues the answer.
+  Answering the question again meanwhile is refused with "Answer the
+  permission first.", and Cancel or Decline withdraws the saved answer. A
   permission that replaces a closed question queues the answer, which waits
   until the permission is answered and then goes into the turn that goes on. Closing the session, or a stopping launch, discards it
   with the rest of the queue. The reply wakes the queue and answers once the

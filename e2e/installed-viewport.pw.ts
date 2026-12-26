@@ -319,6 +319,27 @@ for (const phone of phones) {
         fixture.assertHealthy()
       }
     })
+
+    test('keeps an update notice above the keyboard, and the composer above the notice', async ({ page, baseURL }) => {
+      const fixture = await launch(page, baseURL!, { standalone: true })
+      try {
+        await message(page).focus()
+        const visible = phone.viewport.height - keyboard
+        await report(page, { visualHeight: visible }, ['viewport-resize'])
+        await expect(page.locator('.app-shell')).toHaveClass(/app-shell--keyboard-open/)
+        await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
+        const toast = page.locator('.update-toast')
+        await expect(toast).toBeVisible()
+        const edges = () => toast.evaluate((element) => {
+          const rect = element.getBoundingClientRect()
+          return { top: Math.round(rect.top), bottom: Math.round(rect.bottom) }
+        })
+        await expect.poll(async () => (await edges()).bottom).toBeLessThanOrEqual(visible)
+        expect((await layout(page)).composer).toBeLessThanOrEqual((await edges()).top)
+      } finally {
+        fixture.assertHealthy()
+      }
+    })
   })
 }
 
@@ -431,8 +452,11 @@ test.describe('iPhone 16 Pro standalone with UI v2', () => {
 
       await page.evaluate((event) => window.dispatchEvent(new CustomEvent(event, { detail: {} })), PWA_UPDATE_EVENT)
       const toast = page.locator('.update-toast')
-      await expect(toast).toHaveCSS('position', 'absolute')
       await expect(toast).toBeInViewport({ ratio: 1 })
+      // In the shell's own layout, above the navigation.
+      const notices = await page.locator('.bottom-notices').boundingBox()
+      const navigation = await bar.boundingBox()
+      expect(notices!.y + notices!.height).toBeLessThanOrEqual(navigation!.y + 0.5)
     } finally { fixture.assertHealthy() }
   })
 

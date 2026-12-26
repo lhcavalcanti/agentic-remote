@@ -1,7 +1,7 @@
 /* S7: Settings page. */
 @media (max-width: 960px) {
   :root[data-ui="v2"] .app-shell[data-settings-page] >
-    :not(.v2-settings-surface, .dialog-backdrop, .update-toast) {
+    :not(.v2-settings-surface, .dialog-backdrop, .bottom-notices) {
     visibility: hidden;
   }
 }
@@ -10,6 +10,18 @@
   position: absolute;
   inset: 0;
   z-index: 29;
+}
+
+@media (min-width: 961px) {
+  /* Over the workspace, the page leaves the bar in sight and live: it reports
+     what became of a setting. */
+  :root[data-ui="v2"] .app-shell--bottom-notices[data-settings-page] > .bottom-notices {
+    z-index: 30;
+  }
+
+  :root[data-ui="v2"] .app-shell--bottom-notices > .v2-settings-surface {
+    padding-bottom: calc(var(--space-4) + var(--bottom-notices-height, 0px));
+  }
 }
 
 :root[data-ui="v2"] .v2-settings-page {

@@ -546,8 +546,9 @@ describe('Durable recovery resend ownership', () => {
     const token = context.service.store.get(sessionId)!.failedPrompt!.failedAt
     const refusal = await context.service.sendMessage(sessionId, context.submitted)
       .then(() => undefined, (error: unknown) => error)
-    expect(refusal).toMatchObject({ statusCode: 409, uncertainDelivery: false })
-    expect(refusal).not.toHaveProperty('submission')
+    expect(refusal).toMatchObject({
+      statusCode: 409, uncertainDelivery: false, submission: { failedAt: token, accepted: false },
+    })
     expect(context.service.store.get(sessionId)?.failedPrompt?.failedAt).toBe(token)
     expect(context.pastes).toEqual([])
     const decision = await prepareDecision(context, context.service, token)
@@ -701,10 +702,10 @@ describe('Durable recovery resend ownership', () => {
     },
   )
 
-  // About somebody else's message: nothing of this one was handed over, and
-  // it names no failure, so its words stay its sender's own.
+  // Nothing of this one was handed over. Its receipt names the open attempt:
+  // the browser keeps the words unbound only while a queue waits behind it.
   it.each(['message', 'command'] as const)(
-    'refuses other work during an unresolved %s resend as a definite no that names no failure',
+    'refuses other work during an unresolved %s resend as a definite no that names the attempt',
     async (kind) => {
       const context = await fixture(kind)
       context.terminal.send.mockImplementationOnce(async (_id, content) => {
@@ -716,11 +717,11 @@ describe('Durable recovery resend ownership', () => {
         ? context.service.sendMessage(sessionId, 'Synthetic own words')
         : context.service.executeCommand(sessionId, '/usage own')
       ).then(() => undefined, (error: unknown) => error)
+      const attempt = context.service.store.get(sessionId)!.failedPrompt!.failedAt
       expect(refusal).toMatchObject({
         message: 'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
-        statusCode: 409, uncertainDelivery: false,
+        statusCode: 409, uncertainDelivery: false, submission: { sessionId, failedAt: attempt, accepted: false },
       })
-      expect(refusal).not.toHaveProperty('submission')
       expect(context.pastes).toEqual([context.submitted])
     },
   )

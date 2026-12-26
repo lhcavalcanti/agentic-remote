@@ -6143,12 +6143,14 @@ export class AgentService extends EventEmitter<AgentServiceEvents> {
   ): void {
     const attempt = this.store.recoveryResend(sessionId)
     if (!attempt || attempt.accepted || acknowledged !== undefined) return
-    // About somebody else's message, checked before anything of this one is
-    // claimed or written: a definite no that names no failure, so its words
-    // come back as their sender's own.
-    throw Object.assign(
-      new Error('A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.'),
-      { statusCode: 409, uncertainDelivery: false },
+    // Checked before anything of this message is claimed or written: a
+    // definite no. Its receipt names the open attempt, which the browser
+    // binds the words to unless a queue waits behind that failure.
+    throw new SubmissionError(
+      'A recovery attempt is still awaiting a durable delivery receipt. Resolve it before sending other work.',
+      409,
+      { sessionId, failedAt: attempt.failedAt, accepted: false },
+      { uncertainDelivery: false },
     )
   }
 

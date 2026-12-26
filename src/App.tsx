@@ -9847,6 +9847,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     return current?.failedPrompt?.failedAt || current?.failedPrompt?.content
   }
 
+  function liveSessionFor(key: string): ManagedSession | undefined {
+    return sessionsRef.current.find((session) => sessionKey(session) === followReplacementsRef.current(key))
+  }
+
   function reofferFailedPrompt(key: string) {
     key = followReplacementsRef.current(key)
     const failed = sessionsRef.current.find((session) => sessionKey(session) === key)?.failedPrompt
@@ -10177,12 +10181,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const handled = handledFailures.current.get(fromKey)
     const restored = restoredFailures.current.get(fromKey)
     const unshown = unshownFailures.current.get(fromKey)
-    const declined = declinedFailures.current.get(fromKey)
-    if (declined !== undefined) {
-      declinedFailures.current.delete(fromKey)
-      if (!declinedFailures.current.has(toKey)) declinedFailures.current.set(toKey, declined)
+    // A decline answers the old session's line; the new one has none yet.
+    if (declinedFailures.current.delete(fromKey)) {
       storeDeclinedFailure(fromKey)
-      storeDeclinedFailure(toKey, declinedFailures.current.get(toKey))
     }
     handledFailures.current.delete(fromKey)
     restoredFailures.current.delete(fromKey)
@@ -13351,8 +13352,6 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     // can tell that one from a failure it has not answered.
     let acknowledgedStamp: string | undefined
     const acknowledgedFailure = submission.acknowledgesFailure
-    // The failure on screen as this Send left: one it caused cannot have been.
-    const shownAtSend = failureStampFor(targetKey)
     let admitted = false
     // What became of a held message, for its queue.
     let outcome: HeldDeliveryOutcome | undefined
@@ -13562,11 +13561,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           })
           outcome = refusal
         } else {
-          // A refusal of a Send without a token that names the failure already
-          // on screen is about that failure's own open resend (an older
-          // computer's answer), not this Send: the words stay the person's own.
+          // A refusal of a Send without a token names the failure whose
+          // resend is still open. While a queue waits behind that failure,
+          // its line answers it, so the words stay the person's own; with
+          // nothing waiting there is no line, and they take it on.
           const othersFailure = acknowledgedFailure === undefined && submittedRecoveryToken === undefined &&
-            receipt?.failedAt !== undefined && receipt.failedAt === shownAtSend
+            receipt?.failedAt !== undefined && Boolean(liveSessionFor(liveKey)?.queuedPrompts?.length)
           const token = othersFailure ? undefined :
             receipt?.failedAt ??
             acknowledgedFailure ??
@@ -13582,7 +13582,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
           const spent = acknowledgedFailure !== undefined && acknowledgedFailure === copyToken &&
             !receipt && caught instanceof SubmissionError && caught.statusCode === 409 &&
             caught.uncertainDelivery === false &&
-            !recoveryClaimLive(liveKey) && failureStampFor(liveKey) !== acknowledgedFailure
+            !recoveryClaimLive(liveKey) && !answersFailure(acknowledgedFailure, liveSessionFor(liveKey)?.failedPrompt)
           if (spent) {
             forgetRestoredDraft(liveKey)
             restoredFailures.current.delete(liveKey)

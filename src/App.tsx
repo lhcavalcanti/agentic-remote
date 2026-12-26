@@ -692,7 +692,7 @@ const previewDeliveryWarning = 'Your message from history may have been sent. Ch
 // refusal says whose words it means.
 function previewRefusal(reason: string): string {
   const sentence = /[.!?]$/.test(reason.trim()) ? reason.trim() : `${reason.trim()}.`
-  return `Your message from history wasn't sent: ${sentence}`
+  return `Your message from history wasn’t sent: ${sentence}`
 }
 
 const pendingSessionPrefix = 'pending-session-'
@@ -13537,8 +13537,10 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       // The box shows the parked draft, not the words that failed, so a
       // banner about them says whose words it means.
       let message = refusal.message
+      // The selection now, not the one this Send was rendered with: a session
+      // still starting has no row for selectedRef to hold.
       const onScreen = (selectedRef.current && sessionKey(selectedRef.current) === liveKey) ||
-        (!selectedRef.current && selectedKey === liveKey)
+        (!selectedRef.current && selectedKeyStateRef.current === liveKey)
       if (!removedSessions.current.has(liveKey) || clearingSessions.current.has(liveKey) || awaitingReplacement) {
         if (receipt?.accepted) {
           acknowledgedStamp = submission.acknowledgesFailure
@@ -13581,11 +13583,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             return writeComposerContent({ ...current, [liveKey]: remaining }, liveKey, remaining)
           })
           outcome = refusal
-        } else if (preview && preview.draft && onScreen) {
+        } else if (preview && preview.draft && onScreen && !hubSignInExpired()) {
           // #1147: a history preview's words are still in the conversation.
           // Put back into the box they would mix with the draft parked behind
           // the preview, so that draft stays as it was, binding included. With
-          // nothing parked, or with no banner on screen to say what happened,
+          // nothing parked, or with no banner that can be seen to say what
+          // happened (another session, or the sign-in notice in its place),
           // they come back as on main.
           updateComposerDrafts([], (current) => {
             const draft = current[liveKey]

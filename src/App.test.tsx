@@ -10897,7 +10897,7 @@ describe('App', () => {
     // The box looks the same after a sent and a refused preview, so the
     // banner says which happened.
     expect(alert.textContent).toBe(definite
-      ? 'Your message from history wasn\'t sent: Synthetic hub refusal.'
+      ? 'Your message from history wasn’t sent: Synthetic hub refusal.'
       : 'Your message from history may have been sent. Check the conversation before sending it again.')
   })
 
@@ -10926,6 +10926,35 @@ describe('App', () => {
     await waitFor(() => expect(textarea.value).toContain('Synthetic earlier message'))
     expect(textarea.value).toContain('Synthetic parked draft')
     expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument()
+  })
+
+  it('puts a failed history preview Send back into the box when the sign-in expired during it (#1147)', async () => {
+    let fail: (() => void) | undefined
+    vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => {
+      fail = () => {
+        setHubSignInExpired(true)
+        reject(new HubSignInExpiredError())
+      }
+    }))
+    const previewed = {
+      ...session,
+      messages: [{ ...session.messages[0]!, content: 'Synthetic earlier message' }],
+    }
+    vi.mocked(listSessions).mockResolvedValue([previewed])
+    vi.mocked(getSession).mockResolvedValue(previewed)
+    render(<App />)
+    const textarea = (await screen.findByLabelText('Message')) as HTMLTextAreaElement
+    fireEvent.change(textarea, { target: { value: 'Synthetic parked draft' } })
+    fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+    expect(textarea).toHaveValue('Synthetic earlier message')
+    fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+    await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+    await act(async () => { fail?.() })
+    // The sign-in notice hides the banner, so nothing on screen says what
+    // happened: the words come back as on main.
+    expect(await screen.findByRole('link', { name: 'Sign in again' })).toBeInTheDocument()
+    await waitFor(() => expect(textarea.value).toContain('Synthetic earlier message'))
+    expect(textarea.value).toContain('Synthetic parked draft')
   })
 
   it.each(['/statusline off', '/clear', '/restart', '/cwd'])(
@@ -17426,6 +17455,29 @@ describe('App', () => {
 
     const message = () => screen.getByLabelText('Message') as HTMLTextAreaElement
     const write = (text: string) => fireEvent.change(message(), { target: { value: text } })
+
+    it('puts a failed history preview Send back into the box when a starting session was opened meanwhile (#1147)', async () => {
+      slowCreation()
+      answerAs(started())
+      let fail: ((error: Error) => void) | undefined
+      vi.mocked(sendMessage).mockReturnValueOnce(new Promise((_resolve, reject) => { fail = reject }))
+      render(<App />)
+      await screen.findAllByText('Project chat')
+      await waitFor(() => expect(message()).toBeEnabled())
+      write('Synthetic parked draft')
+      fireEvent.keyDown(document.querySelector('.app-shell')!, { key: 'ArrowUp' })
+      const previewed = message().value
+      expect(previewed).not.toBe('Synthetic parked draft')
+      fireEvent.click(screen.getByRole('button', { name: 'Send message' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledOnce())
+      await startSession()
+      await act(async () => { fail?.(new Error('Synthetic network failure')) })
+      fireEvent.click(screen.getByText('Project chat').closest('button')!)
+      // No banner said what happened, so the words come back as on main.
+      await waitFor(() => expect(message().value).toContain(previewed))
+      expect(message().value).toContain('Synthetic parked draft')
+    })
+
     const send = (text: string) => {
       write(text)
       fireEvent.click(screen.getByRole('button', { name: 'Send message' }))

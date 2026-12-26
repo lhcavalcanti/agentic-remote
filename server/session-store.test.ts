@@ -5,7 +5,9 @@ import path from 'node:path'
 import { afterEach, describe, expect, it, vi, type MockInstance } from 'vitest'
 import { SessionStore } from './session-store.js'
 import type { ChatMessage } from '../shared/contracts.js'
+import { skippedMessageNotice } from '../shared/skipped-message.js'
 import { filterSentMessages } from '../src/composer/composer-state.js'
+import { queueHold } from '../src/queue-hold.js'
 
 const temporaryDirectories: string[] = []
 
@@ -2282,6 +2284,113 @@ describe('SessionStore', () => {
 
     await rm(blockedWrite, { recursive: true })
     expect(store.get('session-clear')?.failedPrompt?.content).toBe('Deploy it')
+  })
+
+  describe('Skip it on a held queue (#1052)', () => {
+    async function held(uncertain = false) {
+      const { store } = await createStore()
+      await store.create({
+        id: 'held', cwd: '/tmp/project', title: 'Project',
+        updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      for (const id of ['failed', 'behind']) {
+        await store.enqueuePrompt('held', { id, content: `${id} text`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      await store.setFailedPrompt('held', 'failed', 'Ship ``` it', uncertain)
+      return { store, failedAt: store.get('held')!.failedPrompt!.failedAt }
+    }
+
+    it('drops the failure it names, quotes its text, and leaves the queue behind it', async () => {
+      const { store, failedAt } = await held()
+      const skipped = await store.skipFailedPrompt('held', failedAt)
+      expect(skipped.failedPrompt).toBeUndefined()
+      expect(skipped.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
+      const notice = skipped.messages.at(-1)!
+      expect(notice.role).toBe('notice')
+      expect(notice.content).toBe(
+        'You skipped a message that was not sent. Its text, in case you need it:\n\n````text\nShip ``` it\n````',
+      )
+      // A provider transcript replacing the conversation keeps the notice.
+      await store.replaceMessages('held', [])
+      expect(store.get('held')?.messages.map((message) => message.id)).toEqual([notice.id])
+    })
+
+    it('quotes a text with more backtick runs than a call takes arguments', () => {
+      const text = 'a`'.repeat(200_000)
+      expect(skippedMessageNotice(text, false).endsWith(`\n${text}\n\`\`\``)).toBe(true)
+    })
+
+    it('says a skipped message may already have arrived when its delivery was unconfirmed', async () => {
+      const { store, failedAt } = await held(true)
+      const skipped = await store.skipFailedPrompt('held', failedAt)
+      expect(skipped.messages.at(-1)?.content).toMatch(/^You skipped a message that may already have arrived\./)
+    })
+
+    it('refuses a failure somebody has already answered, and changes nothing', async () => {
+      const { store, failedAt } = await held()
+      await expect(store.skipFailedPrompt('held', 'another failure')).rejects.toMatchObject({ statusCode: 409 })
+      await store.clearFailedPrompt('held')
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store.get('held')?.messages).toEqual([])
+      expect(store.get('held')?.queuedPrompts?.map((prompt) => prompt.id)).toEqual(['behind'])
+    })
+
+    it('settles an error status so the queue can drain, and keeps a running turn running', async () => {
+      for (const running of [false, true]) {
+        const { store, failedAt } = await held()
+        await store.update('held', (session) => { session.status = 'error' })
+        expect((await store.skipFailedPrompt('held', failedAt, running)).status).toBe(running ? 'running' : 'idle')
+      }
+    })
+
+    it.each(['interrupted', 'archived', 'closed'] as const)('refuses on a retained record (%s)', async (state) => {
+      const { store, failedAt } = await held()
+      if (state === 'interrupted') await store.markInterrupted('held', 'terminal-stopped')
+      else await store.update('held', (session) => {
+        if (state === 'archived') session.archivedAt = '2026-07-26T00:00:00.000Z'
+        else session.closedAt = '2026-07-26T00:00:00.000Z'
+      })
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409, message: expect.stringMatching(/Reopen/) })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
+    // The hub's list and the client's (src/queue-hold.ts) are the same: the
+    // line never offers a Skip the hub refuses as still delivering.
+    it.each([
+      ['a recovery brief', () => ({ recoverySeed: { prompt: 'Brief', state: 'pending' } })],
+      ['a claimed terminal head', (startedAt: string, prompt: object) => ({ terminalQueueDispatch: { id: 'claim', startedAt, prompt } })],
+      ['an SDK admission', (startedAt: string, prompt: object) => ({ sdkQueueAdmission: { assistantId: 'a', userId: 'u', startedAt, prompt } })],
+      ['a dispatch intent', (startedAt: string) => ({
+        queuedDispatch: { promptId: 'behind', attemptId: 'attempt', state: 'uncertain', content: 'behind text', startedAt },
+      })],
+    ] as const)('refuses while %s is still settling, and the client shows no hold', async (_, delivering) => {
+      const { store, failedAt } = await held()
+      expect(queueHold(store.get('held')!)).toMatchObject({ acknowledges: failedAt })
+      const prompt = store.get('held')!.queuedPrompts![0]
+      // Started after the failure, so the projection keeps it and the client's list decides.
+      await store.update('held', (session) => { Object.assign(session, delivering('2026-07-22T00:00:09.000Z', prompt)) })
+      expect(store.get('held')!.failedPrompt?.failedAt).toBe(failedAt)
+      expect(queueHold(store.get('held')!)).toBeUndefined()
+      await expect(store.skipFailedPrompt('held', failedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store['state'].sessions.held?.failedPrompt?.failedAt).toBe(failedAt)
+    })
+
+    it('refuses while the queue head it names is still being delivered, as clearing it is', async () => {
+      const { store } = await createStore()
+      await store.create({
+        id: 'delivering', cwd: '/tmp/project', title: 'Project',
+        updatedAt: '2026-07-22T00:00:00.000Z', status: 'idle', messages: [],
+      })
+      for (const id of ['head', 'behind']) {
+        await store.enqueuePrompt('delivering', { id, content: `${id} text`, createdAt: '2026-07-22T00:00:01.000Z' })
+      }
+      const { dispatch } = await store.claimTerminalQueuedPrompt(
+        'delivering', store.get('delivering')!.queuedPrompts![0], () => true,
+      )
+      await expect(store.skipFailedPrompt('delivering', dispatch.startedAt)).rejects.toMatchObject({ statusCode: 409 })
+      expect(store['state'].sessions.delivering?.failedPrompt?.failedAt).toBe(dispatch.startedAt)
+      expect(store.get('delivering')?.messages).toEqual([])
+    })
   })
 
   it('persists every mutation in a burst that shares one write', async () => {

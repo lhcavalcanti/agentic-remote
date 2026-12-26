@@ -1261,6 +1261,19 @@ export class ComputerManager extends EventEmitter<ComputerManagerEvents> {
     }
   }
 
+  /** Skip it on a held queue; older computers don't offer it, and say so. */
+  async skipFailedPrompt(computerId: string, sessionId: string, failedAt: string): Promise<ManagedSession> {
+    const computer = this.requireComputer(computerId)
+    const service = computerId === this.identity.info.id
+      ? this.localService
+      : this.requireClient(computerId)
+    if (!service.skipFailedPrompt || !computer.providers?.some((provider) =>
+      provider.supportsSkipFailedPrompt === true)) {
+      throw Object.assign(new Error('Update the owning runtime to skip a held message.'), { statusCode: 409 })
+    }
+    return managedSession(await service.skipFailedPrompt(sessionId, failedAt), computer)
+  }
+
   async reorderQueuedPrompts(
     computerId: string,
     sessionId: string,

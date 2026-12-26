@@ -554,6 +554,25 @@ describe('Durable recovery resend ownership', () => {
     expect(context.pastes).toEqual([context.submitted])
   })
 
+  it('never publishes a resend while it is out, and shows a refused one again', async () => {
+    const context = await fixture()
+    context.terminal.send.mockRejectedValueOnce(Object.assign(new Error('Check the native draft'), {
+      statusCode: 409, uncertainDelivery: true,
+    }))
+    const shown: { failedAt?: string, claimed: boolean }[] = []
+    context.service.on('event', (event: { type: string, session?: SessionDetail }) => {
+      if (event.type !== 'session.upserted' || event.session?.id !== sessionId) return
+      const failedAt = event.session.failedPrompt?.failedAt
+      shown.push({ failedAt, claimed: failedAt !== undefined && context.service['recoveryClaims'].has(failedAt) })
+    })
+    await expect(context.send(context.service)).rejects.toMatchObject({ submission: { accepted: false } })
+    const token = context.service.store.get(sessionId)!.failedPrompt!.failedAt
+    expect(token).toMatch(/^resend:/)
+    expect(shown.filter((entry) => entry.claimed)).toEqual([])
+    expect(shown.filter((entry) => entry.failedAt === token).length).toBeGreaterThan(0)
+    expect(shown.at(-1)?.failedAt).toBe(token)
+  })
+
   it('does not treat an explicitly empty recovery token as an independent message', async () => {
     const context = await fixture()
     await expect(context.send(context.service, '')).rejects.toMatchObject({ statusCode: 409 })
@@ -1756,6 +1775,10 @@ describe('Review 5125727881 runtime boundaries', () => {
         id: 'second', content: 'Second queued draft', createdAt: originalToken,
       })
       return service.reorderQueuedPrompts(sessionId, ['second', 'first'])
+    },
+    skipFailedPrompt: async ({ service }, snapshot) => {
+      vi.spyOn(service.store, 'skipFailedPrompt').mockResolvedValue(snapshot)
+      return service.skipFailedPrompt(sessionId, 'independent-failure')
     },
     sendMessage: async ({ service }, snapshot) => {
       service['sendAdmittedMessage'] = async () => snapshot

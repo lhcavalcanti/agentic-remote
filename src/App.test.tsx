@@ -12273,6 +12273,51 @@ describe('App', () => {
       expect(screen.getByText('Listening · 0:00')).toBeInTheDocument()
     })
 
+    it('keeps the note on a held queue\'s uncertain copy while dictation listens and the keyboard hides the line (#1052)', async () => {
+      const held = {
+        ...session,
+        failedPrompt: { content: 'Ship the synthetic report', failedAt: 'failure-1', uncertain: true },
+        queuedPrompts: [{ id: 'queued-1', content: 'Synthetic behind', createdAt: '2026-07-22T00:00:00.000Z' }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([held])
+      vi.mocked(getSession).mockResolvedValue(held)
+      const originalVisualViewport = window.visualViewport
+      const visualViewport = new EventTarget() as VisualViewport
+      Object.defineProperties(visualViewport, {
+        height: { configurable: true, value: 844, writable: true },
+        offsetTop: { configurable: true, value: 0, writable: true },
+      })
+      Object.defineProperty(window, 'visualViewport', { configurable: true, value: visualViewport })
+      try {
+        render(<App />)
+        await screen.findByRole('group', { name: 'Queue on hold' })
+        const textarea = screen.getByLabelText('Message')
+        await waitFor(() => expect(textarea).toHaveValue('Ship the synthetic report'))
+        fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+        await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+        await screen.findByText('Listening · 0:00')
+        textarea.focus()
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: 510, writable: true })
+        act(() => visualViewport.dispatchEvent(new Event('resize')))
+        await waitFor(() => expect(document.querySelector('.app-shell')).toHaveClass('app-shell--keyboard-open'))
+        await waitFor(() => expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument())
+        expect(textarea).toHaveAttribute('aria-describedby', expect.stringContaining('composer-delivery-warning'))
+        textarea.blur()
+        Object.defineProperty(visualViewport, 'height', { configurable: true, value: 844, writable: true })
+        act(() => visualViewport.dispatchEvent(new Event('resize')))
+        await waitFor(() => expect(document.querySelector('.app-shell')).not.toHaveClass('app-shell--keyboard-open'))
+        const line = screen.getByRole('group', { name: 'Queue on hold' })
+        fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+        await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+        expect(vi.mocked(sendMessage).mock.calls[0][2]).toMatchObject({
+          content: 'Ship the synthetic report', acknowledgesFailure: 'failure-1',
+        })
+        expect(liveDictationFake.clients[0].stop).not.toHaveBeenCalled()
+      } finally {
+        Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
+      }
+    })
+
     it('shows words in the composer while speaking and saves only the final text', async () => {
       render(<App />)
       const { textarea, client } = await startDictating('Please ')

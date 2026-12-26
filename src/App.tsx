@@ -14826,16 +14826,12 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   // Whether the message box shows the copy of the failure a queue is held by
   // (#1052): restored there or bound to its token, and on screen as the
-  // session's own draft. Edited when its text is no longer the failure's.
-  // Send again, by what keeps the box busy for its own Send:
-  //   sending, uploading, transcribing -> disabled (the line's own guard)
-  //   dictation listening or finishing, recording -> the original; the box
-  //     and its dictation or recording go on untouched
-  //   queued edit, side question, history preview -> the original
-  //   otherwise, box holding this copy -> the box's text, as its own Send
-  function queueHoldBoxCopy(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
+  // session's own draft, not behind a side question, a queued edit or a
+  // history preview. Edited when its text is no longer the failure's. The
+  // box's note about that copy reads this.
+  function boxHoldsFailure(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
     const failed = session?.failedPrompt
-    if (!session || !failed || editingQueuedPromptId || askingAside || dictationHere || recording || !composer.trim()) return undefined
+    if (!session || !failed || editingQueuedPromptId || askingAside || !composer.trim()) return undefined
     const key = sessionKey(session)
     if (key !== selectedKey) return undefined
     if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failed.failedAt) return undefined
@@ -14844,6 +14840,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
     const text = expandComposerPastes(composer, activeComposerPastes(composer, composerDrafts[key]?.pastes || []))
     // Exactly as restored: whitespace added or removed is an edit of its own.
     return text === failed.content ? 'untouched' : 'edited'
+  }
+
+  // Which text Send again sends. By what keeps the box busy for its own Send:
+  //   sending, uploading, transcribing -> disabled (the line's own guard)
+  //   dictation listening or finishing, recording -> the original; the box
+  //     and its dictation or recording go on untouched
+  //   queued edit, side question, history preview -> the original
+  //   otherwise, box holding this copy -> the box's text, as its own Send
+  function queueHoldBoxCopy(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
+    return dictationHere || recording ? undefined : boxHoldsFailure(session)
   }
 
   // #1052: answer the failure a queue waits behind, from its line. It is the
@@ -17747,7 +17753,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             // A held queue's line says its copy in the box may not have
             // arrived; while the keyboard hides the line, this note does, for
             // a restored copy of an uncertain failure too (#1052).
-            deliveryUncertain={selected && queueHold(selected) && queueHoldBoxCopy(selected)
+            deliveryUncertain={selected && queueHold(selected) && boxHoldsFailure(selected)
               ? holdLineHidden && Boolean(selected.failedPrompt?.uncertain ||
                 composerDrafts[sessionKey(selected)]?.deliveryUncertain)
               : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
@@ -17813,6 +17819,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             onResolveQueueHold={(action, failedAt) => void answerQueueHold(action, failedAt)}
             onQueueHoldFocusLost={refocusLostQueueHold}
             queueHoldSkip={selectedProviderCapability?.supportsSkipFailedPrompt === true}
+            // Says what Send again sends, so it follows its routing.
             queueHoldEditedCopy={queueHoldBoxCopy(selected) === 'edited'}
             onSaveQueuedPromptEdit={() => void saveQueuedPromptEdit()}
             onCancelQueuedPromptEdit={cancelQueuedPromptEdit}

@@ -642,9 +642,10 @@ for (const viewport of [
       }
 
       // The open keyboard hides either line; what a held queue's line stood
-      // for, the red warning, then shows instead, and goes when it closes.
+      // for, the box's note then says instead, and the page's red warning
+      // stays away; both go when it closes.
       for (const kind of ['answers', 'wait'] as const) {
-        test(`${ui}: with the keyboard open the ${kind === 'answers' ? 'held queue' : 'background-command wait'} line waits, leaving its warning to the page`, async ({ page, baseURL }) => {
+        test(`${ui}: with the keyboard open the ${kind === 'answers' ? 'held queue' : 'background-command wait'} line waits, leaving its warning to the box's note`, async ({ page, baseURL }) => {
           test.skip(!viewport.hasTouch, 'Phone sizes and an on-screen keyboard')
           const state = createWorkspaceFixtureState()
           if (ui === 'v2') state.settings.values.previewFeatures = { uiV2: true }
@@ -672,12 +673,14 @@ for (const viewport of [
           const lines = page.locator('.queue-hold')
           const line = page.getByRole('group', { name: kind === 'answers' ? 'Queue on hold' : 'Message held' })
           const warning = page.getByText(/may still be in the terminal/)
+          const note = page.getByText(/Delivery could not be confirmed/)
           try {
             await page.setViewportSize({ width: 390, height: 844 })
             await page.goto(fixture.url)
             await expect(line).toBeVisible()
             if (kind === 'answers') await expect(message).toHaveValue(content)
             await expect(warning).toHaveCount(0)
+            await expect(note).toHaveCount(0)
             for (const [width, height] of [[390, 470], [320, 300]] as const) {
               await message.blur()
               await page.setViewportSize({ width, height: 844 })
@@ -686,11 +689,12 @@ for (const viewport of [
               await expect(shell).toHaveClass(/app-shell--keyboard-open/)
               await afterPaint(page)
               for (const each of await lines.all()) await expect(each).toBeHidden()
-              if (kind === 'answers') await expect(warning.first()).toBeVisible()
-              else await expect(warning).toHaveCount(0)
-              // Any red warning pushes v2's Send below a 320x300 keyboard
-              // window; main does the same without a hold, so only the line
-              // is held to it here.
+              await expect(warning).toHaveCount(0)
+              if (kind === 'answers') await expect(note).toBeVisible()
+              else await expect(note).toHaveCount(0)
+              // A red banner above the box pushes v2's Send below a 320x300
+              // keyboard window; main does the same without a hold, so only
+              // the line is held to it here.
               if (!(ui === 'v2' && width === 320 && kind === 'answers')) {
                 await expect(page.getByRole('button', { name: 'Send message', exact: true }).first()).toBeInViewport()
               }
@@ -700,6 +704,7 @@ for (const viewport of [
               await afterPaint(page)
               await expect(line).toBeVisible()
               await expect(warning).toHaveCount(0)
+              await expect(note).toHaveCount(0)
             }
           } finally { fixture.assertHealthy() }
         })

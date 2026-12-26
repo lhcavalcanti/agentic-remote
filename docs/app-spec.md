@@ -2413,18 +2413,20 @@ progress, MUST show as a held queue: a line above the message box quoting the
 failed message's first 30 graphemes (cut at a space among the last 10 when
 there is one) and how many messages wait, with Send again and Skip it. The
 session row's status MUST be "Queue held", or Working while a turn runs. While
-the line is on screen, the red "may still be in the terminal" warning for the
-same failure, and the "Delivery could not be confirmed" note for a copy of it in
-the box, MUST NOT show; the open on-screen keyboard hides the line (and the
-#1127 line), and those then MUST show. Answering from the line MUST be the same
+the hold exists, the red "may still be in the terminal" warning for the same
+failure MUST NOT show. While the line is on screen, neither does the "Delivery
+could not be confirmed" note for a copy of that failure in the box. The open
+on-screen keyboard hides the line (and the #1127 line), and the note MUST then
+show for a copy of an uncertain failure. Answering from the line MUST be the same
 as answering from another tab, with one text per failure: while the message box
 shows that failure's copy, restored or bound to its token, as the session's own
-draft (not behind a side question, a queued edit, a history preview or
-dictation), Send again MUST be the box's
+draft (not behind a side question, a queued edit, a history preview, running
+dictation or a recording), Send again MUST be the box's
 Send with what the box holds now, and the line MUST say so once that copy is
 edited. Otherwise Send again MUST send the original with the failure's token,
 classified as the box classifies it, refuse one this app would answer itself,
-and leave the box as it is. Skip it MUST be refused with 409 unless the token
+and leave the box, and any dictation or recording into it, as it is. While the
+box is sending, uploading or transcribing, Send again MUST be disabled. Skip it MUST be refused with 409 unless the token
 still matches, while the session is retained, and while a delivery or recovery
 is pending; otherwise it clears the failure, settles an error status, leaves a
 notice quoting its text, and wakes the queue; in the window that pressed it,

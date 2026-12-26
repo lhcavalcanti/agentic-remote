@@ -9970,10 +9970,9 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
         // they are not, it was consumed on their behalf: selecting that
         // session cleared the banner, and this would not say it again.
         const reading = Boolean(selectedRef.current && sessionKey(selectedRef.current) === key)
-        if (failed.uncertain && reading && queueHold(session) && !holdLineHidden) {
-          // The hold's line says it instead (#1052), for as long as it shows;
-          // hidden again by the keyboard, it is said here again.
-          warnedUncertain.current.delete(key)
+        if (failed.uncertain && reading && queueHold(session)) {
+          // The hold says it instead (#1052): its line, or, while the keyboard
+          // hides that, the box's note. Not again here each time it opens.
           setError((current) => current === uncertainDeliveryWarning ? undefined : current)
         } else if (failed.uncertain && reading && warnedUncertain.current.get(key) !== stamped) {
           warnedUncertain.current.set(key, stamped)
@@ -10002,7 +10001,7 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
       unshownFailures.current.delete(key)
       forgetRestoredDraft(key)
     }
-  }, [sessions, sending, composerDrafts, holdLineHidden])
+  }, [sessions, sending, composerDrafts])
 
   // A failure that had to wait is offered again as soon as the composer it
   // was meant for is free. Without this it stayed invisible while its marker
@@ -14827,11 +14826,16 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
 
   // Whether the message box shows the copy of the failure a queue is held by
   // (#1052): restored there or bound to its token, and on screen as the
-  // session's own draft, not behind a side question, a queued edit, a history
-  // preview or dictation. Edited when its text is no longer the failure's.
+  // session's own draft. Edited when its text is no longer the failure's.
+  // Send again, by what keeps the box busy for its own Send:
+  //   sending, uploading, transcribing -> disabled (the line's own guard)
+  //   dictation listening or finishing, recording -> the original; the box
+  //     and its dictation or recording go on untouched
+  //   queued edit, side question, history preview -> the original
+  //   otherwise, box holding this copy -> the box's text, as its own Send
   function queueHoldBoxCopy(session: ManagedSession | undefined): 'untouched' | 'edited' | undefined {
     const failed = session?.failedPrompt
-    if (!session || !failed || editingQueuedPromptId || askingAside || composerShown !== composer || !composer.trim()) return undefined
+    if (!session || !failed || editingQueuedPromptId || askingAside || dictationHere || recording || !composer.trim()) return undefined
     const key = sessionKey(session)
     if (key !== selectedKey) return undefined
     if ((restoredFailures.current.get(key) ?? restoredDraftStamps.current[key]) !== failed.failedAt) return undefined
@@ -17740,10 +17744,13 @@ function AppWorkspace({ settingsClient }: { settingsClient: SettingsProfileClien
             expandedComposer={terminalDraftExpandedContent}
             uploadingFile={uploadingFile}
             transcribing={transcribing}
-            // A held queue's line already says its copy in the box may not
-            // have arrived, but only while the line is on screen.
-            deliveryUncertain={Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain) &&
-              !(selected && queueHold(selected) && !holdLineHidden && queueHoldBoxCopy(selected))}
+            // A held queue's line says its copy in the box may not have
+            // arrived; while the keyboard hides the line, this note does, for
+            // a restored copy of an uncertain failure too (#1052).
+            deliveryUncertain={selected && queueHold(selected) && queueHoldBoxCopy(selected)
+              ? holdLineHidden && Boolean(selected.failedPrompt?.uncertain ||
+                composerDrafts[sessionKey(selected)]?.deliveryUncertain)
+              : Boolean(selectedKey && composerDrafts[selectedKey]?.deliveryUncertain)}
             holdLineHidden={holdLineHidden}
             composerStorageError={composerStorageError}
             acceptanceReceiptMissing={acceptanceReceiptMissing}

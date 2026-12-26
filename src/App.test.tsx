@@ -9712,7 +9712,7 @@ describe('App', () => {
       }
     })
 
-    it('says a restored copy may still be in the terminal each time the open keyboard hides the line', async () => {
+    it('leaves a restored uncertain copy to the box\'s note, not the alert, each time the open keyboard hides the line', async () => {
       const originalVisualViewport = window.visualViewport
       const visualViewport = new EventTarget() as VisualViewport
       const resize = (height: number) => {
@@ -9736,11 +9736,13 @@ describe('App', () => {
           box.focus()
           resize(510)
           await waitFor(() => expect(shell()).toHaveClass('app-shell--keyboard-open'))
-          await waitFor(() => expect(within(screen.getByRole('main')).getByText(/may still be in the terminal/)).toBeInTheDocument())
+          await waitFor(() => expect(screen.getByText(/Delivery could not be confirmed/)).toBeInTheDocument())
+          expect(within(screen.getByRole('main')).queryByText(/may still be in the terminal/)).not.toBeInTheDocument()
           box.blur()
           resize(844)
           await waitFor(() => expect(shell()).not.toHaveClass('app-shell--keyboard-open'))
-          await waitFor(() => expect(within(screen.getByRole('main')).queryByText(/may still be in the terminal/)).not.toBeInTheDocument())
+          await waitFor(() => expect(screen.queryByText(/Delivery could not be confirmed/)).not.toBeInTheDocument())
+          expect(within(screen.getByRole('main')).queryByText(/may still be in the terminal/)).not.toBeInTheDocument()
         }
       } finally {
         Object.defineProperty(window, 'visualViewport', { configurable: true, value: originalVisualViewport })
@@ -12245,6 +12247,31 @@ describe('App', () => {
         }
       },
     )
+
+    it('sends a held queue\'s original from its line while dictation listens, and dictation goes on (#1052)', async () => {
+      const held = {
+        ...session,
+        failedPrompt: { content: 'Ship the synthetic report', failedAt: 'failure-1', uncertain: false },
+        queuedPrompts: [{ id: 'queued-1', content: 'Synthetic behind', createdAt: '2026-07-22T00:00:00.000Z' }],
+      }
+      vi.mocked(listSessions).mockResolvedValue([held])
+      vi.mocked(getSession).mockResolvedValue(held)
+      render(<App />)
+      const line = await screen.findByRole('group', { name: 'Queue on hold' })
+      const textarea = screen.getByLabelText('Message')
+      await waitFor(() => expect(textarea).toHaveValue('Ship the synthetic report'))
+      fireEvent.click(screen.getByRole('button', { name: 'Start microphone recording' }))
+      await waitFor(() => expect(liveDictationFake.clients).toHaveLength(1))
+      await screen.findByText('Listening · 0:00')
+      const client = liveDictationFake.clients[0]
+      fireEvent.click(within(line).getByRole('button', { name: 'Send again' }))
+      await waitFor(() => expect(sendMessage).toHaveBeenCalledTimes(1))
+      expect(vi.mocked(sendMessage).mock.calls[0][2]).toMatchObject({
+        content: 'Ship the synthetic report', acknowledgesFailure: 'failure-1',
+      })
+      expect(client.stop).not.toHaveBeenCalled()
+      expect(screen.getByText('Listening · 0:00')).toBeInTheDocument()
+    })
 
     it('shows words in the composer while speaking and saves only the final text', async () => {
       render(<App />)
